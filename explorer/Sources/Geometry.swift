@@ -1,0 +1,188 @@
+import Foundation
+
+struct MapPoint: Codable {
+    let x: Int
+    let y: Int
+    let sectionOffset: Int
+    let recordOffset: Int
+}
+struct MapEdge: Codable {
+    let from: Int
+    let to: Int
+    let recordOffset: Int
+    var crossBlock = false
+}
+struct MapRecord: Codable {
+    let nodeIndex: Int
+    let sectionOffset: Int
+    let recordOffset: Int
+    let coordinateWords: Int
+    let words: [Int]
+    var pointIndex: Int?
+}
+struct DecodedMap: Codable {
+    var points: [MapPoint] = []
+    var edges: [MapEdge] = []
+    var decodedBlocks = 0
+    var skippedBlocks = 0
+    var skippedNodes = 0
+    var declaredNodes = 0
+    var declaredLinks = 0
+    var notes: [String] = []
+    var records: [MapRecord] = []
+    var matchedLinks = 0
+    var crossBlockLinks = 0
+    var linksWithoutCoordinates = 0
+    var interpretation = "Experimental node/link geometry in native database coordinates. Lines join reciprocal references within and across blocks of this tile. Link orientation describes storage, not travel direction. Curved shapes, road classes, restrictions and geographic projection are not decoded."
+}
+private struct NodeRecord {
+    let index: Int
+    let start: Int
+    let end: Int
+    let coordinateBytes: Int
+    let point: MapPoint?
+}
+
+enum GeometryDecoder {
+    static func signed32(_ b: [UInt8], _ p: Int) -> Int {
+        Int(Int32(bitPattern: UInt32(uint(b,p,big:true))))
+    }
+    // Recover the only signed wrap consistent with the independently stored group bounds.
+    // The extended-coordinate prefix's full semantics remain unidentified.
+    static func unwrap(_ origin: Int, _ raw: Int, _ low: Int, _ high: Int) -> Int? {
+        guard low<=high, high-low<65536 else {return nil}
+        let k=Int(ceil(Double(low-origin-raw)/65536.0))
+        let result=origin+raw+k*65536
+        return result>=low && result<=high ? result : nil
+    }
+    static func block(_ b: [UInt8], sectionOffset: Int) throws -> DecodedMap {
+        try demand(b.count>=80 && b.count<=32768 && b.count%2==0,"Unsupported vector block length")
+        try demand(uint(b,0,2,big:true)==3,"Unsupported vector block version")
+        let outer=(signed32(b,4),signed32(b,8),signed32(b,12),signed32(b,16))
+        try demand(outer.0<=outer.2 && outer.1<=outer.3,"Invalid block bounds")
+        let ox=signed32(b,20),oy=signed32(b,24)
+        var result=DecodedMap();result.declaredNodes=uint(b,30,2,big:true);result.declaredLinks=uint(b,28,2,big:true)
+        var group=56, records:[NodeRecord]=[]
+        var visited=Set<Int>()
+        while group+20<=b.count {
+            try demand(!visited.contains(group),"Group loop");visited.insert(group)
+            let flags=uint(b,group,2,big:true),next=uint(b,group+2,2,big:true)
+            try demand(flags&0xc000==0xc000,"Unrecognized group marker")
+            let count=flags&0x3fff
+            let box=(signed32(b,group+4),signed32(b,group+8),signed32(b,group+12),signed32(b,group+16))
+            try demand(count>0 && box.0<=box.2 && box.1<=box.3 && box.0>=outer.0 && box.1>=outer.1 && box.2<=outer.2 && box.3<=outer.3,"Invalid group bounds or count")
+            let start=group+20, end=next==0 ? b.count : next-20
+            try demand(end>start && end<=b.count && end%2==0,"Group boundary outside vector block")
+            var trailer=end-2
+            if next==0 && uint(b,trailer,2,big:true)==0 {trailer-=2}
+            var reversed:[NodeRecord]=[]
+            for _ in 0..<count {
+                try demand(trailer>=start+4,"Truncated node record")
+                let index=uint(b,trailer,2,big:true),pos=index*2-20
+                try demand(pos>=start && pos+4<=trailer,"Invalid node backlink")
+                let first=uint(b,pos,2,big:true),second=uint(b,pos+2,2,big:true)
+                let extended=first&0x8000 != 0
+                try demand(!extended || pos+6<=trailer,"Truncated extended coordinate")
+                var xy:(Int,Int)?
+                if !extended {xy=(ox+first-16384,oy+second-32768)}
+                else if let x=unwrap(ox,second,box.0,box.2),let y=unwrap(oy,uint(b,pos+4,2,big:true),box.1,box.3) {xy=(x,y)}
+                var point:MapPoint?
+                if let (x,y)=xy,x>=box.0,y>=box.1,x<=box.2,y<=box.3 {
+                    point=MapPoint(x:x,y:y,sectionOffset:sectionOffset,recordOffset:sectionOffset+20+pos)
+                }
+                reversed.append(NodeRecord(index:index,start:pos,end:trailer,coordinateBytes:extended ? 6:4,point:point))
+                trailer=pos-2
+            }
+            try demand(trailer+2==start,"Node chain does not account for its group")
+            records.append(contentsOf:reversed.reversed())
+            if next==0 {group=b.count;break}
+            group=end
+        }
+        try demand(group==b.count && records.count==result.declaredNodes,"Block node count or coverage mismatch")
+        var lookup:[Int:Int]=[:], nodeByIndex:[Int:NodeRecord]=[:]
+        var reversePointers:[Int:[Int]] = [:]
+        for r in records {
+            try demand(nodeByIndex[r.index]==nil,"Duplicate node address")
+            nodeByIndex[r.index]=r
+            if let point=r.point {lookup[r.index]=result.points.count;result.points.append(point)} else {result.skippedNodes+=1}
+            result.records.append(MapRecord(nodeIndex:r.index,sectionOffset:sectionOffset,recordOffset:sectionOffset+20+r.start,coordinateWords:r.coordinateBytes/2,words:stride(from:r.start,to:r.end,by:2).map{uint(b,$0,2,big:true)},pointIndex:lookup[r.index]))
+            for pos in stride(from:r.start+r.coordinateBytes,to:r.end,by:2) {
+                let w=uint(b,pos,2,big:true)
+                if w&0xc000==0x4000 {reversePointers[w&0x3fff,default:[]].append(r.index)}
+            }
+        }
+        for r in records {
+            guard let from=lookup[r.index] else{continue}
+            for pos in stride(from:r.start+r.coordinateBytes,to:r.end,by:2) {
+                let index=(pos+20)/2,w=uint(b,pos,2,big:true),target=w&0x3fff
+                guard w&0xc000==0xc000,let to=lookup[target],from != to,
+                      let owners=reversePointers[index],owners.count==1,owners[0]==target else{continue}
+                // Both records independently identify this same link. One-sided candidates are omitted.
+                result.edges.append(MapEdge(from:from,to:to,recordOffset:sectionOffset+20+pos))
+            }
+        }
+        result.decodedBlocks=1
+        return result
+    }
+    // Resolve reverse descriptors globally within the tile. A reverse descriptor identifies
+    // the forward word's block and address; the forward word must independently identify its node.
+    static func topology(_ map: inout DecodedMap, sectionOffsets: [Int]) {
+        struct Address: Hashable {let block:Int;let word:Int}
+        struct Word {let owner:Int;let value:Int;let position:Int}
+        let ordinal=Dictionary(uniqueKeysWithValues:sectionOffsets.enumerated().map{($0.element,$0.offset)})
+        var table:[Address:Word]=[:]
+        for (ri,r) in map.records.enumerated() {
+            guard let block=ordinal[r.sectionOffset] else{continue}
+            let base=(r.recordOffset-r.sectionOffset)/2
+            for wi in r.coordinateWords..<r.words.count {table[Address(block:block,word:base+wi)]=Word(owner:ri,value:r.words[wi],position:wi)}
+        }
+        var candidates:[Address:Set<Int>]=[:]
+        for (address,word) in table {
+            let r=map.records[word.owner],tag=word.value&0xc000
+            var other=address.block
+            if tag==0x8000 {
+                guard word.position+1<r.words.count else{continue}
+                other=r.words[word.position+1]
+                guard other<sectionOffsets.count && other != address.block else{continue}
+            } else if tag != 0x4000 {continue}
+            let forward=Address(block:other,word:word.value&0x3fff)
+            guard let target=table[forward],target.value==(0xc000|r.nodeIndex) else{continue}
+            candidates[forward,default:[]].insert(word.owner)
+        }
+        map.edges=[];map.matchedLinks=0;map.crossBlockLinks=0;map.linksWithoutCoordinates=0
+        for address in candidates.keys.sorted(by:{$0.block == $1.block ? $0.word<$1.word : $0.block<$1.block}) {
+            let owners=candidates[address]!
+            guard owners.count==1,let targetOwner=owners.first,let source=table[address] else{continue}
+            let sourceRecord=map.records[source.owner],targetRecord=map.records[targetOwner]
+            map.matchedLinks+=1
+            guard let from=sourceRecord.pointIndex,let to=targetRecord.pointIndex else{map.linksWithoutCoordinates+=1;continue}
+            let cross=sourceRecord.sectionOffset != targetRecord.sectionOffset
+            if cross {map.crossBlockLinks+=1}
+            map.edges.append(MapEdge(from:from,to:to,recordOffset:sectionOffsets[address.block]+address.word*2,crossBlock:cross))
+        }
+        if map.matchedLinks != map.declaredLinks {map.notes.append("Topology coverage: \(map.matchedLinks) reciprocal links matched out of \(map.declaredLinks) links declared by the decoded blocks.")}
+    }
+    static func decode(_ disc: Disc, _ item: Item) throws -> DecodedMap {
+        let inspection=try disc.inspect(item)
+        var output=DecodedMap()
+        guard disc.knownMap else {
+            output.notes=["Load a matching recovery map before decoding geometry; input readability is currently unknown."]
+            return output
+        }
+        for section in inspection.sections where section.name=="VEKTORBLOCK" {
+            if section.missing>0 {output.skippedBlocks+=1;output.notes.append("\(hex(section.offset)): unresolved vector block omitted");continue}
+            do {
+                let part=try block(disc.read(item.offset+section.offset+20,section.size-20),sectionOffset:section.offset)
+                let base=output.points.count
+                output.points.append(contentsOf:part.points)
+                output.edges.append(contentsOf:part.edges.map {MapEdge(from:$0.from+base,to:$0.to+base,recordOffset:$0.recordOffset)})
+                output.records.append(contentsOf:part.records.map {record in var copy=record;if let p=copy.pointIndex{copy.pointIndex=p+base};return copy})
+                output.decodedBlocks+=1;output.declaredNodes+=part.declaredNodes;output.declaredLinks+=part.declaredLinks;output.skippedNodes+=part.skippedNodes
+            } catch {output.skippedBlocks+=1;output.notes.append("\(hex(section.offset)): \(error.localizedDescription)")}
+        }
+        if inspection.consumed<item.size {output.notes.append(inspection.explanation)}
+        topology(&output,sectionOffsets:inspection.sections.filter{$0.name=="VEKTORBLOCK"}.map(\.offset))
+        if output.decodedBlocks==0 {output.notes.append("No intact, supported version-3 vector block was decoded in this file.")}
+        return output
+    }
+}

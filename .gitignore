@@ -1,0 +1,21 @@
+# macOS metadata
+.DS_Store
+
+# Build products and generated output
+outputs/
+work/swift-cache/
+work/ntg-tests
+*.app/
+*.o
+*.a
+*.so
+*.dylib
+*.dSYM/
+
+# Disc images and extracted/map data
+*.iso
+*.img
+*.bin
+*.map
+*.map.bak
+
