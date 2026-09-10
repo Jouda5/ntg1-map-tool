@@ -4,8 +4,8 @@
 <key>CFBundleName</key><string>NTG1 Explorer</string>
 <key>CFBundleDisplayName</key><string>NTG1 Explorer</string>
 <key>CFBundleIdentifier</key><string>local.ntg1.explorer</string>
-<key>CFBundleVersion</key><string>5</string>
-<key>CFBundleShortVersionString</key><string>0.5.0</string>
+<key>CFBundleVersion</key><string>7</string>
+<key>CFBundleShortVersionString</key><string>0.7.0</string>
 <key>CFBundleExecutable</key><string>NTG1Explorer</string>
 <key>CFBundlePackageType</key><string>APPL</string>
 <key>LSMinimumSystemVersion</key><string>13.0</string>

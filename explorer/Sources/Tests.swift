@@ -163,6 +163,47 @@ import Foundation
         let encoded=try GeometryDecoder.encodeExtendedCoordinates(x:1215636,y:5898176,originX:1280519,originY:5894663,preservingPrefix:0x9088)
         try demand(encoded==[0x9087,653,3513],"Extended-coordinate encoding preserves unknown upper prefix byte")
         try fails("coordinate encoding overflow"){_ = try GeometryDecoder.encodeExtendedCoordinates(x:524288,y:0,originX:0,originY:0,preservingPrefix:0x8000)}
+        // Payload references are separate from graph-node and reciprocal addresses.
+        try demand(try PayloadReference.targetWord(firstWord:0x0809,descriptorWord:0x62)==0x59,"Vatican backward payload reference uses descriptor word address")
+        try demand(try PayloadReference.targetWord(firstWord:0xa84e,descriptorWord:0x107)==0xb9,"Reference preserves independent upper header bits")
+        try demand(try PayloadReference.targetWord(firstWord:0x0222,descriptorWord:0x32)==nil,"Inline value is not a backward reference")
+        let moved=try PayloadReference.encode(firstWord:0xa84e,descriptorWord:0x117,targetWord:0xb9)
+        try demand(moved==0xa85e && (try PayloadReference.targetWord(firstWord:moved,descriptorWord:0x117))==0xb9,"Moving only referring record regenerates word distance")
+        try demand(try PayloadReference.encode(firstWord:0xa84e,descriptorWord:0x117,targetWord:0xc9)==0xa84e,"Moving both records equally preserves distance")
+        try demand(try PayloadReference.encode(firstWord:0x8801,descriptorWord:2057,targetWord:10)==0x8fff,"Maximum backward distance fits 11 bits")
+        try fails("zero reference distance"){_ = try PayloadReference.targetWord(firstWord:0x0800,descriptorWord:100)}
+        try fails("reference into section header"){_ = try PayloadReference.targetWord(firstWord:0x0860,descriptorWord:100)}
+        try fails("forward relocation unsupported"){_ = try PayloadReference.encode(firstWord:0x0801,descriptorWord:100,targetWord:101)}
+        try fails("distance overflow"){_ = try PayloadReference.encode(firstWord:0x0801,descriptorWord:2058,targetWord:10)}
+        try fails("inline value cannot be relocated as reference"){_ = try PayloadReference.encode(firstWord:0x0222,descriptorWord:100,targetWord:50)}
+        for upper in stride(from:0x0800,through:0xf800,by:0x1000) {
+            for distance in 1...2047 {
+                let original=upper|distance
+                let target=try PayloadReference.targetWord(firstWord:original,descriptorWord:100+distance)
+                try demand(target==100,"Every header mode and 11-bit distance decodes")
+                try demand(try PayloadReference.encode(firstWord:original,descriptorWord:100+distance,targetWord:100)==original,"Every header mode and distance round-trips unchanged")
+            }
+        }
+        var attributeTable=[Int](repeating:0,count:2048)
+        attributeTable[0]=0x80008000;attributeTable[1]=0x610010a2
+        let attributePayload=[0xe000,0x8005,0xe100,0x90a2,0x8001,0x8002,0xc003,0x8004,0x0006]
+        let parts=try AttributeDecoder.split(attributePayload,dictionary:attributeTable)
+        try demand(parts.expandedDictionaryWord==0x610010a2 && parts.localScalarWord==0x8005,"Dynamic high and low dictionary overrides follow local scalar")
+        try demand(parts.pairWords==[0x8001,0x8002] && parts.listWords==[0xc003,0x8004] && parts.localTail==[6],"Independent pair, bit14 list continuation and local tail boundaries")
+        let rebuiltAttributes=try AttributeDecoder.encodeDirect(dictionaryIndex:0,expandedWord:0x610010a2,pairValues:[1,2],listValues:[3,4],localScalar:5,localMode:2,localTailValues:[6],dictionary:attributeTable)
+        try demand(rebuiltAttributes==attributePayload,"Structured encoder reconstructs both continuation layers")
+        let changedAttributes=try AttributeDecoder.encodeDirect(dictionaryIndex:0,expandedWord:0x610010a3,pairValues:[1,2],listValues:[3,4,7],localScalar:9,localMode:2,localTailValues:[6],dictionary:attributeTable)
+        let changedParts=try AttributeDecoder.split(changedAttributes,dictionary:attributeTable)
+        try demand(changedParts.expandedDictionaryWord==0x610010a3 && changedParts.listWords.map{$0&0x3fff}==[3,4,7] && changedParts.localScalarWord==0x8009,"Controlled field and list-length mutations decode independently")
+        try fails("missing dynamic word"){_ = try AttributeDecoder.split([0],dictionary:attributeTable)}
+        try fails("unterminated attribute list"){_ = try AttributeDecoder.split([0x8001,0x8000,0x8000,0x4001],dictionary:attributeTable)}
+        try fails("dictionary mismatch"){_ = try AttributeDecoder.encodeDirect(dictionaryIndex:1,expandedWord:0x610010a3,pairValues:[1,2],listValues:[3],localScalar:nil,localMode:0,localTailValues:[],dictionary:attributeTable)}
+        var sharing=DecodedMap()
+        sharing.records=[MapRecord(nodeIndex:48,sectionOffset:0,recordOffset:96,coordinateWords:2,words:[0,0,0xc060,0x9001,0x8001,0x8002,0x8003,4]),MapRecord(nodeIndex:60,sectionOffset:0,recordOffset:120,coordinateWords:2,words:[0,0,0xc030,0xc80c,1])]
+        sharing.edges=[MapEdge(from:0,to:0,recordOffset:124)]
+        AttributeDecoder.attach(&sharing,dictionary:attributeTable)
+        let shared=sharing.edges[0].attributeDecoding
+        try demand(shared?.sharedRecordOffset==100 && shared?.expandedDictionaryWord==0x610010a2 && shared?.localScalarWord==1 && shared?.localTail==[],"Reference selects shared fields without importing target's local scalar or extension")
         // Declare a valid framed vector section damaged: the app must omit the entire block.
         vput(92,53);vput(90,0x4032)
         put(start+548,116);put(payload+16,96,4,true)

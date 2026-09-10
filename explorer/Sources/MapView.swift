@@ -1,6 +1,48 @@
 import SwiftUI
+import Foundation
 #if os(macOS)
 import AppKit
+
+private struct OSMCalibration {
+    let anchorX: Double
+    let anchorY: Double
+    let latitude: Double
+    let longitude: Double
+    let metresPerUnit: Double
+}
+
+// This deliberately stays a small, on-demand debug cache.  Tiles are requested only
+// for the visible canvas and URLCache honours the server's HTTP cache directives.
+@MainActor private final class OSMTileStore: ObservableObject {
+    private var images: [String:NSImage] = [:]
+    private var loading: Set<String> = []
+    private static let session: URLSession = {
+        let configuration=URLSessionConfiguration.default
+        configuration.urlCache=URLCache(memoryCapacity:16*1024*1024,diskCapacity:64*1024*1024,diskPath:"ntg1-osm-tiles")
+        configuration.requestCachePolicy = .useProtocolCachePolicy
+        return URLSession(configuration:configuration)
+    }()
+    func image(z:Int,x:Int,y:Int) -> NSImage? {
+        let key="\(z)/\(x)/\(y)"
+        if let image=images[key] { return image }
+        guard !loading.contains(key) else { return nil }
+        loading.insert(key)
+        Task { [weak self] in
+            defer { self?.loading.remove(key) }
+            guard let url=URL(string:"https://tile.openstreetmap.org/\(z)/\(x)/\(y).png") else { return }
+            var request=URLRequest(url:url)
+            request.cachePolicy = .useProtocolCachePolicy
+            request.setValue("NTG1Explorer/0.1 (local map-format debugging)",forHTTPHeaderField:"User-Agent")
+            do {
+                let (data,response)=try await Self.session.data(for:request)
+                guard (response as? HTTPURLResponse)?.statusCode == 200,let image=NSImage(data:data) else { return }
+                self?.images[key]=image
+                self?.objectWillChange.send()
+            } catch {}
+        }
+        return nil
+    }
+}
 
 private struct TileMenuEntry {
     let name: String
@@ -128,6 +170,20 @@ struct GeometryMapView: View {
     @State private var showCross=true
     @State private var nameID=""
     @State private var highlightedName:Int?
+    @State private var showOSM=false
+    @State private var osmAnchorX=""
+    @State private var osmAnchorY=""
+    @State private var osmLatitude=""
+    @State private var osmLongitude=""
+    @State private var osmMetresPerUnit="1"
+    @StateObject private var osmTiles=OSMTileStore()
+    private var osmCalibration: OSMCalibration? {
+        guard let x=Double(osmAnchorX),let y=Double(osmAnchorY),
+              let latitude=Double(osmLatitude),let longitude=Double(osmLongitude),
+              let metres=Double(osmMetresPerUnit),(-85...85).contains(latitude),
+              (-180...180).contains(longitude),metres>0 else { return nil }
+        return OSMCalibration(anchorX:x,anchorY:y,latitude:latitude,longitude:longitude,metresPerUnit:metres)
+    }
     private var visibleTiles: [NeighborMap] {
         [NeighborMap(name:mainName,map:map)] + (neighborLevel == "Hidden" ? [] : neighbors.filter { $0.sparse == (neighborLevel == "Sparse") })
     }
@@ -162,6 +218,11 @@ struct GeometryMapView: View {
         return CGPoint(x:size.width/2+(Double(p.x)-(minX+maxX)/2)*scale+pan.width,
                        y:size.height/2-(Double(p.y)-(minY+maxY)/2)*scale+pan.height)
     }
+    private func anchorAtMapCenter() {
+        guard !map.points.isEmpty else { return }
+        osmAnchorX=String((map.points.map(\.x).min()!+map.points.map(\.x).max()!)/2)
+        osmAnchorY=String((map.points.map(\.y).min()!+map.points.map(\.y).max()!)/2)
+    }
     var body: some View {
         VStack(alignment:.leading,spacing:10) {
             HStack {
@@ -174,6 +235,26 @@ struct GeometryMapView: View {
                 Button("Fit"){zoom=1;pan = .zero}
             }
             Text("Experimental geometry · straight links between decoded nodes · native database coordinates").font(.callout).foregroundStyle(.secondary)
+            DisclosureGroup("Online background map") {
+                Toggle("Show OpenStreetMap background",isOn:$showOSM).toggleStyle(.checkbox)
+                HStack {
+                    Text("Anchor native x/y")
+                    TextField("x",text:$osmAnchorX).frame(width:100)
+                    TextField("y",text:$osmAnchorY).frame(width:100)
+                    Button("Use map center"){anchorAtMapCenter()}
+                    Text("at lat/lon")
+                    TextField("latitude",text:$osmLatitude).frame(width:100)
+                    TextField("longitude",text:$osmLongitude).frame(width:100)
+                    Text("metres/unit")
+                    TextField("1",text:$osmMetresPerUnit).frame(width:70)
+                }.textFieldStyle(.roundedBorder)
+                Text("Temporary manual georeference: native y is treated as north. Tiles are fetched only while this toggle is on; © OpenStreetMap contributors.")
+                    .font(.caption).foregroundStyle(.secondary)
+                if showOSM && osmCalibration == nil {
+                    Text("Enter an anchor coordinate, its latitude/longitude, and a positive metres-per-unit scale to align the background.")
+                        .font(.caption).foregroundStyle(.orange)
+                }
+            }.font(.caption)
             HStack {
                 Picker("Neighbors",selection:$neighborLevel) {
                     Text("Detailed (_1)").tag("Detailed")
@@ -210,6 +291,52 @@ struct GeometryMapView: View {
                                 y:size.height/2-(Double(p.y)-(minY+maxY)/2)*scale+pan.height+drag.height)
                     }
                     context.fill(Path(CGRect(origin:.zero,size:size)),with:.color(Color(red:0.025,green:0.055,blue:0.085)))
+                    if showOSM,let calibration=osmCalibration {
+                        // Render Web-Mercator raster tiles in the same native-coordinate
+                        // transform as the decoded geometry.  The local tangent-plane
+                        // conversion is intentionally a debugging approximation.
+                        let earthRadius=6_378_137.0
+                        let radians=Double.pi/180
+                        func native(for screen:CGPoint) -> (Double,Double) {
+                            ((screen.x-size.width/2-pan.width-drag.width)/scale+(minX+maxX)/2,
+                             -(screen.y-size.height/2-pan.height-drag.height)/scale+(minY+maxY)/2)
+                        }
+                        func geo(for native:(Double,Double)) -> (Double,Double) {
+                            let latitude=calibration.latitude+(native.1-calibration.anchorY)*calibration.metresPerUnit/earthRadius/radians
+                            let longitude=calibration.longitude+(native.0-calibration.anchorX)*calibration.metresPerUnit/(earthRadius*cos(calibration.latitude*radians))/radians
+                            return (latitude,longitude)
+                        }
+                        func mercator(_ latitude:Double,_ longitude:Double,_ world:Double) -> CGPoint {
+                            let lat=min(85.05112878,max(-85.05112878,latitude))*radians
+                            return CGPoint(x:(longitude+180)/360*world,y:(1-log(tan(lat)+1/cos(lat))/Double.pi)/2*world)
+                        }
+                        let desiredZoom=Int((log2(scale*2*Double.pi*earthRadius/(256*calibration.metresPerUnit))).rounded())
+                        let tileZoom=min(19,max(0,desiredZoom))
+                        let tileCount=1 << tileZoom
+                        let world=256.0*Double(tileCount)
+                        let corners=[CGPoint(x:0,y:0),CGPoint(x:size.width,y:0),CGPoint(x:0,y:size.height),CGPoint(x:size.width,y:size.height)]
+                        let pixels=corners.map { point in let coordinate=geo(for:native(for:point));return mercator(coordinate.0,coordinate.1,world) }
+                        let firstX=Int(floor(pixels.map(\.x).min()!/256)),lastX=Int(floor(pixels.map(\.x).max()!/256))
+                        let firstY=max(0,Int(floor(pixels.map(\.y).min()!/256))),lastY=min(tileCount-1,Int(floor(pixels.map(\.y).max()!/256)))
+                        if firstY<=lastY && lastX-firstX<12 && lastY-firstY<12 {
+                            func screen(for latitude:Double,_ longitude:Double) -> CGPoint {
+                                let east=(longitude-calibration.longitude)*radians*earthRadius*cos(calibration.latitude*radians)
+                                let north=(latitude-calibration.latitude)*radians*earthRadius
+                                return project(MapPoint(x:Int((calibration.anchorX+east/calibration.metresPerUnit).rounded()),y:Int((calibration.anchorY+north/calibration.metresPerUnit).rounded()),sectionOffset:0,recordOffset:0))
+                            }
+                            for y in firstY...lastY { for rawX in firstX...lastX {
+                                let x=(rawX % tileCount + tileCount) % tileCount
+                                let longitudeA=Double(rawX*256)/world*360-180,longitudeB=Double((rawX+1)*256)/world*360-180
+                                func latitude(_ pixelY:Double) -> Double {atan(sinh(Double.pi*(1-2*pixelY/world)))/radians}
+                                let topLeft=screen(for:latitude(Double(y*256)),longitudeA)
+                                let bottomRight=screen(for:latitude(Double((y+1)*256)),longitudeB)
+                                let rect=CGRect(x:topLeft.x,y:topLeft.y,width:bottomRight.x-topLeft.x,height:bottomRight.y-topLeft.y)
+                                if rect.intersects(CGRect(origin:.zero,size:size)),let image=osmTiles.image(z:tileZoom,x:x,y:y) {
+                                    context.draw(Image(nsImage:image),in:rect)
+                                }
+                            }}
+                        }
+                    }
                     var grid=Path()
                     for x in stride(from:0.0,to:size.width,by:64){grid.move(to:CGPoint(x:x,y:0));grid.addLine(to:CGPoint(x:x,y:size.height))}
                     for y in stride(from:0.0,to:size.height,by:64){grid.move(to:CGPoint(x:0,y:y));grid.addLine(to:CGPoint(x:size.width,y:y))}
