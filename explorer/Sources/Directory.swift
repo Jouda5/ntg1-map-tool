@@ -1,5 +1,45 @@
 import Foundation
 
+struct SmartIndexEntry: Codable {
+    let tileID:Int
+    let unknownWord:Int
+    let directoryOffset:Int
+    let payloadOffset:Int
+    let payloadSize:Int
+    let namesSize:Int
+}
+enum SmartIndexDecoder {
+    static func decode(_ disc:Disc,_ item:Item) throws -> [SmartIndexEntry] {
+        try demand(["b","v"].contains(item.kind) && disc.knownMap,"Unsupported smart container")
+        let inspection=try disc.inspect(item)
+        guard let header=inspection.sections.first,header.name=="VERYSMART XAC HD",header.missing==0 else {throw ReadError.invalid("No intact smart directory")}
+        let b=try disc.read(item.offset+20,header.size-20),stride=item.kind=="b" ? 16:12
+        try demand(b.count>=4 && uint(b,0,2,big:true)==1,"Unsupported smart directory version")
+        let count=uint(b,2,2,big:true)
+        try demand(b.count==4+count*stride,"Smart directory stride mismatch")
+        let sections=Dictionary(uniqueKeysWithValues:inspection.sections.map{($0.offset,$0)})
+        var entries:[SmartIndexEntry]=[],cursor=header.size
+        for i in 0..<count {
+            let p=4+i*stride,tile=uint(b,p,2,big:true),offset=uint(b,p+4,big:true),length=uint(b,p+8,big:true),names=item.kind=="b" ? uint(b,p+12,big:true):0
+            guard let marker=sections[cursor],marker.name=="SMART XAC HEADER",marker.size==24,marker.missing==0 else {throw ReadError.invalid("Unresolved or missing smart entry sections")}
+            let mh=try disc.read(item.offset+cursor+20,4)
+            try demand(uint(mh,0,2,big:true)==1 && uint(mh,2,2,big:true)==tile && offset==cursor+24,"Smart tile ID or offset mismatch")
+            if length>0 {
+                guard let data=sections[offset] else {throw ReadError.invalid("Missing smart payload section")}
+                try demand(data.name==(item.kind=="b" ? "VEKTORBLOCK":"LAYER 1 VERWEISE") && data.size==length,"Smart payload length or kind mismatch")
+            }
+            if item.kind=="b" {
+                guard let text=sections[offset+length] else {throw ReadError.invalid("Missing smart names section")}
+                try demand(text.name=="ZF-NAMEN" && text.size==names,"Smart names length mismatch")
+            }
+            entries.append(SmartIndexEntry(tileID:tile,unknownWord:uint(b,p+2,2,big:true),directoryOffset:20+p,payloadOffset:offset,payloadSize:length,namesSize:names))
+            cursor=offset+length+names
+        }
+        try demand(cursor==item.size,"Smart directory does not account for the entire container")
+        return entries
+    }
+}
+
 struct TileDirectory: Codable {
     var neighbors:[Int:[Int]]=[:]
     var memberTiles:[String:Int]=[:]

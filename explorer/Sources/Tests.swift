@@ -83,7 +83,7 @@ import Foundation
         var topology=DecodedMap()
         topology.points=g.points;topology.declaredLinks=1
         topology.records=[
-            MapRecord(nodeIndex:48,sectionOffset:0,recordOffset:96,coordinateWords:2,words:[0,0,0xc035],pointIndex:0),
+            MapRecord(nodeIndex:48,sectionOffset:0,recordOffset:96,coordinateWords:2,words:[0,0,0xc035,0x0161],pointIndex:0),
             MapRecord(nodeIndex:53,sectionOffset:1000,recordOffset:1106,coordinateWords:2,words:[0,0,0x8032,0],pointIndex:1)
         ]
         GeometryDecoder.topology(&topology,sectionOffsets:[0,1000])
@@ -96,6 +96,34 @@ import Foundation
         topology.records.removeFirst()
         GeometryDecoder.topology(&topology,sectionOffsets:[0,1000])
         try demand(topology.matchedLinks==0,"Missing forward block cannot invent a link")
+        var collision=DecodedMap();collision.points=g.points;collision.declaredLinks=2
+        collision.records=[
+            MapRecord(nodeIndex:48,sectionOffset:0,recordOffset:96,coordinateWords:2,words:[0,0,0xc035,0x0161],pointIndex:0),
+            MapRecord(nodeIndex:53,sectionOffset:0,recordOffset:106,coordinateWords:2,words:[0,0,0x4032],pointIndex:1),
+            MapRecord(nodeIndex:53,sectionOffset:1000,recordOffset:1106,coordinateWords:2,words:[0,0,0xc03c,0x9168,0x8032,0],pointIndex:0),
+            MapRecord(nodeIndex:60,sectionOffset:1000,recordOffset:1120,coordinateWords:2,words:[0,0,0x4037],pointIndex:1)
+        ]
+        GeometryDecoder.topology(&collision,sectionOffsets:[0,1000])
+        try demand(collision.matchedLinks==2 && collision.edges[1].attributeWords==[0x9168,0x8032,0],"Continuation payload must not impersonate a cross-block reverse descriptor")
+        try demand(collision.edges[0].reverseRecordOffset==110,"Reverse descriptor provenance")
+        var prefixed=DecodedMap();prefixed.points=g.points;prefixed.declaredLinks=1
+        prefixed.records=[
+            MapRecord(nodeIndex:48,sectionOffset:0,recordOffset:96,coordinateWords:3,words:[0x8478,0,0,0xfe05,0x8301,0xfe05,0x8310,0xc050,0x0161],pointIndex:0),
+            MapRecord(nodeIndex:80,sectionOffset:0,recordOffset:160,coordinateWords:2,words:[0,0,0x4037,0,0xc030,0x0161],pointIndex:1)
+        ]
+        GeometryDecoder.topology(&prefixed,sectionOffsets:[0])
+        try demand(prefixed.matchedLinks==1 && prefixed.edges[0].recordOffset==110,"Opaque node prefix and zero boundary must not become link descriptors")
+        let layout=try GeometryDecoder.nodeLayout(prefixed.records[0])
+        try demand(layout.metadata==[0xfe05,0x8301,0xfe05,0x8310] && layout.links.count==1 && layout.links[0].position==7,"Explicit node prefix length locates descriptor independently of reciprocals")
+        let mode=MapRecord(nodeIndex:48,sectionOffset:0,recordOffset:96,coordinateWords:3,words:[0x9178,0,0,0x20ff,0x0f00,0xc050,0x0161],pointIndex:0)
+        try demand((try GeometryDecoder.nodeLayout(mode)).metadata.count==2,"Node prefix combines count nibble and optional metadata word")
+        let optionalMode=MapRecord(nodeIndex:48,sectionOffset:0,recordOffset:96,coordinateWords:3,words:[0xb088,0,0,0x995c,0x1100,0x4032],pointIndex:0)
+        try demand((try GeometryDecoder.nodeLayout(optionalMode)).metadata==[0x995c,0x1100],"Both optional metadata flags contribute one word")
+        let longMode=MapRecord(nodeIndex:48,sectionOffset:0,recordOffset:96,coordinateWords:3,words:[0x8f88,0,0,15]+Array(repeating:0x1525,count:15)+[0x4032],pointIndex:0)
+        try demand((try GeometryDecoder.nodeLayout(longMode)).links[0].position==19,"Count nibble 15 uses explicit following word")
+        let boundaryRecord=MapRecord(nodeIndex:48,sectionOffset:200,recordOffset:296,coordinateWords:2,words:[0,0,0,0x8a57,0x9444,0x8a6a,0xa0f6,0,0x8000,0,0],pointIndex:0)
+        let boundary=try GeometryDecoder.boundaryNode(boundaryRecord,blockID:0xfcd5)!
+        try demand(boundary.nodeByteOffset==96 && boundary.slots[0].nodeByteOffset==0x1444 && boundary.slots[2].isEmpty,"Boundary references use byte offsets and preserve empty slots")
         var names=[UInt8](repeating:0,count:2600)
         func nput(_ p:Int,_ v:Int,_ length:Int=4) {for i in 0..<length {names[p+i]=UInt8((v>>(8*(length-i-1)))&255)}}
         nput(0,2,2);nput(4,1);nput(8,84);nput(12,12);nput(16,1)
@@ -126,6 +154,15 @@ import Foundation
         try fails("malformed backlink"){_ = try GeometryDecoder.block(vector,sectionOffset:0)}
         try demand(GeometryDecoder.unwrap(100000,28441,62000,65000)==62905,"Extended negative coordinate wrap")
         try demand(GeometryDecoder.unwrap(0,5,0,70000)==nil,"Ambiguous coordinate wrap rejected")
+        let extended=GeometryDecoder.extendedCoordinates(0x8078,4202,28441,1000000,5438827)
+        try demand(extended.0==1004202 && extended.1==5401732,"Explicit upper nibbles: X positive and Y negative beyond signed16")
+        let wide=GeometryDecoder.extendedCoordinates(0x8087,653,3513,1280519,5894663)
+        try demand(wide.0==1215636 && wide.1==5898176,"Explicit coordinate chooses correct wrap in wide group")
+        let extreme=GeometryDecoder.extendedCoordinates(0x800f,65535,0,0,0)
+        try demand(extreme.0==524287 && extreme.1 == -524288,"Biased upper nibbles cover signed20 range")
+        let encoded=try GeometryDecoder.encodeExtendedCoordinates(x:1215636,y:5898176,originX:1280519,originY:5894663,preservingPrefix:0x9088)
+        try demand(encoded==[0x9087,653,3513],"Extended-coordinate encoding preserves unknown upper prefix byte")
+        try fails("coordinate encoding overflow"){_ = try GeometryDecoder.encodeExtendedCoordinates(x:524288,y:0,originX:0,originY:0,preservingPrefix:0x8000)}
         // Declare a valid framed vector section damaged: the app must omit the entire block.
         vput(92,53);vput(90,0x4032)
         put(start+548,116);put(payload+16,96,4,true)

@@ -32,6 +32,8 @@ struct MapEdge: Codable {
     let recordOffset: Int
     var crossBlock = false
     var nameIDs:[Int]=[]
+    var attributeWords:[Int]=[]
+    var reverseRecordOffset:Int?
 }
 struct MapRecord: Codable {
     let nodeIndex: Int
@@ -57,6 +59,7 @@ struct DecodedMap: Codable {
     var linksWithoutCoordinates = 0
     var nameAssociations:NameLinks?
     var unmatchedNameLinks=0
+    var boundaryNodes:[BoundaryNode]=[]
     var interpretation = "Experimental node/link geometry in native database coordinates. Lines join reciprocal references within and across blocks of this tile. Link orientation describes storage, not travel direction. Curved shapes, road classes, restrictions and geographic projection are not decoded."
 }
 private struct NodeRecord {
@@ -66,13 +69,94 @@ private struct NodeRecord {
     let coordinateBytes: Int
     let point: MapPoint?
 }
+struct LinkField {
+    let position:Int
+    let word:Int
+    let payload:[Int]
+}
+struct NodeLayout {
+    let metadata:[Int]
+    let links:[LinkField]
+    let tail:[Int]
+}
+struct BoundarySlot: Codable {
+    let blockID:Int
+    let nodeByteOffset:Int
+    var isEmpty:Bool {blockID==0 && nodeByteOffset==0}
+}
+struct BoundaryNode: Codable {
+    let blockID:Int
+    let nodeByteOffset:Int
+    let recordOffset:Int
+    let slots:[BoundarySlot]
+}
 
 enum GeometryDecoder {
+    static func boundaryNode(_ record:MapRecord,blockID:Int) throws -> BoundaryNode? {
+        let tail=try nodeLayout(record).tail
+        if tail.isEmpty {return nil}
+        try demand(tail.count==9 && tail[0]==0,"Unsupported boundary-node tail")
+        var slots:[BoundarySlot]=[]
+        for i in 0..<4 {
+            let block=tail[1+i*2],word=tail[2+i*2]
+            try demand((word&0x8000 != 0)==(i<3),"Boundary-slot continuation mismatch")
+            let offset=word&0x7fff
+            try demand((block==0 && offset==0) || (offset>=20 && offset%2==0),"Invalid boundary-node byte offset")
+            slots.append(BoundarySlot(blockID:block,nodeByteOffset:offset))
+        }
+        return BoundaryNode(blockID:blockID,nodeByteOffset:record.recordOffset-record.sectionOffset,recordOffset:record.recordOffset,slots:slots)
+    }
+    static func nodeLayout(_ record:MapRecord) throws -> NodeLayout {
+        let words=record.words
+        try demand(words.count>=record.coordinateWords,"Truncated node coordinates")
+        var metadataCount=0
+        if record.coordinateWords==3 {
+            try demand(words[0]&0xc000==0x8000,"Unsupported extended node metadata mode")
+            let shortCount=(words[0]>>8)&15
+            let optional=((words[0]>>12)&1)+((words[0]>>13)&1)
+            if shortCount==15 {
+                try demand(optional==0 && words.count>record.coordinateWords,"Unsupported extended metadata-count combination")
+                metadataCount=1+words[record.coordinateWords]
+            } else {metadataCount=shortCount+optional}
+        }
+        var wi=record.coordinateWords+metadataCount
+        try demand(wi<=words.count,"Truncated node metadata")
+        let metadata=Array(words[record.coordinateWords..<wi])
+        var links:[LinkField]=[]
+        while wi<words.count {
+            let position=wi,word=words[wi],tag=word&0xc000
+            if word==0 {return NodeLayout(metadata:metadata,links:links,tail:Array(words[wi...]))}
+            wi+=1
+            if tag==0xc000 {
+                let start=wi
+                while wi<words.count && words[wi]&0x8000 != 0 {wi+=1}
+                try demand(wi<words.count,"Unterminated forward-link payload")
+                wi+=1;links.append(LinkField(position:position,word:word,payload:Array(words[start..<wi])))
+            } else if tag==0x4000 {links.append(LinkField(position:position,word:word,payload:[]))}
+            else if tag==0x8000 {
+                try demand(wi<words.count,"Truncated cross-block reverse descriptor")
+                links.append(LinkField(position:position,word:word,payload:[words[wi]]));wi+=1
+            } else {throw ReadError.invalid("Unexpected word in internal-link sequence")}
+        }
+        return NodeLayout(metadata:metadata,links:links,tail:[])
+    }
+    static func extendedCoordinates(_ prefix:Int,_ rawX:Int,_ rawY:Int,_ originX:Int,_ originY:Int)->(Int,Int) {
+        // Low nibble: X upper bits; next nibble: Y upper bits. Both are biased by 8.
+        (originX+rawX+((prefix&15)-8)*65536,
+         originY+rawY+(((prefix>>4)&15)-8)*65536)
+    }
+    static func encodeExtendedCoordinates(x:Int,y:Int,originX:Int,originY:Int,preservingPrefix:Int) throws -> [Int] {
+        let dx=x-originX,dy=y-originY
+        try demand(preservingPrefix&0x8000 != 0 && preservingPrefix<=65535,"Extended-coordinate prefix required")
+        try demand((-524288...524287).contains(dx) && (-524288...524287).contains(dy),"Coordinate outside signed20 range")
+        let prefix=(preservingPrefix&0xff00)|(((dy>>16)+8)<<4)|((dx>>16)+8)
+        return [prefix,dx&0xffff,dy&0xffff]
+    }
     static func signed32(_ b: [UInt8], _ p: Int) -> Int {
         Int(Int32(bitPattern: UInt32(uint(b,p,big:true))))
     }
-    // Recover the only signed wrap consistent with the independently stored group bounds.
-    // The extended-coordinate prefix's full semantics remain unidentified.
+    // Legacy diagnostic retained for regression comparisons; production decoding uses
+    // explicit upper nibbles in extendedCoordinates instead of inferring a wrap.
     static func unwrap(_ origin: Int, _ raw: Int, _ low: Int, _ high: Int) -> Int? {
         guard low<=high, high-low<65536 else {return nil}
         let k=Int(ceil(Double(low-origin-raw)/65536.0))
@@ -109,7 +193,7 @@ enum GeometryDecoder {
                 try demand(!extended || pos+6<=trailer,"Truncated extended coordinate")
                 var xy:(Int,Int)?
                 if !extended {xy=(ox+first-16384,oy+second-32768)}
-                else if let x=unwrap(ox,second,box.0,box.2),let y=unwrap(oy,uint(b,pos+4,2,big:true),box.1,box.3) {xy=(x,y)}
+                else {xy=extendedCoordinates(first,second,uint(b,pos+4,2,big:true),ox,oy)}
                 var point:MapPoint?
                 if let (x,y)=xy,x>=box.0,y>=box.1,x<=box.2,y<=box.3 {
                     point=MapPoint(x:x,y:y,sectionOffset:sectionOffset,recordOffset:sectionOffset+20+pos)
@@ -146,6 +230,10 @@ enum GeometryDecoder {
             }
         }
         result.decodedBlocks=1
+        for record in result.records {
+            do {if let boundary=try boundaryNode(record,blockID:uint(b,32,2,big:true)) {result.boundaryNodes.append(boundary)}}
+            catch {result.notes.append("Node \(hex(record.recordOffset)): \(error.localizedDescription)")}
+        }
         return result
     }
     // Resolve reverse descriptors globally within the tile. A reverse descriptor identifies
@@ -155,12 +243,20 @@ enum GeometryDecoder {
         struct Word {let owner:Int;let value:Int;let position:Int}
         let ordinal=Dictionary(uniqueKeysWithValues:sectionOffsets.enumerated().map{($0.element,$0.offset)})
         var table:[Address:Word]=[:]
+        var forwardPayloads:[Address:[Int]]=[:]
         for (ri,r) in map.records.enumerated() {
             guard let block=ordinal[r.sectionOffset] else{continue}
             let base=(r.recordOffset-r.sectionOffset)/2
-            for wi in r.coordinateWords..<r.words.count {table[Address(block:block,word:base+wi)]=Word(owner:ri,value:r.words[wi],position:wi)}
+            do {
+                for field in try nodeLayout(r).links {
+                    let address=Address(block:block,word:base+field.position)
+                    table[address]=Word(owner:ri,value:field.word,position:field.position)
+                    if field.word&0xc000==0xc000 {forwardPayloads[address]=field.payload}
+                }
+            } catch {map.notes.append("Node \(hex(r.recordOffset)): \(error.localizedDescription)")}
         }
         var candidates:[Address:Set<Int>]=[:]
+        var reverseAddresses:[Address:[Address]]=[:]
         for (address,word) in table {
             let r=map.records[word.owner],tag=word.value&0xc000
             var other=address.block
@@ -172,6 +268,7 @@ enum GeometryDecoder {
             let forward=Address(block:other,word:word.value&0x3fff)
             guard let target=table[forward],target.value==(0xc000|r.nodeIndex) else{continue}
             candidates[forward,default:[]].insert(word.owner)
+            reverseAddresses[forward,default:[]].append(address)
         }
         map.edges=[];map.matchedLinks=0;map.crossBlockLinks=0;map.linksWithoutCoordinates=0
         for address in candidates.keys.sorted(by:{$0.block == $1.block ? $0.word<$1.word : $0.block<$1.block}) {
@@ -182,7 +279,8 @@ enum GeometryDecoder {
             guard let from=sourceRecord.pointIndex,let to=targetRecord.pointIndex else{map.linksWithoutCoordinates+=1;continue}
             let cross=sourceRecord.sectionOffset != targetRecord.sectionOffset
             if cross {map.crossBlockLinks+=1}
-            map.edges.append(MapEdge(from:from,to:to,recordOffset:sectionOffsets[address.block]+address.word*2,crossBlock:cross))
+            let reverse=reverseAddresses[address]!.first{table[$0]!.owner==targetOwner}!
+            map.edges.append(MapEdge(from:from,to:to,recordOffset:sectionOffsets[address.block]+address.word*2,crossBlock:cross,attributeWords:forwardPayloads[address]!,reverseRecordOffset:sectionOffsets[reverse.block]+reverse.word*2))
         }
         if map.matchedLinks != map.declaredLinks {map.notes.append("Topology coverage: \(map.matchedLinks) reciprocal links matched out of \(map.declaredLinks) links declared by the decoded blocks.")}
     }
@@ -204,6 +302,7 @@ enum GeometryDecoder {
                 output.points.append(contentsOf:part.points)
                 output.edges.append(contentsOf:part.edges.map {MapEdge(from:$0.from+base,to:$0.to+base,recordOffset:$0.recordOffset)})
                 output.records.append(contentsOf:part.records.map {record in var copy=record;if let p=copy.pointIndex{copy.pointIndex=p+base};return copy})
+                output.boundaryNodes.append(contentsOf:part.boundaryNodes);output.notes.append(contentsOf:part.notes)
                 output.decodedBlocks+=1;output.declaredNodes+=part.declaredNodes;output.declaredLinks+=part.declaredLinks;output.skippedNodes+=part.skippedNodes
             } catch {output.skippedBlocks+=1;output.notes.append("\(hex(section.offset)): \(error.localizedDescription)")}
         }
