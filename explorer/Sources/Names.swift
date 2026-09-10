@@ -1,5 +1,19 @@
 import Foundation
 
+struct NameLink: Codable {
+    let nameID:Int
+    let blockOrdinal:Int
+    let linkOffset:Int
+    let sourceOffset:Int
+}
+struct NameLinks: Codable {
+    var links:[NameLink]=[]
+    var groups=0
+    var declaredGroups=0
+    var declaredLinks=0
+    var roundTripVerified=false
+}
+
 struct NameEntry: Identifiable, Codable {
     var id:Int {offset}
     let offset:Int
@@ -16,6 +30,39 @@ struct NameTable: Identifiable, Codable {
     let entries:[NameEntry]
 }
 enum NameDecoder {
+    static func associations(_ b:[UInt8], sectionOffset:Int, vectorOffsets:[Int]) throws -> NameLinks {
+        try demand(b.count>=68 && uint(b,0,2,big:true)==2,"Unsupported street association header")
+        let names=uint(b,16,big:true),start=uint(b,60,big:true)-20,size=uint(b,64,big:true)
+        try demand(start>=0 && start<=b.count && size>=8 && size<=b.count-start,"Street association bounds")
+        let end=start+size
+        var p=start,result=NameLinks(),rebuilt:[UInt8]=[]
+        func emit(_ value:Int,_ width:Int) {for i in (0..<width).reversed(){rebuilt.append(UInt8((value>>(8*i))&255))}}
+        result.declaredGroups=uint(b,52,big:true);result.declaredLinks=uint(b,56,big:true)
+        var terminated=false
+        while p+8<=end {
+            if b[p..<p+8].allSatisfy({$0==255}) {try demand(p+8==end,"Unexpected association trailer");rebuilt.append(contentsOf:repeatElement(255,count:8));terminated=true;break}
+            let block=uint(b,p,2,big:true),length=uint(b,p+4,big:true)
+            try demand(block<vectorOffsets.count && length%2==0 && length<=end-p-8,"Invalid street association block")
+            emit(block,2);emit(uint(b,p+2,2,big:true),2);emit(length,4)
+            var name:Int?
+            for at in stride(from:p+8,to:p+8+length,by:2) {
+                let word=uint(b,at,2,big:true)
+                if word&0x8000 != 0 {name=word&0x7fff;try demand(name!<names,"Street name ID outside table");result.groups+=1;emit(0x8000|name!,2)}
+                else {
+                    try demand(name != nil && word>=20 && word%2==0,"Street link without name or invalid address")
+                    result.links.append(NameLink(nameID:name!,blockOrdinal:block,linkOffset:vectorOffsets[block]+word,sourceOffset:sectionOffset+20+at))
+                    emit(result.links.last!.linkOffset-vectorOffsets[block],2)
+                }
+            }
+            let next=(p+8+length+3) & ~3
+            try demand(next<=end,"Association alignment outside region")
+            rebuilt.append(contentsOf:b[p+8+length..<next]);p=next
+        }
+        try demand(terminated && result.groups==result.declaredGroups && result.links.count==result.declaredLinks,"Street association count or termination mismatch")
+        try demand(rebuilt==Array(b[start..<end]),"Street association round-trip mismatch")
+        result.roundTripVerified=true
+        return result
+    }
     // These are verified table boundaries, not a complete compressed-name grammar.
     static func table(_ b:[UInt8], section:Section) throws -> NameTable {
         let street=section.name=="ZE-NAMEN"
