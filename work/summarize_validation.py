@@ -1,9 +1,10 @@
 """Summarize the native decoder's full-disc audit without reading or modifying inputs."""
 import collections
 import json
+import sys
 from pathlib import Path
 
-root = Path(__file__).resolve().parents[1] / 'outputs' / 'full-disc'
+root = Path(sys.argv[1]) if len(sys.argv)>1 else Path(__file__).resolve().parents[1] / 'outputs' / 'full-disc'
 report = json.loads((root / 'geometry-validation.json').read_text())
 rows = report['tiles']
 fields = ['blocks', 'skipped_blocks', 'nodes', 'skipped_nodes', 'links',
@@ -27,7 +28,7 @@ text += ['', '{} tiles have a mismatch between reciprocal matches and declared l
          '{} supported name tables decoded; {} name-table errors; {} street-association errors.'.format(summary['name_tables_decoded'], len(name_errors), len(association_errors)), '',
          'Damaged blocks and ambiguous coordinates are omitted. A missing or unreadable section header can prevent discovery of later sections, so omitted-block counts do not enumerate everything lost to disc damage. The detailed JSON retains per-file decoder notes.', '',
          'Street-association decoding includes a byte-for-byte unchanged-data serialization check for each accepted association region. Unidentified block header words and padding are preserved. This is not a relocation test or a complete map encoder.', '',
-         '27 mismatching tiles have no omitted blocks: 20 have one missing match and seven have one extra candidate. These are unresolved counterexamples to a complete link grammar; counts alone cannot certify topology.', '',
+         '{} mismatching tiles have no omitted blocks. Counts alone cannot certify topology.'.format(len(summary['mismatches_without_omitted_blocks'])), '',
          '## Association exceptions', '']
 text += ['- {}: {}'.format(name, error) for name, error in association_errors] or ['None.']
 text += ['', '## Name-table exceptions', '']
