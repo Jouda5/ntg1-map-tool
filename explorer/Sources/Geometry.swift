@@ -34,6 +34,26 @@ struct MapEdge: Codable {
     var nameIDs:[Int]=[]
     var attributeWords:[Int]=[]
     var reverseRecordOffset:Int?
+    var payloadReferenceOffset:Int?
+    var attributeDecoding:DecodedPayload?
+}
+// The low 11 bits are a backward descriptor distance when bit 11 is set.
+// Other bits and all following words retain their original, unresolved meaning.
+enum PayloadReference {
+    static func targetWord(firstWord:Int,descriptorWord:Int) throws -> Int? {
+        try demand((0...65535).contains(firstWord) && descriptorWord>=10,"Invalid payload header address or word")
+        guard firstWord&0x0800 != 0 else {return nil}
+        let distance=firstWord&0x07ff,target=descriptorWord-distance
+        try demand(distance>0 && target>=10,"Payload reference outside earlier section data")
+        return target
+    }
+    static func encode(firstWord:Int,descriptorWord:Int,targetWord:Int) throws -> Int {
+        try demand((0...65535).contains(firstWord) && firstWord&0x0800 != 0,"Payload reference header required")
+        try demand(descriptorWord>=10 && targetWord>=10,"Payload descriptor outside section data")
+        let distance=descriptorWord-targetWord
+        try demand((1...2047).contains(distance),"Payload reference cannot reach relocated target")
+        return (firstWord&0xf800)|distance
+    }
 }
 struct MapRecord: Codable {
     let nodeIndex: Int
@@ -280,7 +300,15 @@ enum GeometryDecoder {
             let cross=sourceRecord.sectionOffset != targetRecord.sectionOffset
             if cross {map.crossBlockLinks+=1}
             let reverse=reverseAddresses[address]!.first{table[$0]!.owner==targetOwner}!
-            map.edges.append(MapEdge(from:from,to:to,recordOffset:sectionOffsets[address.block]+address.word*2,crossBlock:cross,attributeWords:forwardPayloads[address]!,reverseRecordOffset:sectionOffsets[reverse.block]+reverse.word*2))
+            let payload=forwardPayloads[address]!
+            var referenceOffset:Int?
+            do {
+                if let target=try PayloadReference.targetWord(firstWord:payload[0],descriptorWord:address.word) {
+                    try demand(forwardPayloads[Address(block:address.block,word:target)] != nil,"Payload reference does not address a forward descriptor")
+                    referenceOffset=sectionOffsets[address.block]+target*2
+                }
+            } catch {map.notes.append("Payload at \(hex(sectionOffsets[address.block]+address.word*2)): \(error.localizedDescription)")}
+            map.edges.append(MapEdge(from:from,to:to,recordOffset:sectionOffsets[address.block]+address.word*2,crossBlock:cross,attributeWords:payload,reverseRecordOffset:sectionOffsets[reverse.block]+reverse.word*2,payloadReferenceOffset:referenceOffset))
         }
         if map.matchedLinks != map.declaredLinks {map.notes.append("Topology coverage: \(map.matchedLinks) reciprocal links matched out of \(map.declaredLinks) links declared by the decoded blocks.")}
     }
@@ -308,6 +336,8 @@ enum GeometryDecoder {
         }
         if inspection.consumed<item.size {output.notes.append(inspection.explanation)}
         topology(&output,sectionOffsets:inspection.sections.filter{$0.name=="VEKTORBLOCK"}.map(\.offset))
+        do {AttributeDecoder.attach(&output,dictionary:try AttributeDictionary.decode(disc).words)}
+        catch {output.notes.append("Attribute dictionary: \(error.localizedDescription)")}
         if let names=inspection.sections.first(where:{$0.name=="ZE-NAMEN" && $0.missing==0}) {
             do {
                 let links=try NameDecoder.associations(disc.read(item.offset+names.offset+20,names.size-20),sectionOffset:names.offset,vectorOffsets:inspection.sections.filter{$0.name=="VEKTORBLOCK"}.map(\.offset))
