@@ -17,8 +17,13 @@ import AppKit
     @Published var tab = "Map"
     @Published var geometry: DecodedMap?
     @Published var geometryBusy = false
+    @Published var neighborMaps: [NeighborMap] = []
+    @Published var neighborNote = ""
+    @Published var neighborsBusy = false
     @Published var nameTables:[NameTable]=[]
     @Published var nameNote=""
+    @Published var tileDirectory:TileDirectory?
+    @Published var directoryNote=""
     var geometryGeneration=UUID()
     var selected: Item? { disc.flatMap { d in (d.members+d.containers).first {$0.id==selection} } }
     var items: [Item] {
@@ -32,7 +37,11 @@ import AppKit
         busy=true;message="Reading ISO and archive directories…"
         Task {
             do {
-                let d=try await Task.detached {try Disc(url:url,mapURL:map)}.value
+                let (d,directory,note)=try await Task.detached {
+                    let d=try Disc(url:url,mapURL:map)
+                    do {return (d,try TileDirectory.decode(d) as TileDirectory?,"")} catch {return (d,nil as TileDirectory?,error.localizedDescription)}
+                }.value
+                tileDirectory=directory;directoryNote=note
                 disc=d;selection=nil;group="All internal files";search="";damagedOnly=false
                 selection=d.members.first(where:{$0.name=="ED722_MO00_1.xac"})?.id ?? d.members.first?.id
                 message="Loaded \(d.containers.count) ISO files and \(d.members.count) internal files. \(d.knownMap ? "Map timestamp: " + d.mapStamp : "No map: recovery state unknown.")"
@@ -52,16 +61,44 @@ import AppKit
     func refresh() {
         page="0";sections=[];strings=[];hexText="";nameTables=[];nameNote=""
         geometry=nil;geometryBusy=false;geometryGeneration=UUID()
+        neighborMaps=[];neighborNote="";neighborsBusy=false
         guard let d=disc,let item=selected else{return}
         do {let s=try d.inspect(item);sections=s.sections;sectionNote=s.explanation;try readPage()} catch {message=error.localizedDescription}
         do {nameTables=try NameDecoder.decode(d,item)} catch {nameNote=error.localizedDescription}
         let generation=geometryGeneration
+        let neighborNames=tileDirectory?.directMembers(for:item.name) ?? []
+        neighborNote=tileDirectory == nil ? "Neighbors unavailable: " + directoryNote : ""
         geometryBusy=true
         Task {
             do {
                 let decoded=try await Task.detached {try GeometryDecoder.decode(d,item)}.value
                 guard geometryGeneration==generation else{return}
                 geometry=decoded
+                geometryBusy=false
+                neighborsBusy = !neighborNames.isEmpty
+                // Publish sparse context first, then each remaining tile as it finishes.
+                // Each decode stays off the main actor, so map interactions remain available.
+                let orderedNames=neighborNames.filter{$0.hasSuffix("_2.xac")} + neighborNames.filter{!$0.hasSuffix("_2.xac")}
+                for name in orderedNames {
+                    guard geometryGeneration==generation else{return}
+                    guard let member=d.members.first(where:{$0.name==name}) else {continue}
+                    let (layer,note)=await Task.detached { () -> (NeighborMap?,String?) in
+                        do {
+                            var map=try GeometryDecoder.decode(d,member)
+                            var note:String?
+                            if map.points.isEmpty || map.skippedBlocks>0 || map.skippedNodes>0 {
+                                note="\(name): \(map.points.count) nodes, \(map.skippedBlocks) omitted blocks, \(map.skippedNodes) omitted nodes"
+                            }
+                            // Context layers need geometry only, not inspection/name metadata.
+                            map.records=[];map.nameAssociations=nil
+                            return (NeighborMap(name:name,map:map),note)
+                        } catch {return (nil,"\(name): \(error.localizedDescription)")}
+                    }.value
+                    guard geometryGeneration==generation else{return}
+                    if let layer {neighborMaps.append(layer)}
+                    if let note {neighborNote += (neighborNote.isEmpty ? "" : "\n") + note}
+                }
+                neighborsBusy=false
             } catch {if geometryGeneration==generation {message=error.localizedDescription}}
             if geometryGeneration==generation {geometryBusy=false}
         }
@@ -196,15 +233,34 @@ struct ContentView: View {
                     Button("Export file…",action:model.extract)
                     Button("Compute MD5",action:model.verify)
                     Spacer()
-                    Picker("View",selection:$model.tab){ForEach(["Map","Names","Structure","Bytes","Strings","Research"],id:\.self){Text($0)}}.pickerStyle(.segmented).frame(width:470)
+                    Picker("View",selection:$model.tab){ForEach(["Map","Names","Tiles","Structure","Bytes","Strings","Research"],id:\.self){Text($0)}}.pickerStyle(.segmented).frame(width:490)
                 }.disabled(model.busy)
                 Divider()
                 if model.tab=="Map" {
                     if model.geometryBusy {ProgressView("Decoding vector blocks…").frame(maxWidth:.infinity,maxHeight:.infinity)}
                     else if let geometry=model.geometry {
-                        GeometryMapView(map:geometry,onInspect:{model.go($0);model.tab="Bytes"}).id(item.id)
+                        GeometryMapView(map:geometry,mainName:item.name,neighbors:model.neighborMaps,neighborsBusy:model.neighborsBusy,neighborNote:model.neighborNote,onOpenTile:{name in
+                            model.selection=d.members.first(where:{$0.name==name})?.id
+                            model.tab="Map"
+                        }).id(item.id)
                         Button("Export geometry JSON…",action:model.exportGeometry).disabled(geometry.points.isEmpty)
                     }
+                } else if model.tab=="Tiles" {
+                    if let directory=model.tileDirectory {
+                        Text("\(directory.neighbors.count) tile IDs · \(directory.asymmetricPairs.count) asymmetric neighbor entries").font(.headline)
+                        Text("Recorded neighbor lists describe database relationships. They do not establish traversable roads across tile boundaries. Damaged headers are omitted from the filename mapping.").font(.callout).foregroundStyle(.secondary)
+                        if let id=directory.memberTiles[item.name] {
+                            Text("Selected tile ID: \(id)").textSelection(.enabled)
+                            ScrollView {VStack(alignment:.leading,spacing:12) {
+                                ForEach(directory.neighbors[id] ?? [],id:\.self) {other in
+                                    Text("Neighbor \(other)\((directory.neighbors[other] ?? []).contains(id) ? "" : " · one-sided entry")").font(.headline)
+                                    ForEach(directory.tileMembers[other] ?? [],id:\.self) {name in
+                                        Button(name){model.selection=d.members.first(where:{$0.name==name})?.id}
+                                    }
+                                }
+                            }}
+                        } else {Text("Select a tile with an intact header to browse its neighbors.")}
+                    } else {Text(model.directoryNote)}
                 } else if model.tab=="Names" {
                     Text("Street and POI search indexes and compression dictionaries. Fragments are not complete names or assigned map labels. <02> and similar markers are control bytes.").font(.callout).foregroundStyle(.secondary)
                     if model.nameTables.isEmpty {Text(model.nameNote.isEmpty ? "No intact supported name tables in this file.":model.nameNote)}

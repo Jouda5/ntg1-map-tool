@@ -1,5 +1,25 @@
 import Foundation
 
+struct TileBounds: Codable, Equatable {
+    let minX: Int
+    let minY: Int
+    let maxX: Int
+    let maxY: Int
+
+    func contains(x: Double, y: Double) -> Bool {
+        x >= Double(minX) && x <= Double(maxX) && y >= Double(minY) && y <= Double(maxY)
+    }
+
+    static func header(_ bytes: [UInt8]) -> TileBounds? {
+        guard bytes.count >= 100,
+              ascii(bytes[0..<16]).trimmingCharacters(in: .whitespaces) == "XAC HEADER",
+              uint(bytes,20,2,big:true) == 9 else { return nil }
+        let bounds = TileBounds(minX:GeometryDecoder.signed32(bytes,84), minY:GeometryDecoder.signed32(bytes,88),
+                                maxX:GeometryDecoder.signed32(bytes,92), maxY:GeometryDecoder.signed32(bytes,96))
+        return bounds.minX <= bounds.maxX && bounds.minY <= bounds.maxY ? bounds : nil
+    }
+}
+
 struct MapPoint: Codable {
     let x: Int
     let y: Int
@@ -11,6 +31,7 @@ struct MapEdge: Codable {
     let to: Int
     let recordOffset: Int
     var crossBlock = false
+    var nameIDs:[Int]=[]
 }
 struct MapRecord: Codable {
     let nodeIndex: Int
@@ -21,6 +42,7 @@ struct MapRecord: Codable {
     var pointIndex: Int?
 }
 struct DecodedMap: Codable {
+    var tileBounds: TileBounds?
     var points: [MapPoint] = []
     var edges: [MapEdge] = []
     var decodedBlocks = 0
@@ -33,6 +55,8 @@ struct DecodedMap: Codable {
     var matchedLinks = 0
     var crossBlockLinks = 0
     var linksWithoutCoordinates = 0
+    var nameAssociations:NameLinks?
+    var unmatchedNameLinks=0
     var interpretation = "Experimental node/link geometry in native database coordinates. Lines join reciprocal references within and across blocks of this tile. Link orientation describes storage, not travel direction. Curved shapes, road classes, restrictions and geographic projection are not decoded."
 }
 private struct NodeRecord {
@@ -169,6 +193,9 @@ enum GeometryDecoder {
             output.notes=["Load a matching recovery map before decoding geometry; input readability is currently unknown."]
             return output
         }
+        if item.size >= 100 && disc.missing(item.offset,100) == 0 {
+            output.tileBounds = TileBounds.header(try disc.read(item.offset,100))
+        }
         for section in inspection.sections where section.name=="VEKTORBLOCK" {
             if section.missing>0 {output.skippedBlocks+=1;output.notes.append("\(hex(section.offset)): unresolved vector block omitted");continue}
             do {
@@ -182,6 +209,17 @@ enum GeometryDecoder {
         }
         if inspection.consumed<item.size {output.notes.append(inspection.explanation)}
         topology(&output,sectionOffsets:inspection.sections.filter{$0.name=="VEKTORBLOCK"}.map(\.offset))
+        if let names=inspection.sections.first(where:{$0.name=="ZE-NAMEN" && $0.missing==0}) {
+            do {
+                let links=try NameDecoder.associations(disc.read(item.offset+names.offset+20,names.size-20),sectionOffset:names.offset,vectorOffsets:inspection.sections.filter{$0.name=="VEKTORBLOCK"}.map(\.offset))
+                output.nameAssociations=links
+                let byOffset=Dictionary(grouping:links.links,by:{$0.linkOffset})
+                for i in output.edges.indices {output.edges[i].nameIDs=Array(Set((byOffset[output.edges[i].recordOffset] ?? []).map(\.nameID))).sorted()}
+                let drawn=Set(output.edges.map(\.recordOffset))
+                output.unmatchedNameLinks=links.links.filter{!drawn.contains($0.linkOffset)}.count
+                if output.unmatchedNameLinks>0 {output.notes.append("\(output.unmatchedNameLinks) name associations refer to links without accepted visible geometry.")}
+            } catch {output.notes.append("Street associations: \(error.localizedDescription)")}
+        }
         if output.decodedBlocks==0 {output.notes.append("No intact, supported version-3 vector block was decoded in this file.")}
         return output
     }

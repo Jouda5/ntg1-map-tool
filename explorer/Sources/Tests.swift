@@ -2,6 +2,26 @@ import Foundation
 
 @main struct Tests {
     static func main() throws {
+        var header=[UInt8](repeating:0,count:100)
+        for (i,byte) in "XAC HEADER      ".utf8.enumerated() {header[i]=byte}
+        header[21]=9
+        func headerInt(_ offset:Int,_ value:Int32) {
+            let word=UInt32(bitPattern:value)
+            for i in 0..<4 {header[offset+i]=UInt8((word >> (8*(3-i))) & 255)}
+        }
+        headerInt(84,-100);headerInt(88,-200);headerInt(92,100);headerInt(96,200)
+        let bounds=TileBounds.header(header)
+        try demand(bounds == TileBounds(minX:-100,minY:-200,maxX:100,maxY:200),"Signed tile-header extents")
+        try demand(bounds!.contains(x:-100,y:200) && !bounds!.contains(x:101,y:0),"Tile boundary hit testing includes edges, excludes exterior")
+        try demand(TileBounds.header(Array(header.prefix(99))) == nil,"Truncated tile extent header")
+        headerInt(92,-101)
+        try demand(TileBounds.header(header) == nil,"Inverted tile extent rejected")
+        var directory=TileDirectory()
+        directory.memberTiles=["main_1.xac":1]
+        directory.neighbors=[1:[2],2:[3],3:[1]]
+        directory.tileMembers=[1:["main_1.xac","main_2.xac"],2:["neighbor_2.xac","neighbor_1.xac"],3:["nested_1.xac"]]
+        try demand(directory.directMembers(for:"main_1.xac")==["neighbor_1.xac","neighbor_2.xac"],"Only outgoing direct neighbors, both levels, no same-tile sibling or recursion")
+        try demand(directory.directMembers(for:"unknown.xac").isEmpty,"Unknown tile has no inferred neighbors")
         let dir=FileManager.default.temporaryDirectory.appendingPathComponent("ntg-tests-"+UUID().uuidString)
         try FileManager.default.createDirectory(at:dir,withIntermediateDirectories:true)
         var b=[UInt8](repeating:0,count:64*2048)
@@ -86,6 +106,19 @@ import Foundation
         try demand(nameTable.entries.count==251 && nameTable.entries[1].value=="B<02>" && nameTable.entries[1].offset==200,"Name dictionary framing, controls and provenance")
         nput(72,20)
         try fails("name anchor outside encoded data"){_ = try NameDecoder.table(names,section:nameSection)}
+        var assoc=[UInt8](repeating:0,count:96)
+        func aput(_ p:Int,_ v:Int,_ length:Int=4) {for i in 0..<length {assoc[p+i]=UInt8((v>>(8*(length-i-1)))&255)}}
+        aput(0,2,2);aput(16,3);aput(52,1);aput(56,1);aput(60,88);aput(64,20)
+        aput(68,1,2);aput(72,4);aput(76,0x8002,2);aput(78,100,2)
+        for i in 80..<88 {assoc[i]=255}
+        let links=try NameDecoder.associations(assoc,sectionOffset:2000,vectorOffsets:[0,1000])
+        try demand(links.links.count==1 && links.links[0].nameID==2 && links.links[0].linkOffset==1100 && links.links[0].sourceOffset==2098,"Name/link address and provenance")
+        aput(78,101,2)
+        try fails("unaligned name link"){_ = try NameDecoder.associations(assoc,sectionOffset:0,vectorOffsets:[0,1000])}
+        let neighbors=try TileDirectory.parse([0,1,0,0,0,0,0,1,255,255,0,1,255,255,255,255])
+        try demand(neighbors[0]==[1] && neighbors[1]==[],"Directed neighbor records and trailing padding")
+        try fails("unknown neighbor"){_ = try TileDirectory.parse([0,1,0,0,0,0,0,2,255,255])}
+        try fails("unterminated neighbors"){_ = try TileDirectory.parse([0,1,0,0,0,0])}
         // Attribute word 48 equals the first record's backlink. Reverse traversal must ignore it.
         vput(90,0x4033)
         try demand((try GeometryDecoder.block(vector,sectionOffset:0)).edges.isEmpty,"One-sided link rejected")
