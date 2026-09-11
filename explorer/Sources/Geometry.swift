@@ -1,5 +1,38 @@
 import Foundation
 
+// Empirically validated against independent OSM junctions in six regions.
+// Applicability is ED722, not an assertion about every NTG1 release or datum.
+enum ED722Projection {
+    static let identifier = "ED722-angular-v1"
+    static let maximumLatitude = 85.0511287798066
+    static func geographic(x:Double,y:Double) -> (longitude:Double,latitude:Double) {
+        (x/72000,y*0.000009)
+    }
+    static func native(longitude:Double,latitude:Double) -> (x:Double,y:Double) {
+        (longitude*72000,latitude/0.000009)
+    }
+    static func isValid(x:Double,y:Double) -> Bool {
+        let p=geographic(x:x,y:y)
+        return p.longitude.isFinite && p.latitude.isFinite && abs(p.longitude)<=180 && abs(p.latitude)<=maximumLatitude
+    }
+    // Unit Web Mercator square, with Y increasing northward.
+    static func world(x:Double,y:Double) -> CGPoint {
+        let p=geographic(x:x,y:y)
+        let latitude=min(maximumLatitude,max(-maximumLatitude,p.latitude))*Double.pi/180
+        return CGPoint(x:(p.longitude+180)/360,y:0.5+log(tan(Double.pi/4+latitude/2))/(2*Double.pi))
+    }
+    static func native(world:CGPoint) -> CGPoint {
+        let longitude=world.x*360-180
+        let latitude=atan(sinh((world.y-0.5)*2*Double.pi))*180/Double.pi
+        let p=native(longitude:longitude,latitude:latitude)
+        return CGPoint(x:p.x,y:p.y)
+    }
+    static func recognizes(header:[UInt8],name:String) -> Bool {
+        header.count>=100 && TileBounds.header(header) != nil &&
+        name.hasPrefix("ED722_") && ascii(header[28..<33]) == "ED722"
+    }
+}
+
 struct TileBounds: Codable, Equatable {
     let minX: Int
     let minY: Int
@@ -64,6 +97,7 @@ struct MapRecord: Codable {
     var pointIndex: Int?
 }
 struct DecodedMap: Codable {
+    var coordinateSystem:String?
     var tileBounds: TileBounds?
     var points: [MapPoint] = []
     var edges: [MapEdge] = []
@@ -320,7 +354,12 @@ enum GeometryDecoder {
             return output
         }
         if item.size >= 100 && disc.missing(item.offset,100) == 0 {
-            output.tileBounds = TileBounds.header(try disc.read(item.offset,100))
+            let header=try disc.read(item.offset,100)
+            output.tileBounds = TileBounds.header(header)
+            if ED722Projection.recognizes(header:header,name:item.name) {
+                output.coordinateSystem=ED722Projection.identifier
+                output.interpretation="Native ED722 integer coordinates; longitude = x / 72000, latitude = y * 0.000009, empirically checked against OSM in six regions. Datum metadata is not decoded. Lines join decoded nodes; curves, travel permissions and routing remain incomplete."
+            }
         }
         for section in inspection.sections where section.name=="VEKTORBLOCK" {
             if section.missing>0 {output.skippedBlocks+=1;output.notes.append("\(hex(section.offset)): unresolved vector block omitted");continue}
