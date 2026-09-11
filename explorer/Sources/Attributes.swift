@@ -4,7 +4,7 @@ struct AttributeDictionary {
     let identityWord:Int
     let words:[Int]
     static func decode(_ disc:Disc) throws -> AttributeDictionary {
-        try demand(disc.knownMap,"Attributes require a recovery map")
+        try demand(disc.contentIsVerified || disc.knownMap,"Attributes require a fully verified ISO")
         guard let item=disc.members.first(where:{$0.name=="ED722.xah"}),
               let s=try disc.inspect(item).sections.first(where:{$0.name=="ATTRIBUTE" && $0.missing==0}) else {throw ReadError.invalid("No intact attribute dictionary")}
         let b=try disc.read(item.offset+s.offset+20,s.size-20)

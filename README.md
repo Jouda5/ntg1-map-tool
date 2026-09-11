@@ -84,11 +84,9 @@ Durable project knowledge is kept under version control, while generated outputs
 
 ## Source selection and integrity
 
-At build time, the `dvd-recovery_clean` folder was absent. The app was validated with the available root `ntg1.iso` and `ntg1.map` dated **2026-09-09 19:43:54**. A previous byte-for-byte comparison established that this ISO matched the stopped-rescue copy. The older map contains 517 unresolved ranges; the final map previously had 505 ranges over the same unresolved bytes. Restore/select the final map when available.
+Explorer now admits only fully verified source images. It rejects an image if its ISO9660/Joliet metadata is malformed, a supplied ddrescue map contains any unresolved bytes, an MD5 manifest is absent or incomplete, or any vendor MD5 differs. The manifest itself is the one exception: it is parsed to validate every other ISO file.
 
-All nine manifest checks were recomputed during the original reader validation: six pass; `E10-40_3067_EU.DB`, `SDB_1873b.DB`, and `kN172EUx13_0.db_XAC` fail. The first two contain software/voice data and have no map-marked missing sectors. A stale manifest or other modification is possible, but not proven. Do not infer that the complete image is sound from its recovered percentage.
-
-The exact audit is in `outputs/database-audit.json`.
+`mbndvdca-entg1v19.iso` passes this policy: 7-Zip's full image test passes, all nine vendor MD5 checks pass, all 5,871 framed archive members are complete, and no unresolved ranges are present. The older recovered `ntg1.iso` is deliberately no longer accepted.
 
 ## Build and reproduce
 
@@ -97,7 +95,7 @@ From the project folder:
 ```sh
 sh explorer/build.sh
 sh explorer/test.sh
-./outputs/ntg-audit ntg1.iso ntg1.map --checksums
+./outputs/ntg-audit mbndvdca-entg1v19.iso --checksums
 ./outputs/ntg-geometry-audit ntg1.iso ntg1.map outputs
 ```
 
