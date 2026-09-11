@@ -349,8 +349,8 @@ enum GeometryDecoder {
     static func decode(_ disc: Disc, _ item: Item) throws -> DecodedMap {
         let inspection=try disc.inspect(item)
         var output=DecodedMap()
-        guard disc.knownMap else {
-            output.notes=["Load a matching recovery map before decoding geometry; input readability is currently unknown."]
+        guard disc.contentIsVerified || disc.knownMap else {
+            output.notes=["Geometry requires a fully verified ISO."]
             return output
         }
         if item.size >= 100 && disc.missing(item.offset,100) == 0 {

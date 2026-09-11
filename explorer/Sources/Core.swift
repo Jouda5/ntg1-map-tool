@@ -66,12 +66,17 @@ final class Disc: @unchecked Sendable {
     var members: [Item] = []
     var warnings: [String] = []
     var expectedMD5: [String: String] = [:]
+    var verifiedMD5Count = 0
+    var contentIsVerified: Bool { verifiedMD5Count > 0 }
     var mapExtent = 0
     var knownMap = false
     var descriptor = ""
     var mapStamp = ""
 
-    init(url: URL, mapURL: URL? = nil) throws {
+    // Normal callers only get a source after its filesystem, recovery state, and
+    // vendor manifest have all been verified.  The opt-out exists solely for the
+    // synthetic malformed-image parser tests in Tests.swift.
+    init(url: URL, mapURL: URL? = nil, requireFullIntegrity: Bool = true) throws {
         self.url = url.standardizedFileURL.resolvingSymlinksInPath()
         self.file = try FileHandle(forReadingFrom: self.url)
         self.size = Int(try FileManager.default.attributesOfItem(atPath: self.url.path)[.size] as? UInt64 ?? 0)
@@ -79,9 +84,10 @@ final class Disc: @unchecked Sendable {
         self.mapURL = mapURL ?? (FileManager.default.fileExists(atPath: automatic.path) ? automatic : nil)
         if let map = self.mapURL {
             try loadMap(map)
-        } else { warnings.append("No ddrescue map loaded. Readability is unknown; zero bytes are not evidence of successful recovery.") }
+        }
         try parseISO()
         try parseArchives()
+        if requireFullIntegrity { try verifyFullIntegrity() }
     }
     deinit { try? file.close() }
 
@@ -113,15 +119,16 @@ final class Disc: @unchecked Sendable {
         mapExtent = next; knownMap = true
     }
     func parseISO() throws {
-        var chosen: [UInt8]?; var joliet = false
+        var chosen: [UInt8]?; var joliet = false; var terminated = false
         for sector in 16..<80 {
             let d = try read(sector*2048, 2048)
             try demand(Array(d[1..<6]) == Array("CD001".utf8), "Invalid ISO volume descriptor")
             try demand(missing(sector*2048,2048) == 0, "Volume descriptor overlaps unresolved sectors")
             if d[0] == 1 { chosen = d }
             if d[0] == 2 && d[88] == 0x25 && d[89] == 0x2f && [0x40,0x43,0x45].contains(d[90]) { chosen = d; joliet = true }
-            if d[0] == 255 { break }
+            if d[0] == 255 { terminated = true; break }
         }
+        try demand(terminated, "ISO volume-descriptor sequence has no terminator")
         guard let d = chosen else { throw ReadError.invalid("No supported ISO directory") }
         try demand(uint(d,128,2)==2048, "Only 2048-byte ISO logical blocks are supported")
         try demand(uint(d,80) * 2048 <= size, "Truncated ISO volume")
@@ -151,8 +158,12 @@ final class Disc: @unchecked Sendable {
         for item in containers where item.kind == "md5" && item.size < 1024*1024 {
             let text=String(bytes:try read(item.offset,item.size),encoding:.utf8) ?? ""
             for line in text.components(separatedBy:.newlines) {
-                let parts=line.components(separatedBy:" *")
-                if parts.count==2 && parts[0].count==32 { expectedMD5[parts[1].lowercased()] = parts[0].lowercased() }
+                let parts=line.split(whereSeparator: { $0.isWhitespace })
+                guard parts.count >= 2 else { continue }
+                let digest=String(parts[0]).lowercased()
+                let filename=String(parts[1]).trimmingCharacters(in:CharacterSet(charactersIn:"*"))
+                guard digest.count == 32 && digest.allSatisfy({ $0.isHexDigit }) && !filename.isEmpty else { continue }
+                expectedMD5[filename.lowercased()] = digest
             }
         }
     }
@@ -205,6 +216,23 @@ final class Disc: @unchecked Sendable {
         var hasher=Insecure.MD5();var p=0
         while p<item.size { let n=min(4*1024*1024,item.size-p);hasher.update(data:Data(try read(item.offset+p,n)));p+=n }
         return hasher.finalize().map {String(format:"%02x",$0)}.joined()
+    }
+    func verifyFullIntegrity() throws {
+        try demand(damage.isEmpty, "ISO is not fully recovered: the selected ddrescue map marks \(damage.reduce(0) { $0 + $1.size }) unresolved bytes")
+        let payloads=containers.filter { $0.kind != "md5" }
+        try demand(!payloads.isEmpty, "ISO has no payload files to validate")
+        try demand(!expectedMD5.isEmpty, "ISO has no readable MD5 manifest; full-content validation is required")
+        var checked=0
+        for item in payloads {
+            guard let expected=expectedMD5[item.name.lowercased()] else {
+                throw ReadError.invalid("MD5 manifest does not cover ISO file: \(item.name)")
+            }
+            let actual=try md5(item)
+            try demand(actual == expected, "MD5 mismatch for ISO file: \(item.name)")
+            checked += 1
+        }
+        try demand(expectedMD5.count == checked, "MD5 manifest contains entries that do not correspond to ISO files")
+        verifiedMD5Count=checked
     }
     func extract(_ item: Item, to destination: URL) throws {
         let dest=destination.standardizedFileURL.resolvingSymlinksInPath()

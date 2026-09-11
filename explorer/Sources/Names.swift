@@ -97,7 +97,7 @@ enum NameDecoder {
         return NameTable(offset:section.offset,section:section.name,declaredNames:count,encodedOffset:section.offset+20+encodedOffset,encodedSize:encodedSize,entries:entries)
     }
     static func decode(_ disc:Disc,_ item:Item) throws -> [NameTable] {
-        guard disc.knownMap else{return []}
+        guard disc.contentIsVerified || disc.knownMap else{return []}
         return try disc.inspect(item).sections.compactMap {s in
             guard ["ZE-NAMEN","LOCAL POIS"].contains(s.name),s.missing==0 else{return nil}
             return try table(disc.read(item.offset+s.offset+20,s.size-20),section:s)

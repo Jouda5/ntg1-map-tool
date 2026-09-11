@@ -42,7 +42,8 @@ import Foundation
         let iso=dir.appendingPathComponent("test.iso"),map=dir.appendingPathComponent("test.map")
         try Data(b).write(to:iso)
         try "0x0 0x20000 +\n".write(to:map,atomically:true,encoding:.utf8)
-        var d=try Disc(url:iso)
+        var d=try Disc(url:iso,requireFullIntegrity:false)
+        try fails("unsigned ISO rejected in strict mode"){_ = try Disc(url:iso)}
         try demand(d.members.count==1 && d.containers.count==1,"Fixture inventory")
         let item=d.members[0];try demand(item.offset==payload && item.size==64 && item.name=="TEST.xac","FLDB offsets")
         let s=try d.inspect(item);try demand(s.consumed==64 && s.sections.count==1 && s.sections[0].versionWord==9,"Big-endian section framing")
@@ -55,19 +56,19 @@ import Foundation
         try fails("overwrite output"){try d.extract(item,to:export)}
         try fails("out of bounds"){_ = try d.read(d.size,1)}
         try "0x0 0x10000 +\n".write(to:map,atomically:true,encoding:.utf8)
-        try fails("map extent mismatch"){_ = try Disc(url:iso)}
+        try fails("map extent mismatch"){_ = try Disc(url:iso,requireFullIntegrity:false)}
         let damagedStart=payload+32
         try "0 \(damagedStart) +\n\(damagedStart) 8 -\n\(damagedStart+8) \(b.count-damagedStart-8) +\n".write(to:map,atomically:true,encoding:.utf8)
-        d=try Disc(url:iso)
+        d=try Disc(url:iso,requireFullIntegrity:false)
         try demand(d.members[0].missing==8 && (try d.inspect(d.members[0])).sections[0].missing==8,"Damage propagation")
         try "0 \(payload) +\n\(payload) 8 -\n\(payload+8) \(b.count-payload-8) +\n".write(to:map,atomically:true,encoding:.utf8)
-        d=try Disc(url:iso)
+        d=try Disc(url:iso,requireFullIntegrity:false)
         try demand((try d.inspect(d.members[0])).sections.isEmpty,"Unresolved section header must not decode")
         try "0 \(start+544) +\n\(start+544) 8 -\n\(start+552) \(b.count-start-552) +\n".write(to:map,atomically:true,encoding:.utf8)
-        try fails("unresolved archive directory"){_ = try Disc(url:iso)}
+        try fails("unresolved archive directory"){_ = try Disc(url:iso,requireFullIntegrity:false)}
         try "0 \(b.count) +\n".write(to:map,atomically:true,encoding:.utf8)
         put(start+548,Int(UInt32.max));try Data(b).write(to:iso)
-        try fails("member outside container"){_ = try Disc(url:iso)}
+        try fails("member outside container"){_ = try Disc(url:iso,requireFullIntegrity:false)}
         var vector=[UInt8](repeating:0,count:96)
         func vput(_ offset:Int,_ value:Int,_ len:Int=2) {
             for i in 0..<len {vector[offset+i]=UInt8((value >> (8*(len-i-1)))&255)}
@@ -251,11 +252,11 @@ import Foundation
         for (i,byte) in vector.enumerated(){b[payload+20+i]=byte}
         try Data(b).write(to:iso)
         try "0 \(payload+40) +\n\(payload+40) 8 -\n\(payload+48) \(b.count-payload-48) +\n".write(to:map,atomically:true,encoding:.utf8)
-        d=try Disc(url:iso)
+        d=try Disc(url:iso,requireFullIntegrity:false)
         let omitted=try GeometryDecoder.decode(d,d.members[0])
         try demand(omitted.points.isEmpty && omitted.skippedBlocks==1,"Damaged vector block must be omitted")
         print("PASS: geometry backlinks, attribute collision, coordinate bounds, reciprocal links, provenance, ambiguous wraps, damaged-block omission.")
-        print("PASS: ISO/FLDB decoding, section framing, exact extraction, source/output overwrite guards, read bounds, map extent, damage propagation, unresolved headers, invalid member bounds.")
+        print("PASS: ISO/FLDB decoding, strict manifest admission, section framing, exact extraction, source/output overwrite guards, read bounds, map extent, damage propagation, unresolved headers, invalid member bounds.")
         print("Synthetic test files: \(dir.path)")
     }
 }

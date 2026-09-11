@@ -10,7 +10,7 @@ struct SmartIndexEntry: Codable {
 }
 enum SmartIndexDecoder {
     static func decode(_ disc:Disc,_ item:Item) throws -> [SmartIndexEntry] {
-        try demand(["b","v"].contains(item.kind) && disc.knownMap,"Unsupported smart container")
+        try demand(["b","v"].contains(item.kind) && (disc.contentIsVerified || disc.knownMap),"Unsupported smart container")
         let inspection=try disc.inspect(item)
         guard let header=inspection.sections.first,header.name=="VERYSMART XAC HD",header.missing==0 else {throw ReadError.invalid("No intact smart directory")}
         let b=try disc.read(item.offset+20,header.size-20),stride=item.kind=="b" ? 16:12
@@ -63,7 +63,7 @@ struct TileDirectory: Codable {
         return rows
     }
     static func decode(_ disc:Disc) throws -> TileDirectory {
-        try demand(disc.knownMap,"Tile directory requires recovery map")
+        try demand(disc.contentIsVerified || disc.knownMap,"Tile directory requires a fully verified ISO")
         guard let xah=disc.members.first(where:{$0.name=="ED722.xah"}),let section=try disc.inspect(xah).sections.first(where:{$0.name=="NACHBARN" && $0.missing==0}) else {throw ReadError.invalid("No intact neighbor directory")}
         var result=TileDirectory();result.sourceOffset=xah.offset+section.offset
         result.neighbors=try parse(disc.read(xah.offset+section.offset+20,section.size-20))

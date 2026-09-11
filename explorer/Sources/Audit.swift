@@ -26,7 +26,7 @@ import Foundation
                 }
             }
         }
-        let result:[String:Any] = ["iso":disc.url.path,"map":disc.mapURL?.path ?? "none","iso_bytes":disc.size,"iso_files":disc.containers.count,"members":disc.members.count,"types":types,"sections":sectionCounts,"fully_framed_members":full,"partially_framed_members":partial,"framing_notes":failures,"affected_members":affected,"checksums":checks,"unresolved_bytes":disc.damage.reduce(0){$0+$1.size},"unresolved_ranges":disc.damage.count]
+        let result:[String:Any] = ["iso":disc.url.path,"integrity":"fully verified","verified_md5_files":disc.verifiedMD5Count,"map":disc.mapURL?.path ?? "none","iso_bytes":disc.size,"iso_files":disc.containers.count,"members":disc.members.count,"types":types,"sections":sectionCounts,"fully_framed_members":full,"partially_framed_members":partial,"framing_notes":failures,"affected_members":affected,"checksums":checks,"unresolved_bytes":disc.damage.reduce(0){$0+$1.size},"unresolved_ranges":disc.damage.count]
         let data=try JSONSerialization.data(withJSONObject:result,options:[.prettyPrinted,.sortedKeys])
         FileHandle.standardOutput.write(data);print("")
     }

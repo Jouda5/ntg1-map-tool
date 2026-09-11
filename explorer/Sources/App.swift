@@ -6,13 +6,12 @@ import AppKit
     @Published var selection: String?
     @Published var search = ""
     @Published var group = "All internal files"
-    @Published var damagedOnly = false
     @Published var sections: [Section] = []
     @Published var sectionNote = ""
     @Published var page = "0"
     @Published var hexText = ""
     @Published var strings: [StringHit] = []
-    @Published var message = "Open a recovered ISO to begin."
+    @Published var message = "Open a fully verified ISO to begin."
     @Published var busy = false
     @Published var tab = "Map"
     @Published var geometry: DecodedMap?
@@ -30,7 +29,7 @@ import AppKit
         guard let d=disc else{return []}
         return (group == "ISO files" ? d.containers : d.members).filter {
             (group == "ISO files" || group == "All internal files" || $0.parent==group) &&
-            (!damagedOnly || $0.missing>0) && (search.isEmpty || $0.name.localizedCaseInsensitiveContains(search))
+            search.isEmpty || $0.name.localizedCaseInsensitiveContains(search)
         }
     }
     func load(_ url: URL, map: URL? = nil) {
@@ -42,9 +41,9 @@ import AppKit
                     do {return (d,try TileDirectory.decode(d) as TileDirectory?,"")} catch {return (d,nil as TileDirectory?,error.localizedDescription)}
                 }.value
                 tileDirectory=directory;directoryNote=note
-                disc=d;selection=nil;group="All internal files";search="";damagedOnly=false
+                disc=d;selection=nil;group="All internal files";search=""
                 selection=d.members.first(where:{$0.name=="ED722_MO00_1.xac"})?.id ?? d.members.first?.id
-                message="Loaded \(d.containers.count) ISO files and \(d.members.count) internal files. \(d.knownMap ? "Map timestamp: " + d.mapStamp : "No map: recovery state unknown.")"
+                message="Verified \(d.verifiedMD5Count) MD5-protected ISO files; loaded \(d.members.count) internal files."
                 refresh()
             } catch {message=error.localizedDescription}
             busy=false
@@ -53,10 +52,6 @@ import AppKit
     func chooseISO() {
         let p=NSOpenPanel();p.allowedFileTypes=["iso"];p.canChooseDirectories=false
         if p.runModal() == .OK, let url=p.url {load(url)}
-    }
-    func chooseMap() {
-        guard let d=disc else{return};let p=NSOpenPanel();p.allowedFileTypes=["map","bak"]
-        if p.runModal() == .OK,let u=p.url {load(d.url,map:u)}
     }
     func refresh() {
         page="0";sections=[];strings=[];hexText="";nameTables=[];nameNote=""
@@ -130,10 +125,10 @@ import AppKit
     func extract() {
         guard let d=disc,let item=selected else{return}
         let panel=NSSavePanel();panel.nameFieldStringValue=(item.name as NSString).lastPathComponent
-        panel.message=item.missing>0 ? "This file contains \(item.missing) unresolved bytes. Extraction preserves the image bytes; it does not repair them." : "Export a copy for analysis. Existing files will not be overwritten."
+        panel.message="Export a copy from the verified source. Existing files will not be overwritten."
         if panel.runModal() == .OK,let url=panel.url {
             busy=true
-            Task {do {try await Task.detached {try d.extract(item,to:url)}.value;message="Extracted \(item.name) to \(url.path). Unresolved bytes: \(item.missing)."}catch{message=error.localizedDescription};busy=false}
+            Task {do {try await Task.detached {try d.extract(item,to:url)}.value;message="Extracted \(item.name) to \(url.path)."}catch{message=error.localizedDescription};busy=false}
         }
     }
     func exportGeometry() {
@@ -165,15 +160,14 @@ struct ContentView: View {
                 Spacer()
                 if model.busy {ProgressView().controlSize(.small)}
                 Button("Open ISO…",action:model.chooseISO).disabled(model.busy)
-                Button("Choose map…",action:model.chooseMap).disabled(model.disc==nil || model.busy)
             }.padding(20)
             Divider()
             if let d=model.disc {
                 HStack(spacing:28) {
                     metric("INTERNAL FILES",String(d.members.count))
                     metric("ISO SIZE",pretty(d.size))
-                    metric("UNRESOLVED",d.knownMap ? pretty(d.damage.reduce(0){$0+$1.size}) : "Unknown")
-                    metric("AFFECTED MEMBERS",d.knownMap ? String(d.members.filter{$0.missing>0}.count) : "Unknown")
+                    metric("MD5 VERIFIED",String(d.verifiedMD5Count))
+                    metric("INTEGRITY","VALID")
                     Spacer()
                     Text("Read-only source").foregroundStyle(.cyan)
                 }.padding(.horizontal,20).padding(.vertical,14).background(Color.cyan.opacity(0.06))
@@ -185,12 +179,11 @@ struct ContentView: View {
                             ForEach(d.containers.filter {c in d.members.contains{$0.parent==c.name}}) {item in Text(item.name).tag(item.name)}
                         }.labelsHidden()
                         TextField("Search internal filenames",text:$model.search)
-                        Toggle("Only files with unresolved bytes",isOn:$model.damagedOnly).font(.callout)
                         Text("\(model.items.count) files").font(.caption).foregroundStyle(.secondary)
                         List(selection:$model.selection) {
                             ForEach(model.items) {item in
                                 VStack(alignment:.leading,spacing:4) {
-                                    HStack {Image(systemName:item.missing>0 ? "exclamationmark.circle.fill" : "doc").foregroundStyle(item.missing>0 ? .orange : .cyan);Text(item.name).lineLimit(1)}
+                                    HStack {Image(systemName:"checkmark.seal.fill").foregroundStyle(.cyan);Text(item.name).lineLimit(1)}
                                     HStack {Text(pretty(item.size));Spacer();Text(item.kind.uppercased())}.font(.caption).foregroundStyle(.secondary)
                                 }.padding(.vertical,3).tag(item.id)
                             }
@@ -203,7 +196,7 @@ struct ContentView: View {
                     Image(systemName:"map").font(.system(size:64)).foregroundStyle(.cyan)
                     Text("Explore the database inside your DVD").font(.title)
                     Text("Browse FLDB archives, view experimental node/link maps, and export internal files.\nRouting and curved road shapes are not yet decoded.").multilineTextAlignment(.center).foregroundStyle(.secondary)
-                    Button("Choose recovered ISO…",action:model.chooseISO).buttonStyle(.borderedProminent)
+                    Button("Choose verified ISO…",action:model.chooseISO).buttonStyle(.borderedProminent)
                 }.frame(maxWidth:.infinity,maxHeight:.infinity)
             }
             Divider()
@@ -228,7 +221,7 @@ struct ContentView: View {
                 Text(item.name).font(.title2.bold()).textSelection(.enabled)
                 Text(item.parent.isEmpty ? "ISO file" : item.parent).font(.callout).foregroundStyle(.secondary)
                 HStack {Text("\(pretty(item.size)) · ISO \(hex(item.offset)) · LBA \(item.offset/2048)").textSelection(.enabled);Spacer()}.font(.callout.monospaced())
-                Text(d.knownMap ? (item.missing>0 ? "\(item.missing) unresolved bytes in this file" : "All bytes marked recovered; content integrity is a separate check.") : "Recovery state unknown: no map loaded.").foregroundStyle(item.missing>0 ? .orange : .secondary).font(.callout)
+                Text("Source image passed ISO structure checks and all \(d.verifiedMD5Count) vendor MD5 checks.").foregroundStyle(.secondary).font(.callout)
                 HStack {
                     Button("Export file…",action:model.extract)
                     Button("Compute MD5",action:model.verify)
