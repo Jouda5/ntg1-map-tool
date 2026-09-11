@@ -1,0 +1,108 @@
+# NTG1 Explorer
+
+## Automatic OpenStreetMap background — September 11
+
+The Map view now needs only the **OpenStreetMap background** On/Off toggle for recognized ED722 tiles. No anchor, latitude/longitude or scale entry is required. The preference persists across sectors and launches. Pan, zoom, node selection and neighboring tiles share the same geographic viewport; switching the background does not reposition the decoded geometry.
+
+The native formula is `longitude = x / 72000`, `latitude = y * 0.000009`. It was checked with fixed constants against OSM in Monaco, Vatican, Krumlov, Lerwick, Turku and Paris, yielding 339 filtered junction correspondence candidates. This is an empirical ED722 interpretation, not a decoded vendor CRS or a guarantee of uniform accuracy. Unknown or unreadable dataset identities keep automatic alignment unavailable. Curved roads still appear as straight links between decoded nodes.
+
+The app requests visible public OSM tiles only when the toggle is enabled, caches responses, shows attribution on the map, and offers Retry for failed requests. The source ISO and recovery map remain read-only. Native geometry exports retain their original X/Y and now identify recognized coordinates as `ED722-angular-v1`; they are still not GeoJSON.
+
+See [FORMAT-NOTES.md](docs/FORMAT-NOTES.md) for the formula, methodology, unfiltered errors, limits and reproduction commands; `outputs/projection-validation.png` provides the six-region visual comparison. The rebuilt app and existing tests pass, as does `sh explorer/test-projection.sh`. Live UI checks covered OSM loading, zoom and switching from Monaco to Vatican with the background still enabled. Restart an already-running older build to load the changes.
+
+## Further encoder analysis
+
+[HIERARCHY-REFERENCES.md](docs/HIERARCHY-REFERENCES.md) documents the newly decoded companion path indexes and absolute references. All 491,182 indexed higher-level links match their paired vector descriptors; 653 sampled path starts match detailed-map coordinates. Compact path commands still need decoding before complete paths or aggregate costs can be reconstructed.
+
+[COST-SUFFIXES.md](docs/COST-SUFFIXES.md) documents the checked cost-table layout, a candidate suffix number representation, and 201 boundary encodings that require preserving the source exponent. The analysis tools export raw tables and reproducible comparison fixtures. Distance units, travel-time calculations and aggregation remain unresolved; these candidates are not presented as physical quantities in the map view.
+
+## Version 0.7
+
+Geometry exports now separate shared attribute records from each link's local fields. They include expanded dictionary words, shared source addresses, optional pair/list fields and the preserved local tail under `attributeDecoding`. A structural encoder exactly rebuilt 893,582 direct records in the 66-member sample. Meanings such as road class, travel permissions, shapes and route costs remain unresolved. See [SHARED-ATTRIBUTES.md](docs/SHARED-ATTRIBUTES.md) for evidence and limits. Restart Explorer to load the rebuilt decoder.
+
+## Version 0.6
+
+The reader now identifies backward references within link payloads and exports their target addresses as `payloadReferenceOffset`. A new encoding primitive recalculates these distances when records move, preserving the unresolved header bits. The address rule and its limits are documented in [PAYLOAD-REFERENCES.md](docs/PAYLOAD-REFERENCES.md). This adds structural decoding; it does not yet produce new road shapes or routing data. Restart Explorer to load the rebuilt app.
+
+## Version 0.5
+
+The reader now respects link payload boundaries, fixing all 27 prior one-link discrepancies in tiles without omitted blocks. Extended X/Y coordinates now use their explicit upper bits instead of a bounds-based guess. Across 59,100 readable blocks, all 98,882,183 nodes passed group-bound checks: 54,179 previously omitted nodes are recovered. All 7,797,632 extended-coordinate records also passed byte-for-byte inverse encoding. This encodes coordinate fields only, not complete map records or a replacement disc.
+
+The app includes the decoder improvements while retaining the existing map controls and neighboring-tile view. Restart an already-open Explorer to load the rebuilt reader. Geometry exports include raw link payload words and reverse-reference offsets. Details and remaining limits are in [FORMAT-NOTES.md](docs/FORMAT-NOTES.md) and [ENCODER-READINESS.md](docs/ENCODER-READINESS.md).
+
+All 98.9 million readable node records also pass exact structural reconstruction. Geometry exports include boundary peer-node slots; all 1,618 references in a six-tile target-resolution sample match coincident reciprocal nodes. A separate audit validates all 65 higher-level container directories. These checks preserve opaque fields and do not imply complete routing, name or shape decoding.
+
+Open **NTG1 Explorer.app** in this folder. It is a native macOS application compiled for this Mac, with no third-party runtime dependencies. The optional OpenStreetMap background uses network access. It automatically looks for `dvd-recovery_clean/ntg1.iso`, then `ntg1.iso` in the project folder. You can choose another ISO and its ddrescue map from the toolbar.
+
+The source ISO and map are read-only. Exports create new files and refuse to overwrite existing files, including the recovery inputs. A damaged file can be exported, but its unresolved bytes remain damaged. Keep the corresponding map and audit with any extracted material.
+
+## Using the app
+
+Version 0.4 adds **street-name ID highlighting** in Map and a **Tiles** view for recorded neighbor relationships. Names remain numeric IDs until complete text decompression is verified. See [ENCODER-READINESS.md](docs/ENCODER-READINESS.md) for the current format contract and gaps before new maps can be encoded.
+
+The version 0.4 full-disc audit inspected all 5,810 XAC members: 98,828,004 accepted nodes, 107,752,628 visible links and 68,324,496 name/link associations. All accepted street-association regions passed unchanged-data serialization. No supported name-table or association parser errors were reported; unreadable sections are omitted. There are still 46 tiles with link-count mismatches. See [full-disc.md](docs/validation/full-disc.md) and the detailed JSON for coverage and exceptions. These figures do not imply complete semantic decoding.
+
+Map now draws direct outgoing `NACHBARN` neighbors in purple behind the cyan main tile (orange still marks main-tile block links). Initial framing and **Fit** use only the main tile. Zoom out or pan to explore surrounding geometry. **Neighbors** selects sparse `_2` (default), detailed `_1`, or hidden; the two levels are never overlaid together. Selecting a sparse main file keeps that file as the main map. Node inspection, highlighting, counts and export remain scoped to the selected main file. Neighbor loading failures and omitted geometry appear under **Neighbor coverage**. No neighbors of neighbors or inferred inter-tile connecting roads are added.
+
+The level choice is based on local decoded samples: Monaco has 2,332 / 289 links in `_1` / `_2`, Vatican 178 / 15, and CZ00 39,398 / 648. Their native coordinate extents are comparable, so neighbors use the same transform without per-tile normalization. These observations support treating `_2` as a sparse network, not proof of its exact routing hierarchy or lower coordinate precision.
+
+Tile borders are not drawn: the available header rectangles do not describe actual tile boundaries. Hover and right-click use intact version-9 XAC header extents (file offsets 84–96, signed native min X/Y and max X/Y) to identify candidate tiles. These extents may overlap or differ between detail levels. Hover lists matching visible tiles in the upper-right corner. Right-click (or Control-click) opens a context menu with their filename, level, node/link counts and omitted-block count; **Open sector** selects that displayed file as the main map. Left-click only marks the nearest node within eight screen points in yellow; hover adds a white ring. This works for main and visible neighbor nodes and does not open panels or resize the map. Hidden neighbors and tiles with unreadable headers are excluded from tile hit testing.
+
+Neighbor geometry loads in the background with a non-blocking indicator in the map corner. Sparse `_2` tiles appear first, followed by detailed tiles as each finishes decoding. Pan, zoom, node selection and the context menu remain available during loading. Changing sectors discards stale results and stops scheduling their remaining neighbors.
+
+1. The app opens on the **Map** tab with `ED722_MO00_1.xac`, the Monaco example, when available. Drag to pan, use +/− to zoom, or **Fit** to reset. Hover a node to highlight it, left-click to mark it, or right-click for tile details and **Open sector**. Orange links connect different blocks within the tile; toggle **Block links** to compare.
+2. Use **All internal files** and search for another `.xac` tile. `ED722_VA01_1.xac` is a small Vatican example; `ED722_CZ00_1.xac` contains a much larger network. Search for `ED722.xah` and choose **Structure** to inspect the global map header.
+3. **Names** exposes street/POI search anchors and 250-token compression dictionaries, with source offsets. These are fragments, not complete name records. **Structure** lists sections and their exact file offsets. **Strings** displays observed ASCII text in a 64 KiB window.
+4. Turn on **Only files with unresolved bytes** to find affected members. The Bytes view substitutes `??` for unresolved bytes so they cannot be mistaken for observed zero values.
+5. Choose **ISO files / checksums** and **Compute MD5** to compare an outer file with the embedded manifest. Internal files have no confirmed reference hash; their computed MD5 is provided for comparisons.
+6. **Export file** copies an internal file to a new location. This does not modify or rebuild the DVD.
+7. **Export geometry JSON** saves the accepted nodes, reciprocal internal links, source record offsets, and decoder coverage. Coordinates are native database integers, **not longitude/latitude or GeoJSON**. The source ISO/map and member are identified in exports made by the app.
+
+## What works
+
+- ISO9660/Joliet file discovery with bounds, endian and metadata-readability checks.
+- FLDB archive directories: 5,955 internal members in this image.
+- Named section framing inside XAC, XAH, ORT, PLZ, POI, RAS and TLT files.
+- Experimental version-3 vector geometry: backwards node-record traversal, bounded coordinate reconstruction, and reciprocal internal links.
+- Interactive map view with zoom, pan, node display and geometry export.
+- Recovery-map intersections at file and section level.
+- Byte inspection, printable-string inspection, MD5 verification and exact extraction.
+- A reusable Swift reader and a command-line audit tool.
+
+The map shows a **partial node/link graph** from the database, including connections between blocks within a tile. Curved shape records, links between tiles, road classes, complete street-name labels, driving restrictions, editing, map import and a working replacement DVD are **not implemented**. ED722 has the empirical geographic display transform described above. Neighbor selection explores stored connectivity; it does not calculate a legal driving route. Damaged vector blocks and ambiguous nodes are omitted, and coverage is shown.
+
+Version 0.3's audit covers 66 tiles: 554 intact vector blocks, 896,529 accepted nodes, 664 omitted nodes, and 977,701 visible links (88,089 across blocks). Another 972 reciprocal links lack accepted endpoint coordinates. Matched counts equal declared counts in 64 tiles; damaged DE28_1 lacks 1,555 matches and IT6P_2 has one unexplained missing match. Two damaged blocks were omitted. These are sample results, not whole-disc coverage. The retained images are rendered directly from decoded data, not application screenshots.
+
+## Repository layout
+
+- `explorer/` — Swift source, app metadata and build/test entry points.
+- `docs/` — versioned format notes, research records and validation summaries.
+- `outputs/` — generated audits, exports and app bundles; intentionally ignored by Git.
+- `work/` — local build caches and temporary analysis files; reusable scripts and fixtures live here.
+
+Durable project knowledge is kept under version control, while generated outputs remain reproducible and disposable.
+
+## Source selection and integrity
+
+At build time, the `dvd-recovery_clean` folder was absent. The app was validated with the available root `ntg1.iso` and `ntg1.map` dated **2026-09-09 19:43:54**. A previous byte-for-byte comparison established that this ISO matched the stopped-rescue copy. The older map contains 517 unresolved ranges; the final map previously had 505 ranges over the same unresolved bytes. Restore/select the final map when available.
+
+All nine manifest checks were recomputed during the original reader validation: six pass; `E10-40_3067_EU.DB`, `SDB_1873b.DB`, and `kN172EUx13_0.db_XAC` fail. The first two contain software/voice data and have no map-marked missing sectors. A stale manifest or other modification is possible, but not proven. Do not infer that the complete image is sound from its recovered percentage.
+
+The exact audit is in `outputs/database-audit.json`.
+
+## Build and reproduce
+
+From the project folder:
+
+```sh
+sh explorer/build.sh
+sh explorer/test.sh
+./outputs/ntg-audit ntg1.iso ntg1.map --checksums
+./outputs/ntg-geometry-audit ntg1.iso ntg1.map outputs
+```
+
+The audit prints JSON to standard output. It traverses all supported member sections and, with `--checksums`, reads all outer files to recompute manifest checks. The source code is in `explorer/Sources/`. The app is locally ad-hoc signed, not notarized for distribution to other Macs. A rebuild uses the architecture and deployment defaults of the installed Swift toolchain.
+
+The geometry audit samples every 97th XAC tile plus six named examples, saves `geometry-validation.json`, a Monaco geometry export, and three PNG renders. Running it again replaces those derived audit outputs only.
+
+Automated validation covers synthetic parsing, bad metadata, out-of-bounds reads, mismatched map extents, damaged section headers, damage propagation, exact extraction, and overwrite protection. Geometry tests cover node backlinks, attributes that resemble backlinks, reciprocal links, source offsets, malformed records, ambiguous coordinate wraps and damaged-block omission. The sample renders were visually inspected. The native UI has not undergone automated click-through or screenshot testing.

@@ -4,7 +4,9 @@ import json
 import sys
 from pathlib import Path
 
-root = Path(sys.argv[1]) if len(sys.argv)>1 else Path(__file__).resolve().parents[1] / 'outputs' / 'full-disc'
+project_root = Path(__file__).resolve().parents[1]
+root = Path(sys.argv[1]) if len(sys.argv)>1 else project_root / 'outputs' / 'full-disc'
+document = Path(sys.argv[2]) if len(sys.argv)>2 else project_root / 'docs' / 'validation' / 'full-disc.md'
 report = json.loads((root / 'geometry-validation.json').read_text())
 rows = report['tiles']
 fields = ['blocks', 'skipped_blocks', 'nodes', 'skipped_nodes', 'links',
@@ -33,5 +35,6 @@ text += ['', '{} tiles have a mismatch between reciprocal matches and declared l
 text += ['- {}: {}'.format(name, error) for name, error in association_errors] or ['None.']
 text += ['', '## Name-table exceptions', '']
 text += ['- {}: {}'.format(r['name'], r['error']) for r in name_errors] or ['None.']
-(root / 'VALIDATION.md').write_text('\n'.join(text) + '\n')
+document.parent.mkdir(parents=True, exist_ok=True)
+document.write_text('\n'.join(text) + '\n')
 print(json.dumps(summary, indent=2))
