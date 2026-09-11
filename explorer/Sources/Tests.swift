@@ -204,6 +204,46 @@ import Foundation
         AttributeDecoder.attach(&sharing,dictionary:attributeTable)
         let shared=sharing.edges[0].attributeDecoding
         try demand(shared?.sharedRecordOffset==100 && shared?.expandedDictionaryWord==0x610010a2 && shared?.localScalarWord==1 && shared?.localTail==[],"Reference selects shared fields without importing target's local scalar or extension")
+        let costTable=CostTables(reservedWord:0x1234,primaryValues:Array(0..<512),auxiliaryValues:[0,1,2,3,4,5,6,0xffffffff])
+        let costBytes=try costTable.encode(),parsedCosts=try CostTables.parse(costBytes)
+        try demand(parsedCosts.primaryValues==costTable.primaryValues && parsedCosts.auxiliaryValues==costTable.auxiliaryValues && parsedCosts.reservedWord==0x1234,"Cost regions preserve unsigned32 extremes and reserved header word")
+        var modifiedPrimary=parsedCosts.primaryValues;modifiedPrimary[511]=123456
+        let modifiedCostBytes=try CostTables(reservedWord:parsedCosts.reservedWord,primaryValues:modifiedPrimary,auxiliaryValues:parsedCosts.auxiliaryValues).encode()
+        let modifiedCosts=try CostTables.parse(modifiedCostBytes)
+        try demand(modifiedCosts.primaryValues[511]==123456 && modifiedCosts.auxiliaryValues==costTable.auxiliaryValues,"Last primary entry mutation does not overwrite auxiliary region")
+        var brokenCostBytes=costBytes;brokenCostBytes[15]=0
+        try fails("cost region overlap"){_ = try CostTables.parse(brokenCostBytes)}
+        try fails("truncated cost table"){_ = try CostTables.parse(Array(costBytes.dropLast()))}
+        try fails("invalid cost cardinality"){_ = try CostTables(reservedWord:0,primaryValues:[1],auxiliaryValues:[]).encode()}
+        try demand(Base4Quantity.decode(0xfff)==4095 && Base4Quantity.decode(0x1400)==4096,"Candidate quantity exponent transition")
+        try demand(Base4Quantity.decode(0x1666)==6552 && Base4Quantity.encodeExact(6552)==0x1666,"Candidate suffix encoding example")
+        try demand(Base4Quantity.decode(0x7fff)==67092480,"Candidate upper representable bound")
+        try demand(Base4Quantity.decode(0x23ff)==16368 && Base4Quantity.encodeExact(16368)==0x1ffc && Base4Quantity.encodePreservingExponent(16368,exponent:2)==0x23ff,"Observed boundary alias preserves its source exponent")
+        try fails("quantity field width"){_ = try Base4Quantity.decode(0x8000)}
+        try fails("quantity cannot retain exponent"){_ = try Base4Quantity.encodePreservingExponent(16369,exponent:2)}
+        try fails("quantity requires rounding"){_ = try Base4Quantity.encodeExact(4097)}
+        try fails("quantity overflow"){_ = try Base4Quantity.encodeExact(67092481)}
+        for code in 0...0x7fff {
+            try demand(Base4Quantity.encodePreservingExponent(Base4Quantity.decode(code),exponent:code>>12)==code,"Every candidate quantity retains original exponent and mantissa")
+        }
+        let referenceCommands=[ReferenceCommand(streamByteOffset:0,opcode:0,absoluteWord:0xc032),ReferenceCommand(streamByteOffset:5,opcode:0x87,absoluteWord:nil),ReferenceCommand(streamByteOffset:6,opcode:2,absoluteWord:0x14040)]
+        let relocatedCommand=try referenceCommands[0].relocatingAbsolute(blockOrdinal:7,descriptorWord:1234)
+        try demand(relocatedCommand.blockOrdinal==7 && relocatedCommand.descriptorWord==1234 && relocatedCommand.startsPath && relocatedCommand.absoluteWord!&0x8000 != 0 && relocatedCommand.opcode==0,"Absolute relocation retains path-start and storage-orientation flags")
+        try fails("compact reference relocation"){_ = try referenceCommands[1].relocatingAbsolute(blockOrdinal:7,descriptorWord:1234)}
+        try fails("reference target beyond 14 bits"){_ = try referenceCommands[0].relocatingAbsolute(blockOrdinal:0,descriptorWord:0x4000)}
+        let referenceIndex=try LayerReferences.makeIndex(descriptorOffsets:[100,120],commands:referenceCommands)
+        let referenceBytes=try LayerReferences(reservedWord:0x1234,index:referenceIndex,commands:referenceCommands).encode()
+        let referenceParsed=try LayerReferences.parse(referenceBytes)
+        try demand(referenceParsed.index.flatMap(\.descriptorOffsets)==[100,120] && referenceParsed.commands.count==3 && referenceParsed.reservedWord==0x1234,"Reference index, variable-width commands and padding round-trip")
+        let movedIndex=try LayerReferences.makeIndex(descriptorOffsets:[100,700],commands:referenceCommands)
+        try demand(movedIndex.count==2 && movedIndex[1].streamByteOffset==6,"Descriptor gap exceeding delta byte starts a new index row")
+        let movedReferences=try LayerReferences.parse(LayerReferences(reservedWord:0,index:movedIndex,commands:referenceCommands).encode())
+        try demand(movedReferences.index.flatMap(\.descriptorOffsets)==[100,700] && movedReferences.commands.map(\.opcode)==[0,0x87,2],"Reference relocation regenerates region offsets while preserving commands")
+        var badReference=referenceBytes;badReference[19]=4
+        try fails("incorrect reference count"){_ = try LayerReferences.parse(badReference)}
+        badReference=referenceBytes;badReference[badReference.count-1]=1
+        try fails("reference alignment padding"){_ = try LayerReferences.parse(badReference)}
+        try fails("duplicate indexed reference"){_ = try LayerReferences.makeIndex(descriptorOffsets:[100,100],commands:referenceCommands)}
         // Declare a valid framed vector section damaged: the app must omit the entire block.
         vput(92,53);vput(90,0x4032)
         put(start+548,116);put(payload+16,96,4,true)
