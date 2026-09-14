@@ -19,3 +19,8 @@ work/__pycache__/
 *.bin
 *.map
 *.map.bak
+
+# Python web app
+webapp/.venv/
+webapp/__pycache__/
+webapp/ntg/__pycache__/
