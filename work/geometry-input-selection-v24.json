@@ -1,0 +1,1023 @@
+{
+  "iso": "/Users/tomasnapravnik/source/dvd-recovery/mbndvdca-entg1v19.iso",
+  "verified_manifest_files": 9,
+  "requests": [
+    {
+      "member": "ED722_AU06_1.xac",
+      "source": 166388,
+      "target": 164804,
+      "prefix": [
+        4485,
+        11375,
+        908
+      ],
+      "reason": "last_descriptor_vs_suffix_maximum;changed_equal_reciprocal"
+    },
+    {
+      "member": "ED722_AU06_1.xac",
+      "source": 168450,
+      "target": 167830,
+      "prefix": [
+        4518,
+        7363,
+        183
+      ],
+      "reason": "changed_equal_reciprocal"
+    },
+    {
+      "member": "ED722_AU06_1.xac",
+      "source": 394042,
+      "target": 395586,
+      "prefix": [
+        4197,
+        9806,
+        393
+      ],
+      "reason": "last_descriptor_vs_suffix_maximum"
+    },
+    {
+      "member": "ED722_CH14_1.xac",
+      "source": 220194,
+      "target": 220122,
+      "prefix": [
+        4197,
+        9476,
+        460
+      ],
+      "reason": "last_descriptor_vs_suffix_maximum"
+    },
+    {
+      "member": "ED722_CH14_1.xac",
+      "source": 289958,
+      "target": 289924,
+      "prefix": [
+        4262,
+        7898,
+        116
+      ],
+      "reason": "last_descriptor_vs_suffix_maximum"
+    },
+    {
+      "member": "ED722_CH14_1.xac",
+      "source": 533394,
+      "target": 533472,
+      "prefix": [
+        4198,
+        9491,
+        352
+      ],
+      "reason": "last_descriptor_vs_suffix_maximum"
+    },
+    {
+      "member": "ED722_DE1W_1.xac",
+      "source": 110378,
+      "target": 110222,
+      "prefix": [
+        4226,
+        10318,
+        620
+      ],
+      "reason": "de1w_unresolved_cost_difference"
+    },
+    {
+      "member": "ED722_DE1W_1.xac",
+      "source": 223612,
+      "target": 223530,
+      "prefix": [
+        2466,
+        7874,
+        184
+      ],
+      "reason": "de1w_unresolved_cost_difference"
+    },
+    {
+      "member": "ED722_DE24_1.xac",
+      "source": 80530,
+      "target": 80570,
+      "prefix": [
+        4517,
+        7267,
+        183
+      ],
+      "reason": "changed_equal_reciprocal"
+    },
+    {
+      "member": "ED722_DE24_1.xac",
+      "source": 222192,
+      "target": 220910,
+      "prefix": [
+        4166,
+        11687,
+        1216
+      ],
+      "reason": "last_descriptor_vs_suffix_maximum"
+    },
+    {
+      "member": "ED722_DE3T_1.xac",
+      "source": 243878,
+      "target": 238432,
+      "prefix": [
+        4229,
+        10510,
+        632
+      ],
+      "reason": "last_descriptor_vs_suffix_maximum"
+    },
+    {
+      "member": "ED722_DE5I_1.xac",
+      "source": 81922,
+      "target": 80860,
+      "prefix": [
+        4517,
+        7066,
+        158
+      ],
+      "reason": "last_descriptor_vs_suffix_maximum"
+    },
+    {
+      "member": "ED722_DE5I_1.xac",
+      "source": 151848,
+      "target": 147756,
+      "prefix": [
+        4421,
+        13363,
+        2221
+      ],
+      "reason": "last_descriptor_vs_suffix_maximum;changed_equal_reciprocal"
+    },
+    {
+      "member": "ED722_DE5I_1.xac",
+      "source": 196846,
+      "target": 196904,
+      "prefix": [
+        4485,
+        10067,
+        521
+      ],
+      "reason": "last_descriptor_vs_suffix_maximum"
+    },
+    {
+      "member": "ED722_DM0D_1.xac",
+      "source": 148954,
+      "target": 149302,
+      "prefix": [
+        4227,
+        10171,
+        595
+      ],
+      "reason": "changed_equal_reciprocal"
+    },
+    {
+      "member": "ED722_DM0D_1.xac",
+      "source": 180030,
+      "target": 183216,
+      "prefix": [
+        4483,
+        7713,
+        269
+      ],
+      "reason": "last_descriptor_vs_suffix_maximum"
+    },
+    {
+      "member": "ED722_DM0D_1.xac",
+      "source": 213426,
+      "target": 213772,
+      "prefix": [
+        4229,
+        10158,
+        353
+      ],
+      "reason": "last_descriptor_vs_suffix_maximum"
+    },
+    {
+      "member": "ED722_FI41_1.xac",
+      "source": 22616,
+      "target": 1852,
+      "prefix": [
+        4197,
+        11125,
+        929
+      ],
+      "reason": "last_descriptor_vs_suffix_maximum"
+    },
+    {
+      "member": "ED722_FR01_1.xac",
+      "source": 107058,
+      "target": 107080,
+      "prefix": [
+        4518,
+        5858,
+        34
+      ],
+      "reason": "last_descriptor_vs_suffix_maximum"
+    },
+    {
+      "member": "ED722_FR1E_1.xac",
+      "source": 27104,
+      "target": 27802,
+      "prefix": [
+        4197,
+        11082,
+        1285
+      ],
+      "reason": "last_descriptor_vs_suffix_maximum;changed_equal_reciprocal"
+    },
+    {
+      "member": "ED722_FR1E_1.xac",
+      "source": 28116,
+      "target": 28326,
+      "prefix": [
+        4197,
+        12277,
+        1773
+      ],
+      "reason": "changed_equal_reciprocal"
+    },
+    {
+      "member": "ED722_FR1E_1.xac",
+      "source": 63034,
+      "target": 62972,
+      "prefix": [
+        4261,
+        5910,
+        59
+      ],
+      "reason": "changed_equal_reciprocal"
+    },
+    {
+      "member": "ED722_FR1E_1.xac",
+      "source": 94522,
+      "target": 94876,
+      "prefix": [
+        4261,
+        10261,
+        498
+      ],
+      "reason": "last_descriptor_vs_suffix_maximum"
+    },
+    {
+      "member": "ED722_FR1E_1.xac",
+      "source": 157042,
+      "target": 154986,
+      "prefix": [
+        4197,
+        17551,
+        5549
+      ],
+      "reason": "last_descriptor_vs_suffix_maximum;changed_equal_reciprocal"
+    },
+    {
+      "member": "ED722_FR1E_1.xac",
+      "source": 252582,
+      "target": 252532,
+      "prefix": [
+        4261,
+        9260,
+        186
+      ],
+      "reason": "changed_equal_reciprocal"
+    },
+    {
+      "member": "ED722_FR4S_1.xac",
+      "source": 101374,
+      "target": 101324,
+      "prefix": [
+        4261,
+        9277,
+        256
+      ],
+      "reason": "changed_equal_reciprocal"
+    },
+    {
+      "member": "ED722_FR4S_1.xac",
+      "source": 102174,
+      "target": 27716,
+      "prefix": [
+        4197,
+        10221,
+        635
+      ],
+      "reason": "last_descriptor_vs_suffix_maximum"
+    },
+    {
+      "member": "ED722_FR65_1.xac",
+      "source": 183230,
+      "target": 183400,
+      "prefix": [
+        4195,
+        11827,
+        1263
+      ],
+      "reason": "last_descriptor_vs_suffix_maximum"
+    },
+    {
+      "member": "ED722_FR65_1.xac",
+      "source": 251494,
+      "target": 252700,
+      "prefix": [
+        4197,
+        13484,
+        1816
+      ],
+      "reason": "last_descriptor_vs_suffix_maximum"
+    },
+    {
+      "member": "ED722_FR65_1.xac",
+      "source": 294502,
+      "target": 63034,
+      "prefix": [
+        4229,
+        13439,
+        1143
+      ],
+      "reason": "last_descriptor_vs_suffix_maximum"
+    },
+    {
+      "member": "ED722_FR6H_1.xac",
+      "source": 95924,
+      "target": 96016,
+      "prefix": [
+        4261,
+        6146,
+        69
+      ],
+      "reason": "last_descriptor_vs_suffix_maximum"
+    },
+    {
+      "member": "ED722_FR6H_1.xac",
+      "source": 215708,
+      "target": 215608,
+      "prefix": [
+        4549,
+        6826,
+        122
+      ],
+      "reason": "last_descriptor_vs_suffix_maximum"
+    },
+    {
+      "member": "ED722_FR6H_1.xac",
+      "source": 251248,
+      "target": 251284,
+      "prefix": [
+        2246,
+        5781,
+        89
+      ],
+      "reason": "last_descriptor_vs_suffix_maximum"
+    },
+    {
+      "member": "ED722_FR6H_1.xac",
+      "source": 318964,
+      "target": 318556,
+      "prefix": [
+        4229,
+        10226,
+        426
+      ],
+      "reason": "last_descriptor_vs_suffix_maximum"
+    },
+    {
+      "member": "ED722_FR86_1.xac",
+      "source": 48614,
+      "target": 191054,
+      "prefix": [
+        4262,
+        9479,
+        252
+      ],
+      "reason": "last_descriptor_vs_suffix_maximum"
+    },
+    {
+      "member": "ED722_FR86_1.xac",
+      "source": 48708,
+      "target": 47484,
+      "prefix": [
+        4278,
+        7053,
+        129
+      ],
+      "reason": "last_descriptor_vs_suffix_maximum"
+    },
+    {
+      "member": "ED722_FR86_1.xac",
+      "source": 66866,
+      "target": 94892,
+      "prefix": [
+        4195,
+        13703,
+        2008
+      ],
+      "reason": "changed_equal_reciprocal"
+    },
+    {
+      "member": "ED722_FR9N_1.xac",
+      "source": 144660,
+      "target": 144594,
+      "prefix": [
+        4293,
+        9291,
+        183
+      ],
+      "reason": "last_descriptor_vs_suffix_maximum"
+    },
+    {
+      "member": "ED722_FR9N_1.xac",
+      "source": 238726,
+      "target": 238854,
+      "prefix": [
+        4229,
+        13343,
+        850
+      ],
+      "reason": "last_descriptor_vs_suffix_maximum"
+    },
+    {
+      "member": "ED722_FR9N_1.xac",
+      "source": 356244,
+      "target": 360920,
+      "prefix": [
+        4295,
+        11452,
+        185
+      ],
+      "reason": "short_uniform_attribute_path"
+    },
+    {
+      "member": "ED722_FR9N_1.xac",
+      "source": 360920,
+      "target": 356244,
+      "prefix": [
+        4295,
+        11452,
+        185
+      ],
+      "reason": "short_uniform_attribute_path"
+    },
+    {
+      "member": "ED722_FR9V_1.xac",
+      "source": 90070,
+      "target": 399234,
+      "prefix": [
+        4197,
+        11708,
+        1312
+      ],
+      "reason": "last_descriptor_vs_suffix_maximum;changed_equal_reciprocal"
+    },
+    {
+      "member": "ED722_FR9V_1.xac",
+      "source": 121338,
+      "target": 121968,
+      "prefix": [
+        4230,
+        10674,
+        643
+      ],
+      "reason": "last_descriptor_vs_suffix_maximum"
+    },
+    {
+      "member": "ED722_FR9V_1.xac",
+      "source": 137120,
+      "target": 137238,
+      "prefix": [
+        4197,
+        6059,
+        176
+      ],
+      "reason": "changed_equal_reciprocal"
+    },
+    {
+      "member": "ED722_FR9V_1.xac",
+      "source": 176068,
+      "target": 176820,
+      "prefix": [
+        4261,
+        10849,
+        439
+      ],
+      "reason": "last_descriptor_vs_suffix_maximum"
+    },
+    {
+      "member": "ED722_FR9V_1.xac",
+      "source": 228160,
+      "target": 228620,
+      "prefix": [
+        4197,
+        10842,
+        871
+      ],
+      "reason": "last_descriptor_vs_suffix_maximum"
+    },
+    {
+      "member": "ED722_FR9V_1.xac",
+      "source": 270466,
+      "target": 268966,
+      "prefix": [
+        4262,
+        6883,
+        152
+      ],
+      "reason": "last_descriptor_vs_suffix_maximum"
+    },
+    {
+      "member": "ED722_FR9V_1.xac",
+      "source": 325712,
+      "target": 325316,
+      "prefix": [
+        4486,
+        11117,
+        715
+      ],
+      "reason": "last_descriptor_vs_suffix_maximum;changed_equal_reciprocal"
+    },
+    {
+      "member": "ED722_FR9V_1.xac",
+      "source": 464186,
+      "target": 465616,
+      "prefix": [
+        4261,
+        13360,
+        820
+      ],
+      "reason": "last_descriptor_vs_suffix_maximum"
+    },
+    {
+      "member": "ED722_FRBK_1.xac",
+      "source": 281768,
+      "target": 281808,
+      "prefix": [
+        4197,
+        10127,
+        646
+      ],
+      "reason": "changed_equal_reciprocal"
+    },
+    {
+      "member": "ED722_FRD9_1.xac",
+      "source": 249394,
+      "target": 249266,
+      "prefix": [
+        2469,
+        5492,
+        85
+      ],
+      "reason": "changed_equal_reciprocal"
+    },
+    {
+      "member": "ED722_FRD9_1.xac",
+      "source": 293500,
+      "target": 293366,
+      "prefix": [
+        4549,
+        5346,
+        45
+      ],
+      "reason": "last_descriptor_vs_suffix_maximum"
+    },
+    {
+      "member": "ED722_HR0H_1.xac",
+      "source": 10740,
+      "target": 12498,
+      "prefix": [
+        1427,
+        7624,
+        295
+      ],
+      "reason": "changed_equal_reciprocal"
+    },
+    {
+      "member": "ED722_IR0F_1.xac",
+      "source": 76174,
+      "target": 80980,
+      "prefix": [
+        4451,
+        10333,
+        784
+      ],
+      "reason": "last_descriptor_vs_suffix_maximum"
+    },
+    {
+      "member": "ED722_IR0F_1.xac",
+      "source": 93476,
+      "target": 93162,
+      "prefix": [
+        1429,
+        6889,
+        186
+      ],
+      "reason": "last_descriptor_vs_suffix_maximum"
+    },
+    {
+      "member": "ED722_IT1G_1.xac",
+      "source": 124648,
+      "target": 124694,
+      "prefix": [
+        4197,
+        9712,
+        520
+      ],
+      "reason": "last_descriptor_vs_suffix_maximum"
+    },
+    {
+      "member": "ED722_IT1G_1.xac",
+      "source": 217338,
+      "target": 217038,
+      "prefix": [
+        4229,
+        9828,
+        465
+      ],
+      "reason": "last_descriptor_vs_suffix_maximum;changed_equal_reciprocal"
+    },
+    {
+      "member": "ED722_IT1G_1.xac",
+      "source": 277702,
+      "target": 29140,
+      "prefix": [
+        4259,
+        9854,
+        416
+      ],
+      "reason": "changed_equal_reciprocal"
+    },
+    {
+      "member": "ED722_IT4U_1.xac",
+      "source": 560678,
+      "target": 560700,
+      "prefix": [
+        4295,
+        13391,
+        44
+      ],
+      "reason": "short_uniform_attribute_path"
+    },
+    {
+      "member": "ED722_IT4U_1.xac",
+      "source": 560700,
+      "target": 560678,
+      "prefix": [
+        4295,
+        13391,
+        44
+      ],
+      "reason": "short_uniform_attribute_path"
+    },
+    {
+      "member": "ED722_LV02_1.xac",
+      "source": 52178,
+      "target": 51884,
+      "prefix": [
+        4197,
+        13542,
+        2162
+      ],
+      "reason": "last_descriptor_vs_suffix_maximum;changed_equal_reciprocal"
+    },
+    {
+      "member": "ED722_NL10_1.xac",
+      "source": 39346,
+      "target": 39422,
+      "prefix": [
+        4453,
+        8121,
+        416
+      ],
+      "reason": "changed_equal_reciprocal"
+    },
+    {
+      "member": "ED722_NL10_1.xac",
+      "source": 122152,
+      "target": 121980,
+      "prefix": [
+        4453,
+        6794,
+        235
+      ],
+      "reason": "changed_equal_reciprocal"
+    },
+    {
+      "member": "ED722_NL10_1.xac",
+      "source": 442122,
+      "target": 442358,
+      "prefix": [
+        4263,
+        7891,
+        73
+      ],
+      "reason": "short_uniform_attribute_path"
+    },
+    {
+      "member": "ED722_NL10_1.xac",
+      "source": 442358,
+      "target": 442122,
+      "prefix": [
+        4263,
+        7891,
+        73
+      ],
+      "reason": "short_uniform_attribute_path"
+    },
+    {
+      "member": "ED722_NL10_1.xac",
+      "source": 534978,
+      "target": 535292,
+      "prefix": [
+        4295,
+        7722,
+        98
+      ],
+      "reason": "short_uniform_attribute_path"
+    },
+    {
+      "member": "ED722_NL10_1.xac",
+      "source": 535292,
+      "target": 534978,
+      "prefix": [
+        4295,
+        7722,
+        98
+      ],
+      "reason": "short_uniform_attribute_path"
+    },
+    {
+      "member": "ED722_NL10_1.xac",
+      "source": 541632,
+      "target": 541890,
+      "prefix": [
+        4263,
+        9399,
+        90
+      ],
+      "reason": "short_uniform_attribute_path"
+    },
+    {
+      "member": "ED722_NL10_1.xac",
+      "source": 541890,
+      "target": 541632,
+      "prefix": [
+        4263,
+        9399,
+        90
+      ],
+      "reason": "short_uniform_attribute_path"
+    },
+    {
+      "member": "ED722_NL10_1.xac",
+      "source": 547918,
+      "target": 548176,
+      "prefix": [
+        4263,
+        7553,
+        72
+      ],
+      "reason": "short_uniform_attribute_path"
+    },
+    {
+      "member": "ED722_NL10_1.xac",
+      "source": 548176,
+      "target": 547918,
+      "prefix": [
+        4263,
+        7553,
+        72
+      ],
+      "reason": "short_uniform_attribute_path"
+    },
+    {
+      "member": "ED722_NL10_1.xac",
+      "source": 548658,
+      "target": 549050,
+      "prefix": [
+        4295,
+        8119,
+        65
+      ],
+      "reason": "short_uniform_attribute_path"
+    },
+    {
+      "member": "ED722_NL10_1.xac",
+      "source": 548770,
+      "target": 549706,
+      "prefix": [
+        4295,
+        9398,
+        79
+      ],
+      "reason": "short_uniform_attribute_path"
+    },
+    {
+      "member": "ED722_NL10_1.xac",
+      "source": 549050,
+      "target": 548658,
+      "prefix": [
+        4295,
+        8119,
+        65
+      ],
+      "reason": "short_uniform_attribute_path"
+    },
+    {
+      "member": "ED722_NL10_1.xac",
+      "source": 549706,
+      "target": 548770,
+      "prefix": [
+        4295,
+        9398,
+        79
+      ],
+      "reason": "short_uniform_attribute_path"
+    },
+    {
+      "member": "ED722_NL10_1.xac",
+      "source": 618176,
+      "target": 618302,
+      "prefix": [
+        4263,
+        9283,
+        57
+      ],
+      "reason": "short_uniform_attribute_path"
+    },
+    {
+      "member": "ED722_NL10_1.xac",
+      "source": 618302,
+      "target": 618176,
+      "prefix": [
+        4263,
+        9283,
+        57
+      ],
+      "reason": "short_uniform_attribute_path"
+    },
+    {
+      "member": "ED722_NL10_1.xac",
+      "source": 824354,
+      "target": 824636,
+      "prefix": [
+        4295,
+        10460,
+        124
+      ],
+      "reason": "short_uniform_attribute_path"
+    },
+    {
+      "member": "ED722_NL10_1.xac",
+      "source": 824636,
+      "target": 824354,
+      "prefix": [
+        4295,
+        10460,
+        124
+      ],
+      "reason": "short_uniform_attribute_path"
+    },
+    {
+      "member": "ED722_PL15_1.xac",
+      "source": 158406,
+      "target": 181166,
+      "prefix": [
+        4483,
+        10107,
+        564
+      ],
+      "reason": "last_descriptor_vs_suffix_maximum;changed_equal_reciprocal"
+    },
+    {
+      "member": "ED722_PL15_1.xac",
+      "source": 192524,
+      "target": 237244,
+      "prefix": [
+        4229,
+        11550,
+        884
+      ],
+      "reason": "last_descriptor_vs_suffix_maximum;changed_equal_reciprocal"
+    },
+    {
+      "member": "ED722_PO1I_1.xac",
+      "source": 54742,
+      "target": 54898,
+      "prefix": [
+        4517,
+        9391,
+        219
+      ],
+      "reason": "changed_equal_reciprocal"
+    },
+    {
+      "member": "ED722_RO0H_1.xac",
+      "source": 23816,
+      "target": 23466,
+      "prefix": [
+        2467,
+        7497,
+        175
+      ],
+      "reason": "last_descriptor_vs_suffix_maximum"
+    },
+    {
+      "member": "ED722_SK0I_1.xac",
+      "source": 46850,
+      "target": 47042,
+      "prefix": [
+        4517,
+        9384,
+        282
+      ],
+      "reason": "last_descriptor_vs_suffix_maximum;changed_equal_reciprocal"
+    },
+    {
+      "member": "ED722_SK0I_1.xac",
+      "source": 145254,
+      "target": 144154,
+      "prefix": [
+        4453,
+        11380,
+        983
+      ],
+      "reason": "last_descriptor_vs_suffix_maximum"
+    },
+    {
+      "member": "ED722_SK0I_1.xac",
+      "source": 157764,
+      "target": 158174,
+      "prefix": [
+        4197,
+        10199,
+        696
+      ],
+      "reason": "last_descriptor_vs_suffix_maximum;changed_equal_reciprocal"
+    },
+    {
+      "member": "ED722_SP36_1.xac",
+      "source": 46850,
+      "target": 46968,
+      "prefix": [
+        4262,
+        10099,
+        435
+      ],
+      "reason": "last_descriptor_vs_suffix_maximum"
+    },
+    {
+      "member": "ED722_SP36_1.xac",
+      "source": 168570,
+      "target": 329580,
+      "prefix": [
+        4229,
+        13622,
+        1170
+      ],
+      "reason": "changed_equal_reciprocal"
+    },
+    {
+      "member": "ED722_SP6K_1.xac",
+      "source": 36210,
+      "target": 41546,
+      "prefix": [
+        4515,
+        9411,
+        311
+      ],
+      "reason": "changed_equal_reciprocal"
+    },
+    {
+      "member": "ED722_SW29_1.xac",
+      "source": 98702,
+      "target": 16148,
+      "prefix": [
+        4517,
+        9544,
+        222
+      ],
+      "reason": "changed_equal_reciprocal"
+    },
+    {
+      "member": "ED722_UK0K_1.xac",
+      "source": 89832,
+      "target": 89786,
+      "prefix": [
+        4518,
+        6697,
+        150
+      ],
+      "reason": "last_descriptor_vs_suffix_maximum"
+    },
+    {
+      "member": "ED722_UK3Y_1.xac",
+      "source": 228530,
+      "target": 230262,
+      "prefix": [
+        4261,
+        11178,
+        463
+      ],
+      "reason": "last_descriptor_vs_suffix_maximum"
+    }
+  ],
+  "input_sha256": {
+    "junction-pair-validation-v23.json": "ec4e0d2b3c52f9fde84d3579dc2613136b626299aa5edc75507f3e9f9e8c87af",
+    "junction-pair-verification-v23.json": "ce11bfe478c5f4decce2f979d7701768471b216e54f8901a976b3727fd96dcf6"
+  },
+  "limitations": "Existing discovery/regression cases only; this is not a new fresh cohort."
+}

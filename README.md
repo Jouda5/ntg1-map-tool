@@ -1,16 +1,42 @@
 # NTG1 Explorer
 
+Persistent execution checklist: [Implementation plan](docs/IMPLEMENTATION-PLAN.md).
+
+Latest analysis: [0.28 — limits of coordinate precision](docs/COORDINATE-CELL-LIMITS.md). All 19,194 retained physical failures were screened. Three source-checked FI2G paths still reject the current cost kernel even when both coordinates vary throughout half-unit cells. A universal extra positive penalty cannot explain their opposite-sign discrepancies. The next task is geometry/heading and quantity aggregation with nearby source-associated controls; Phase 1 remains open.
+
+Previous analysis: [0.27 — arithmetic and missing precision](docs/GEOMETRY-PRECISION-DIAGNOSTICS.md) isolates the SP3A axis cases and rules out nearby companion vertices. The validated [0.26 Q15 header generator](docs/VECTOR-METRICS.md) remains available; these precision experiments do not install a new production cost formula.
+
+Start with [Current state and next work](docs/CURRENT-STATE.md) for the September 13 review through analysis 0.18. Versioned sections below retain historical findings and superseded next steps.
+
 ## Automatic OpenStreetMap background — September 11
 
 The Map view now needs only the **OpenStreetMap background** On/Off toggle for recognized ED722 tiles. No anchor, latitude/longitude or scale entry is required. The preference persists across sectors and launches. Pan, zoom, node selection and neighboring tiles share the same geographic viewport; switching the background does not reposition the decoded geometry.
 
 The native formula is `longitude = x / 72000`, `latitude = y * 0.000009`. It was checked with fixed constants against OSM in Monaco, Vatican, Krumlov, Lerwick, Turku and Paris, yielding 339 filtered junction correspondence candidates. This is an empirical ED722 interpretation, not a decoded vendor CRS or a guarantee of uniform accuracy. Unknown or unreadable dataset identities keep automatic alignment unavailable. Curved roads still appear as straight links between decoded nodes.
 
-The app requests visible public OSM tiles only when the toggle is enabled, caches responses, shows attribution on the map, and offers Retry for failed requests. The source ISO and recovery map remain read-only. Native geometry exports retain their original X/Y and now identify recognized coordinates as `ED722-angular-v1`; they are still not GeoJSON.
+The app requests visible public OSM tiles only when the toggle is enabled, caches responses, identifies itself with a contactable User-Agent, shows ODbL attribution on the map, links to the OSM issue reporter, and offers Retry for failed requests. The source ISO and recovery map remain read-only. Native geometry exports retain their original X/Y and now identify recognized coordinates as `ED722-angular-v1`; they are still not GeoJSON.
 
 See [FORMAT-NOTES.md](docs/FORMAT-NOTES.md) for the formula, methodology, unfiltered errors, limits and reproduction commands; `outputs/projection-validation.png` provides the six-region visual comparison. The rebuilt app and existing tests pass, as does `sh explorer/test-projection.sh`. Live UI checks covered OSM loading, zoom and switching from Monaco to Vatican with the background still enabled. Restart an already-running older build to load the changes.
 
 ## Further encoder analysis
+
+[LOCAL-COST-FORMULA.md](docs/LOCAL-COST-FORMULA.md) identifies the missing angular term and attribute-driven primary-table selector for the second local summary quantity. The approximate formula passes the fixed tolerance on 159,495 of 159,711 fresh/regression paths, with all 216 discrepancies preserved. Exact geometry/arithmetic and rounding remain unresolved, so the estimator is an analysis tool rather than a byte-exact cost writer.
+
+[LOCAL-SUMMARY-ATTRIBUTES.md](docs/LOCAL-SUMMARY-ATTRIBUTES.md) identifies five first-summary-word bits that match the source link's expanded attributes. All 215,238 references in a separate 48-tile audit pass exact field and unchanged-source record reconstruction. Explorer exports the decoded mask, and a limited encoding primitive updates it while preserving unknown fields. The second quantity's cost model and 1,167 failures of a nearby bit-8 hypothesis remain unresolved.
+
+[LOCAL-PATH-SUMMARIES.md](docs/LOCAL-PATH-SUMMARIES.md) finds strong evidence that the longer local record's third extra word is a metre-scaled path length. A fresh/regression audit reconstructs 160,911 topology-forced walks; 160,903 meet the fixed distance tolerance, with all eight failures retained. Two bits of the first extra word match every interior edge's attributes. The analysis exports 58 geographic examples; exact rounding, the second quantity and branching paths remain unresolved.
+
+[LOCAL-ENDPOINT-GROUPS.md](docs/LOCAL-ENDPOINT-GROUPS.md) resolves detailed local payload modes as ordered stored-end groups, with reciprocal endpoint tags. A 51-tile audit validates 336,910 references and 217,976 regenerated modes without errors. Explorer geometry exports now include endpoint selections; these do not establish legal turns or driving directions. Other control fields and longer-record values remain unresolved.
+
+[LOCAL-LINK-REFERENCES.md](docs/LOCAL-LINK-REFERENCES.md) decodes the local tails as structured references to other forward link descriptors. All 159,728 records in the 19-tile fixtures resolve; a separate 50-member audit checks 396,330 references and 1,574,792 exact word reconstructions. The rebuilt Explorer exports resolved `localReferences` alongside preserved raw tails. Control semantics, the three longer-record values and complete block-list generation remain unresolved.
+
+[VECTOR-PARTITIONS.md](docs/VECTOR-PARTITIONS.md) adds two vector subpartition boundaries and the empty-region sentinel. All 5,810 XAC members pass, with 209,160 header bytes reconstructed exactly. Restricting candidate paths to their explicit-plus-class-01 node-block domain narrows 161 of 358 ambiguous paths to one walk; 197 remain ambiguous. These additional candidates are separately exported and retain the unproven domain assumption. Eight counterexamples prevent using immediate-neighbor blocks as a complete class-01 generation rule.
+
+[REFERENCE-BLOCK-LISTS.md](docs/REFERENCE-BLOCK-LISTS.md) resolves the ordered reference groups, two delta-coded block lists and their XAC partition bounds. All 491,182 paths pass whole-disc checks; 1,978,363 compact bytes regenerate exactly. Whole-path constraints now produce 4,063 unique conditional candidates and 358 ambiguous paths in the 19-tile sample. The block lists' engine role and legal routing remain unresolved.
+
+[REFERENCE-PATH-CONSTRAINTS.md](docs/REFERENCE-PATH-CONSTRAINTS.md) adds fresh-tile validation and exact path constraints. All 4,421 anchors match across 19 tiles. Of 786 adjacent-reference segments, 658 have a unique graph walk under the candidate count rule and 128 remain ambiguous. Geographic exports retain that conditional status; no heuristic has been added to the map decoder.
+
+[REFERENCE-COMMANDS.md](docs/REFERENCE-COMMANDS.md) adds verified-image command experiments across 11 tiles: 2,028 exact path anchors, evidence for an additional-link count, and 16 concrete continuation counterexamples. Geographic exports mark the failed heuristic walks explicitly; compact commands remain unresolved. Reproduce with `sh explorer/test-reference-commands.sh`.
 
 [HIERARCHY-REFERENCES.md](docs/HIERARCHY-REFERENCES.md) documents the newly decoded companion path indexes and absolute references. All 491,182 indexed higher-level links match their paired vector descriptors; 653 sampled path starts match detailed-map coordinates. Compact path commands still need decoding before complete paths or aggregate costs can be reconstructed.
 
@@ -32,7 +58,7 @@ The app includes the decoder improvements while retaining the existing map contr
 
 All 98.9 million readable node records also pass exact structural reconstruction. Geometry exports include boundary peer-node slots; all 1,618 references in a six-tile target-resolution sample match coincident reciprocal nodes. A separate audit validates all 65 higher-level container directories. These checks preserve opaque fields and do not imply complete routing, name or shape decoding.
 
-Open **NTG1 Explorer.app** in this folder. It is a native macOS application compiled for this Mac, with no third-party runtime dependencies. The optional OpenStreetMap background uses network access. It automatically looks for `dvd-recovery_clean/ntg1.iso`, then `ntg1.iso` in the project folder. You can choose another ISO and its ddrescue map from the toolbar.
+Open **outputs/NTG1 Explorer.app**. It is a native macOS application compiled for this Mac, with no third-party runtime dependencies. The optional OpenStreetMap background uses network access. It automatically looks for `dvd-recovery_clean/ntg1.iso`, then `ntg1.iso` in the project folder. You can choose another ISO and its ddrescue map from the toolbar.
 
 The source ISO and map are read-only. Exports create new files and refuse to overwrite existing files, including the recovery inputs. A damaged file can be exported, but its unresolved bytes remain damaged. Keep the corresponding map and audit with any extracted material.
 

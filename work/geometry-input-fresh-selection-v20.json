@@ -1,0 +1,25 @@
+{
+  "iso": "/Users/tomasnapravnik/source/dvd-recovery/mbndvdca-entg1v19.iso",
+  "verified_manifest_files": 9,
+  "requests": [],
+  "inventory_members": [
+    "ED722_AU00_1.xac",
+    "ED722_DE01_1.xac",
+    "ED722_FI02_1.xac",
+    "ED722_FR02_1.xac",
+    "ED722_IT02_1.xac",
+    "ED722_NL02_1.xac",
+    "ED722_SP03_1.xac",
+    "ED722_SW03_1.xac"
+  ],
+  "exclusion_reports": [
+    "local-link-validation-v14.json",
+    "local-endpoint-validation-v15.json",
+    "local-path-validation-v16.json",
+    "local-summary-validation-v17.json",
+    "local-cost-validation-v18.json",
+    "local-summary-fixtures-v17.json",
+    "geometry-input-fixtures-v20.json"
+  ],
+  "rule": "First sorted >=1000-node detailed member per AU/DE/FI/FR/IT/NL/SP/SW, excluding discovery, local audit cohorts and target geometry inventory. Selected before inspecting pair metadata."
+}

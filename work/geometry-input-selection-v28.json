@@ -1,0 +1,141 @@
+{
+  "iso": "/Users/tomasnapravnik/source/dvd-recovery/mbndvdca-entg1v19.iso",
+  "verified_manifest_files": 9,
+  "input_sha256": {
+    "integer-geometry-validation-v25.json": "14a93b99dfd4b9c820d04d1dd1ccbc396f8e1a8e275fff717014fe05aa094c40"
+  },
+  "requests": [
+    {
+      "member": "ED722_DE3X_1.xac",
+      "source": 92434,
+      "target": 92466,
+      "prefix": [
+        4263,
+        7876,
+        207
+      ],
+      "reason": "X-only continuous-cell obstruction candidate"
+    },
+    {
+      "member": "ED722_DE3X_1.xac",
+      "source": 92466,
+      "target": 92434,
+      "prefix": [
+        4263,
+        7876,
+        207
+      ],
+      "reason": "X-only continuous-cell obstruction candidate"
+    },
+    {
+      "member": "ED722_SP3A_1.xac",
+      "source": 146962,
+      "target": 147014,
+      "prefix": [
+        4327,
+        10498,
+        18
+      ],
+      "reason": "Existing axis-precision regression"
+    },
+    {
+      "member": "ED722_SP3A_1.xac",
+      "source": 147014,
+      "target": 146962,
+      "prefix": [
+        4327,
+        10498,
+        18
+      ],
+      "reason": "Existing axis-precision regression"
+    },
+    {
+      "member": "ED722_SP3A_1.xac",
+      "source": 230414,
+      "target": 230542,
+      "prefix": [
+        4263,
+        9639,
+        28
+      ],
+      "reason": "Existing axis-precision regression"
+    },
+    {
+      "member": "ED722_SP3A_1.xac",
+      "source": 230542,
+      "target": 230414,
+      "prefix": [
+        4263,
+        9639,
+        28
+      ],
+      "reason": "Existing axis-precision regression"
+    },
+    {
+      "member": "ED722_FI2G_1.xac",
+      "source": 234462,
+      "target": 234578,
+      "prefix": [
+        4327,
+        14317,
+        265
+      ],
+      "reason": "Both-axis closed-half-cell obstruction"
+    },
+    {
+      "member": "ED722_FI2G_1.xac",
+      "source": 234578,
+      "target": 234462,
+      "prefix": [
+        4327,
+        14317,
+        265
+      ],
+      "reason": "Both-axis closed-half-cell obstruction"
+    },
+    {
+      "member": "ED722_FI2G_1.xac",
+      "source": 239700,
+      "target": 240928,
+      "prefix": [
+        4295,
+        13905,
+        778
+      ],
+      "reason": "Both-axis closed-half-cell obstruction"
+    },
+    {
+      "member": "ED722_FI2G_1.xac",
+      "source": 240928,
+      "target": 239700,
+      "prefix": [
+        4295,
+        13905,
+        778
+      ],
+      "reason": "Both-axis closed-half-cell obstruction"
+    },
+    {
+      "member": "ED722_FI2G_1.xac",
+      "source": 285148,
+      "target": 285918,
+      "prefix": [
+        4295,
+        14894,
+        667
+      ],
+      "reason": "Both-axis closed-half-cell obstruction"
+    },
+    {
+      "member": "ED722_FI2G_1.xac",
+      "source": 285918,
+      "target": 285148,
+      "prefix": [
+        4295,
+        14894,
+        667
+      ],
+      "reason": "Both-axis closed-half-cell obstruction"
+    }
+  ]
+}

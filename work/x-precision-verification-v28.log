@@ -1,0 +1,11 @@
+Independent selection: {'reused_v25_fresh_physical': 63025, 'reused_v25_fresh_failures_physical': 18195, 'reused_regression_physical': 4949, 'reused_regression_failures_physical': 999}
+Verified traversal 2000 / 19194
+Verified traversal 4000 / 19194
+Verified traversal 6000 / 19194
+Verified traversal 8000 / 19194
+Verified traversal 10000 / 19194
+Verified traversal 12000 / 19194
+Verified traversal 14000 / 19194
+Verified traversal 16000 / 19194
+Verified traversal 18000 / 19194
+Independent result: 19194 failures; 19138 relaxed feasible; direct checks: 8609

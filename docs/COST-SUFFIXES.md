@@ -1,5 +1,7 @@
 # Cost tables and higher-level quantities — analysis 0.8
 
+**Analysis 0.18 update:** the detailed local-reference second quantity now has an independently tested approximate formula using attribute bits 10–12 to select the primary-table group, plus an auxiliary-table angular term. See [LOCAL-COST-FORMULA.md](LOCAL-COST-FORMULA.md). That result applies to detailed local summaries; the same complete formula has not yet been validated for the higher-level suffixes discussed below.
+
 ## Confirmed storage: ETA-KOSTEN
 
 The version-1 section contains a 2,100-byte payload. Its header uses big-endian values:

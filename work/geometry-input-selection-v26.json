@@ -1,0 +1,142 @@
+{
+  "iso": "/Users/tomasnapravnik/source/dvd-recovery/mbndvdca-entg1v19.iso",
+  "verified_manifest_files": 9,
+  "requests": [
+    {
+      "member": "ED722_SP3A_1.xac",
+      "source": 230414,
+      "target": 230542,
+      "prefix": [
+        4263,
+        9639,
+        28
+      ],
+      "reason": "Length unreachable for any coefficient in [0,2)"
+    },
+    {
+      "member": "ED722_SP3A_1.xac",
+      "source": 230542,
+      "target": 230414,
+      "prefix": [
+        4263,
+        9639,
+        28
+      ],
+      "reason": "Length unreachable for any coefficient in [0,2)"
+    },
+    {
+      "member": "ED722_SP3A_1.xac",
+      "source": 146962,
+      "target": 147014,
+      "prefix": [
+        4327,
+        10498,
+        18
+      ],
+      "reason": "Length attainable but no compatible angular value under a shared coefficient"
+    },
+    {
+      "member": "ED722_SP3A_1.xac",
+      "source": 147014,
+      "target": 146962,
+      "prefix": [
+        4327,
+        10498,
+        18
+      ],
+      "reason": "Length attainable but no compatible angular value under a shared coefficient"
+    },
+    {
+      "member": "ED722_AU0A_1.xac",
+      "source": 111866,
+      "target": 112732,
+      "prefix": [
+        4167,
+        10162,
+        683
+      ],
+      "reason": "Disjoint individually feasible coefficient intervals in one block"
+    },
+    {
+      "member": "ED722_AU0A_1.xac",
+      "source": 112732,
+      "target": 111866,
+      "prefix": [
+        4167,
+        10162,
+        683
+      ],
+      "reason": "Disjoint individually feasible coefficient intervals in one block"
+    },
+    {
+      "member": "ED722_AU0A_1.xac",
+      "source": 127058,
+      "target": 127160,
+      "prefix": [
+        4175,
+        7244,
+        144
+      ],
+      "reason": "Disjoint individually feasible coefficient intervals in one block"
+    },
+    {
+      "member": "ED722_AU0A_1.xac",
+      "source": 127160,
+      "target": 127058,
+      "prefix": [
+        4183,
+        7244,
+        144
+      ],
+      "reason": "Disjoint individually feasible coefficient intervals in one block"
+    },
+    {
+      "member": "ED722_FR9N_1.xac",
+      "source": 356244,
+      "target": 360920,
+      "prefix": [
+        4295,
+        11452,
+        185
+      ],
+      "reason": "FR9N coefficient lower bound versus stored scale"
+    },
+    {
+      "member": "ED722_FR9N_1.xac",
+      "source": 360920,
+      "target": 356244,
+      "prefix": [
+        4295,
+        11452,
+        185
+      ],
+      "reason": "FR9N coefficient lower bound versus stored scale"
+    },
+    {
+      "member": "ED722_NL10_1.xac",
+      "source": 534978,
+      "target": 535292,
+      "prefix": [
+        4295,
+        7722,
+        98
+      ],
+      "reason": "Matching NL10 control"
+    },
+    {
+      "member": "ED722_NL10_1.xac",
+      "source": 535292,
+      "target": 534978,
+      "prefix": [
+        4295,
+        7722,
+        98
+      ],
+      "reason": "Matching NL10 control"
+    }
+  ],
+  "input_sha256": {
+    "coefficient-context-v26.json": "8b1c1211330e18e0c422fa73f7948c5b3066ca39abed8439c2708c002df733be",
+    "integer-geometry-validation-v25.json": "14a93b99dfd4b9c820d04d1dd1ccbc396f8e1a8e275fff717014fe05aa094c40"
+  }
+}

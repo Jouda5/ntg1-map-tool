@@ -1,5 +1,29 @@
 # NTG1 encoder requirements and evidence
 
+Analysis 0.28: [limits of coordinate precision](COORDINATE-CELL-LIMITS.md) rejects the current integer geometry rule plus half-cell uncertainty as a complete cost generator. All retained failures were screened; three FI2G paths remain impossible even with both axes variable and common cell-origin shifts. Opposite-sign raw-cost discrepancies exclude a universal extra nonnegative penalty. Source checks and independent numerical verification pass; constructed shared-vertex witnesses remain diagnostic data, not decoded coordinates or an encoder.
+
+Analysis 0.27: [arithmetic and missing precision](GEOMETRY-PRECISION-DIAGNOSTICS.md) narrows Phase 1 with exact small heading envelopes and rejected lookup/rounded-norm controls. The source companion search finds no alternate vertices near either SP3A counterexample in the declared vector-coordinate scope. Retained summary totals have disjoint supports and cannot supply independent overlapping per-link measurements. Under the frozen integer candidate, X-only subcell witnesses reproduce both SP3A targets, while continuous Y-only changes within ±0.5 cannot. These witnesses do not recover source coordinates. These are input/formula constraints; no complete cost generator is established.
+
+Analysis 0.26: [vector-block scale and coefficient constraints](VECTOR-METRICS.md) adds an exact generator for the u16 Q15 scale at vector section +22: floor the integer Y-bound midpoint before cosine, then floor the scale. All 59,886 words regenerate; geometry exports retain the decoded field. A writer changing block latitude bounds must update this dependency. The field's routing role remains unproven, and 3,198 same-block physical paths reject any constant-scale fix under the current integer rules.
+
+Analysis 0.25: [integer geometry and rounding order](INTEGER-GEOMETRY.md) independently checks a fixed integer-vector candidate on 47 fresh members: 89,660 / 126,050 eligible records reproduce both quantity inputs and the packed cost. All 36,390 mismatches are retained. Joint subcell witnesses explain compatibility of the ten short controls, but do not recover original geometry. Input precision, the remaining arithmetic, general junctions and exponent selection still block a complete writer.
+
+Analysis 0.24: [integer cost residuals and shared-vertex precision](INTEGER-COST-AND-PRECISION.md) validates a conditional integer cost decoder/packer on all 122,054 eligible fresh records. Deriving the integer length and angular inputs from geometry, generalizing beyond the scoped subset, and choosing new exponents remain unresolved.
+
+Analysis 0.23: [pair categories and fixed arithmetic](JUNCTION-PAIR-ARITHMETIC.md) validates another partial junction candidate on 48 fresh members and rules out a broad uniform-heading-grid explanation for FR9N. Exact cost generation remains blocked by geometry/arithmetic and junction semantics; the persistent plan records the retained fixtures and next experiments.
+
+Analysis 0.22: [side-link minimum field](SIDE-LINK-MINIMUM.md) resolves three more summary bits with independent validation and a limited inverse; exact costs remain unresolved.
+
+Analysis 0.21: [junction context and local costs](JUNCTION-COSTS.md) adds a separately audited partial correction for FR65/FR01, with explicit context and numerical counterexamples.
+
+Analysis 0.20 follow-up: [geometry inputs and precision bounds](GEOMETRY-INPUTS.md) rules out several simple explanations on source-addressed fixtures; exact quantity generation remains unresolved.
+
+Execution status: [IMPLEMENTATION-PLAN.md](IMPLEMENTATION-PLAN.md). Analysis 0.19 tests precision controls and qualifies reciprocal-path evidence in [LOCAL-PRECISION.md](LOCAL-PRECISION.md); the exact cost writer remains unresolved.
+
+Start with [Current state and next work](CURRENT-STATE.md) for the September 13 review through analysis 0.18. Versioned sections below retain historical findings and superseded next steps.
+
+Latest: analysis 0.18 finds a strongly supported approximate second-quantity formula using attribute-selected primary costs and auxiliary-weighted heading changes. See [LOCAL-COST-FORMULA.md](LOCAL-COST-FORMULA.md). Exact arithmetic, geometry and rounding remain open; this is not yet a byte-exact cost writer.
+
 ## Geographic display update — September 11, 2026
 
 ED722 now has an empirical, independently checked geographic transform: `longitude = x / 72000`, `latitude = y * 0.000009`. The background viewer applies these fixed constants automatically, gated by the intact version-9 ED722 XAC identity. Six regions yielded 339 filtered junction correspondence candidates; unfiltered errors, outlier diagnostics, source addresses and limits are retained in `projection-validation.json` and summarized in [FORMAT-NOTES.md](FORMAT-NOTES.md). This resolves the manual-calibration dependency for the ED722 debug viewer. It does not establish a vendor datum declaration, full-disc geographic accuracy, compatibility with other releases, or a writer's integer rounding rules.
@@ -106,3 +130,51 @@ A 12-bit mantissa/three-bit base-four exponent is a supported suffix packing can
 All 4,843 non-empty `LAYER 1 VERWEISE` sections now parse and reconstruct exactly. Their 491,182 indexed path starts match paired higher-level forward descriptors; all indexes regenerate from the independent descriptor lists. The stream contains 2,574,772 framed commands. Index and absolute-reference relocation primitives preserve path-start and stored-orientation flags.
 
 Across four level-3 samples, all 653 first absolute references match lower-level source coordinates; four single zero-opcode paths also match both endpoints. Compact command semantics and nonzero absolute opcodes remain unresolved, so most paths cannot yet be expanded or used to validate aggregate quantities. See [HIERARCHY-REFERENCES.md](HIERARCHY-REFERENCES.md). Decode those commands next, then return to path-level cost and quantity checks.
+
+### Command count experiments — analysis 0.10
+
+The verified replacement image reproduces and expands the hierarchy anchor checks to 2,028 paths in 11 tiles. An absolute opcode interpreted as an additional-link count strongly outperforms ±1 count controls, but an attribute/bearing continuation heuristic still fails 16 of 384 adjacent-anchor segments. The fixture exporter and geographic counterexample report isolate a unique two-hop NL00 continuation as the next small decoding target. In 69 paths, a trailing compact byte follows a zero-opcode reference that already reaches the destination; compact bytes cannot simply be mapped to unconditional extra edges. These are constrained hypotheses and negative evidence, not complete command execution. See [REFERENCE-COMMANDS.md](REFERENCE-COMMANDS.md).
+
+### Exact path constraints and fresh samples — analysis 0.11
+
+All 4,421 anchors match in 19 verified-image tiles. Previously unseen tiles reject the strongest earlier continuation heuristic (387/402 next-anchor matches); shared street names also fail as a universal continuation rule. An exact bounded search finds 658 unique and 128 ambiguous walks among all 786 adjacent-absolute segments, with no impossible or budget-limited cases. These walks remain conditional on the opcode count and no-immediate-backtracking assumptions; compact commands, legal travel and whole-path execution remain unresolved. See [REFERENCE-PATH-CONSTRAINTS.md](REFERENCE-PATH-CONSTRAINTS.md) for fixtures, geographic exports, tests and exact scope.
+
+### Ordered groups, compact block lists and XAC partitions — analysis 0.12
+
+All 491,182 indexed paths have ordered absolute / class-01 / class-10 groups. Compact groups decode as two increasing, mutually disjoint block-ordinal lists, also disjoint from explicitly referenced blocks. All 1,978,363 compact bytes reconstruct exactly; their domains agree with independently decoded XAC vector partition boundaries in 2,772 detailed members. New primitives decode those partitions and regenerate compact deltas, rejecting unsupported gaps. The lists' engine role and generation from new roads remain unresolved. Whole absolute-group constraints now cover all 4,421 sampled paths: 4,063 unique conditional candidates and 358 ambiguous paths, with none impossible or budget-limited. See [REFERENCE-BLOCK-LISTS.md](REFERENCE-BLOCK-LISTS.md).
+
+### Additional boundaries, empty regions and path domains — analysis 0.13
+
+Version-9 XAC fields 164 and 168 are two more vector-base-relative block boundaries, respectively within the first and third partition bands. All 5,810 XAC members and 59,886 vector blocks pass; inverse reconstruction checks 209,160 bytes across all six boundaries and the associated count/base/span fields. The decoder now supports all 69 legitimate empty vector regions using the `FFFFFFFF` base sentinel. Node/link totals and the consecutive global-ID sequence also reconcile with every vector block header.
+
+All 4,063 baseline unique paths and their first-partition immediate neighbors stay inside explicitly referenced plus class-01 blocks. Exact neighborhood-derived class-01 lists still fail eight fixtures, so a writer cannot yet generate them by this rule. Restricting walks to the recorded node-block domain narrows 161 of 358 baseline ambiguous paths to one independently reconnected candidate; 197 remain ambiguous. The additional candidates retain the extra domain hypothesis and do not establish vendor routing behavior. See [VECTOR-PARTITIONS.md](VECTOR-PARTITIONS.md) for rules, counterexamples, validation scope and reproduction. Class-10 generation, shapes, permissions, costs and complete names remain encoder blockers.
+
+### Local link-reference tails — analysis 0.14
+
+Detailed payload modes 1–3 contain 2/3/5/6-word local-reference records. Control bit 8 adds three preserved values before the target; bit 13 adds a block ordinal after it; bit 14 continues the local list. The target is an even vector-section-relative descriptor byte offset plus a separately preserved low bit. All 159,728 references in the 19-tile fixtures resolve. An independent 48-fresh-plus-two-regression audit validates 396,330 references and 1,574,792 exact word reconstructions; this is not whole-disc coverage.
+
+`LocalLinkTail` and `LocalLinkReference` now support structured parsing, target relocation and inverse encoding. Detailed geometry exports include checked member-relative targets, with both raw tails and unassigned fields preserved. Encoded local relationships reach all eight previously unexplained class-01 blocks, but indiscriminate inclusion creates extra blocks elsewhere. Control semantics, the longer-record values and exact dependency selection still prevent generating this data from new roads. See [LOCAL-LINK-REFERENCES.md](LOCAL-LINK-REFERENCES.md) for examples, scope, tests and remaining counterexamples.
+
+### Reciprocal local endpoint groups — analysis 0.15
+
+Detailed local modes encode which stored-end groups are present: mode bit 0 selects `from`, bit 1 selects `to`; records serialize `to` before `from`. Short-form control bit 5 identifies the source end, and the target low bit inversely identifies the target end. Longer-form source ends are recovered through same-width reciprocal references, with ambiguous or missing evidence reported rather than guessed.
+
+All 92,282 discovery tails have one consistent group assignment. A distinct 48-fresh-plus-three-regression geometry audit validates 336,910 references and 217,976 tails, regenerates every mode, and preserves every raw tail with zero errors. Fresh tiles alone contribute 305,139 records. Exports now include endpoint selections and compatible reciprocal counts. The mode inverse requires established endpoint groups; it does not choose valid relationships for new geometry. Noncoincident endpoints, remaining control fields, asymmetric longer-record values and block-list counterexamples still prevent assigning routing semantics. See [LOCAL-ENDPOINT-GROUPS.md](LOCAL-ENDPOINT-GROUPS.md) for evidence, exceptions and reproduction.
+
+### Local path summaries and length evidence — analysis 0.16
+
+Topology alone forces 56,924 discovery walks and 160,911 walks in a separate 47-fresh-plus-three-regression audit when boundary links and immediate backtracking are excluded. The base-four third extra value matches summed ground-distance chords within the fixed 5%-or-2-m tolerance for 160,903 audited walks. Eight failures—four reciprocal short-path pairs—are retained; exact vendor distance calculation and integer rounding remain unresolved. All 220,642 audited longer records have an endpoint-compatible reciprocal with the same third value, while first/second values can differ.
+
+Bits 11–12 of the first extra word match those bits of every expanded interior-edge attribute in all forced walks. This supplies an additional consistency constraint without assigning semantic flag meanings. The second quantity and the rest of the packed word remain unknown. All 59,731 branching references remain unresolved; no quantity-fitting path heuristic is promoted. The new analysis tracer, synthetic tests and 58 geographic examples are documented in [LOCAL-PATH-SUMMARIES.md](LOCAL-PATH-SUMMARIES.md). Production Explorer semantics and source images are unchanged.
+
+### Source-linked summary bits — analysis 0.17
+
+First-extra-word bits 3, 4, 10, 11 and 12 equal those bits of the source boundary link's expanded attributes, including references with branching interior paths. A 46-fresh-plus-two-regression audit validates all 215,238 longer references, packed-word reconstruction and unchanged-source updates with zero errors. Geometry exports now split these bits from the remaining unassigned bits. A limited inverse updates mask `0x1C18` only; full attribute changes may require additional regeneration.
+
+Copying attribute bit 19 into summary bit 8 fails 1,167 audit records, all retained with source addresses, so bit 8 remains preserved. The current verified cost table matches the earlier extracted table, but the best of 80 tested numeric-layout/profile combinations explains only 4,502 of 56,924 forced-path second values within the exploratory tolerance. Neither that quantity's units nor a usable cost formula are established. See [LOCAL-SUMMARY-ATTRIBUTES.md](LOCAL-SUMMARY-ATTRIBUTES.md) for the primitive, tests, scope and remaining cases.
+
+### Approximate local cost formula — analysis 0.18
+
+The second longer-record quantity is closely predicted by interior chord lengths weighted by `primary[64*((attribute>>10)&7)+8*(attribute&7)+((attribute>>5)&7)]`, plus absolute heading changes in degrees weighted by `auxiliary[attribute&7]`. Include boundary transitions but exclude boundary lengths. Every evaluated path has a common auxiliary value on its interior and boundary links; selection at mixed-factor junctions remains unestablished.
+
+The fixed, coefficient-free model passes the existing tolerance for 56,777 of 56,924 discovery paths and 159,495 of 159,711 paths in a 48-fresh-plus-two-regression audit. All 216 fresh/regression discrepancies remain recorded, and 62,161 branching references remain excluded. A limited table-index inverse is tested, alongside an analysis estimator. Only 10,876 estimates reproduce the source's cost interval under a candidate flooring policy, so approximate agreement is explicitly insufficient for a byte-exact writer. Physical cost units, exact geometry/heading arithmetic and rounding require further decoding. See [LOCAL-COST-FORMULA.md](LOCAL-COST-FORMULA.md).

@@ -28,6 +28,18 @@ struct CostTables: Codable {
     let reservedWord:Int
     let primaryValues:[Int]
     let auxiliaryValues:[Int]
+    // Empirical ED722 primary lookup. Field meanings and cost units remain
+    // unassigned. Unlike the earlier global-profile hypothesis, the top three
+    // table address bits come from each link's expanded attribute word.
+    static func primaryIndex(attribute:Int) throws -> Int {
+        try demand((0...0xffffffff).contains(attribute),"Cost attribute exceeds u32")
+        return ((attribute>>10)&7)*64+(attribute&7)*8+((attribute>>5)&7)
+    }
+    static func replacingPrimaryIndex(_ index:Int,in attribute:Int) throws -> Int {
+        _ = try primaryIndex(attribute:attribute)
+        try demand((0..<512).contains(index),"Primary cost index exceeds nine bits")
+        return (attribute & ~0x1ce7)|((index>>6)<<10)|((index>>3)&7)|((index&7)<<5)
+    }
     static func parse(_ b:[UInt8]) throws -> CostTables {
         try demand(b.count==2100 && uint(b,0,2,big:true)==1,"Unsupported ETA-KOSTEN layout")
         try demand(uint(b,4,big:true)==40 && uint(b,8,big:true)==2048 && uint(b,12,big:true)==2088 && uint(b,16,big:true)==32,"Unexpected cost-region offsets or lengths")

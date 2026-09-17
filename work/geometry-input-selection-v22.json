@@ -1,0 +1,72 @@
+{
+  "iso": "/Users/tomasnapravnik/source/dvd-recovery/mbndvdca-entg1v19.iso",
+  "verified_manifest_files": 9,
+  "requests": [
+    {
+      "member": "ED722_DE1W_1.xac",
+      "source": 110378,
+      "target": 110222,
+      "prefix": [
+        4226,
+        10318,
+        620
+      ],
+      "reason": "junction_exception"
+    },
+    {
+      "member": "ED722_DE1W_1.xac",
+      "source": 223612,
+      "target": 223530,
+      "prefix": [
+        2466,
+        7874,
+        184
+      ],
+      "reason": "junction_exception"
+    },
+    {
+      "member": "ED722_FR01_1.xac",
+      "source": 103052,
+      "target": 102668,
+      "prefix": [
+        4261,
+        10256,
+        296
+      ],
+      "reason": "junction_control"
+    },
+    {
+      "member": "ED722_FR65_1.xac",
+      "source": 377466,
+      "target": 196574,
+      "prefix": [
+        4261,
+        10273,
+        290
+      ],
+      "reason": "junction_control"
+    },
+    {
+      "member": "ED722_FR9N_1.xac",
+      "source": 356244,
+      "target": 360920,
+      "prefix": [
+        4295,
+        11452,
+        185
+      ],
+      "reason": "symmetric_cost_failure"
+    },
+    {
+      "member": "ED722_FR9N_1.xac",
+      "source": 360920,
+      "target": 356244,
+      "prefix": [
+        4295,
+        11452,
+        185
+      ],
+      "reason": "symmetric_cost_failure"
+    }
+  ]
+}

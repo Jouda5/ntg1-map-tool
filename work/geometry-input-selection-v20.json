@@ -1,0 +1,182 @@
+{
+  "iso": "/Users/tomasnapravnik/source/dvd-recovery/mbndvdca-entg1v19.iso",
+  "verified_manifest_files": 9,
+  "requests": [
+    {
+      "member": "ED722_FR8Y_1.xac",
+      "source": 227004,
+      "target": 698004,
+      "reason": "length_failure",
+      "prefix": [
+        4263,
+        11078,
+        37
+      ]
+    },
+    {
+      "member": "ED722_FR8Y_1.xac",
+      "source": 698004,
+      "target": 227004,
+      "reason": "length_failure",
+      "prefix": [
+        4263,
+        11078,
+        37
+      ]
+    },
+    {
+      "member": "ED722_IT5M_1.xac",
+      "source": 265716,
+      "target": 266268,
+      "reason": "length_failure",
+      "prefix": [
+        4263,
+        11617,
+        30
+      ]
+    },
+    {
+      "member": "ED722_IT5M_1.xac",
+      "source": 266268,
+      "target": 265716,
+      "reason": "length_failure",
+      "prefix": [
+        4263,
+        11617,
+        30
+      ]
+    },
+    {
+      "member": "ED722_IT5M_1.xac",
+      "source": 314632,
+      "target": 315176,
+      "reason": "length_failure",
+      "prefix": [
+        4263,
+        13688,
+        39
+      ]
+    },
+    {
+      "member": "ED722_IT5M_1.xac",
+      "source": 315176,
+      "target": 314632,
+      "reason": "length_failure",
+      "prefix": [
+        4263,
+        13688,
+        39
+      ]
+    },
+    {
+      "member": "ED722_SP91_1.xac",
+      "source": 691068,
+      "target": 691126,
+      "reason": "length_failure",
+      "prefix": [
+        4327,
+        10387,
+        19
+      ]
+    },
+    {
+      "member": "ED722_SP91_1.xac",
+      "source": 691126,
+      "target": 691068,
+      "reason": "length_failure",
+      "prefix": [
+        4327,
+        10387,
+        19
+      ]
+    },
+    {
+      "member": "ED722_SW1X_1.xac",
+      "source": 94092,
+      "target": 94126,
+      "reason": "cost_failure",
+      "prefix": [
+        4295,
+        13364,
+        99
+      ]
+    },
+    {
+      "member": "ED722_RO05_1.xac",
+      "source": 461154,
+      "target": 460972,
+      "reason": "cost_failure",
+      "prefix": [
+        4343,
+        11142,
+        111
+      ]
+    },
+    {
+      "member": "ED722_FR2R_1.xac",
+      "source": 260006,
+      "target": 260046,
+      "reason": "cost_failure",
+      "prefix": [
+        4261,
+        9227,
+        58
+      ]
+    },
+    {
+      "member": "ED722_FR65_1.xac",
+      "source": 377466,
+      "target": 196574,
+      "reason": "cost_failure",
+      "prefix": [
+        4261,
+        10273,
+        290
+      ]
+    },
+    {
+      "member": "ED722_NL00_1.xac",
+      "source": 186894,
+      "target": 186704,
+      "reason": "reverse_branch",
+      "prefix": [
+        3286,
+        9494,
+        73
+      ]
+    },
+    {
+      "member": "ED722_FR01_1.xac",
+      "source": 103052,
+      "target": 102668,
+      "reason": "reverse_branch",
+      "prefix": [
+        4261,
+        10256,
+        296
+      ]
+    },
+    {
+      "member": "ED722_IT01_1.xac",
+      "source": 119920,
+      "target": 118768,
+      "reason": "reverse_branch",
+      "prefix": [
+        4262,
+        9905,
+        250
+      ]
+    },
+    {
+      "member": "ED722_CZ00_1.xac",
+      "source": 3890,
+      "target": 4014,
+      "reason": "control",
+      "prefix": [
+        2151,
+        11064,
+        1223
+      ]
+    }
+  ]
+}

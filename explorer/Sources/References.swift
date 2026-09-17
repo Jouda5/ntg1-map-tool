@@ -23,10 +23,61 @@ struct ReferenceCommand:Codable {
         return ReferenceCommand(streamByteOffset:streamByteOffset,opcode:opcode,absoluteWord:(blockOrdinal<<16)|(old&0xc000)|descriptorWord)
     }
 }
+// Observed path grammar: one or more absolute runs, optional class-01 bytes,
+// then optional class-10 bytes. Compact groups retain unknown semantics.
+struct ReferencePathGroups:Codable {
+    let descriptorByteOffset:Int
+    let absoluteRuns:[ReferenceCommand]
+    let compact01:[ReferenceCommand]
+    let compact10:[ReferenceCommand]
+    var commands:[ReferenceCommand] {absoluteRuns+compact01+compact10}
+}
+enum ReferenceCompactDeltas {
+    static func values(_ commands:[ReferenceCommand],kind:Int) throws -> [Int] {
+        try demand(kind==1 || kind==2,"Invalid compact reference group")
+        var values:[Int]=[],value=0
+        for command in commands {
+            let delta=command.opcode&63
+            try demand(command.opcode>>6==kind && command.absoluteWord==nil && (values.isEmpty || delta>0),"Invalid compact delta sequence")
+            value+=delta;values.append(value)
+        }
+        return values
+    }
+    static func encode(values:[Int],kind:Int,streamOffset:Int) throws -> [ReferenceCommand] {
+        try demand((kind==1 || kind==2) && streamOffset>=0,"Invalid compact group or stream offset")
+        var previous=0,result:[ReferenceCommand]=[]
+        for (i,value) in values.enumerated() {
+            try demand(value>=previous && (i==0 || value>previous),"Compact values must increase")
+            let delta=value-previous
+            try demand(delta<=63,"Compact delta exceeds six bits; no escape form is established")
+            result.append(ReferenceCommand(streamByteOffset:streamOffset+i,opcode:(kind<<6)|delta,absoluteWord:nil))
+            previous=value
+        }
+        return result
+    }
+}
 struct LayerReferences:Codable {
     let reservedWord:Int
     let index:[ReferenceIndexRow]
     let commands:[ReferenceCommand]
+    func groupedPaths() throws -> [ReferencePathGroups] {
+        let descriptors=index.flatMap(\.descriptorOffsets)
+        let starts=commands.indices.filter{commands[$0].startsPath}
+        try demand(starts.count==descriptors.count && (commands.isEmpty || starts.first==0),"Reference paths require an initial indexed start")
+        var paths:[ReferencePathGroups]=[]
+        for (i,start) in starts.enumerated() {
+            let end=i+1<starts.count ? starts[i+1]:commands.count
+            var groups=[[ReferenceCommand](),[ReferenceCommand](),[ReferenceCommand]()],previous=0
+            for command in commands[start..<end] {
+                let kind=command.opcode>>6
+                try demand((0...2).contains(kind) && kind>=previous,"Unsupported or out-of-order reference path group")
+                try demand((kind==0)==(command.absoluteWord != nil),"Reference group/address mismatch")
+                groups[kind].append(command);previous=kind
+            }
+            paths.append(ReferencePathGroups(descriptorByteOffset:descriptors[i],absoluteRuns:groups[0],compact01:groups[1],compact10:groups[2]))
+        }
+        return paths
+    }
     static func makeIndex(descriptorOffsets:[Int],commands:[ReferenceCommand]) throws -> [ReferenceIndexRow] {
         let starts=commands.filter(\.startsPath)
         try demand(starts.count==descriptorOffsets.count && descriptorOffsets.allSatisfy{$0>=20 && $0<=0xffffffff && $0%2==0},"Invalid reference-path descriptor list")

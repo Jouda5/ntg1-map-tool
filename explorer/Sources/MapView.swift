@@ -10,6 +10,12 @@ private struct OSMTile: Hashable {
     var key:String {"\(z)/\(x)/\(y)"}
 }
 
+private enum OSMService {
+    static let copyrightURL = URL(string: "https://www.openstreetmap.org/copyright")!
+    static let issueURL = URL(string: "https://www.openstreetmap.org/fixthemap")!
+    static let userAgent = "NTG1Explorer/0.2 (+https://github.com/Jouda5/ntg1-map-tool)"
+}
+
 // All drawing and pointer operations use this same invertible viewport.
 struct GeometryViewport {
     let size:CGSize
@@ -92,7 +98,7 @@ struct GeometryViewport {
                 group.addTask {
                     guard !Task.isCancelled,let url=URL(string:"https://tile.openstreetmap.org/\(tile.key).png") else {return (tile,nil)}
                     var request=URLRequest(url:url)
-                    request.setValue("NTG1Explorer/0.2 (interactive ED722 map debugging)",forHTTPHeaderField:"User-Agent")
+                    request.setValue(OSMService.userAgent,forHTTPHeaderField:"User-Agent")
                     do {
                         let (data,response)=try await Self.session.data(for:request)
                         guard (response as? HTTPURLResponse)?.statusCode==200 else {return (tile,nil)}
@@ -323,6 +329,17 @@ struct GeometryMapView: View {
                 let requestedTiles=showOSM && view.geographic ? view.tiles:[]
                 Canvas {context,size in
                     func project(_ p:MapPoint)->CGPoint {view.project(p)}
+                    // Keep the original thin, low-key geometry when the background is
+                    // off.  Over a detailed OSM tile, make the decoded roads stand out
+                    // and grow their screen width as the user inspects individual streets.
+                    let hasOSMBackground=showOSM && view.geographic
+                    // Do not thin roads below their overview width; only enlarge them
+                    // once the user starts zooming into street-level detail.
+                    let roadWidthMultiplier=hasOSMBackground ? min(3.5,max(1,pow(zoom,0.55))):1
+                    let contextLineWidth=hasOSMBackground ? 0.94 * roadWidthMultiplier:1
+                    let roadLineWidth=hasOSMBackground ? 1.2 * roadWidthMultiplier:1.2
+                    let crossLineWidth=hasOSMBackground ? 1.31 * roadWidthMultiplier:1.4
+                    let mainRoadColor=hasOSMBackground ? Color(red:0.0,green:0.95,blue:1.0).opacity(0.25):Color.cyan.opacity(0.85)
                     context.fill(Path(CGRect(origin:.zero,size:size)),with:.color(Color(red:0.025,green:0.055,blue:0.085)))
                     for tile in requestedTiles {
                         if let image=osmTiles.images[tile] {
@@ -346,17 +363,24 @@ struct GeometryMapView: View {
                                 contextLines.addLine(to:project(layer.map.points[edge.to]))
                             }
                         }
-                        context.stroke(contextLines,with:.color(.purple.opacity(0.65)),lineWidth:1)
+                        context.stroke(contextLines,
+                                       with:.color(hasOSMBackground ? .purple.opacity(0.25) : .purple.opacity(0.65)),
+                                       lineWidth:contextLineWidth)
                     }
                     var lines=Path()
                     for e in map.edges where !e.crossBlock || showCross {lines.move(to:project(map.points[e.from]));lines.addLine(to:project(map.points[e.to]))}
-                    context.stroke(lines,with:.color(.cyan.opacity(0.85)),style:StrokeStyle(lineWidth:1.2,lineCap:.round,lineJoin:.round))
+                    if hasOSMBackground {
+                        // A narrow dark casing keeps bright roads legible over pale and
+                        // saturated map features without changing the no-background view.
+                        context.stroke(lines,with:.color(.black.opacity(0.17)),style:StrokeStyle(lineWidth:roadLineWidth+1.5,lineCap:.round,lineJoin:.round))
+                    }
+                    context.stroke(lines,with:.color(mainRoadColor),style:StrokeStyle(lineWidth:roadLineWidth,lineCap:.round,lineJoin:.round))
                     var cross=Path(),adjacent=Path()
                     for e in map.edges {
                         if e.crossBlock && showCross {cross.move(to:project(map.points[e.from]));cross.addLine(to:project(map.points[e.to]))}
                         if highlightedName != nil && e.nameIDs.contains(highlightedName!) {adjacent.move(to:project(map.points[e.from]));adjacent.addLine(to:project(map.points[e.to]))}
                     }
-                    context.stroke(cross,with:.color(.orange.opacity(0.8)),lineWidth:1.4)
+                    context.stroke(cross,with:.color(.orange.opacity(hasOSMBackground ? 0.25 : 0.8)),lineWidth:crossLineWidth)
                     context.stroke(adjacent,with:.color(.yellow),lineWidth:3)
                     if showNodes || map.edges.isEmpty {
                         var dots=Path()
@@ -415,8 +439,16 @@ struct GeometryMapView: View {
                 #endif
                 .overlay(alignment:.bottomTrailing) {
                     if showOSM && view.geographic {
-                        Link("© OpenStreetMap contributors",destination:URL(string:"https://www.openstreetmap.org/copyright")!)
-                            .font(.caption).padding(6).background(.black.opacity(0.85)).cornerRadius(4).padding(10)
+                        HStack(spacing:6) {
+                            Link("Map data © OpenStreetMap contributors · ODbL",destination:OSMService.copyrightURL)
+                            Text("·")
+                            Link("Report a map issue",destination:OSMService.issueURL)
+                        }
+                        .font(.caption)
+                        .padding(6)
+                        .background(.black.opacity(0.85))
+                        .cornerRadius(4)
+                        .padding(10)
                     }
                 }
                 .overlay(alignment:.topTrailing) {

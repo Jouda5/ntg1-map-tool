@@ -75,3 +75,11 @@ Unknown opcodes and ordering are preserved. Tests cover count mismatches, paddin
 `cz00-layer-references-v09.json` contains decoded index rows and raw framed commands. The anchor report also groups CZ00's commands by path and records endpoint coordinates.
 
 Next decode the `01`/`10` compact command classes and the low six bits of absolute-command opcodes. Use the explicit anchors and final higher-level endpoint as independent constraints. Only after each path is expanded and validated should its lower-level quantities be summed to test the cost/length packing and aggregation hypotheses.
+
+## Follow-up on the verified replacement image
+
+[REFERENCE-COMMANDS.md](REFERENCE-COMMANDS.md) records analysis 0.10, its 11-tile anchor audit, count controls and exact continuation counterexamples. Use `test-reference-commands.sh` for this newer verified-source workflow; the older scripts above retain their historical recovery-image defaults and are rejected by current strict source admission.
+
+## Analysis 0.12 follow-up
+
+[REFERENCE-BLOCK-LISTS.md](REFERENCE-BLOCK-LISTS.md) resolves the compact suffix grouping and block-ordinal encoding across the verified disc, decodes the corresponding XAC partition bounds, and extends constrained reconstruction to whole absolute-reference groups. Compact block addresses are resolved; their engine role is still unknown.
