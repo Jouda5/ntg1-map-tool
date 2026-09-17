@@ -236,6 +236,141 @@ import Foundation
         let referenceBytes=try LayerReferences(reservedWord:0x1234,index:referenceIndex,commands:referenceCommands).encode()
         let referenceParsed=try LayerReferences.parse(referenceBytes)
         try demand(referenceParsed.index.flatMap(\.descriptorOffsets)==[100,120] && referenceParsed.commands.count==3 && referenceParsed.reservedWord==0x1234,"Reference index, variable-width commands and padding round-trip")
+        let referenceGroups=try referenceParsed.groupedPaths()
+        try demand(referenceGroups.count==2 && referenceGroups[0].compact10.map(\.opcode)==[0x87] && referenceGroups[1].absoluteRuns.count==1,"Path starts reset ordered groups")
+        let orderedCommands=[ReferenceCommand(streamByteOffset:0,opcode:2,absoluteWord:0xc032),ReferenceCommand(streamByteOffset:5,opcode:0x41,absoluteWord:nil),ReferenceCommand(streamByteOffset:6,opcode:0x82,absoluteWord:nil)]
+        let orderedIndex=try LayerReferences.makeIndex(descriptorOffsets:[100],commands:orderedCommands)
+        let orderedGroups=try LayerReferences(reservedWord:0,index:orderedIndex,commands:orderedCommands).groupedPaths()
+        try demand(orderedGroups[0].compact01.count==1 && orderedGroups[0].compact10.count==1 && orderedGroups[0].commands.map(\.opcode)==[2,0x41,0x82],"Ordered groups preserve both compact suffix classes")
+        let invertedCommands=[orderedCommands[0],ReferenceCommand(streamByteOffset:5,opcode:0x82,absoluteWord:nil),ReferenceCommand(streamByteOffset:6,opcode:0x41,absoluteWord:nil)]
+        try fails("compact group inversion"){_ = try LayerReferences(reservedWord:0,index:orderedIndex,commands:invertedCommands).groupedPaths()}
+        let resumedAbsolute=[orderedCommands[0],orderedCommands[1],ReferenceCommand(streamByteOffset:6,opcode:0,absoluteWord:0x8034)]
+        try fails("absolute run after compact suffix"){_ = try LayerReferences(reservedWord:0,index:orderedIndex,commands:resumedAbsolute).groupedPaths()}
+        try fails("unknown group class"){_ = try LayerReferences(reservedWord:0,index:orderedIndex,commands:[orderedCommands[0],ReferenceCommand(streamByteOffset:5,opcode:0xc0,absoluteWord:nil)]).groupedPaths()}
+        try demand(LayerReferences(reservedWord:0,index:[],commands:[]).groupedPaths().isEmpty,"Empty reference groups")
+        let compactList=try ReferenceCompactDeltas.encode(values:[0,2,65],kind:2,streamOffset:9)
+        try demand(compactList.map(\.opcode)==[0x80,0x82,0xbf] && compactList.map(\.streamByteOffset)==[9,10,11],"Compact cumulative values regenerate six-bit deltas and positions")
+        try demand(ReferenceCompactDeltas.values(compactList,kind:2)==[0,2,65],"Compact zero-first and maximum-delta round trip")
+        try demand(ReferenceCompactDeltas.encode(values:[2,4],kind:1,streamOffset:5).map(\.opcode)==[0x42,0x42],"Relocated compact values change only their corresponding deltas")
+        try fails("compact repeated value"){_ = try ReferenceCompactDeltas.encode(values:[2,2],kind:1,streamOffset:0)}
+        try fails("compact negative value"){_ = try ReferenceCompactDeltas.encode(values:[-1],kind:1,streamOffset:0)}
+        try fails("compact unestablished escape"){_ = try ReferenceCompactDeltas.encode(values:[0,64],kind:1,streamOffset:0)}
+        try fails("compact zero after first"){_ = try ReferenceCompactDeltas.values([ReferenceCommand(streamByteOffset:0,opcode:0x82,absoluteWord:nil),ReferenceCommand(streamByteOffset:1,opcode:0x80,absoluteWord:nil)],kind:2)}
+        try fails("compact wrong tag"){_ = try ReferenceCompactDeltas.values(compactList,kind:1)}
+        let partitionFields=try VectorBlockPartitions.encodeFields(base:192,blockSizes:[100,120,140],cutoffOrdinals:[1,1,2,3])
+        try demand(stride(from:0,to:28,by:4).map{uint(partitionFields,$0,big:true)}==[3,192,360,100,100,220,360],"Vector partition fields use header-inclusive block sizes")
+        let resizedPartition=try VectorBlockPartitions.encodeFields(base:256,blockSizes:[104,120,140],cutoffOrdinals:[1,1,2,3])
+        try demand(stride(from:0,to:28,by:4).map{uint(resizedPartition,$0,big:true)}==[3,256,364,104,104,224,364],"Resizing and moving the region recalculates each cutoff")
+        try fails("unordered vector cutoffs"){_ = try VectorBlockPartitions.encodeFields(base:192,blockSizes:[100,120],cutoffOrdinals:[1,0,1,2])}
+        try fails("cutoff outside block list"){_ = try VectorBlockPartitions.encodeFields(base:192,blockSizes:[100],cutoffOrdinals:[0,1,1,2])}
+        try fails("unaligned vector size"){_ = try VectorBlockPartitions.encodeFields(base:192,blockSizes:[101],cutoffOrdinals:[0,1,1,1])}
+        try fails("vector span overflow"){_ = try VectorBlockPartitions.encodeFields(base:192,blockSizes:[0xfffffffc,100],cutoffOrdinals:[0,1,2,2])}
+        let subfields=try VectorBlockPartitions.encodeSubcutoffFields(base:192,blockSizes:[100,120,140],cutoffOrdinals:[1,1,2,3],subcutoffOrdinals:[0,2])
+        try demand(uint(subfields,0,big:true)==0 && uint(subfields,4,big:true)==220,"Subcutoffs are vector-base-relative byte boundaries")
+        let resizedSubfields=try VectorBlockPartitions.encodeSubcutoffFields(base:256,blockSizes:[104,120,140],cutoffOrdinals:[1,1,2,3],subcutoffOrdinals:[1,2])
+        try demand(uint(resizedSubfields,0,big:true)==104 && uint(resizedSubfields,4,big:true)==224,"Resized blocks and changed subcutoff ordinals relocate independently of base")
+        try fails("subcutoff outside first band"){_ = try VectorBlockPartitions.encodeSubcutoffFields(base:192,blockSizes:[100,120,140],cutoffOrdinals:[1,1,2,3],subcutoffOrdinals:[2,2])}
+        try fails("subcutoff below third band"){_ = try VectorBlockPartitions.encodeSubcutoffFields(base:192,blockSizes:[100,120,140],cutoffOrdinals:[1,1,2,3],subcutoffOrdinals:[0,0])}
+        try fails("subcutoff above third band"){_ = try VectorBlockPartitions.encodeSubcutoffFields(base:192,blockSizes:[100,120,140],cutoffOrdinals:[1,1,2,3],subcutoffOrdinals:[0,3])}
+        try fails("vector base overlaps subcutoff fields"){_ = try VectorBlockPartitions.encodeSubcutoffFields(base:140,blockSizes:[100],cutoffOrdinals:[1,1,1,1],subcutoffOrdinals:[0,1])}
+        let emptyFields=try VectorBlockPartitions.encodeFields(base:0xffffffff,blockSizes:[],cutoffOrdinals:[0,0,0,0])
+        try demand(uint(emptyFields,4,big:true)==0xffffffff && emptyFields.enumerated().allSatisfy{(4..<8).contains($0.offset) || $0.element==0},"Empty vector region uses sentinel, not a valid byte offset")
+        try fails("empty region valid base"){_ = try VectorBlockPartitions.encodeFields(base:192,blockSizes:[],cutoffOrdinals:[0,0,0,0])}
+        try fails("empty region nonzero cutoff"){_ = try VectorBlockPartitions.encodeFields(base:0xffffffff,blockSizes:[],cutoffOrdinals:[0,0,0,1])}
+        var ph=[UInt8](repeating:0,count:192)
+        for (i,c) in "XAC HEADER      ".utf8.enumerated(){ph[i]=c}
+        ph[19]=172;ph[21]=9
+        ph.replaceSubrange(112..<140,with:partitionFields)
+        ph.replaceSubrange(164..<172,with:subfields)
+        let ps=zip([192,292,412],[100,120,140]).map{Section(name:"VEKTORBLOCK",offset:$0,size:$1,versionWord:3,missing:0)}
+        let parsedPartitions=try VectorBlockPartitions.parse(header:ph,blocks:ps,member:"fixture",memberSize:552)
+        try demand(parsedPartitions.cutoffOrdinals==[1,1,2,3] && parsedPartitions.subcutoffOrdinals==[0,2],"Independent declared sections resolve all six cutoffs")
+        var corrupted=ph;corrupted[167]=1
+        try fails("subcutoff inside a block"){_ = try VectorBlockPartitions.parse(header:corrupted,blocks:ps,member:"fixture",memberSize:552)}
+        corrupted=ph;corrupted[171]=0
+        try fails("subcutoff outside third band after parse"){_ = try VectorBlockPartitions.parse(header:corrupted,blocks:ps,member:"fixture",memberSize:552)}
+        try fails("truncated partition fields"){_ = try VectorBlockPartitions.parse(header:Array(ph.prefix(171)),blocks:ps,member:"fixture",memberSize:552)}
+        try fails("vector region exceeds member"){_ = try VectorBlockPartitions.parse(header:ph,blocks:ps,member:"fixture",memberSize:551)}
+        corrupted=ph;corrupted[19]=100
+        try fails("fields outside declared XAC header"){_ = try VectorBlockPartitions.parse(header:corrupted,blocks:ps,member:"fixture",memberSize:552)}
+        ph.replaceSubrange(112..<140,with:emptyFields);ph.replaceSubrange(164..<172,with:[UInt8](repeating:0,count:8))
+        try demand(VectorBlockPartitions.parse(header:ph,blocks:[],member:"empty",memberSize:192).blockOffsets.isEmpty,"Legitimate empty member parses")
+        corrupted=ph;corrupted[123]=4
+        try fails("empty member with span"){_ = try VectorBlockPartitions.parse(header:corrupted,blocks:[],member:"empty",memberSize:192)}
+        // Real FI01 tail: compact targets use even byte offsets plus a retained low bit.
+        let localWords=[0xca90,0xd674,0xda90,0xd71d,0xca90,0xd636,0x8a90,0x56fb]
+        let localRefs=try LocalLinkTail.parse(localWords,mode:1)
+        try demand(localRefs.map(\.targetDescriptorByteOffset)==[22132,22300,22070,22266] && localRefs.map(\.targetLowBit)==[0,1,0,1],"Local references separate descriptor byte address from low bit")
+        try demand(localRefs.map{try $0.resolve(sourceSectionOffset:38140,blockOffsets:[])}==[60272,60440,60210,60406],"FI01 local references resolve exact forward addresses")
+        try demand(LocalLinkTail.encode(localRefs)==localWords,"Compact local references preserve control bits and both continuation layers")
+        // Real wide form: three unassigned values precede the target and optional block.
+        let wideLocalWords=[0xa700,0x9067,0xb4b1,0x869b,0xa01f,0x0002]
+        let wideLocal=try LocalLinkTail.parse(wideLocalWords,mode:3)[0]
+        try demand(wideLocal.prefixValues==[4199,13489,1691] && wideLocal.targetDescriptorByteOffset==8222 && wideLocal.targetLowBit==1 && wideLocal.explicitBlockOrdinal==2,"Wide values precede address and explicit block ordinal")
+        try demand(wideLocal.resolve(sourceSectionOffset:0,blockOffsets:[3744,35000,66104])==74326,"Explicit target keeps physical block ordinal including any skipped blocks")
+        try demand(LocalLinkTail.encode([wideLocal])==wideLocalWords,"Wide local reference exact inverse")
+        try demand(wideLocal.wideSummaryWord?.sourceLinkedBits==0x1000 && wideLocal.wideSummaryWord?.unassignedBits==0x67,"Wide source-linked fields remain separate from unassigned fields")
+        let changedSource=try wideLocal.replacingWideSourceBits(sourceAttributeWord:0x20000818)
+        try demand(LocalLinkTail.encode([changedSource])==[0xa700,0x887f,0xb4b1,0x869b,0xa01f,2],"Updating source flags changes only five first-prefix bits, retaining quantities and target")
+        try demand(changedSource.endpointSelection==nil && changedSource.resolvedTargetByteOffset==nil,"Source-summary changes discard derived contextual evidence")
+        let allSummaryBits=try LocalWideSummaryWord.decode(0x7fff)
+        try demand(allSummaryBits.replacingSourceBits(0).encode()==0x63e7,"Source update preserves every unassigned bit, including upper u15 bits")
+        try demand(LocalWideSummaryWord.decode(0x0867).replacingSourceBits(0x20030860).encode()==0x0867,"Real CZ00 unchanged source-summary inverse")
+        try fails("wide summary u15 overflow"){_ = try LocalWideSummaryWord.decode(0x8000)}
+        try fails("wide summary negative"){_ = try LocalWideSummaryWord.decode(-1)}
+        try fails("wide source attribute overflow"){_ = try allSummaryBits.replacingSourceBits(0x100000000)}
+        try fails("overlapping wide summary masks"){_ = try LocalWideSummaryWord(sourceLinkedBits:1,unassignedBits:0).encode()}
+        try fails("source bits in unassigned mask"){_ = try LocalWideSummaryWord(sourceLinkedBits:0,unassignedBits:8).encode()}
+        try fails("source-summary update on short record"){_ = try localRefs[0].replacingWideSourceBits(sourceAttributeWord:0)}
+        let movedLocal=try wideLocal.relocating(targetDescriptorByteOffset:8226,explicitBlockOrdinal:3)
+        try demand(LocalLinkTail.encode([movedLocal])==[0xa700,0x9067,0xb4b1,0x869b,0xa023,3],"Moving a wide target changes only address and explicit block")
+        let implicitLocal=try wideLocal.relocating(targetDescriptorByteOffset:8226,explicitBlockOrdinal:nil)
+        try demand(LocalLinkTail.encode([implicitLocal])==[0x8700,0x9067,0xb4b1,0x869b,0x2023],"Removing explicit block adjusts header and final outer continuation")
+        try fails("local reference address overflow"){_ = try wideLocal.relocating(targetDescriptorByteOffset:32768,explicitBlockOrdinal:0)}
+        try fails("local odd descriptor address"){_ = try wideLocal.relocating(targetDescriptorByteOffset:101,explicitBlockOrdinal:nil)}
+        try fails("local target in header"){_ = try LocalLinkTail.parse([0x8a90,1],mode:1)}
+        try fails("local block ordinal overflow"){_ = try wideLocal.relocating(targetDescriptorByteOffset:100,explicitBlockOrdinal:32768)}
+        try fails("missing local block"){_ = try wideLocal.resolve(sourceSectionOffset:0,blockOffsets:[100])}
+        try fails("local mode zero"){_ = try LocalLinkTail.parse(localWords,mode:0)}
+        try fails("early local list terminator"){_ = try LocalLinkTail.parse([0x8a90,0x8064,0x8a90,102],mode:1)}
+        try fails("unterminated local list"){_ = try LocalLinkTail.parse([0xca90,100],mode:1)}
+        try fails("truncated wide local reference"){_ = try LocalLinkTail.parse([0x8700,100],mode:3)}
+        try fails("invalid local outer continuation"){_ = try LocalLinkTail.parse([0x0a90,100],mode:1)}
+        var localMap=DecodedMap()
+        localMap.records=[MapRecord(nodeIndex:48,sectionOffset:0,recordOffset:96,coordinateWords:2,words:[0,0,0xc040,0x9002,0x8a90,108,0xc042,2],pointIndex:0)]
+        localMap.edges=[MapEdge(from:0,to:1,recordOffset:100),MapEdge(from:0,to:1,recordOffset:108)]
+        AttributeDecoder.attach(&localMap,dictionary:attributeTable,detailedBlockOffsets:[0])
+        try demand(localMap.edges[0].attributeDecoding?.localReferences?.first?.resolvedTargetByteOffset==108,"Detailed geometry exports resolved local references")
+        try demand(localMap.edges[0].attributeDecoding?.localReferences?.first?.endpointSelection==nil && localMap.notes.contains{$0.contains("Local endpoint groups")},"Missing reciprocals retain the address and expose an endpoint diagnostic")
+        func endpointRecord(_ sourceBit:Int,_ targetLowBit:Int,wide:Bool=false) -> LocalLinkReference {
+            LocalLinkReference(tailWordOffset:0,controlWord:wide ? 0x100:sourceBit<<5,prefixValues:wide ? [7,8,9]:[],targetDescriptorByteOffset:100,targetLowBit:targetLowBit,explicitBlockOrdinal:nil)
+        }
+        let fromTo=endpointRecord(0,0),toFrom=endpointRecord(1,1)
+        let endpointGroups=try LocalLinkTail.endpointSelections([toFrom,fromTo],mode:3,reciprocals:[[fromTo],[toFrom,toFrom]])
+        try demand(endpointGroups.map(\.source)==[.to,.from] && endpointGroups.map(\.target)==[.from,.to] && endpointGroups.map(\.compatibleReciprocalRecords)==[1,2],"Both endpoint groups retain reciprocal multiplicity")
+        try demand(LocalLinkTail.modeForEndpoints([.from,.from])==1 && LocalLinkTail.modeForEndpoints([.to])==2 && LocalLinkTail.modeForEndpoints([.to,.to,.from])==3,"Mode encodes occupied stored ends in to-then-from order")
+        try fails("reversed endpoint groups"){_ = try LocalLinkTail.modeForEndpoints([.from,.to])}
+        try fails("empty endpoint groups"){_ = try LocalLinkTail.modeForEndpoints([])}
+        try fails("endpoint mode disagrees"){_ = try LocalLinkTail.endpointSelections([fromTo],mode:2,reciprocals:[[toFrom]])}
+        try fails("missing endpoint context"){_ = try LocalLinkTail.endpointSelections([fromTo],mode:1,reciprocals:[])}
+        try fails("wrong reverse target end"){_ = try LocalLinkTail.endpointSelections([fromTo],mode:1,reciprocals:[[endpointRecord(1,0)]])}
+        try fails("wrong reverse source end"){_ = try LocalLinkTail.endpointSelections([fromTo],mode:1,reciprocals:[[endpointRecord(0,1)]])}
+        try fails("invalid target endpoint"){_ = try LocalLinkTail.endpointSelections([endpointRecord(0,2)],mode:1,reciprocals:[[toFrom]])}
+        let wideToFrom=endpointRecord(0,1,wide:true),wideFromTo=endpointRecord(0,0,wide:true)
+        let wideSelection=try LocalLinkTail.endpointSelections([wideToFrom],mode:2,reciprocals:[[wideFromTo,wideFromTo,fromTo]])[0]
+        try demand(wideSelection.source == .to && wideSelection.target == .from && wideSelection.compatibleReciprocalRecords==2,"Wide source end comes from reciprocal target bits, not short bit 5; other widths are excluded")
+        try fails("ambiguous wide reciprocal ends"){_ = try LocalLinkTail.endpointSelections([wideToFrom],mode:2,reciprocals:[[wideFromTo,wideToFrom]])}
+        try fails("missing same-width reciprocals"){_ = try LocalLinkTail.endpointSelections([wideToFrom],mode:2,reciprocals:[[fromTo]])}
+        try fails("invalid reciprocal endpoint"){_ = try LocalLinkTail.endpointSelections([wideToFrom],mode:2,reciprocals:[[endpointRecord(0,2,wide:true)]])}
+        var annotated=toFrom;annotated.endpointSelection=endpointGroups[0];annotated.resolvedTargetByteOffset=100
+        try demand(LocalLinkTail.encode([annotated])==LocalLinkTail.encode([toFrom]),"Endpoint annotations do not alter raw encoding")
+        let relocatedEndpoint=try annotated.relocating(targetDescriptorByteOffset:102,explicitBlockOrdinal:nil)
+        try demand(relocatedEndpoint.endpointSelection==nil && relocatedEndpoint.resolvedTargetByteOffset==nil,"Relocation invalidates derived reciprocal evidence")
+        var reciprocalMap=DecodedMap()
+        reciprocalMap.records=[MapRecord(nodeIndex:48,sectionOffset:0,recordOffset:96,coordinateWords:2,words:[0,0,0xc040,0x9002,0x8000,108,0xc042,0xa002,0x8020,101],pointIndex:0)]
+        reciprocalMap.edges=[MapEdge(from:0,to:1,recordOffset:100),MapEdge(from:0,to:1,recordOffset:108)]
+        AttributeDecoder.attach(&reciprocalMap,dictionary:attributeTable,detailedBlockOffsets:[0])
+        try demand(reciprocalMap.edges[0].attributeDecoding?.localReferences?.first?.endpointSelection?.source == .from && reciprocalMap.edges[1].attributeDecoding?.localReferences?.first?.endpointSelection?.source == .to,"Detailed geometry attaches reciprocal endpoint annotations")
         let movedIndex=try LayerReferences.makeIndex(descriptorOffsets:[100,700],commands:referenceCommands)
         try demand(movedIndex.count==2 && movedIndex[1].streamByteOffset==6,"Descriptor gap exceeding delta byte starts a new index row")
         let movedReferences=try LayerReferences.parse(LayerReferences(reservedWord:0,index:movedIndex,commands:referenceCommands).encode())

@@ -96,11 +96,43 @@ struct MapRecord: Codable {
     let words: [Int]
     var pointIndex: Int?
 }
+// ED722 v3 header field, validated on every source vector block. Its use in
+// local routing quantities remains unresolved; geometry exports keep it explicit.
+struct VectorBlockMetric: Codable {
+    let sectionOffset:Int
+    let minimumY:Int
+    let maximumY:Int
+    let latitudeMidpointY:Int
+    let horizontalScaleQ15:Int
+    var horizontalScale:Double {Double(horizontalScaleQ15)/32768}
+
+    static func decode(_ payload:[UInt8],sectionOffset:Int) throws -> VectorBlockMetric {
+        try demand(payload.count>=28 && uint(payload,0,2,big:true)==3,"Invalid vector metric header")
+        let low=GeometryDecoder.signed32(payload,8),high=GeometryDecoder.signed32(payload,16)
+        try demand(low<=high,"Unordered vector metric latitude bounds")
+        return VectorBlockMetric(sectionOffset:sectionOffset,minimumY:low,maximumY:high,
+                                 latitudeMidpointY:low+(high-low)/2,horizontalScaleQ15:uint(payload,2,2,big:true))
+    }
+    static func generateWord(minimumY:Int,maximumY:Int) throws -> Int {
+        // The source establishes midpoint floor for nonnegative northern Y.
+        // Do not silently extend the inverse to an unobserved hemisphere.
+        try demand(minimumY>=0 && maximumY<10_000_000 && minimumY<=maximumY,"Unsupported metric latitude bounds")
+        let middle=minimumY+(maximumY-minimumY)/2
+        let value=Int(floor(32768*(125.0/81.0)*cos(Double(middle)*0.000009*Double.pi/180)))
+        try demand((0...65535).contains(value),"Metric coefficient outside u16")
+        return value
+    }
+    static func encode(minimumY:Int,maximumY:Int) throws -> [UInt8] {
+        let word=try generateWord(minimumY:minimumY,maximumY:maximumY)
+        return [UInt8(word>>8),UInt8(word&255)]
+    }
+}
 struct DecodedMap: Codable {
     var coordinateSystem:String?
     var tileBounds: TileBounds?
     var points: [MapPoint] = []
     var edges: [MapEdge] = []
+    var vectorBlockMetrics:[VectorBlockMetric] = []
     var decodedBlocks = 0
     var skippedBlocks = 0
     var skippedNodes = 0
@@ -224,6 +256,7 @@ enum GeometryDecoder {
         try demand(outer.0<=outer.2 && outer.1<=outer.3,"Invalid block bounds")
         let ox=signed32(b,20),oy=signed32(b,24)
         var result=DecodedMap();result.declaredNodes=uint(b,30,2,big:true);result.declaredLinks=uint(b,28,2,big:true)
+        result.vectorBlockMetrics=[try VectorBlockMetric.decode(b,sectionOffset:sectionOffset)]
         var group=56, records:[NodeRecord]=[]
         var visited=Set<Int>()
         while group+20<=b.count {
@@ -367,6 +400,7 @@ enum GeometryDecoder {
                 let part=try block(disc.read(item.offset+section.offset+20,section.size-20),sectionOffset:section.offset)
                 let base=output.points.count
                 output.points.append(contentsOf:part.points)
+                output.vectorBlockMetrics.append(contentsOf:part.vectorBlockMetrics)
                 output.edges.append(contentsOf:part.edges.map {MapEdge(from:$0.from+base,to:$0.to+base,recordOffset:$0.recordOffset)})
                 output.records.append(contentsOf:part.records.map {record in var copy=record;if let p=copy.pointIndex{copy.pointIndex=p+base};return copy})
                 output.boundaryNodes.append(contentsOf:part.boundaryNodes);output.notes.append(contentsOf:part.notes)
@@ -375,7 +409,7 @@ enum GeometryDecoder {
         }
         if inspection.consumed<item.size {output.notes.append(inspection.explanation)}
         topology(&output,sectionOffsets:inspection.sections.filter{$0.name=="VEKTORBLOCK"}.map(\.offset))
-        do {AttributeDecoder.attach(&output,dictionary:try AttributeDictionary.decode(disc).words)}
+        do {AttributeDecoder.attach(&output,dictionary:try AttributeDictionary.decode(disc).words,detailedBlockOffsets:item.name.hasSuffix("_1.xac") ? inspection.sections.filter{$0.name=="VEKTORBLOCK"}.map(\.offset):nil)}
         catch {output.notes.append("Attribute dictionary: \(error.localizedDescription)")}
         if let names=inspection.sections.first(where:{$0.name=="ZE-NAMEN" && $0.missing==0}) {
             do {

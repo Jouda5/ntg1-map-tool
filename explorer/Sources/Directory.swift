@@ -1,5 +1,86 @@
 import Foundation
 
+// XAC v9 header offsets partition a contiguous vector-block region. Their
+// routing/display meanings are deliberately not assigned here.
+struct VectorBlockPartitions:Codable {
+    let member:String
+    let base:Int
+    let span:Int
+    let blockOffsets:[Int]
+    let cutoffBytes:[Int]
+    let cutoffOrdinals:[Int]
+    // Fields 164 and 168 subdivide the first and third partition bands.
+    // These names describe placement only, not navigation behavior.
+    let subcutoffBytes:[Int]
+    let subcutoffOrdinals:[Int]
+    // Encodes only header bytes 112..<140; callers must supply valid blocks and
+    // update every other relocated reference independently.
+    static func encodeFields(base:Int,blockSizes:[Int],cutoffOrdinals:[Int]) throws -> [UInt8] {
+        try demand(cutoffOrdinals.count==4 && cutoffOrdinals.allSatisfy{(0...blockSizes.count).contains($0)} && zip(cutoffOrdinals,cutoffOrdinals.dropFirst()).allSatisfy{$0<=$1},"Invalid vector cutoff ordinals")
+        if blockSizes.isEmpty {
+            try demand(base==0xffffffff,"Empty vector region requires absent-base sentinel")
+            return [0,0,0,0,255,255,255,255]+[UInt8](repeating:0,count:20)
+        }
+        try demand((140...0xffffffff).contains(base) && base%4==0 && blockSizes.count<=0xffffffff,"Invalid vector region base or count")
+        var starts=[0]
+        for size in blockSizes {
+            try demand((24...0xffffffff).contains(size) && size%4==0 && starts.last!<=0xffffffff-size,"Invalid vector block size or span overflow")
+            starts.append(starts.last!+size)
+        }
+        try demand(base<=0xffffffff-starts.last!,"Vector region end exceeds u32")
+        let fields=[blockSizes.count,base,starts.last!]+cutoffOrdinals.map{starts[$0]}
+        return fields.flatMap{value in stride(from:24,through:0,by:-8).map{UInt8((value>>$0)&255)}}
+    }
+    // Only bytes 164..<172. Unknown intervening fields are never regenerated.
+    static func encodeSubcutoffFields(base:Int,blockSizes:[Int],cutoffOrdinals:[Int],subcutoffOrdinals:[Int]) throws -> [UInt8] {
+        _ = try encodeFields(base:base,blockSizes:blockSizes,cutoffOrdinals:cutoffOrdinals)
+        try demand(blockSizes.isEmpty || base>=172,"Vector base overlaps subcutoff fields")
+        try demand(subcutoffOrdinals.count==2 && (0...cutoffOrdinals[0]).contains(subcutoffOrdinals[0]) && (cutoffOrdinals[1]...cutoffOrdinals[2]).contains(subcutoffOrdinals[1]),"Invalid vector subcutoff ordinals")
+        let values=subcutoffOrdinals.map{blockSizes.prefix($0).reduce(0,+)}
+        return values.flatMap{value in stride(from:24,through:0,by:-8).map{UInt8((value>>$0)&255)}}
+    }
+    static func decode(_ disc:Disc,_ item:Item) throws -> VectorBlockPartitions {
+        try demand(item.size>=172 && disc.missing(item.offset,172)==0,"Truncated or unresolved vector partition header")
+        let header=try disc.read(item.offset,172)
+        let blocks=try disc.inspect(item).sections.filter{$0.name=="VEKTORBLOCK"}
+        return try parse(header:header,blocks:blocks,member:item.name,memberSize:item.size)
+    }
+    static func parse(header:[UInt8],blocks:[Section],member:String,memberSize:Int) throws -> VectorBlockPartitions {
+        try demand(header.count>=172 && ascii(header[0..<16]).trimmingCharacters(in:.whitespaces)=="XAC HEADER" && uint(header,20,2,big:true)==9,"Unsupported vector partition header")
+        let headerSize=uint(header,16,big:true)+20
+        try demand(headerSize>=172 && headerSize<=memberSize,"Invalid XAC header size")
+        let base=uint(header,116,big:true),span=uint(header,120,big:true)
+        try demand(blocks.count==uint(header,112,big:true),"Vector partition count mismatch")
+        if blocks.isEmpty {
+            try demand(base==0xffffffff && span==0,"Invalid empty vector region")
+        } else {
+            try demand(base>=headerSize && base%4==0 && base<=memberSize && span<=memberSize-base,"Vector region outside member")
+            var cursor=base
+            for block in blocks {
+                try demand(block.name=="VEKTORBLOCK" && block.offset==cursor && block.size>=24 && block.size%4==0 && block.size<=memberSize-cursor,"Invalid or noncontiguous vector region")
+                cursor+=block.size
+            }
+            try demand(cursor==base+span,"Vector partition span mismatch")
+        }
+        let starts=blocks.map{$0.offset-base}+[span]
+        let bytes=stride(from:124,through:136,by:4).map{uint(header,$0,big:true)}
+        try demand(zip(bytes,bytes.dropFirst()).allSatisfy{$0<=$1},"Unordered vector cutoffs")
+        var ordinals:[Int]=[]
+        for value in bytes {
+            guard let ordinal=starts.firstIndex(of:value) else {throw ReadError.invalid("Vector cutoff misses block boundary")}
+            ordinals.append(ordinal)
+        }
+        let subbytes=[164,168].map{uint(header,$0,big:true)}
+        var subordinals:[Int]=[]
+        for value in subbytes {
+            guard let ordinal=starts.firstIndex(of:value) else {throw ReadError.invalid("Vector subcutoff misses block boundary")}
+            subordinals.append(ordinal)
+        }
+        try demand(subordinals[0]<=ordinals[0] && (ordinals[1]...ordinals[2]).contains(subordinals[1]),"Vector subcutoff outside partition band")
+        return VectorBlockPartitions(member:member,base:base,span:span,blockOffsets:blocks.map(\.offset),cutoffBytes:bytes,cutoffOrdinals:ordinals,subcutoffBytes:subbytes,subcutoffOrdinals:subordinals)
+    }
+}
+
 struct SmartIndexEntry: Codable {
     let tileID:Int
     let unknownWord:Int

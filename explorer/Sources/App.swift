@@ -2,6 +2,7 @@ import SwiftUI
 import AppKit
 
 @MainActor final class Explorer: ObservableObject {
+    private let lastISOPathKey = "lastISOPath"
     @Published var disc: Disc?
     @Published var selection: String?
     @Published var search = ""
@@ -32,6 +33,13 @@ import AppKit
             search.isEmpty || $0.name.localizedCaseInsensitiveContains(search)
         }
     }
+    /// Keeps the current file visible in the sidebar when it was selected from
+    /// outside that list, such as by opening a neighboring map tile.
+    func revealSelection() {
+        guard let selection, !items.contains(where: {$0.id == selection}) else { return }
+        group = "All internal files"
+        search = ""
+    }
     func load(_ url: URL, map: URL? = nil) {
         busy=true;message="Reading ISO and archive directories…"
         Task {
@@ -43,6 +51,7 @@ import AppKit
                 tileDirectory=directory;directoryNote=note
                 disc=d;selection=nil;group="All internal files";search=""
                 selection=d.members.first(where:{$0.name=="ED722_MO00_1.xac"})?.id ?? d.members.first?.id
+                UserDefaults.standard.set(url.standardizedFileURL.resolvingSymlinksInPath().path, forKey:lastISOPathKey)
                 message="Verified \(d.verifiedMD5Count) MD5-protected ISO files; loaded \(d.members.count) internal files."
                 refresh()
             } catch {message=error.localizedDescription}
@@ -52,6 +61,16 @@ import AppKit
     func chooseISO() {
         let p=NSOpenPanel();p.allowedFileTypes=["iso"];p.canChooseDirectories=false
         if p.runModal() == .OK, let url=p.url {load(url)}
+    }
+    func startupISOURL() -> URL? {
+        let fm=FileManager.default
+        var candidates:[URL]=[]
+        if let path=UserDefaults.standard.string(forKey:lastISOPathKey) {
+            candidates.append(URL(fileURLWithPath:path))
+        }
+        let base=Bundle.main.bundleURL.deletingLastPathComponent().deletingLastPathComponent()
+        candidates += [base.appendingPathComponent("dvd-recovery_clean/ntg1.iso"),base.appendingPathComponent("ntg1.iso"),URL(fileURLWithPath:fm.currentDirectoryPath).appendingPathComponent("ntg1.iso")]
+        return candidates.first(where:{fm.fileExists(atPath:$0.path)})
     }
     func refresh() {
         page="0";sections=[];strings=[];hexText="";nameTables=[];nameNote=""
@@ -180,14 +199,24 @@ struct ContentView: View {
                         }.labelsHidden()
                         TextField("Search internal filenames",text:$model.search)
                         Text("\(model.items.count) files").font(.caption).foregroundStyle(.secondary)
-                        List(selection:$model.selection) {
-                            ForEach(model.items) {item in
-                                VStack(alignment:.leading,spacing:4) {
-                                    HStack {Image(systemName:"checkmark.seal.fill").foregroundStyle(.cyan);Text(item.name).lineLimit(1)}
-                                    HStack {Text(pretty(item.size));Spacer();Text(item.kind.uppercased())}.font(.caption).foregroundStyle(.secondary)
-                                }.padding(.vertical,3).tag(item.id)
+                        ScrollViewReader { proxy in
+                            List(selection:$model.selection) {
+                                ForEach(model.items) {item in
+                                    VStack(alignment:.leading,spacing:4) {
+                                        HStack {Image(systemName:"checkmark.seal.fill").foregroundStyle(.cyan);Text(item.name).lineLimit(1)}
+                                        HStack {Text(pretty(item.size));Spacer();Text(item.kind.uppercased())}.font(.caption).foregroundStyle(.secondary)
+                                    }.padding(.vertical,3).tag(item.id).id(item.id)
+                                }
+                            }.listStyle(.inset)
+                            .onChange(of:model.selection) { _ in
+                                model.revealSelection()
+                                scrollSidebar(to:model.selection, using:proxy)
                             }
-                        }.listStyle(.inset)
+                            .onChange(of:model.items.map { $0.id }) { _ in
+                                scrollSidebar(to:model.selection, using:proxy)
+                            }
+                            .onAppear { scrollSidebar(to:model.selection, using:proxy) }
+                        }
                     }.padding(14).frame(minWidth:260,idealWidth:310,maxWidth:400)
                     inspector(d).frame(minWidth:560,maxWidth:.infinity,maxHeight:.infinity)
                 }
@@ -206,10 +235,14 @@ struct ContentView: View {
         .onChange(of:model.group){_ in model.selection=model.items.first?.id}
         .onAppear {
             if model.disc==nil {
-                let base=Bundle.main.bundleURL.deletingLastPathComponent().deletingLastPathComponent()
-                let candidates=[base.appendingPathComponent("dvd-recovery_clean/ntg1.iso"),base.appendingPathComponent("ntg1.iso"),URL(fileURLWithPath:FileManager.default.currentDirectoryPath).appendingPathComponent("ntg1.iso")]
-                if let u=candidates.first(where:{FileManager.default.fileExists(atPath:$0.path)}) {model.load(u)}
+                if let u=model.startupISOURL() {model.load(u)}
             }
+        }
+    }
+    private func scrollSidebar(to selection: String?, using proxy: ScrollViewProxy) {
+        guard let selection else { return }
+        DispatchQueue.main.async {
+            withAnimation { proxy.scrollTo(selection, anchor: .center) }
         }
     }
     func metric(_ label:String,_ value:String)->some View {

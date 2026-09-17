@@ -139,11 +139,14 @@ The implemented subset reconstructs node positions in native database coordinate
 
 ### Vector-block payload header
 
+Analysis [0.26](VECTOR-METRICS.md) identifies payload offset +2 as an unsigned Q15 horizontal scale. All 59,886 source words equal `floor(32768 * (125/81) * cos(floor((minY+maxY)/2) * 9e-6 degrees))`. Its role in routing quantities remains unresolved. The decoder exports it and provides a limited northern-Y field generator.
+
 All offsets in this table are relative to the payload, after the 20-byte section header. Integers are big-endian.
 
 | Offset | Width | Observed interpretation |
 |---|---:|---|
 | 0 | 2 | Version word: 3 in supported blocks |
+| 2 | 2 | Q15 horizontal scale generated from the floored integer Y-bound midpoint; see analysis 0.26 |
 | 4, 8, 12, 16 | 4 each, signed | Minimum X/Y and maximum X/Y bounds |
 | 20, 24 | 4 each, signed | Reference X/Y for node coordinates |
 | 28 | 2 | Apparent link count, including links outside the implemented local subset |
