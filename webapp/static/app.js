@@ -111,6 +111,7 @@ async function onOpenClick() {
   $("open-btn").disabled = false;
   const s = await fetchJSON("/api/state");
   if (s.disc) {
+    globalPois = null; globalPoisRequested = false;
     await loadGroupsAndItems();
     // Keeps the current file preselected next time this browser opens the app.
     try { localStorage.setItem("lastISOPath", path); } catch (e) { /* private mode etc. */ }
@@ -406,6 +407,7 @@ async function loadMapTab() {
   }
   renderMapSummary(cache.main);
   drawMap();
+  ensureGlobalPois();
   if (cache.neighborNames === null) {
     const nn = await fetchJSON(`/api/item/${encodeURIComponent(id)}/neighbor-names`);
     cache.neighborNames = nn.names;
@@ -558,13 +560,35 @@ function nearestEdge(visible, view, pointer) {
 }
 // POIs from the main tile's LOCAL POIS section (see ntg/pois.py). Only drawn
 // and hit-tested when the "POIs" toggle is on.
+// Country-level POIs (motorway exits/services, border crossings, airports) from the
+// ED722_<n>.poi GLOBAL POIS files. Loaded once per opened ISO, drawn when in view.
+let globalPois = null;
+let globalPoisRequested = false;
+async function ensureGlobalPois() {
+  if (globalPoisRequested) return;
+  globalPoisRequested = true;
+  try {
+    const r = await fetchJSON("/api/global-pois");
+    globalPois = r.available ? r.pois : [];
+  } catch (e) {
+    globalPois = [];
+  }
+  if (state.tab === "map") drawMap();
+}
+function visiblePoiLists(main) {
+  const lists = [];
+  if ($("chk-pois").checked && main.pois) lists.push(main.pois);
+  if ($("chk-global-pois").checked && globalPois) lists.push(globalPois);
+  return lists;
+}
 function nearestPoi(main, view, pointer) {
-  if (!$("chk-pois").checked || !main.pois) return null;
   let best = 64, found = null; // within 8px
-  for (const poi of main.pois) {
-    const xy = view.project(poi);
-    const d = (xy.x - pointer.x) ** 2 + (xy.y - pointer.y) ** 2;
-    if (d < best) { best = d; found = poi; }
+  for (const list of visiblePoiLists(main)) {
+    for (const poi of list) {
+      const xy = view.project(poi);
+      const d = (xy.x - pointer.x) ** 2 + (xy.y - pointer.y) ** 2;
+      if (d < best) { best = d; found = poi; }
+    }
   }
   return found;
 }
@@ -577,9 +601,11 @@ function describePoi(poi) {
   if (place) lines.push(place);
   if (f.phone) lines.push("Tel. " + f.phone);
   if (f.brand) lines.push("Brand: " + f.brand);
-  if (f.extra) lines.push("Extra: " + f.extra);
+  const sub = poi.subcategory;
+  if (sub && sub.name) lines.push(sub.name + (sub.inferred ? " (inferred)" : ""));
+  else if (f.extra) lines.push("Extra: " + f.extra);
   const cat = poi.categoryName ? `${poi.categoryName} (${poi.category})` : `category ${poi.category}`;
-  const meta = [`POI #${poi.poiID}`, cat];
+  const meta = [poi.source ? `global POI #${poi.poiID} (${poi.source})` : `POI #${poi.poiID}`, cat];
   if (poi.linkRecordOffset != null) meta.push(`linked road ${toHex(poi.linkRecordOffset)}`);
   return { name: poi.name, lines, meta: meta.join(" · ") };
 }
@@ -858,24 +884,32 @@ function drawMap() {
   }
 
   const hoverPoi = mapState.pointer ? nearestPoi(main, view, mapState.pointer) : null;
-  if ($("chk-pois").checked && main.pois) {
-    if (hoverPoi && hoverPoi.linkRecordOffset != null) {
-      const linked = main.edges.find(e => e.recordOffset === hoverPoi.linkRecordOffset);
-      if (linked) {
-        const a = view.project(main.points[linked.from]), b = view.project(main.points[linked.to]);
-        ctx.strokeStyle = "#ff7a45";
-        ctx.lineWidth = 4; ctx.lineCap = "round";
-        ctx.beginPath(); ctx.moveTo(a.x, a.y); ctx.lineTo(b.x, b.y); ctx.stroke();
-      }
-    }
-    ctx.strokeStyle = "rgba(0,0,0,0.7)";
-    ctx.lineWidth = 1;
-    for (const poi of main.pois) {
+  const linked = hoverPoi && hoverPoi.linkRecordOffset != null
+    ? main.edges.find(e => e.recordOffset === hoverPoi.linkRecordOffset) : null;
+  if (linked) {
+    const a = view.project(main.points[linked.from]), b = view.project(main.points[linked.to]);
+    ctx.strokeStyle = "#ff7a45";
+    ctx.lineWidth = 4; ctx.lineCap = "round";
+    ctx.beginPath(); ctx.moveTo(a.x, a.y); ctx.lineTo(b.x, b.y); ctx.stroke();
+  }
+  ctx.strokeStyle = "rgba(0,0,0,0.7)";
+  ctx.lineWidth = 1;
+  for (const list of visiblePoiLists(main)) {
+    const global = list === globalPois;
+    for (const poi of list) {
       const xy = view.project(poi);
       if (xy.x < -8 || xy.y < -8 || xy.x > size.w + 8 || xy.y > size.h + 8) continue;
-      const r = poi === hoverPoi ? 6 : 3.5;
-      ctx.fillStyle = poi === hoverPoi ? "#ffd0b8" : "#ff7a45";
-      ctx.beginPath(); ctx.arc(xy.x, xy.y, r, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
+      const hovered = poi === hoverPoi;
+      ctx.fillStyle = hovered ? (global ? "#ffc4e0" : "#ffd0b8") : (global ? "#ff4fa3" : "#ff7a45");
+      ctx.beginPath();
+      if (global) {
+        const r = hovered ? 7 : 4.5; // diamond, so global POIs stand apart from local dots
+        ctx.moveTo(xy.x, xy.y - r); ctx.lineTo(xy.x + r, xy.y); ctx.lineTo(xy.x, xy.y + r); ctx.lineTo(xy.x - r, xy.y);
+        ctx.closePath();
+      } else {
+        ctx.arc(xy.x, xy.y, hovered ? 6 : 3.5, 0, Math.PI * 2);
+      }
+      ctx.fill(); ctx.stroke();
     }
   }
 
@@ -1118,6 +1152,7 @@ function init() {
   $("chk-bit16").onchange = () => drawMap();
   $("chk-multiplydig").onchange = () => drawMap();
   $("chk-pois").onchange = () => drawMap();
+  $("chk-global-pois").onchange = () => drawMap();
   $("chk-osm").onchange = () => {
     showOSM = $("chk-osm").checked;
     localStorage.setItem("showOSMBackground", showOSM ? "1" : "0");
