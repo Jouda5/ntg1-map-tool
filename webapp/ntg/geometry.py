@@ -178,13 +178,8 @@ class MapEdge:
     # recall both vary by city -- not confirmed, but the direction is
     # consistent everywhere tested.
     multiplyDigitisedHint: Optional[bool] = None
-    # Best-effort text for each of nameIDs, from NameDecoder.street_names_by_id --
-    # a walk of the WHOLE compressed name stream, not just verified search anchors.
-    # reliable=True only when that specific name's byte offset exactly matches a
-    # verified anchor; otherwise it's a guess that may be wrong, truncated, or a
-    # fragment of a neighboring name (the underlying boundary rule is unsolved --
-    # see names.py). Shown anyway, always hedged, per explicit request: partial
-    # information beats nothing.
+    # Decoded text for each of nameIDs, from NameDecoder.street_names_by_id (exact
+    # ZE-NAMEN grammar -- see names.py::decode_all).
     streetNames: list = field(default_factory=list)
     # Raw ETA-KOSTEN lookup, structural only. `costPrimaryIndex` is an empirical
     # formula (top 3 address bits from the shared attribute word's bits
@@ -677,7 +672,7 @@ class GeometryDecoder:
                         names_section)
                 except Exception as e:
                     name_lookup = {}
-                    output.notes.append(f"Street name text (best-effort): {e}")
+                    output.notes.append(f"Street name text: {e}")
                 for edge in output.edges:
                     ids = sorted(set(lk["nameID"] for lk in by_offset.get(edge.recordOffset, [])))
                     edge.nameIDs = ids

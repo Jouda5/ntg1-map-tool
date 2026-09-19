@@ -65,59 +65,62 @@ class NameDecoder:
         return {"links": links, "groups": groups, "declaredGroups": declared_groups,
                 "declaredLinks": declared_links, "roundTripVerified": True}
 
-    # Codes 6-255 in the compressed-name stream reference the 250-entry dictionary
-    # (fragment text, e.g. " BULEVAR", " ULICA"); a dictionary entry's own 0x02 byte
-    # ends that fragment early. Code 1 is a literal-character escape: the very next
-    # byte is a raw ASCII character (not a dictionary index), used whenever no fragment
-    # happens to start with the letter a name needs. Confirmed independently across two
-    # languages/dictionaries -- byte 66 -> 'B' resolves "BELGRAD", "BEOGRAD-CUKARICA",
-    # "BLOK", and "OMLADINSKIH BRIGADA" in Belgrade; byte 74 -> 'J' resolves Monaco's
-    # "BOSIO, RUE JOSEPH-FRANCOIS" (Joseph-Francois Bosio) -- i.e. chr(byte), plain
-    # ASCII identity. Codes 0 and 2-5 are hard name-boundary markers (contribute no
-    # text); a run of several adjacent boundary codes is one boundary, not several
-    # (confirmed: Belgrade's "PALILULA" / "RAKOVICA" and "OBRENOVACKI DRUM" /
-    # "OMLADINSKIH..." pairs each split cleanly this way). With this, every search
-    # anchor in Belgrade (16/16) and Monaco (18/18) now decodes to a complete,
-    # geographically-verified name with zero leftover artifacts. What is NOT yet cracked:
-    # escape bytes outside printable ASCII (e.g. anchor "BLOK <E2><E1>"'s trailing pair)
-    # -- likely an accented/extended character via a different codepage -- and how a
-    # non-anchor name's boundary is reached when walking the stream from scratch (i.e.
-    # locating an arbitrary declared name that isn't one of the verified anchors).
+    # ZE-NAMEN compressed-name grammar (verified on every ZE-NAMEN section on the disc:
+    # 2,843 sections / 10,958,419 names, each stream consumed byte-exactly and all 686,194
+    # search anchors landing on a name start; Belgrade names cross-checked against OSM).
+    #
+    # Names are sorted and front-coded. The per-name 16-bit word table (header +20/+24,
+    # one word per declared name) drives the walk:
+    #   bits 0-4  reuse: copy this many characters of the previous name. The previous
+    #             name's terminating 0x02 counts, so reuse == len(prev) + 1 is an exact
+    #             duplicate (same street in another area) with no bytes in the stream.
+    #   bit 5     unknown flag, set on area/place names
+    #   bit 6     a 2-byte big-endian tag follows the text (ties place names to ZE-NAMEN-MMI)
+    #   bit 7     a trailer varint follows (high bit = continuation), set on street names
+    #   bits 8-15 area/place ID
+    # Text bytes: 6-255 are dictionary tokens (code - 6; a token's own 0x02 ends the name),
+    # 0x01 XX is one Latin-1 literal character, 0x02 ends the name, and 0x03 LL is followed
+    # by LL raw bytes (digits and punctuation, e.g. "BLOK 21", "LAZAREVACKI DRUM 2. RED").
+    # Search anchors key the folded form (Ö -> OE, '-' -> ' ', digits 0xE0 + d).
     @staticmethod
-    def _decode_from(encoded: bytes, dictionary: list, start: int) -> tuple[Optional[str], bool]:
-        """Returns (text, complete). complete=False means decoding ran into a byte
-        outside printable ASCII right after a code-1 escape (an unresolved extended
-        character) -- the only case that isn't a clean stop."""
-        out = []
+    def _tokens(b: bytes, h: dict) -> list[bytes]:
+        tokens = []
+        for i in range(h["dictionary_count"]):
+            entry = b[h["dictionary_offset"] + i * 10: h["dictionary_offset"] + i * 10 + 10]
+            out = bytearray()
+            for ch in entry:
+                if ch == 0:
+                    break
+                out.append(ch)
+                if ch == 2:
+                    break
+            tokens.append(bytes(out))
+        return tokens
+
+    # Per-anchor decode for LOCAL POIS, whose stream layout (no reuse table) is not yet
+    # verified; anchors there are self-contained so this reads them in isolation.
+    @staticmethod
+    def _decode_from(encoded: bytes, tokens: list, start: int) -> Optional[str]:
+        out = bytearray()
         p = start
-        complete = True
         while p < len(encoded):
             code = encoded[p]
-            if code == 1:
-                p += 1
-                if p >= len(encoded):
-                    break
-                nb = encoded[p]
-                p += 1
-                if 32 <= nb < 127:
-                    out.append(chr(nb))
-                    continue
-                out.append("<%02X>" % nb)
-                complete = False
-                break
+            if code == 1 and p + 1 < len(encoded):
+                out.append(encoded[p + 1])
+                p += 2
+                continue
+            if code == 3 and p + 1 < len(encoded):
+                out += encoded[p + 2:p + 2 + encoded[p + 1]]
+                p += 2 + encoded[p + 1]
+                continue
             if code < 6:
                 break
+            token = tokens[code - 6]
+            out += token
             p += 1
-            entry = dictionary[code - 6]
-            stopped = False
-            for ch in entry:
-                if ch in (0x00, 0x02):
-                    stopped = ch == 0x02
-                    break
-                out.append(chr(ch) if 32 <= ch < 127 else "<%02X>" % ch)
-            if stopped:
+            if token.endswith(b"\x02"):
                 break
-        return "".join(out) or None, complete
+        return out.rstrip(b"\x02").decode("latin-1") or None
 
     @staticmethod
     def _header(b: bytes, section: Section) -> dict:
@@ -142,79 +145,78 @@ class NameDecoder:
         demand(dictionary_count == 250 and dictionary_size == 2500 and fits(dictionary_offset, dictionary_size),
                "Unsupported name dictionary")
         demand(fits(encoded_offset, encoded_size), "Invalid compressed name region")
-        return {"count": count, "anchors": anchors, "anchor_offset": anchor_offset,
-                "dictionary_count": dictionary_count, "dictionary_offset": dictionary_offset,
-                "encoded_offset": encoded_offset, "encoded_size": encoded_size}
+        h = {"count": count, "anchors": anchors, "anchor_offset": anchor_offset,
+             "dictionary_count": dictionary_count, "dictionary_offset": dictionary_offset,
+             "encoded_offset": encoded_offset, "encoded_size": encoded_size}
+        if street:
+            h["word_offset"] = uint(b, 20, big=True) - 20
+            demand(uint(b, 24, big=True) == count * 2 and fits(h["word_offset"], count * 2),
+                   "Invalid name reuse table")
+        return h
 
-    # Best-effort walk of the WHOLE compressed stream (not just verified anchor
-    # offsets), using the same escape + boundary rules as _decode_from. This is NOT
-    # trustworthy in general: a byte-for-byte-correct walk can still find name
-    # boundaries in the wrong place (proven on Belgrade: it finds 248 names against
-    # 243 declared, and one of the 5 extras is a garbled duplicate immediately before
-    # the real, anchor-verified "KRALJICE NATALIJE, ULICA"). So every entry here is
-    # marked reliable=True ONLY when its own byte offset exactly matches a verified
-    # search anchor; everything else is a best-effort guess that may be wrong, mis-
-    # placed, or a fragment of a neighboring name -- shown anyway, clearly hedged, so
-    # partial information beats nothing while the general grammar stays unsolved.
+    # Exact walk of a ZE-NAMEN stream; see the grammar above. Raises InvalidError unless
+    # the stream is consumed exactly and every search anchor is a name start.
     @staticmethod
-    def decode_sequential(b: bytes, section: Section) -> list[dict]:
+    def decode_all(b: bytes, section: Section) -> list[dict]:
         h = NameDecoder._header(b, section)
-        dictionary = [b[h["dictionary_offset"] + i * 10: h["dictionary_offset"] + i * 10 + 10]
-                      for i in range(h["dictionary_count"])]
+        demand("word_offset" in h, "Only ZE-NAMEN has a reuse table")
+        tokens = NameDecoder._tokens(b, h)
         encoded = b[h["encoded_offset"]:h["encoded_offset"] + h["encoded_size"]]
-        anchor_positions = set()
-        for i in range(h["anchors"]):
-            p = h["anchor_offset"] + i * 12
-            anchor_positions.add(uint(b, p + 8, big=True))
-
+        end = len(encoded)
         results: list[dict] = []
-        current: list[str] = []
+        prev = b""
         p = 0
-        start_pos = 0
-        need_start = False  # true once a boundary has been seen but the next name's
-                             # real first byte (its true byteStart) hasn't been reached yet
-
-        def flush():
-            text = "".join(current)
-            if text or results:
-                results.append({"nameID": len(results), "text": text or None,
-                                 "byteStart": start_pos, "reliable": start_pos in anchor_positions})
-
-        while p < len(encoded):
-            code = encoded[p]
-            if code == 1 and p + 1 < len(encoded) and 32 <= encoded[p + 1] < 127:
-                if need_start:
-                    flush()
-                    current = []
-                    start_pos = p
-                    need_start = False
-                current.append(chr(encoded[p + 1]))
+        for i in range(h["count"]):
+            word = uint(b, h["word_offset"] + 2 * i, 2, big=True)
+            reuse = word & 0x1F
+            demand(reuse <= len(prev), "Name reuse longer than previous name")
+            name = prev[:reuse]
+            start = p
+            while not name.endswith(b"\x02"):
+                demand(p < end, "Compressed name runs past stream")
+                code = encoded[p]
+                if code == 1:
+                    demand(p + 2 <= end, "Literal escape past stream")
+                    name += encoded[p + 1:p + 2]
+                    p += 2
+                elif code == 2:
+                    name += b"\x02"
+                    p += 1
+                elif code == 3:
+                    demand(p + 2 <= end and p + 2 + encoded[p + 1] <= end, "Raw run past stream")
+                    name += encoded[p + 2:p + 2 + encoded[p + 1]]
+                    p += 2 + encoded[p + 1]
+                else:
+                    demand(code >= 6, "Unexpected control byte in name text")
+                    name += tokens[code - 6]
+                    p += 1
+            tag = None
+            if word & 0x40:
+                demand(p + 2 <= end, "Name tag past stream")
+                tag = uint(encoded, p, 2, big=True)
                 p += 2
-                continue
-            if code < 6:
-                need_start = True
-                p += 1
-                continue
-            if need_start:
-                flush()
-                current = []
-                start_pos = p
-                need_start = False
-            entry = dictionary[code - 6]
-            stopped = False
-            for ch in entry:
-                if ch in (0x00, 0x02):
-                    stopped = ch == 0x02
-                    break
-                current.append(chr(ch) if 32 <= ch < 127 else "<%02X>" % ch)
-            p += 1
-            if stopped:
-                need_start = True
-        if current or need_start:
-            flush()
-        return [r for r in results if r["text"]]
+            trailer = None
+            if word & 0x80:
+                trailer = 0
+                shift = 0
+                while True:
+                    demand(p < end, "Name trailer past stream")
+                    trailer |= (encoded[p] & 0x7F) << shift
+                    shift += 7
+                    p += 1
+                    if encoded[p - 1] & 0x80 == 0:
+                        break
+            results.append({"nameID": i, "text": name[:-1].decode("latin-1"), "byteStart": start,
+                            "reuse": reuse, "area": word >> 8, "tag": tag, "trailer": trailer,
+                            "reliable": True})
+            prev = name
+        demand(p == end, "Compressed names not consumed exactly")
+        starts = {r["byteStart"] for r in results if r["reuse"] == 0}
+        for i in range(h["anchors"]):
+            demand(uint(b, h["anchor_offset"] + i * 12 + 8, big=True) in starts,
+                   "Search anchor is not a name start")
+        return results
 
-    # These are verified table boundaries, not a complete compressed-name grammar.
     @staticmethod
     def table(b: bytes, section: Section) -> dict:
         h = NameDecoder._header(b, section)
@@ -223,8 +225,10 @@ class NameDecoder:
         dictionary_offset, encoded_offset, encoded_size = h["dictionary_offset"], h["encoded_offset"], h["encoded_size"]
 
         entries: list[dict] = []
-        dictionary = [b[dictionary_offset + i * 10: dictionary_offset + i * 10 + 10] for i in range(dictionary_count)]
+        tokens = NameDecoder._tokens(b, h)
         encoded = b[encoded_offset:encoded_offset + encoded_size]
+        names = NameDecoder.decode_all(b, section) if "word_offset" in h else []
+        by_start = {n["byteStart"]: n["text"] for n in names if n["reuse"] == 0}
 
         def readable(chunk: bytes) -> str:
             end = chunk.find(0)
@@ -235,16 +239,13 @@ class NameDecoder:
             p = anchor_offset + i * 12
             relative = uint(b, p + 8, big=True)
             demand(relative < encoded_size, "Search anchor outside compressed names")
-            decoded, complete = NameDecoder._decode_from(encoded, dictionary, relative)
-            if not decoded:
-                suffix = " ⇒ (needs preceding name -- undecoded prefix-reuse)"
-            elif complete:
-                suffix = f" ⇒ {decoded}"
-            else:
-                suffix = f" ⇒ {decoded}… (cut off by undecoded prefix-reuse)"
+            decoded = by_start[relative] if names else NameDecoder._decode_from(encoded, tokens, relative)
             entries.append({"offset": section.offset + 20 + p, "label": f"Search anchor {i}",
-                            "value": f"{readable(b[p:p + 8])} → encoded +{relative}{suffix}",
-                            "decodedName": decoded, "decodedComplete": complete})
+                            "value": f"{readable(b[p:p + 8])} → encoded +{relative} ⇒ {decoded}",
+                            "decodedName": decoded, "decodedComplete": decoded is not None})
+        for n in names:
+            entries.append({"offset": section.offset + 20 + encoded_offset + n["byteStart"],
+                            "label": f"Name {n['nameID']}", "value": n["text"]})
         for i in range(dictionary_count):
             p = dictionary_offset + i * 10
             entries.append({"offset": section.offset + 20 + p, "label": "Token %02X" % (i + 6),
@@ -263,8 +264,8 @@ class NameDecoder:
                 out.append(NameDecoder.table(disc.read(item.offset + s.offset + 20, s.size - 20), section=s))
         return out
 
-    # Street name IDs on links (see associations()) index into the SAME declared-name
-    # list as ZE-NAMEN's compressed stream. Best-effort only -- see decode_sequential.
+    # Street name IDs on links (see associations()) index into the same declared-name
+    # list that decode_all walks.
     @staticmethod
     def street_names_by_id(b: bytes, section: Section) -> dict[int, dict]:
-        return {r["nameID"]: r for r in NameDecoder.decode_sequential(b, section)}
+        return {r["nameID"]: r for r in NameDecoder.decode_all(b, section)}
