@@ -22,6 +22,7 @@ from ntg.costs import CostTables
 from ntg.directory import TileDirectory, VectorBlockPartitions
 from ntg.geometry import GeometryDecoder
 from ntg.names import NameDecoder
+from ntg.pois import PoiDecoder
 
 app = Flask(__name__)
 
@@ -392,6 +393,26 @@ def api_cost_tables():
     try:
         tables = CostTables.decode(d)
         return jsonify({"available": True, "tables": tables.to_json()})
+    except Exception as e:
+        return jsonify({"available": False, "note": str(e)})
+
+
+GLOBAL_POI_KEYS = ("poiID", "name", "fields", "category", "categoryName", "subcategory", "x", "y", "source")
+
+
+@app.route("/api/global-pois")
+def api_global_pois():
+    d = disc()
+    if d is None:
+        return jsonify({"error": "No ISO open"}), 404
+    try:
+        with STATE_LOCK:
+            cached = STATE.get("global_pois")
+            if cached is None or cached[0] is not d:
+                pois = [{k: p[k] for k in GLOBAL_POI_KEYS} for p in PoiDecoder.decode_global(d)]
+                cached = (d, pois)
+                STATE["global_pois"] = cached
+        return jsonify({"available": True, "pois": cached[1]})
     except Exception as e:
         return jsonify({"available": False, "note": str(e)})
 

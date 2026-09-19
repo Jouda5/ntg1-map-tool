@@ -15,7 +15,7 @@ same `01`/`02`/`03` codes, same front coding.
 | Result | Value |
 |---|---|
 | `LOCAL POIS` sections decoded | 2,812 of 2,812 (every intact one on the disc) |
-| POIs decoded | 3,040,978 |
+| POIs decoded | 3,040,978 in tiles + 15,383 global (§5.3) |
 | Text streams consumed byte-exactly | all 2,812 |
 | 16-POI record blocks that exactly fill their space | 191,397 of 191,397 |
 | POIs with a 3-byte link reference resolving to a decoded road link (Monaco / Austria samples) | 100% |
@@ -40,7 +40,7 @@ text stream always starts at payload offset 1160.
 | 56 / 60 | Record area offset / size | 3892 / 94 | 19712 / 7144 |
 | 64 | Record block count = ⌈N/16⌉ | 1 | 37 |
 | 68 / 72 | Block offset table offset / size (3 bytes per block) | 3988 / 3 | 26856 / 111 |
-| 76 | **4 reference points**, 10 bytes each: x (u32), y (u32), u16 | see §5 | |
+| 76 | **4 reference points**, 10 bytes each: x (**signed** i32), y (signed i32), u16 | see §5 | |
 | 116 | `02 00 01 02 00 00 00 94 00 00 04 08` (same in every tile checked); unknown | | |
 | 128 | **Category index**: 258 × u32 | see §4 | |
 
@@ -174,11 +174,57 @@ ID 74 (`PARKING FACIL.`) is defined but never used. IDs missing from the table
 - 25 `COMPANY BRANCH` includes lawyers and offices.
 - 73 `M-WAY SERVICES` covers Belgrade's generic `BENZINSKA STANICA` and `ODMORISTE` entries.
 
-Next to the category table, `ED722a.LIT` also has sub-type lists: shop types,
-restaurant cuisines (`ITALIAN`, `CHINESE`, `GERMAN` …), card types and price
-levels. The `extra` field of restaurants (numbers like `9`, `47`, `53`) and of
-other categories (`$2=1`, `$R=1`, `64=3`) probably refers to these, but the
-mapping is not decoded yet.
+### 4.2 Subcategories (the `extra` field)
+
+Next to the category table, `ED722a.LIT` has more lists in the same entry format
+and in about 12 languages: restaurant cuisines, shop types, sports facilities,
+nightlife and business types, hotel stars, price levels, accepted cards, and a
+list of POI **attribute names** (e.g. `614` cuisine, `25` 24-hour opening,
+`26` fuel type, `648` rest-area type). On this disc only four categories carry a
+value, in the POI's `extra` text field (bit 0x80). The field is a comma-separated
+list (e.g. `9,$R=1`):
+
+| Category | `extra` value | Meaning | Status |
+|---|---|---|---|
+| 46 RESTAURANT | bare number, e.g. `9` | cuisine ID (table below) | **confirmed**; 600,535 restaurants, every value named |
+| 44 REST AREA | `64=2` … `64=5` | rest-area type | **inferred** from names; no value table found |
+| 27 GOLF COURSE (and golf-club restaurants) | `$R=1` | a golf-related flag | unknown |
+| 56 PETROL STATION | `$2=0` / `$2=1` | a boolean flag, not "motorway station"; possibly 24 h opening or a fuel flag | unknown |
+
+`PoiDecoder` returns the decoded part as `subcategory`
+(`{id, name, kind, inferred}`); the raw `extra` string is kept in `fields`.
+
+**Restaurant cuisines** (English table in `ED722a.LIT` at about 327 KB, IDs 1–102).
+The mapping was checked against restaurant names for each value, e.g.:
+
+| ID | Cuisine | Restaurants | Typical names |
+|---|---|---|---|
+| 9 | ITALIAN CUISINE | 79,109 | trattoria, pizzeria, osteria |
+| 47 | SPANISH CUISINE | 77,544 | restaurante, mesón |
+| 53 | INTERNATIONAL CUISINE | 70,582 | restaurant, café, hotel |
+| 5 | FRENCH CUISINE | 56,675 | auberge, chez |
+| 12 | OTHER TYPES OF CUISINE | 40,546 | Pizza Hut, Domino's |
+| 6 | GERMAN CUISINE | 38,868 | Gasthaus, Gasthof |
+| 27 | FAST FOOD | 26,281 | McDonald's, Burger King, KFC |
+| 23 | BRITISH CUISINE | 24,500 | fish & chips, Harvester |
+| 3 | CHINESE CUISINE | 23,645 | China, wok |
+| 10 | JAPANESE CUISINE | 6,140 | sushi, Wagamama |
+| 50 | TURKISH CUISINE | 5,017 | kebab, döner |
+| 13 | SEAFOOD | 6,361 | Nordsee |
+| 41 | SANDWICHES | 7,306 | Subway, Pret A Manger |
+
+The full ID list is `CUISINE_NAMES` in `webapp/ntg/pois.py`; all 58 IDs occur
+on the disc.
+
+**Rest-area types** (`64=N`). These labels are inferred from POI names, not read
+from the disc:
+
+| Value | Rest areas | Typical names | Inferred type |
+|---|---|---|---|
+| 2 | 3,090 | PARKPLATZ …, P52 | PARKING ONLY |
+| 3 | 6,250 | RASTPLATZ …, P3 | REST AREA |
+| 4 | 381 | RASTSTATION, LKW-HOF, M-RAST | SERVICE AREA |
+| 5 | 19 | MIRADOR, AIRE DE REPOS | SCENIC VIEWPOINT |
 
 ## 5. Records: position, city and road link
 
@@ -202,12 +248,12 @@ flags  linkflags  dx  dy  z  [extra]  city  link  [extension]
 | Field | Size | Meaning |
 |---|---|---|
 | `flags` | 1 | bits 1:0 = width−1 of `dx`; bits 3:2 = width−1 of `dy`; bit 4 = `z` is 2 bytes; bits 6:5 = reference point 0–3; bit 7 = one extra byte after `z` |
-| `linkflags` | 1 | bit 0 = `city` is 2 bytes (else 1); bit 4 = `link` has a block byte (3 bytes, else 2); bit 7 = extension follows |
+| `linkflags` | 1 | bit 0 = `city` is 2 bytes (else 1); bit 1 = a 2-byte field follows `city` (global POIs only, usually `FF FF`); bits 3:2 **plus** bit 4 = width of the link prefix (0–3 bytes); bit 7 = extension follows |
 | `dx`, `dy` | 1–4 each | **signed** big-endian offsets from the reference point |
 | `z` | 1–2 | unknown (small values; see §7) |
 | `extra` | 0–1 | unknown; present when `flags` bit 7 is set |
 | `city` | 1–2 | ZE-NAMEN **name ID** of the city/area (Belgrade: 141 = NOVI BEOGRAD, 240 = ZVEZDARA, 62 = CUKARICA; Monaco: 160 / 170 split MONACO / MONTE-CARLO exactly) |
-| `link` | 2–3 | road link: `block` (vector block number, if present) + u16 offset in that block, the same address form as the street-name associations |
+| `link` | 2–5 | road link: prefix + u16 offset. In tiles the prefix is 1 byte = vector block number (same address form as the street-name associations). Global POIs use 2–3 byte prefixes that point into the higher-level road network (§5.3) |
 | extension | variable | u16 total size (including itself), u16 count, then more link references (items `04` + one link or `44` + two links). Used for POIs attached to several road segments, e.g. motorway junctions |
 
 Position:
@@ -220,7 +266,46 @@ y = ref[flags>>5 & 3].y + dy        (native ED722 units: lon = x/72000, lat = y�
 Linked road: `member-relative link record offset = VEKTORBLOCK[block].sectionOffset + offset`,
 which matches `MapEdge.recordOffset`.
 
-### 5.3 Worked examples
+Reference points must be read as **signed** 32-bit values: tiles and files west of
+Greenwich (UK, Ireland, Spain, Portugal) have negative x. An earlier version read them
+unsigned, which put those POIs about 59,640° east; this is fixed.
+
+Link prefix width by `linkflags` (bits 3:2 + bit 4):
+
+| `linkflags` | bits 3:2 | bit 4 | prefix | seen in |
+|---|---|---|---|---|
+| `0x00`, `0x01` | 0 | 0 | none | tiles (~1%; unresolved, §7) |
+| `0x10`, `0x11` | 0 | 1 | 1 byte (block) | tiles |
+| `0x86` | 1 | 0 | 1 byte | global |
+| `0x96` | 1 | 1 | 2 bytes | global (e.g. France) |
+| `0x9A` | 2 | 1 | 3 bytes | global (e.g. Luxembourg) |
+
+### 5.3 Global POIs (`ED722_<n>.poi`)
+
+Country-level POIs live in 16 separate members, `ED722_0.poi` … `ED722_15.poi`, each
+with one `GLOBAL POIS` section. The section uses **exactly the same format** as
+`LOCAL POIS` (header, text, word table, categories, records); only wider values
+occur (3–4 byte offsets, 2–3 byte link prefixes, the extra field after `city`).
+The same `PoiDecoder` reads both, and all 968 record blocks fill their space exactly.
+
+They contain 15,383 POIs of five categories: 7,678 MOTORWAY ACCESS, 3,278
+M-WAY SERVICES, 2,404 BORDER XING, 1,039 AIRPORT, 984 M-WAY JUNCTION. Each file
+covers one country or group of countries, e.g. `ED722_0` France (2,154),
+`ED722_3` Luxembourg (73), `ED722_11` UK/Ireland (316), `ED722_12` Spain (301),
+`ED722_13` Portugal (299), `ED722_14` Germany (3,702).
+
+Positions check out against known places: `LUXEMBOURG, AEROPORT` decodes to
+6.216° E, 49.635° N (Findel), `LONDON HEATHROW-TERMINAL 5` to −0.490° E, 51.472° N,
+the Madrid-Barajas terminals to −3.57° E, 40.46–40.49° N, and the Canary Islands,
+Madeira and Azores fall where they should.
+
+Their link references (e.g. `00 9C A5 | 52 62` in Luxembourg, `67 B9 | 1A 88` in
+France) share a prefix across consecutive items and differ in an even u16 offset. The
+prefix is not a tile ID (Luxembourg's tile is `0x734`); it probably addresses the
+higher-level `.b` road network (see [HIERARCHY-REFERENCES.md](HIERARCHY-REFERENCES.md)).
+This is not resolved yet, so global POIs are shown by position only.
+
+### 5.4 Worked examples
 
 Monaco reference points: ref0 = (534582, 4859952), ref1 = (534322, 4859966),
 ref2 = (534371, 4860055), ref3 = (534511, 4861086).
@@ -244,7 +329,8 @@ a 3-byte `dx` and a 2-byte `dy`.
    records of each block exactly fill the space up to the next block offset. Each
    rule was added only when a failing block showed a concrete counter-example
    (e.g. `85 01` records repeating the previous POI's coordinates; a record with a
-   2-byte link reference). The final rules fit all 191,397 blocks.
+   2-byte link reference). The final rules fit all 191,397 tile blocks and all 968
+   global-POI blocks.
 3. **Positions and links**: decoded positions were compared against the geometry of
    the road link each POI references. With 3-byte link references, 100% resolve to
    a decoded link, and the median distance to it is 2 m (Monaco, AU00, AU05).
@@ -263,9 +349,11 @@ a 3-byte `dx` and a 2-byte `dy`.
   along-link value.
 - **The u16 after each reference point**, the u16 at header offset 54, and the
   12 constant bytes at offset 116.
-- **The `extra` text field (bit 0x80)**: probably IDs into the sub-type lists in
-  `ED722a.LIT` (restaurant cuisines etc.) and `key=value` amenity flags
-  (`$2=0/1` on petrol stations, `$R=1` on golf courses, `64=2..5` on rest areas).
+- **The `extra` keyed flags** `$R=1` (golf) and `$2=0/1` (petrol), and how the keys
+  (`$R`, `$2`, `64`) encode attribute IDs. Rest-area type names are inferred, not
+  read from the disc (§4.2).
+- **Global POI links**: the 2–3 byte prefixes (§5.3) and the 2-byte field after
+  `city` (`linkflags` bit 1).
 - **Search anchors / `FBB` tables**: parsed only structurally (the anchors
   decode to POI names; `FBB` looks like the next-letter tables used by the speller).
 
@@ -273,10 +361,16 @@ a 3-byte `dx` and a 2-byte `dy`.
 
 - `PoiDecoder.decode(payload)` returns, per POI: `poiID`, `name`, `fields`
   (`postcode`, `city`, `street`, `houseNumber`, `phone`, `brand`, `extra`),
-  `category`, `categoryName`, `x`, `y`, `reference`, `z`, `cityNameID`, `linkBlock`, `linkOffset`,
+  `category`, `categoryName`, `subcategory`, `x`, `y`, `reference`, `z`, `cityNameID`, `linkBlock`, `linkOffset`,
   `extensionBytes`, `flags`, `linkFlags`. It raises `InvalidError` on any structural
   mismatch.
+- `PoiDecoder.decode_global(disc)` returns all global POIs, each with `source`
+  (the `.poi` member name). Records also carry `linkPrefix` / `linkPrefixBytes`.
+- `/api/global-pois` serves the global POIs (decoded once per opened ISO).
 - `GeometryDecoder.decode` adds these as `pois` to the geometry JSON, with
   `linkRecordOffset` resolved to the member-relative link record offset (or `null`).
+- Map view: the **Global POIs** toggle (on by default) draws pink diamonds for global
+  POIs in view; hovering shows the same tooltip plus the source file.
 - Map view: the **POIs** toggle (on by default) draws orange dots. Hover shows name,
-  address, phone, brand, category and POI ID, and highlights the linked road in orange.
+  address, phone, brand, subcategory (cuisine, or inferred rest-area type),
+  category and POI ID, and highlights the linked road in orange.

@@ -6,7 +6,7 @@ exactly fills the space up to the next block offset. See docs/POI-DECODING.md.
 """
 from __future__ import annotations
 
-from .core import Section, demand, uint
+from .core import Section, demand, signed32, uint
 from .names import NameDecoder
 
 # Text fields that follow a POI name, in stream order, keyed by their flag bit
@@ -31,6 +31,56 @@ CATEGORY_NAMES = {
     62: "AMUSEMENT PARK", 63: "MARINA", 68: "NIGHTLIFE", 69: "MERCEDES-BENZ DEALER", 72: "BORDER XING",
     73: "M-WAY SERVICES", 74: "PARKING FACIL.", 93: "EMBASSY",
 }
+
+# Restaurant (category 46) cuisine ID -> English label, from the cuisine table in
+# ED722a.LIT (same entry format). A restaurant's "extra" field holds this ID as a
+# bare number; the match was checked against restaurant names for every value in use
+# (9 = trattorias/pizzerias, 27 = McDonald's/Burger King, 3 = China/wok, ...).
+CUISINE_NAMES = {
+    1: "AMERICAN CUISINE", 2: "CALIFORNIAN CUISINE", 3: "CHINESE CUISINE",
+    4: "CONTINENTAL CUISINE", 5: "FRENCH CUISINE", 6: "GERMAN CUISINE", 7: "GREEK CUISINE",
+    8: "INDIAN CUISINE", 9: "ITALIAN CUISINE", 10: "JAPANESE CUISINE", 11: "MEXICAN CUISINE",
+    12: "OTHER TYPES OF CUISINE", 13: "SEAFOOD", 14: "THAI CUISINE", 15: "VEGETARIAN CUISINE",
+    16: "VIETNAMESE CUISINE", 18: "AUSTRIAN CUISINE", 19: "BARBECUE", 20: "BELGIAN CUISINE",
+    22: "BREWERY PUB", 23: "BRITISH CUISINE", 24: "CAJUN/CARIBBEAN CUISINE", 25: "DUTCH CUISINE",
+    26: "EAST EUROPEAN CUISINE", 27: "FAST FOOD", 28: "GRILL", 29: "HAWAIIAN/POLY. CUISINE",
+    30: "HUNGARIAN CUISINE", 31: "INDONES./MALAYS. CUISINE", 32: "JEWISH/KOSHER CUISINE",
+    33: "KOREAN CUISINE", 34: "LATIN AMERICAN CUISINE", 35: "MALTESE CUISINE",
+    36: "MIDDLE EASTERN CUISINE", 37: "FILIPINO CUISINE", 38: "POLISH CUISINE",
+    39: "PORTUGUESE CUISINE", 40: "RUSSIAN CUISINE", 41: "SANDWICHES", 42: "SCANDINAVIAN CUISINE",
+    43: "SOUTH AMERICAN CUISINE", 44: "S. EAST ASIAN CUISINE", 45: "TEX-MEX CUISINE",
+    46: "SURINAMESE CUISINE", 47: "SPANISH CUISINE", 48: "STEAK HOUSE", 49: "SWISS CUISINE",
+    50: "TURKISH CUISINE", 51: "AFRICAN CUISINE", 52: "CANADIAN CUISINE",
+    53: "INTERNATIONAL CUISINE", 54: "BOHEMIAN CUISINE", 55: "BALKAN CUISINE",
+    56: "FINNISH CUISINE", 57: "AUSTRALIAN CUISINE", 73: "SNACKS & BEVERAGES", 101: "NIGHTLIFE",
+    102: "COFFEE SHOP",
+}
+
+# Rest area (category 44) "64=N" value -> type. INFERRED from POI names only: no value
+# table for it was found in ED722a.LIT (its attribute list does name a "rest area type").
+REST_AREA_TYPES = {
+    2: "PARKING ONLY",           # PARKPLATZ ..., P52
+    3: "REST AREA",              # RASTPLATZ ..., P3, AIRE
+    4: "SERVICE AREA",           # RASTSTATION, LKW-HOF, M-RAST
+    5: "SCENIC VIEWPOINT",       # MIRADOR, PARC, AIRE DE REPOS (only 19 on the disc)
+}
+
+
+def subcategory(category: int, extra: str | None) -> dict | None:
+    """Sub-type carried in a POI's "extra" field: a comma-separated list whose bare
+    number is the restaurant cuisine and whose "64=N" item is the rest-area type.
+    Other keyed items ($R=1 on golf/restaurants, $2=0/1 on petrol stations) are
+    not decoded and stay in the raw field."""
+    if not extra:
+        return None
+    for item in extra.split(","):
+        if category == 46 and item.isdigit():
+            cid = int(item)
+            return {"id": cid, "name": CUISINE_NAMES.get(cid), "kind": "cuisine", "inferred": False}
+        if category == 44 and item.startswith("64=") and item[3:].isdigit():
+            tid = int(item[3:])
+            return {"id": tid, "name": REST_AREA_TYPES.get(tid), "kind": "rest area type", "inferred": True}
+    return None
 
 
 class PoiDecoder:
@@ -59,7 +109,7 @@ class PoiDecoder:
 
     @staticmethod
     def reference_points(b: bytes) -> list[dict]:
-        return [{"x": uint(b, 76 + 10 * i, big=True), "y": uint(b, 80 + 10 * i, big=True),
+        return [{"x": signed32(b, 76 + 10 * i), "y": signed32(b, 80 + 10 * i),
                  "word": uint(b, 84 + 10 * i, 2, big=True)} for i in range(4)]
 
     # Names are front-coded exactly like ZE-NAMEN (reuse = low byte of the word);
@@ -114,7 +164,10 @@ class PoiDecoder:
     #   flags bits 6:5        reference point (header offset 76, 4 x 10 bytes)
     #   flags bit 7           one extra byte after z (meaning unknown)
     #   link bit 0            city name ID is 2 bytes instead of 1
-    #   link bit 4            link reference has a block byte (else 2-byte offset only)
+    #   link bit 1            a 2-byte field follows the city (GLOBAL POIS only; meaning unknown)
+    #   link bits 3:2 + bit 4 width of the link prefix before its u16 offset (0-3 bytes):
+    #                         LOCAL POIS use 1 byte = vector block number (bit 4), GLOBAL POIS
+    #                         2-3 bytes that address the higher-level network (not resolved)
     #   link bit 7            extension follows: u16 total size, u16 count, extra link refs
     @staticmethod
     def _records(b: bytes, h: dict) -> list[dict]:
@@ -145,13 +198,12 @@ class PoiDecoder:
                 p += wx + wy + wz + (flags >> 7 & 1)
                 wc = 2 if link_flags & 1 else 1
                 city = int.from_bytes(b[p:p + wc], "big")
-                p += wc
-                if link_flags & 0x10:
-                    link_block, link_offset = b[p], uint(b, p + 1, 2, big=True)
-                    p += 3
-                else:
-                    link_block, link_offset = None, uint(b, p, 2, big=True)
-                    p += 2
+                p += wc + (2 if link_flags & 2 else 0)
+                pw = (link_flags >> 2 & 3) + (link_flags >> 4 & 1)
+                link_prefix = int.from_bytes(b[p:p + pw], "big") if pw else None
+                link_offset = uint(b, p + pw, 2, big=True)
+                p += pw + 2
+                link_block = link_prefix if pw == 1 else None
                 extension = 0
                 if link_flags & 0x80:
                     extension = uint(b, p, 2, big=True)
@@ -162,7 +214,8 @@ class PoiDecoder:
                 out.append({"category": categories[j], "categoryName": CATEGORY_NAMES.get(categories[j]),
                             "x": ref["x"] + dx, "y": ref["y"] + dy,
                             "reference": flags >> 5 & 3, "z": z, "cityNameID": city,
-                            "linkBlock": link_block, "linkOffset": link_offset,
+                            "linkBlock": link_block, "linkPrefix": link_prefix, "linkPrefixBytes": pw,
+                            "linkOffset": link_offset,
                             "extensionBytes": extension, "flags": flags, "linkFlags": link_flags})
             demand(p == end, "POI block not filled exactly")
         return out
@@ -172,7 +225,24 @@ class PoiDecoder:
         h = PoiDecoder._header(b)
         texts = PoiDecoder._texts(b, h)
         records = PoiDecoder._records(b, h)
-        return [{"poiID": i, **t, **r} for i, (t, r) in enumerate(zip(texts, records))]
+        return [{"poiID": i, **t, **r, "subcategory": subcategory(r["category"], t["fields"].get("extra"))}
+                for i, (t, r) in enumerate(zip(texts, records))]
+
+    # Country-level POIs (motorway exits/junctions/services, border crossings, airports)
+    # live in ED722_<n>.poi members, each holding one GLOBAL POIS section in the same
+    # format. Their link references use 2-3 byte prefixes into the higher-level road
+    # network, which are not resolved here.
+    @staticmethod
+    def decode_global(disc) -> list[dict]:
+        out = []
+        for item in sorted((m for m in disc.members if m.kind == "poi"), key=lambda m: m.name):
+            for section in disc.inspect(item).sections:
+                if section.name != "GLOBAL POIS" or section.missing:
+                    continue
+                for poi in PoiDecoder.decode(disc.read(item.offset + section.offset + 20, section.size - 20)):
+                    poi["source"] = item.name
+                    out.append(poi)
+        return out
 
     @staticmethod
     def decode_item(disc, item, sections: list[Section]) -> list[dict]:
