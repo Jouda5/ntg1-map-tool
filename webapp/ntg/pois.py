@@ -1,0 +1,182 @@
+"""LOCAL POIS section: POI names/addresses, categories, positions and road links.
+
+Verified on every intact LOCAL POIS section on the disc (2,812 sections, 3,040,978
+POIs): each text stream is consumed byte-exactly and every 16-POI record block
+exactly fills the space up to the next block offset. See docs/POI-DECODING.md.
+"""
+from __future__ import annotations
+
+from .core import Section, demand, uint
+from .names import NameDecoder
+
+# Text fields that follow a POI name, in stream order, keyed by their flag bit
+# (high byte of the POI's word). Bit 0x20 never occurs on the disc.
+POI_FIELDS = ((0x01, "postcode"), (0x02, "city"), (0x04, "street"), (0x08, "houseNumber"),
+              (0x10, "phone"), (0x20, "field20"), (0x40, "brand"), (0x80, "extra"))
+
+
+# Category ID -> English label, as stored in the category table of ED722a.LIT
+# (each entry: u16 ID, u16 length, label). Every category used by any LOCAL POIS
+# section on the disc is listed; 74 is defined but never used.
+CATEGORY_NAMES = {
+    1: "MOTORWAY ACCESS", 2: "M-WAY JUNCTION", 5: "CAR RENTAL", 7: "STATION", 9: "LIBRARY",
+    10: "POST OFFICE", 11: "BUS STATION", 12: "CASINO", 13: "HIST. MONUMENT", 15: "SHOPPING CENTRE",
+    16: "ICE SKATING", 17: "FERRY/AUTORAIL", 18: "AIRPORT", 21: "PARK/RECREATION", 22: "ATM CASH",
+    24: "LAW COURT", 25: "COMPANY BRANCH", 27: "GOLF COURSE", 29: "HOTEL/MOTEL", 30: "CINEMA",
+    31: "HOSPITAL", 32: "GROCERY STORE", 33: "EXHIBITION CENTRE", 34: "MUSEUM", 37: "AERODROME",
+    38: "PARK & RIDE", 39: "M.-S. CAR PARK", 40: "CAR PARK", 41: "LOCAL TRAIN", 44: "REST AREA",
+    45: "POLICE STATION", 46: "RESTAURANT", 47: "SCHOOL", 50: "SKI RESORT", 51: "WINERY",
+    52: "BOWLING CENTRE", 53: "ACTIVE SPORTS", 54: "STADIUM/ARENA", 55: "CITY HALL",
+    56: "PETROL STATION", 57: "THEATRE", 58: "TOURIST INFO", 59: "TOURIST SITE", 60: "UNIV./COLLEGE",
+    62: "AMUSEMENT PARK", 63: "MARINA", 68: "NIGHTLIFE", 69: "MERCEDES-BENZ DEALER", 72: "BORDER XING",
+    73: "M-WAY SERVICES", 74: "PARKING FACIL.", 93: "EMBASSY",
+}
+
+
+class PoiDecoder:
+    @staticmethod
+    def _header(b: bytes) -> dict:
+        demand(len(b) >= 1160 and uint(b, 0, 2, big=True) == 9, "Unsupported LOCAL POIS header")
+        count = uint(b, 4, big=True)
+        h = {
+            "count": count,
+            "text_offset": uint(b, 8, big=True) - 20, "text_size": uint(b, 12, big=True),
+            "word_offset": uint(b, 16, big=True) - 20, "word_size": uint(b, 20, big=True),
+            "dictionary_offset": uint(b, 46, big=True) - 20, "dictionary_count": uint(b, 44, 2, big=True),
+            "record_offset": uint(b, 56, big=True) - 20, "record_size": uint(b, 60, big=True),
+            "block_count": uint(b, 64, big=True),
+            "block_table_offset": uint(b, 68, big=True) - 20, "block_table_size": uint(b, 72, big=True),
+        }
+        demand(h["word_size"] == 2 * count, "POI word table size")
+        demand(h["dictionary_count"] == 250, "POI dictionary size")
+        demand(h["block_count"] == (count + 15) // 16 and h["block_table_size"] == 3 * h["block_count"],
+               "POI block table size")
+        for key in ("text", "word", "record", "block_table"):
+            off = h[key + "_offset"]
+            size = h[key + "_size"]
+            demand(0 <= off and off + size <= len(b), f"POI {key} region bounds")
+        return h
+
+    @staticmethod
+    def reference_points(b: bytes) -> list[dict]:
+        return [{"x": uint(b, 76 + 10 * i, big=True), "y": uint(b, 80 + 10 * i, big=True),
+                 "word": uint(b, 84 + 10 * i, 2, big=True)} for i in range(4)]
+
+    # Names are front-coded exactly like ZE-NAMEN (reuse = low byte of the word);
+    # each flagged field is a separate, non-front-coded string with the same codes.
+    @staticmethod
+    def _texts(b: bytes, h: dict) -> list[dict]:
+        tokens = NameDecoder._tokens(b, h)
+        encoded = b[h["text_offset"]:h["text_offset"] + h["text_size"]]
+        end = len(encoded)
+        p = 0
+
+        def read(prefix: bytes) -> bytes:
+            nonlocal p
+            s = prefix
+            while not s.endswith(b"\x02"):
+                demand(p < end, "POI text runs past stream")
+                code = encoded[p]
+                if code == 1:
+                    s += encoded[p + 1:p + 2]
+                    p += 2
+                elif code == 2:
+                    s += b"\x02"
+                    p += 1
+                elif code == 3:
+                    s += encoded[p + 2:p + 2 + encoded[p + 1]]
+                    p += 2 + encoded[p + 1]
+                else:
+                    demand(code >= 6, "Unexpected control byte in POI text")
+                    s += tokens[code - 6]
+                    p += 1
+            return s
+
+        out = []
+        prev = b""
+        for i in range(h["count"]):
+            word = uint(b, h["word_offset"] + 2 * i, 2, big=True)
+            reuse = word & 0xFF
+            demand(reuse <= len(prev), "POI name reuse longer than previous name")
+            name = read(prev[:reuse])
+            prev = name
+            fields = {}
+            for bit, key in POI_FIELDS:
+                if word >> 8 & bit:
+                    fields[key] = read(b"")[:-1].decode("latin-1")
+            out.append({"name": name[:-1].decode("latin-1"), "fields": fields})
+        demand(p == end, "POI text not consumed exactly")
+        return out
+
+    # Record: flags, link flags, dx, dy, z, [extra], cityNameID, link, [extension].
+    #   flags bits 1:0 / 3:2  width-1 of the signed dx / dy offset (1-4 bytes)
+    #   flags bit 4           z is 2 bytes instead of 1
+    #   flags bits 6:5        reference point (header offset 76, 4 x 10 bytes)
+    #   flags bit 7           one extra byte after z (meaning unknown)
+    #   link bit 0            city name ID is 2 bytes instead of 1
+    #   link bit 4            link reference has a block byte (else 2-byte offset only)
+    #   link bit 7            extension follows: u16 total size, u16 count, extra link refs
+    @staticmethod
+    def _records(b: bytes, h: dict) -> list[dict]:
+        refs = PoiDecoder.reference_points(b)
+        base = h["record_offset"]
+        offsets = [int.from_bytes(b[h["block_table_offset"] + 3 * i:h["block_table_offset"] + 3 * i + 3], "big")
+                   for i in range(h["block_count"])] + [h["record_size"]]
+
+        def signed(p: int, n: int) -> int:
+            v = int.from_bytes(b[p:p + n], "big")
+            return v - (1 << (8 * n)) if v >> (8 * n - 1) else v
+
+        out = []
+        for block in range(h["block_count"]):
+            p = base + offsets[block]
+            end = base + offsets[block + 1]
+            n = min(16, h["count"] - 16 * block)
+            categories = b[p:p + n]
+            p += n
+            for j in range(n):
+                demand(p + 2 <= end, "POI record past block")
+                flags, link_flags = b[p], b[p + 1]
+                p += 2
+                wx, wy, wz = 1 + (flags & 3), 1 + (flags >> 2 & 3), 1 + (flags >> 4 & 1)
+                dx = signed(p, wx)
+                dy = signed(p + wx, wy)
+                z = int.from_bytes(b[p + wx + wy:p + wx + wy + wz], "big")
+                p += wx + wy + wz + (flags >> 7 & 1)
+                wc = 2 if link_flags & 1 else 1
+                city = int.from_bytes(b[p:p + wc], "big")
+                p += wc
+                if link_flags & 0x10:
+                    link_block, link_offset = b[p], uint(b, p + 1, 2, big=True)
+                    p += 3
+                else:
+                    link_block, link_offset = None, uint(b, p, 2, big=True)
+                    p += 2
+                extension = 0
+                if link_flags & 0x80:
+                    extension = uint(b, p, 2, big=True)
+                    demand(extension >= 4, "POI extension size")
+                    p += extension
+                demand(p <= end, "POI record past block")
+                ref = refs[flags >> 5 & 3]
+                out.append({"category": categories[j], "categoryName": CATEGORY_NAMES.get(categories[j]),
+                            "x": ref["x"] + dx, "y": ref["y"] + dy,
+                            "reference": flags >> 5 & 3, "z": z, "cityNameID": city,
+                            "linkBlock": link_block, "linkOffset": link_offset,
+                            "extensionBytes": extension, "flags": flags, "linkFlags": link_flags})
+            demand(p == end, "POI block not filled exactly")
+        return out
+
+    @staticmethod
+    def decode(b: bytes) -> list[dict]:
+        h = PoiDecoder._header(b)
+        texts = PoiDecoder._texts(b, h)
+        records = PoiDecoder._records(b, h)
+        return [{"poiID": i, **t, **r} for i, (t, r) in enumerate(zip(texts, records))]
+
+    @staticmethod
+    def decode_item(disc, item, sections: list[Section]) -> list[dict]:
+        section = next((s for s in sections if s.name == "LOCAL POIS" and s.missing == 0), None)
+        if section is None:
+            return []
+        return PoiDecoder.decode(disc.read(item.offset + section.offset + 20, section.size - 20))

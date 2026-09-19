@@ -254,6 +254,7 @@ class DecodedMap:
     nameAssociations: Optional[dict] = None
     unmatchedNameLinks: int = 0
     boundaryNodes: list = field(default_factory=list)
+    pois: list = field(default_factory=list)
     interpretation: str = DEFAULT_INTERPRETATION
 
     def to_json(self, include_records: bool = False) -> dict:
@@ -269,7 +270,7 @@ class DecodedMap:
             "matchedLinks": self.matchedLinks, "crossBlockLinks": self.crossBlockLinks,
             "linksWithoutCoordinates": self.linksWithoutCoordinates,
             "nameAssociations": self.nameAssociations, "unmatchedNameLinks": self.unmatchedNameLinks,
-            "interpretation": self.interpretation,
+            "pois": self.pois, "interpretation": self.interpretation,
         }
         if include_records:
             out["records"] = [r.to_json() for r in self.records]
@@ -686,6 +687,17 @@ class GeometryDecoder:
                                          "without accepted visible geometry.")
             except Exception as e:
                 output.notes.append(f"Street associations: {e}")
+
+        try:
+            from .pois import PoiDecoder
+            vector_offsets = [s.offset for s in inspection.sections if s.name == "VEKTORBLOCK"]
+            for poi in PoiDecoder.decode_item(disc, item, inspection.sections):
+                block = poi["linkBlock"]
+                poi["linkRecordOffset"] = (vector_offsets[block] + poi["linkOffset"]
+                                           if block is not None and block < len(vector_offsets) else None)
+                output.pois.append(poi)
+        except Exception as e:
+            output.notes.append(f"Local POIs: {e}")
 
         if output.decodedBlocks == 0:
             output.notes.append("No intact, supported version-3 vector block was decoded in this file.")

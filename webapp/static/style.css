@@ -107,6 +107,9 @@ button:disabled { opacity: .5; cursor: default; }
 #map-hover-panel { top: 10px; right: 10px; text-align: right; }
 #map-zoom-panel { bottom: 10px; left: 10px; }
 #map-busy-panel { top: 10px; left: 10px; }
+#poi-tooltip { max-width: 320px; line-height: 1.45; z-index: 2; }
+#poi-tooltip .poi-name { color: #ff9d73; font-weight: 600; font-size: 13px; }
+#poi-tooltip .poi-meta { color: #9fb3bd; }
 #map-attribution { bottom: 10px; right: 10px; pointer-events: auto; }
 #map-attribution a { color: var(--cyan); }
 .link-info { margin: 8px 0; font-size: 13px; min-height: 18px; }

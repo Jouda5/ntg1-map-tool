@@ -302,8 +302,8 @@ been written.
 - **Trailer value**: usually 0–7 but often ≥128. Not a monotonic offset. Could be a
   house-number or segment reference; unknown.
 - **Header +40** always equals *N*; its role is unknown.
-- **`LOCAL POIS`** has the same anchor/dictionary layout but no word-table field was
-  identified. Only its anchors are decoded (in isolation, with the same escapes).
+- ~~`LOCAL POIS`~~: solved. It uses the same text coding with an 8-bit reuse and
+  per-POI address fields; see [POI-DECODING.md](POI-DECODING.md).
 - **Anchor key folding**: not yet a complete, tested function.
 - **Encoding**: decoding is exact, but re-encoding (building the dictionary and
   choosing token splits) has not been attempted. Building a new tile would need the
