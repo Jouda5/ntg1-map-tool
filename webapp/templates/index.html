@@ -87,6 +87,9 @@
           <span style="color:#46c8e0">&#9632; Main</span>
           <span style="color:#b07bf0">&#9632; Neighbors</span>
           <span id="neighbor-count" class="hint"></span>
+          <span class="hint" title="Experimental, detailed (_1.xac) tiles only: decoded 'local link' references from a clicked link to nearby link descriptors, drawn midpoint-to-midpoint. Addresses and reciprocal endpoint matching are decoded; the field meanings behind them (routing? adjacency? turn data?) are not established -- this is not a routing path.">
+            <span style="color:#e664dc">&#8213;&#8213;</span> local link refs (click a link, exp.)
+          </span>
         </div>
         <div id="neighbor-note-wrap" class="hint" hidden>
           <details><summary>Neighbor coverage</summary><pre id="neighbor-note"></pre></details>
@@ -103,7 +106,11 @@
           <div id="map-hover-panel" class="overlay-panel"></div>
           <div id="map-zoom-panel" class="overlay-panel"></div>
           <div id="map-busy-panel" class="overlay-panel" hidden>Loading neighboring tiles&hellip;</div>
-          <div id="map-attribution" class="overlay-panel" hidden>&copy; OpenStreetMap contributors</div>
+          <div id="map-attribution" class="overlay-panel" hidden>
+            <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">Map data &copy; OpenStreetMap contributors &middot; ODbL</a>
+            &middot;
+            <a href="https://www.openstreetmap.org/fixthemap" target="_blank" rel="noopener">Report a map issue</a>
+          </div>
         </div>
         <div id="link-info" class="link-info">Click a line to see its name ID(s); hover to preview.</div>
         <div id="map-stats" class="hint"></div>

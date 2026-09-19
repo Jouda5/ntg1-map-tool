@@ -18,7 +18,8 @@ import traceback
 from flask import Flask, Response, jsonify, render_template, request
 
 from ntg.core import Disc, InvalidError, pretty
-from ntg.directory import TileDirectory
+from ntg.costs import CostTables
+from ntg.directory import TileDirectory, VectorBlockPartitions
 from ntg.geometry import GeometryDecoder
 from ntg.names import NameDecoder
 
@@ -368,6 +369,31 @@ def api_download(item_id):
     resp.headers["Content-Disposition"] = f'attachment; filename="{filename}"'
     resp.headers["Content-Length"] = str(item.size)
     return resp
+
+
+@app.route("/api/item/<path:item_id>/vector-partitions")
+def api_vector_partitions(item_id):
+    d = disc()
+    item = find_item(item_id)
+    if d is None or item is None:
+        return jsonify({"error": "No such item"}), 404
+    try:
+        parts = VectorBlockPartitions.decode(d, item)
+        return jsonify({"available": True, "partitions": parts.to_json()})
+    except Exception as e:
+        return jsonify({"available": False, "note": str(e)})
+
+
+@app.route("/api/cost-tables")
+def api_cost_tables():
+    d = disc()
+    if d is None:
+        return jsonify({"error": "No ISO open"}), 404
+    try:
+        tables = CostTables.decode(d)
+        return jsonify({"available": True, "tables": tables.to_json()})
+    except Exception as e:
+        return jsonify({"available": False, "note": str(e)})
 
 
 @app.route("/api/research")

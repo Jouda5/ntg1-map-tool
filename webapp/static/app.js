@@ -110,7 +110,11 @@ async function onOpenClick() {
   }
   $("open-btn").disabled = false;
   const s = await fetchJSON("/api/state");
-  if (s.disc) await loadGroupsAndItems();
+  if (s.disc) {
+    await loadGroupsAndItems();
+    // Keeps the current file preselected next time this browser opens the app.
+    try { localStorage.setItem("lastISOPath", path); } catch (e) { /* private mode etc. */ }
+  }
 }
 
 // ---------- sidebar ----------
@@ -292,17 +296,34 @@ async function loadStructureTab() {
   body.innerHTML = "";
   if (!data.sections.length) {
     body.innerHTML = '<div class="hint" style="padding:10px 0">No supported map-section framing found. Use Bytes or Strings to inspect this format.</div>';
-    return;
+  } else {
+    for (const s of data.sections) {
+      const row = document.createElement("div");
+      row.className = "section-row" + (s.missing > 0 ? " missing" : "");
+      row.innerHTML = `<div style="flex:1"><div class="name">${escapeHtml(s.name)}</div>` +
+        `<div class="meta mono">${toHex(s.offset)} · version word ${s.versionWord}</div></div>` +
+        `<div class="size">${prettyBytes(s.size)}</div>`;
+      row.onclick = () => jumpToBytes(s.offset);
+      body.appendChild(row);
+    }
   }
-  for (const s of data.sections) {
-    const row = document.createElement("div");
-    row.className = "section-row" + (s.missing > 0 ? " missing" : "");
-    row.innerHTML = `<div style="flex:1"><div class="name">${escapeHtml(s.name)}</div>` +
-      `<div class="meta mono">${toHex(s.offset)} · version word ${s.versionWord}</div></div>` +
-      `<div class="size">${prettyBytes(s.size)}</div>`;
-    row.onclick = () => jumpToBytes(s.offset);
-    body.appendChild(row);
+
+  const partitions = await fetchJSON(`/api/item/${encodeURIComponent(state.itemId)}/vector-partitions`);
+  const pdiv = document.createElement("div");
+  pdiv.style.marginTop = "16px";
+  if (partitions.available) {
+    const p = partitions.partitions;
+    pdiv.innerHTML = `<h3>Vector block partitions</h3>
+      <p class="hint">XAC v9 header offsets partition the ${p.blockOffsets.length}-block VEKTORBLOCK region into
+      four cutoff bands (plus two sub-bands). Routing/display meaning of the bands is not established --
+      this is structural framing only.</p>
+      <p class="mono">base ${toHex(p.base)} · span ${prettyBytes(p.span)}<br>
+      cutoff ordinals: [${p.cutoffOrdinals.join(", ")}] of ${p.blockOffsets.length}<br>
+      sub-cutoff ordinals: [${p.subcutoffOrdinals.join(", ")}]</p>`;
+  } else {
+    pdiv.innerHTML = `<h3>Vector block partitions</h3><p class="hint">${escapeHtml(partitions.note || "Not available for this file.")}</p>`;
   }
+  body.appendChild(pdiv);
 }
 
 // ---------- Bytes / Strings tabs ----------
@@ -346,6 +367,30 @@ async function loadResearchTab() {
     ${data.storedWord ? `<p class="mono">This member's unidentified directory word: ${data.storedWord}. Record at ISO ${data.directoryOffset}.</p>` : ""}
     <p class="hint">${escapeHtml(data.descriptor || "")}</p>
     <p class="hint">Map: ${escapeHtml(data.mapPath || "none")}<br>Map timestamp: ${escapeHtml(data.mapStamp || "")}</p>`;
+
+  const costDiv = document.createElement("div");
+  try {
+    const costs = await fetchJSON("/api/cost-tables");
+    if (costs.available) {
+      const t = costs.tables;
+      const preview = t.primaryValues.slice(0, 16).join(", ");
+      costDiv.innerHTML = `
+        <h3>ETA-KOSTEN routing-cost table (raw)</h3>
+        <p>512 primary values + 8 auxiliary values, read once per ISO from <span class="mono">ED722.xah</span>.
+        Index meanings, numeric units and routing behavior are unresolved -- this is raw structural storage,
+        not a confirmed cost/routing model. Each link's <span class="mono">costPrimaryIndex</span>
+        (Map tab hover) comes from an empirical formula over its shared attribute word's bits
+        10-12/0-2/5-7; that formula's real meaning is also unconfirmed.</p>
+        <p class="mono">reserved word: ${t.reservedWord}<br>
+        auxiliary values: [${t.auxiliaryValues.join(", ")}]<br>
+        primary values (first 16 of 512): [${preview}, &hellip;]</p>`;
+    } else {
+      costDiv.innerHTML = `<h3>ETA-KOSTEN routing-cost table (raw)</h3><p class="hint">${escapeHtml(costs.note || "Not available.")}</p>`;
+    }
+  } catch (e) {
+    costDiv.innerHTML = `<h3>ETA-KOSTEN routing-cost table (raw)</h3><p class="hint">${escapeHtml(e.message)}</p>`;
+  }
+  body.appendChild(costDiv);
 }
 
 // ---------- Map tab ----------
@@ -524,18 +569,31 @@ function formatStreetNames(streetNames) {
   });
   return " · " + parts.join(" / ");
 }
+// NAVSTREETS SPEED_CAT domain, values 1-8 (index 0 unused -- our bit-derived
+// speedCategory is 0-7, one below the real domain's 1-8). Confirmed against
+// real NAVTEQ source data via github.com/geofabrik/morituri (comm2osm),
+// plugins/navteq/navteq_mappings.hpp's speed_cat_metric[] table.
+const SPEED_CAT_LABELS = ["", ">130 km/h", "101-130 km/h", "91-100 km/h", "71-90 km/h",
+                           "51-70 km/h", "31-50 km/h", "11-30 km/h", "<11 km/h"];
 function describeEdge(name, edge, isMain) {
   const ids = edge.nameIDs && edge.nameIDs.length ? edge.nameIDs.join(", ") : "none";
   const label = edge.nameIDs && edge.nameIDs.length > 1 ? "name IDs" : "name ID";
   const names = formatStreetNames(edge.streetNames);
   const tier = edge.roadTier != null ? ` · road tier ${edge.roadTier}/3 (exp.)` : "";
-  const speed = edge.speedCategory != null ? ` · speed cat. ${edge.speedCategory}/7 (exp., lower=faster)` : "";
-  const lanes = edge.laneHint ? ` · ${edge.laneHint} (exp. lane hint)` : "";
+  const speed = edge.speedCategory != null
+    ? ` · speed cat. ${edge.speedCategory + 1}/8 "${SPEED_CAT_LABELS[edge.speedCategory + 1]}" (exp.)` : "";
+  const lanes = edge.laneHint ? ` · ${edge.laneHint}` : "";
   const b16 = edge.bit16 != null
     ? (edge.bit16 ? " · potential two-way (unconfirmed, weak signal)" : " · potential one-way (unconfirmed)")
     : "";
+  const dirHint = edge.dirTravelHint ? ` · direction: ${edge.dirTravelHint}` : "";
   const md = edge.multiplyDigitisedHint ? " · potential Multiply Digitised (unconfirmed)" : "";
-  return `${name}${isMain ? " · main" : " · neighbor"} link · ${label}: ${ids}${names}${tier}${speed}${lanes}${b16}${md}${edge.crossBlock ? " · cross-block" : ""}`;
+  const cost = edge.costPrimaryValue != null
+    ? ` · cost table[${edge.costPrimaryIndex}]=${edge.costPrimaryValue} (raw, unconfirmed)` : "";
+  const refs = edge.attributeDecoding && edge.attributeDecoding.localReferences
+    ? ` · ${edge.attributeDecoding.localReferences.length} local link ref${edge.attributeDecoding.localReferences.length === 1 ? "" : "s"} (exp.)`
+    : "";
+  return `${name}${isMain ? " · main" : " · neighbor"} link · ${label}: ${ids}${names}${tier}${speed}${lanes}${b16}${dirHint}${md}${cost}${refs}${edge.crossBlock ? " · cross-block" : ""}`;
 }
 function updateLinkInfo(cache, visible, hoverEdge, hit) {
   const el = $("link-info");
@@ -601,6 +659,13 @@ function drawMap() {
   const visible = buildVisibleLayers(cache);
   $("neighbor-count").textContent = `${visible.length - 1} direct tiles`;
 
+  // Keep the original thin, low-key geometry when the background is off. Over
+  // a detailed OSM tile, make the decoded roads stand out and grow their
+  // screen width as the user inspects individual streets, without thinning
+  // them below the overview width.
+  const hasOSMBackground = showOSM && view.geographic;
+  const roadWidthMultiplier = hasOSMBackground ? Math.min(3.5, Math.max(1, Math.pow(mapState.zoom, 0.55))) : 1;
+
   let requestedTiles = [];
   if (showOSM && view.geographic) {
     requestedTiles = osmTilesForViewport(view);
@@ -628,8 +693,8 @@ function drawMap() {
   const level = $("neighbor-level").value;
 
   if (level !== "hidden") {
-    ctx.strokeStyle = "rgba(176,123,240,0.65)";
-    ctx.lineWidth = 1;
+    ctx.strokeStyle = hasOSMBackground ? "rgba(176,123,240,0.25)" : "rgba(176,123,240,0.65)";
+    ctx.lineWidth = hasOSMBackground ? 0.94 * roadWidthMultiplier : 1;
     ctx.beginPath();
     for (const layer of visible.slice(1)) {
       for (const e of layer.map.edges) {
@@ -650,10 +715,30 @@ function drawMap() {
     3: { width: 2.4, alpha: 1.0 },
   };
   const tierOrder = showTiers ? [null, 0, 1, 2, 3] : [null];
+  if (hasOSMBackground) {
+    // A narrow dark casing keeps bright roads legible over pale and
+    // saturated map features without changing the no-background view.
+    ctx.strokeStyle = "rgba(0,0,0,0.17)";
+    ctx.beginPath();
+    for (const tier of tierOrder) {
+      const style = tier == null ? { width: 1.2 } : TIER_STYLE[tier];
+      ctx.lineWidth = style.width * roadWidthMultiplier + 1.5;
+      for (const e of main.edges) {
+        if (e.crossBlock && !showCross) continue;
+        if (showTiers && (e.roadTier ?? null) !== tier) continue;
+        const a = view.project(main.points[e.from]), b = view.project(main.points[e.to]);
+        ctx.moveTo(a.x, a.y); ctx.lineTo(b.x, b.y);
+      }
+    }
+    ctx.stroke();
+  }
   for (const tier of tierOrder) {
     const style = tier == null ? { width: 1.2, alpha: 0.85 } : TIER_STYLE[tier];
-    ctx.strokeStyle = `rgba(70,200,224,${style.alpha})`;
-    ctx.lineWidth = style.width;
+    // Brighter, more saturated cyan specifically over OSM, at low alpha since
+    // the dark casing pass above already carries the contrast; unchanged
+    // muted cyan when there's no background to compete with.
+    ctx.strokeStyle = hasOSMBackground ? "rgba(0,242,255,0.25)" : `rgba(70,200,224,${style.alpha})`;
+    ctx.lineWidth = style.width * roadWidthMultiplier;
     ctx.beginPath();
     for (const e of main.edges) {
       if (e.crossBlock && !showCross) continue;
@@ -666,8 +751,8 @@ function drawMap() {
 
   const highlight = mapState.highlightName;
   const yellowSegs = [];
-  ctx.strokeStyle = "rgba(224,162,77,0.8)";
-  ctx.lineWidth = 1.4;
+  ctx.strokeStyle = hasOSMBackground ? "rgba(224,162,77,0.25)" : "rgba(224,162,77,0.8)";
+  ctx.lineWidth = 1.4 * (hasOSMBackground ? roadWidthMultiplier : 1);
   ctx.beginPath();
   for (const e of main.edges) {
     if (e.crossBlock && showCross) {
@@ -748,6 +833,25 @@ function drawMap() {
       ctx.strokeStyle = "#57c96a";
       ctx.lineWidth = 3.5; ctx.lineCap = "round";
       ctx.beginPath(); ctx.moveTo(a.x, a.y); ctx.lineTo(b.x, b.y); ctx.stroke();
+      // Experimental: decoded local link references from this edge to nearby
+      // descriptors. Drawn edge-midpoint to edge-midpoint; not a routing path.
+      const refs = edge.attributeDecoding && edge.attributeDecoding.localReferences;
+      if (refs && refs.length) {
+        const mid = { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 };
+        ctx.strokeStyle = "rgba(230,100,220,0.85)";
+        ctx.lineWidth = 1.3; ctx.setLineDash([4, 3]);
+        ctx.beginPath();
+        for (const ref of refs) {
+          if (ref.resolvedTargetByteOffset == null) continue;
+          const target = m.edges.find(e => e.recordOffset === ref.resolvedTargetByteOffset);
+          if (!target || !m.points[target.from] || !m.points[target.to]) continue;
+          const ta = view.project(m.points[target.from]), tb = view.project(m.points[target.to]);
+          const tmid = { x: (ta.x + tb.x) / 2, y: (ta.y + tb.y) / 2 };
+          ctx.moveTo(mid.x, mid.y); ctx.lineTo(tmid.x, tmid.y);
+        }
+        ctx.stroke();
+        ctx.setLineDash([]);
+      }
     }
   }
 
@@ -903,6 +1007,10 @@ function init() {
   showOSM = localStorage.getItem("showOSMBackground") === "1";
   $("chk-osm").checked = showOSM;
 
+  let lastISOPath = null;
+  try { lastISOPath = localStorage.getItem("lastISOPath"); } catch (e) { /* private mode etc. */ }
+  if (lastISOPath && !$("iso-path").value.trim()) $("iso-path").value = lastISOPath;
+
   $("open-btn").onclick = onOpenClick;
   for (const id of ["iso-path", "map-path"]) {
     $(id).addEventListener("keydown", e => { if (e.key === "Enter") onOpenClick(); });
@@ -975,6 +1083,9 @@ function init() {
   window.addEventListener("resize", debounce(() => { if (state.tab === "map") drawMap(); }, 100));
 
   refreshState().then(s => { if (s.disc) loadGroupsAndItems(); });
+  // The path is prefilled above; re-opening (which re-verifies the full ISO
+  // via MD5) stays an explicit click rather than something a page refresh
+  // triggers on its own.
 }
 
 init();
