@@ -556,6 +556,47 @@ function nearestEdge(visible, view, pointer) {
   }
   return found;
 }
+// POIs from the main tile's LOCAL POIS section (see ntg/pois.py). Only drawn
+// and hit-tested when the "POIs" toggle is on.
+function nearestPoi(main, view, pointer) {
+  if (!$("chk-pois").checked || !main.pois) return null;
+  let best = 64, found = null; // within 8px
+  for (const poi of main.pois) {
+    const xy = view.project(poi);
+    const d = (xy.x - pointer.x) ** 2 + (xy.y - pointer.y) ** 2;
+    if (d < best) { best = d; found = poi; }
+  }
+  return found;
+}
+function describePoi(poi) {
+  const f = poi.fields;
+  const lines = [];
+  const street = [f.street, f.houseNumber].filter(Boolean).join(" ");
+  if (street) lines.push(street);
+  const place = [f.postcode, f.city].filter(Boolean).join(" ");
+  if (place) lines.push(place);
+  if (f.phone) lines.push("Tel. " + f.phone);
+  if (f.brand) lines.push("Brand: " + f.brand);
+  if (f.extra) lines.push("Extra: " + f.extra);
+  const cat = poi.categoryName ? `${poi.categoryName} (${poi.category})` : `category ${poi.category}`;
+  const meta = [`POI #${poi.poiID}`, cat];
+  if (poi.linkRecordOffset != null) meta.push(`linked road ${toHex(poi.linkRecordOffset)}`);
+  return { name: poi.name, lines, meta: meta.join(" · ") };
+}
+function updatePoiTooltip(poi, view) {
+  const el = $("poi-tooltip");
+  if (!poi) { el.hidden = true; return; }
+  const d = describePoi(poi);
+  el.innerHTML = `<div class="poi-name">${escapeHtml(d.name)}</div>` +
+    d.lines.map(l => `<div>${escapeHtml(l)}</div>`).join("") +
+    `<div class="poi-meta">${escapeHtml(d.meta)}</div>`;
+  el.hidden = false;
+  const xy = view.project(poi);
+  const wrap = $("map-canvas-wrap").getBoundingClientRect();
+  const w = el.offsetWidth, h = el.offsetHeight;
+  el.style.left = Math.max(4, Math.min(wrap.width - w - 4, xy.x + 12)) + "px";
+  el.style.top = Math.max(4, Math.min(wrap.height - h - 4, xy.y - h - 10)) + "px";
+}
 function findMapByName(cache, name) {
   if (cache.main && cache.main.name === name) return cache.main;
   if (cache.neighbors[name]) return cache.neighbors[name];
@@ -652,6 +693,7 @@ function drawMap() {
     const lines = main.notes.length ? main.notes : ["No geometry to display."];
     lines.forEach((n, i) => ctx.fillText(n, 16, 24 + i * 18));
     updateOverlays(null, []);
+    updatePoiTooltip(null);
     $("link-info").textContent = "Click a line to see its name ID(s); hover to preview.";
     return;
   }
@@ -815,8 +857,30 @@ function drawMap() {
     ctx.beginPath(); ctx.arc(xy.x, xy.y, 3, 0, Math.PI * 2); ctx.fill();
   }
 
-  const hit = mapState.pointer ? nearestNode(visible, view, mapState.pointer) : null;
-  const hoverEdge = (mapState.pointer && !hit) ? nearestEdge(visible, view, mapState.pointer) : null;
+  const hoverPoi = mapState.pointer ? nearestPoi(main, view, mapState.pointer) : null;
+  if ($("chk-pois").checked && main.pois) {
+    if (hoverPoi && hoverPoi.linkRecordOffset != null) {
+      const linked = main.edges.find(e => e.recordOffset === hoverPoi.linkRecordOffset);
+      if (linked) {
+        const a = view.project(main.points[linked.from]), b = view.project(main.points[linked.to]);
+        ctx.strokeStyle = "#ff7a45";
+        ctx.lineWidth = 4; ctx.lineCap = "round";
+        ctx.beginPath(); ctx.moveTo(a.x, a.y); ctx.lineTo(b.x, b.y); ctx.stroke();
+      }
+    }
+    ctx.strokeStyle = "rgba(0,0,0,0.7)";
+    ctx.lineWidth = 1;
+    for (const poi of main.pois) {
+      const xy = view.project(poi);
+      if (xy.x < -8 || xy.y < -8 || xy.x > size.w + 8 || xy.y > size.h + 8) continue;
+      const r = poi === hoverPoi ? 6 : 3.5;
+      ctx.fillStyle = poi === hoverPoi ? "#ffd0b8" : "#ff7a45";
+      ctx.beginPath(); ctx.arc(xy.x, xy.y, r, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
+    }
+  }
+
+  const hit = (mapState.pointer && !hoverPoi) ? nearestNode(visible, view, mapState.pointer) : null;
+  const hoverEdge = (mapState.pointer && !hit && !hoverPoi) ? nearestEdge(visible, view, mapState.pointer) : null;
 
   if (hoverEdge) {
     const layer = visible.find(v => v.name === hoverEdge.name);
@@ -873,6 +937,7 @@ function drawMap() {
   }
   updateOverlays(view, visible);
   updateLinkInfo(cache, visible, hoverEdge, hit);
+  updatePoiTooltip(hoverPoi, view);
 }
 
 function updateOverlays(view, visible) {
@@ -1052,6 +1117,7 @@ function init() {
   $("chk-tiers").onchange = () => drawMap();
   $("chk-bit16").onchange = () => drawMap();
   $("chk-multiplydig").onchange = () => drawMap();
+  $("chk-pois").onchange = () => drawMap();
   $("chk-osm").onchange = () => {
     showOSM = $("chk-osm").checked;
     localStorage.setItem("showOSMBackground", showOSM ? "1" : "0");
