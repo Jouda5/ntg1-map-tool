@@ -7,6 +7,77 @@ from .core import ascii_str, demand, uint
 
 
 @dataclass
+class VectorBlockPartitions:
+    """XAC v9 header offsets partition a contiguous vector-block region. Their
+    routing/display meanings are deliberately not assigned here."""
+    member: str
+    base: int
+    span: int
+    blockOffsets: list
+    cutoffBytes: list
+    cutoffOrdinals: list
+    # Fields 164 and 168 subdivide the first and third partition bands.
+    # These names describe placement only, not navigation behavior.
+    subcutoffBytes: list
+    subcutoffOrdinals: list
+
+    def to_json(self) -> dict:
+        return {"member": self.member, "base": self.base, "span": self.span,
+                "blockOffsets": self.blockOffsets, "cutoffBytes": self.cutoffBytes,
+                "cutoffOrdinals": self.cutoffOrdinals, "subcutoffBytes": self.subcutoffBytes,
+                "subcutoffOrdinals": self.subcutoffOrdinals}
+
+    @staticmethod
+    def decode(disc, item) -> "VectorBlockPartitions":
+        demand(item.size >= 172 and disc.missing(item.offset, 172) == 0,
+               "Truncated or unresolved vector partition header")
+        header = disc.read(item.offset, 172)
+        blocks = [s for s in disc.inspect(item).sections if s.name == "VEKTORBLOCK"]
+        return VectorBlockPartitions.parse(header=header, blocks=blocks, member=item.name, member_size=item.size)
+
+    @staticmethod
+    def parse(header: bytes, blocks: list, member: str, member_size: int) -> "VectorBlockPartitions":
+        demand(len(header) >= 172 and ascii_str(header[0:16]).strip() == "XAC HEADER" and uint(header, 20, 2, big=True) == 9,
+               "Unsupported vector partition header")
+        header_size = uint(header, 16, big=True) + 20
+        demand(header_size >= 172 and header_size <= member_size, "Invalid XAC header size")
+        base, span = uint(header, 116, big=True), uint(header, 120, big=True)
+        demand(len(blocks) == uint(header, 112, big=True), "Vector partition count mismatch")
+        if not blocks:
+            demand(base == 0xffffffff and span == 0, "Invalid empty vector region")
+        else:
+            demand(base >= header_size and base % 4 == 0 and base <= member_size and span <= member_size - base,
+                   "Vector region outside member")
+            cursor = base
+            for block in blocks:
+                demand(block.name == "VEKTORBLOCK" and block.offset == cursor and block.size >= 24
+                       and block.size % 4 == 0 and block.size <= member_size - cursor,
+                       "Invalid or noncontiguous vector region")
+                cursor += block.size
+            demand(cursor == base + span, "Vector partition span mismatch")
+
+        starts = [b.offset - base for b in blocks] + [span]
+        cutoff_bytes = [uint(header, off, big=True) for off in range(124, 140, 4)]
+        demand(all(a <= b for a, b in zip(cutoff_bytes, cutoff_bytes[1:])), "Unordered vector cutoffs")
+        cutoff_ordinals = []
+        for value in cutoff_bytes:
+            demand(value in starts, "Vector cutoff misses block boundary")
+            cutoff_ordinals.append(starts.index(value))
+
+        subcutoff_bytes = [uint(header, off, big=True) for off in (164, 168)]
+        subcutoff_ordinals = []
+        for value in subcutoff_bytes:
+            demand(value in starts, "Vector subcutoff misses block boundary")
+            subcutoff_ordinals.append(starts.index(value))
+        demand(subcutoff_ordinals[0] <= cutoff_ordinals[0]
+               and cutoff_ordinals[1] <= subcutoff_ordinals[1] <= cutoff_ordinals[2],
+               "Vector subcutoff outside partition band")
+        return VectorBlockPartitions(member=member, base=base, span=span, blockOffsets=[b.offset for b in blocks],
+                                      cutoffBytes=cutoff_bytes, cutoffOrdinals=cutoff_ordinals,
+                                      subcutoffBytes=subcutoff_bytes, subcutoffOrdinals=subcutoff_ordinals)
+
+
+@dataclass
 class TileDirectory:
     neighbors: dict = field(default_factory=dict)
     memberTiles: dict = field(default_factory=dict)

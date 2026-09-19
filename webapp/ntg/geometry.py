@@ -66,6 +66,35 @@ class TileBounds:
 
 
 @dataclass
+class VectorBlockMetric:
+    """ED722 v3 header field, validated on every source vector block. Its use in
+    local routing quantities remains unresolved; geometry exports keep it explicit."""
+    sectionOffset: int
+    minimumY: int
+    maximumY: int
+    latitudeMidpointY: int
+    horizontalScaleQ15: int
+
+    @property
+    def horizontalScale(self) -> float:
+        return self.horizontalScaleQ15 / 32768
+
+    @staticmethod
+    def decode(payload: bytes, section_offset: int) -> "VectorBlockMetric":
+        demand(len(payload) >= 28 and uint(payload, 0, 2, big=True) == 3, "Invalid vector metric header")
+        low, high = signed32(payload, 8), signed32(payload, 16)
+        demand(low <= high, "Unordered vector metric latitude bounds")
+        return VectorBlockMetric(sectionOffset=section_offset, minimumY=low, maximumY=high,
+                                  latitudeMidpointY=low + (high - low) // 2,
+                                  horizontalScaleQ15=uint(payload, 2, 2, big=True))
+
+    def to_json(self) -> dict:
+        return {"sectionOffset": self.sectionOffset, "minimumY": self.minimumY, "maximumY": self.maximumY,
+                "latitudeMidpointY": self.latitudeMidpointY, "horizontalScaleQ15": self.horizontalScaleQ15,
+                "horizontalScale": self.horizontalScale}
+
+
+@dataclass
 class MapPoint:
     x: int
     y: int
@@ -106,11 +135,18 @@ class MapEdge:
     # of NAVSTREETS' Speed Category domain (1=fastest..8=slowest). Not a confirmed
     # field from vendor documentation.
     speedCategory: Optional[int] = None
-    # Experimental: derived from bit 12 of the shared attribute dictionary word.
-    # Empirically correlated against real OSM lanes/lanes:forward/lanes:backward
-    # tags across two independent tiles: bit12=1 -> single-lane-per-direction in
-    # 65-93% of matches, bit12=0 -> multi-lane in 85-95% -- consistent with
-    # NAVSTREETS' Lane Category domain. Not a confirmed vendor field.
+    # Experimental: bits 12 and 17 of the shared attribute dictionary word, read
+    # together. bit12 alone was cross-checked against real OSM lanes tags on two
+    # independent tiles (bit12=1 -> single-lane-per-direction in 65-93% of
+    # matches, bit12=0 -> multi-lane in 85-95%). bit17 is a newer, single-tile
+    # (Belgrade) finding: it orders real lane counts even better alone (Spearman
+    # r=+0.53 vs bit12's r=-0.48), and the two bits are strongly complementary
+    # -- (bit12=1,bit17=0) medians 2 lanes skewed toward 1-2, (bit12=0,bit17=0)
+    # medians 2 skewed toward 2-3, (bit12=0,bit17=1) medians 3 skewed toward
+    # 3-4+ -- matching the *shape* of NAVSTREETS' 3-value Lane Category domain
+    # (1 / 2-3 / 4+), though boundaries overlap and this isn't a confirmed
+    # vendor field. The fourth combination (bit12=1,bit17=1) was never observed
+    # in this data.
     laneHint: Optional[str] = None
     # Unconfirmed "potential one-way" lean: bit 16 of the shared attribute
     # dictionary word. bit16=False matched real OSM oneway status 93-95% of the
@@ -119,6 +155,20 @@ class MapEdge:
     # and correlation with roadTier flips sign between cities -- so this is a
     # real, reproducible lean, not a confirmed Direction-of-Travel field.
     bit16: Optional[bool] = None
+    # Newer, Belgrade-only (not yet cross-city-checked) direction-of-travel lean.
+    # NAVSTREETS' real DIR_TRAVEL field is 3-valued (F/T/B -- forward-only,
+    # reverse-only, both) per real NAVTEQ source data (github.com/geofabrik/
+    # morituri, plugins/navteq/navteq2osm_tag_parser.hpp). In practice OSM
+    # mappers essentially never use the reversed (T) tag -- they reverse the
+    # way's own geometry instead -- so only "any restriction" vs "none" is
+    # testable against real ground truth, not which end is restricted.
+    # bit10 orders that better than bit16 alone in Belgrade (phi=+0.52 vs
+    # bit16's -0.46) and the two bits are mostly opposite of each other
+    # (agree only 20% of the time) -- combined, oneway rate was 98% at
+    # (bit10=1,bit16=0), 87% at (1,1), 69% at (0,0), 45% at (0,1). Shown as an
+    # ordinal lean, not a replacement for bit16's own already cross-city-
+    # checked hedge.
+    dirTravelHint: Optional[str] = None
     # Unconfirmed "potential Multiply Digitised" lean (NAVSTREETS Sec. 6.1.73):
     # a >3m physical median means opposing carriageways are digitized as two
     # separate, nearby, roughly-parallel links instead of one link with a
@@ -136,6 +186,13 @@ class MapEdge:
     # see names.py). Shown anyway, always hedged, per explicit request: partial
     # information beats nothing.
     streetNames: list = field(default_factory=list)
+    # Raw ETA-KOSTEN lookup, structural only. `costPrimaryIndex` is an empirical
+    # formula (top 3 address bits from the shared attribute word's bits
+    # 10-12/0-2/5-7) into the 512-entry primary cost table; `costPrimaryValue`
+    # is the raw u32 stored there. Neither the index formula's real meaning nor
+    # the value's unit/routing role is confirmed -- see ntg/costs.py.
+    costPrimaryIndex: Optional[int] = None
+    costPrimaryValue: Optional[int] = None
 
     def to_json(self) -> dict:
         return {"from": self.from_, "to": self.to, "recordOffset": self.recordOffset,
@@ -144,7 +201,9 @@ class MapEdge:
                 "payloadReferenceOffset": self.payloadReferenceOffset,
                 "attributeDecoding": self.attributeDecoding, "roadTier": self.roadTier,
                 "speedCategory": self.speedCategory, "laneHint": self.laneHint, "bit16": self.bit16,
-                "multiplyDigitisedHint": self.multiplyDigitisedHint, "streetNames": self.streetNames}
+                "dirTravelHint": self.dirTravelHint,
+                "multiplyDigitisedHint": self.multiplyDigitisedHint, "streetNames": self.streetNames,
+                "costPrimaryIndex": self.costPrimaryIndex, "costPrimaryValue": self.costPrimaryValue}
 
 
 class PayloadReference:
@@ -186,6 +245,7 @@ class DecodedMap:
     tileBounds: Optional[TileBounds] = None
     points: list = field(default_factory=list)
     edges: list = field(default_factory=list)
+    vectorBlockMetrics: list = field(default_factory=list)
     decodedBlocks: int = 0
     skippedBlocks: int = 0
     skippedNodes: int = 0
@@ -207,6 +267,7 @@ class DecodedMap:
             "tileBounds": self.tileBounds.to_json() if self.tileBounds else None,
             "points": [p.to_json() for p in self.points],
             "edges": [e.to_json() for e in self.edges],
+            "vectorBlockMetrics": [m.to_json() for m in self.vectorBlockMetrics],
             "decodedBlocks": self.decodedBlocks, "skippedBlocks": self.skippedBlocks,
             "skippedNodes": self.skippedNodes, "declaredNodes": self.declaredNodes,
             "declaredLinks": self.declaredLinks, "notes": self.notes,
@@ -335,6 +396,7 @@ class GeometryDecoder:
         result = DecodedMap()
         result.declaredNodes = uint(b, 30, 2, big=True)
         result.declaredLinks = uint(b, 28, 2, big=True)
+        result.vectorBlockMetrics = [VectorBlockMetric.decode(b, section_offset=section_offset)]
         group = 56
         records: list[NodeRecord] = []
         visited: set[int] = set()
@@ -552,6 +614,7 @@ class GeometryDecoder:
                                               section_offset=section.offset)
                 base = len(output.points)
                 output.points.extend(part.points)
+                output.vectorBlockMetrics.extend(part.vectorBlockMetrics)
                 for e in part.edges:
                     output.edges.append(MapEdge(from_=e.from_ + base, to=e.to + base, recordOffset=e.recordOffset))
                 for record in part.records:
@@ -575,9 +638,26 @@ class GeometryDecoder:
 
         from .attributes import AttributeDecoder, AttributeDictionary
         try:
-            AttributeDecoder.attach(output, AttributeDictionary.decode(disc).words)
+            # Local link/endpoint topology is only present in detailed (_1.xac) tiles.
+            detailed_block_offsets = ([s.offset for s in inspection.sections if s.name == "VEKTORBLOCK"]
+                                       if item.name.endswith("_1.xac") else None)
+            AttributeDecoder.attach(output, AttributeDictionary.decode(disc).words,
+                                     detailed_block_offsets=detailed_block_offsets)
         except Exception as e:
             output.notes.append(f"Attribute dictionary: {e}")
+
+        try:
+            from .costs import CostTables
+            tables = CostTables.decode(disc)
+            for edge in output.edges:
+                w = edge.attributeDecoding.get("expandedDictionaryWord") if edge.attributeDecoding else None
+                if w is None:
+                    continue
+                index = CostTables.primary_index(w)
+                edge.costPrimaryIndex = index
+                edge.costPrimaryValue = tables.primaryValues[index]
+        except Exception as e:
+            output.notes.append(f"Cost tables: {e}")
 
         names_section = next((s for s in inspection.sections if s.name == "ZE-NAMEN" and s.missing == 0), None)
         if names_section is not None:
