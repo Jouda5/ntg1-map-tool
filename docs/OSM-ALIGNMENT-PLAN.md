@@ -1,5 +1,7 @@
 # Automatic OpenStreetMap alignment — assessment, 2026-09-11
 
+> Planning status, September 17, 2026: this is an evidence note; its next-step paragraphs are historical. Use the [implementation plan](IMPLEMENTATION-PLAN.md) and [approach review](APPROACH-REVIEW.md) for current work. Manual calibration is no longer pending for the supported ED722 viewer.
+
 ## Decision
 
 **Executed September 11:** recovered an empirical ED722 angular transform, checked it against OSM in six regions, and implemented the single background toggle. `longitude = x / 72000`, `latitude = y * 0.000009`; no per-tile or per-region adjustment is applied. The full findings, 339 filtered control candidates, unfiltered errors and outlier analysis are documented in the existing [FORMAT-NOTES.md](FORMAT-NOTES.md); user behavior is documented in [README.md](../README.md) and remaining encoder implications in [ENCODER-READINESS.md](ENCODER-READINESS.md).

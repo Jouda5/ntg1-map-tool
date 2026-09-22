@@ -1,5 +1,7 @@
 # NTG1 format notebook — observed from the recovered image
 
+> Planning status, September 17, 2026: this is an evidence note; its next-step paragraphs are historical. Use the [implementation plan](IMPLEMENTATION-PLAN.md) and [approach review](APPROACH-REVIEW.md) for current work.
+
 ## ED722 geographic alignment — September 11, 2026
 
 The recovered native coordinates have an empirically supported angular interpretation:

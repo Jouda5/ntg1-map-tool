@@ -1,5 +1,7 @@
 # Vector subpartitions and reference domains — analysis 0.13
 
+> Planning status, September 17, 2026: this is an evidence note; its next-step paragraphs are historical. Use the [implementation plan](IMPLEMENTATION-PLAN.md) and [approach review](APPROACH-REVIEW.md) for current work.
+
 Follow-up [LOCAL-LINK-REFERENCES.md](LOCAL-LINK-REFERENCES.md) identifies encoded relationships reaching the eight unexplained class-01 blocks below, while retaining counterexamples to complete list generation.
 
 Two more XAC header boundaries and the empty-vector representation are now decoded and inverse-encoded. Across the verified replacement disc, **5,810 XAC members**, containing **59,886 vector blocks**, pass the new checks with zero errors. Separately, a block-domain hypothesis narrows **161 of 358** ambiguous sampled paths to one compatible walk. These 161 candidates are exported separately because they require an additional, unproven constraint.

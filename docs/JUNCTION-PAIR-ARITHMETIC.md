@@ -1,5 +1,7 @@
 # Junction pair categories and fixed arithmetic — analysis 0.23
 
+> Planning status, September 17, 2026: this is an evidence note; its next-step paragraphs are historical. Use the [implementation plan](IMPLEMENTATION-PLAN.md) and [approach review](APPROACH-REVIEW.md) for current work.
+
 Follow-up [analysis 0.24](INTEGER-COST-AND-PRECISION.md) finds an exact conditional integer cost relationship, tightens shared-vertex length bounds and inspects the raw ordering cases. Use its next experiment and the implementation plan for current work.
 
 September 14, 2026. Continues Phase 1C/1D of the [implementation plan](IMPLEMENTATION-PLAN.md), following the [side-link minimum](SIDE-LINK-MINIMUM.md). A pair-category lookup narrows the junction coefficient hypothesis and selects both DE1W exceptions. A separate arithmetic experiment rules out a broad uniform-heading-grid explanation for FR9N. Neither result establishes an exact cost encoder.

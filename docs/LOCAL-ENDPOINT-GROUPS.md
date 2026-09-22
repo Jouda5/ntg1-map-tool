@@ -1,5 +1,7 @@
 # Local reference endpoint groups — analysis 0.15
 
+> Planning status, September 17, 2026: this is an evidence note; its next-step paragraphs are historical. Use the [implementation plan](IMPLEMENTATION-PLAN.md) and [approach review](APPROACH-REVIEW.md) for current work.
+
 **Analysis 0.16 update:** [LOCAL-PATH-SUMMARIES.md](LOCAL-PATH-SUMMARIES.md) uses these tags to reconstruct topology-forced interior paths, test the longer-record values against ground distances and identify a two-bit path-attribute consistency rule. Distance failures and branching cases remain explicit.
 
 Detailed local-reference tails have two ordered groups associated with the stored link ends. The payload mode records which groups are present. Short records carry an explicit source-end bit; the target word carries an inverted end selector. Longer records' source ends can be recovered from reciprocal references. This resolves another storage rule needed by an encoder, while the relationships' routing purpose remains unknown.

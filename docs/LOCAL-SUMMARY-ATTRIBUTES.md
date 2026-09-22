@@ -1,5 +1,7 @@
 # Local summary attribute fields — analysis 0.17
 
+> Planning status, September 17, 2026: this is an evidence note; its next-step paragraphs are historical. Use the [implementation plan](IMPLEMENTATION-PLAN.md) and [approach review](APPROACH-REVIEW.md) for current work.
+
 Analysis 0.22: [side-link minimum field](SIDE-LINK-MINIMUM.md) resolves three more summary bits with independent validation and a limited inverse; exact costs remain unresolved.
 
 **Analysis 0.18 update:** [LOCAL-COST-FORMULA.md](LOCAL-COST-FORMULA.md) identifies the omitted angular component and replaces the global-profile assumption with an attribute-driven primary-table selector. This greatly improves the second-quantity model; exact arithmetic and rounding remain unresolved.

@@ -1,5 +1,13 @@
 # NTG1 encoder requirements and evidence
 
+Current assessment (September 17, 2026): [APPROACH-REVIEW.md](APPROACH-REVIEW.md). Current capabilities are summarized in [CURRENT-STATE.md](CURRENT-STATE.md); execution follows [IMPLEMENTATION-PLAN.md](IMPLEMENTATION-PLAN.md).
+
+The structural reader and scoped field inverses are retained. The general cost generator is unproven and its open-ended precision search is parked. Complete name decoding and a restricted member repacker now proceed independently. Reading stored quantities does not require recovering the original compiler formula; producing a new-map database still requires supported dependencies and independent semantic/device validation.
+
+The inventory and versioned evidence below remain useful. Their “next” instructions and historical descriptions are not the current queue. In particular, cost packing from a source-inferred residual is not forward geometry prediction, and successful coordinate witnesses are not recovered source inputs.
+
+## Historical analysis summaries
+
 Analysis 0.28: [limits of coordinate precision](COORDINATE-CELL-LIMITS.md) rejects the current integer geometry rule plus half-cell uncertainty as a complete cost generator. All retained failures were screened; three FI2G paths remain impossible even with both axes variable and common cell-origin shifts. Opposite-sign raw-cost discrepancies exclude a universal extra nonnegative penalty. Source checks and independent numerical verification pass; constructed shared-vertex witnesses remain diagnostic data, not decoded coordinates or an encoder.
 
 Analysis 0.27: [arithmetic and missing precision](GEOMETRY-PRECISION-DIAGNOSTICS.md) narrows Phase 1 with exact small heading envelopes and rejected lookup/rounded-norm controls. The source companion search finds no alternate vertices near either SP3A counterexample in the declared vector-coordinate scope. Retained summary totals have disjoint supports and cannot supply independent overlapping per-link measurements. Under the frozen integer candidate, X-only subcell witnesses reproduce both SP3A targets, while continuous Y-only changes within ±0.5 cannot. These witnesses do not recover source coordinates. These are input/formula constraints; no complete cost generator is established.
@@ -20,9 +28,9 @@ Analysis 0.20 follow-up: [geometry inputs and precision bounds](GEOMETRY-INPUTS.
 
 Execution status: [IMPLEMENTATION-PLAN.md](IMPLEMENTATION-PLAN.md). Analysis 0.19 tests precision controls and qualifies reciprocal-path evidence in [LOCAL-PRECISION.md](LOCAL-PRECISION.md); the exact cost writer remains unresolved.
 
-Start with [Current state and next work](CURRENT-STATE.md) for the September 13 review through analysis 0.18. Versioned sections below retain historical findings and superseded next steps.
+The [current-state review](CURRENT-STATE.md) now covers the September 17 strategy revision. Versioned sections below retain historical findings and superseded next steps.
 
-Latest: analysis 0.18 finds a strongly supported approximate second-quantity formula using attribute-selected primary costs and auxiliary-weighted heading changes. See [LOCAL-COST-FORMULA.md](LOCAL-COST-FORMULA.md). Exact arithmetic, geometry and rounding remain open; this is not yet a byte-exact cost writer.
+Historical 0.18 summary: analysis 0.18 finds a strongly supported approximate second-quantity formula using attribute-selected primary costs and auxiliary-weighted heading changes. See [LOCAL-COST-FORMULA.md](LOCAL-COST-FORMULA.md). Exact arithmetic, geometry and rounding remain open; this is not yet a byte-exact cost writer.
 
 ## Geographic display update — September 11, 2026
 

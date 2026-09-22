@@ -1,5 +1,7 @@
 # Shared attribute records — version 0.7
 
+> Planning status, September 17, 2026: this is an evidence note; its next-step paragraphs are historical. Use the [implementation plan](IMPLEMENTATION-PLAN.md) and [approach review](APPROACH-REVIEW.md) for current work.
+
 ## Dictionary and record order
 
 The intact `ATTRIBUTE` section in `ED722.xah` has a version-1 payload of 8,200 bytes. Bytes 0–1 are the version; bytes 2–3 remain reserved/uninterpreted; bytes 4–7 contain the unidentified identity word `5959DDA5`. The remaining bytes hold 2,048 big-endian u32 entries. The dictionary index is the low 11 bits of a direct link's first payload word, when bit 11 is clear.

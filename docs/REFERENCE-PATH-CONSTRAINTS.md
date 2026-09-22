@@ -1,5 +1,7 @@
 # Path constraints and independent samples — analysis 0.11
 
+> Planning status, September 17, 2026: this is an evidence note; its next-step paragraphs are historical. Use the [implementation plan](IMPLEMENTATION-PLAN.md) and [approach review](APPROACH-REVIEW.md) for current work.
+
 ## Outcome
 
 The strict verified-image audit now checks **4,421 higher-level path starts in 19 tiles**. All match the detailed graph's native coordinates exactly. The eight new tiles are CZ01, DE00, FR01, NL01, SP01, FI01, SW01 and IT01. All requested new tiles provided usable level-3 pairs; the historical UK00/AT00 omissions remain explicitly reported.
