@@ -1,0 +1,14 @@
+{
+  "analysis": "0.29",
+  "date": "2026-09-18",
+  "observation": "Production framing exposes 250 ten-byte dictionary slots, compressed streams, search anchors, declared name counts and street name/link IDs, but no complete records.",
+  "hypothesis": "Dictionary expansion plus a small control grammar can enumerate names; any prefix state must reset or be recoverable at independently stored search anchors.",
+  "discovery_candidates": ["ED722_VA01_1.xac:LOCAL POIS", "ED722_VA01_1.xac:ZE-NAMEN"],
+  "selection_rule": "Inspect declared sizes first; begin with the smallest Vatican table, then use Vatican streets as discovery if the seven-name POI table cannot expose sufficient controls.",
+  "reserved": ["ED722_MO00_1.xac:ZE-NAMEN", "ED722_MO00_1.xac:LOCAL POIS"],
+  "reservation": "Export and hash Monaco raw bytes but do not inspect its compressed contents until a candidate grammar is frozen. If it fails, retain the failure; any later use is regression, not fresh validation.",
+  "prior_use": "Both tiles were used for geometry and structural/name-boundary audits. Monaco dictionary tokens and search anchors were exported in outputs/monaco-name-tables.json. Documentation records prior naive token expansion without a durable per-table inspection ledger. Neither tile is claimed globally untouched; reservation here applies only to compressed-content access in this session.",
+  "negative_controls": ["Naive NUL-delimited token expansion must satisfy counts and anchors, not just produce plausible words.", "Truncated or malformed streams and out-of-range prefix/anchor/ID values must fail closed.", "Encoder round-trip agreement alone is not text validation."],
+  "deliverable": "Source-bound fixtures and a bounded grammar experiment with exact consumption/count/anchor/ID checks; independently checked visible text if successful, otherwise exact unresolved byte ranges and competing interpretations.",
+  "stop": "End this session with a rule/new observable or a documented blocked grammar. Do not expand into cost searches. Integrate viewer labels only for independently validated text and IDs."
+}

@@ -1,0 +1,12 @@
+{
+  "analysis": "0.30",
+  "date": "2026-09-18",
+  "observation": "Vatican 07 00/17 00 metadata gives seven exact POI records, but Monaco begins 5F 00; first-byte 08 and 40 are outside the frozen v29 candidate.",
+  "hypotheses": ["New flags select additional terminated text fields in bitmap order", "One or both flags change text, prefix, binary or record framing instead"],
+  "discovery": ["ED722_MO00_1.xac:LOCAL POIS", "ED722_VA01_1.xac:LOCAL POIS"],
+  "reservation": "Use NameReservationExport.swift to choose minimum (declared count, member name) among other level-1 POI tables with at least 100 records, by headers only. Save raw bytes without reading their compressed contents until grammar freeze.",
+  "prior_use": "Monaco is discovery after the retained v29 rejection. The new table may occur in prior structure/geometry audits; reservation concerns compressed-content access in this session, not globally untouched data.",
+  "negative_controls": ["Vatican 07/17 records must retain exact boundaries and text", "Simple all-bits-popcount grouping must satisfy all independently stored anchors, exact record count and stream consumption", "Unknown controls/metadata and invalid source addresses must remain explicit failures"],
+  "deliverable": "Source-linked interpretation or explicit unresolved ranges for Monaco's new metadata, followed by one frozen reserved-table trial and independent verification.",
+  "stop": "Do not tune the frozen candidate against the reservation. End with a rule/new observable or explicit stop; costs remain parked."
+}

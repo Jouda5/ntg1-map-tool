@@ -1,0 +1,32 @@
+{
+  "mappings": {
+    "c4": {
+      "fixture": "ED722_SW0K_1.xac",
+      "raw_name_prefix": "c44c5644414c454e53",
+      "reference_phrase": "Älvdalens bibliotek",
+      "source": "https://www.alvdalen.se/uppleva-och-gora/bibliotek.html",
+      "unicode": "Ä"
+    },
+    "c5": {
+      "fixture": "ED722_SW0K_1.xac",
+      "reference_phrase": "STF Fulufjällsgården",
+      "source": "https://www.visitdalarna.se/boende/anlaggning/stf-fulufjallsgarden",
+      "unicode": "Å"
+    },
+    "d6": {
+      "fixture": "ED722_SW0K_1.xac",
+      "ordinal": 96,
+      "reference_phrase": "STF Grövelsjön Fjällstation",
+      "source": "https://www.svenskaturistforeningen.se/boende/stf-grovelsjon-fjallstation/",
+      "unicode": "Ö"
+    },
+    "dc": {
+      "fixture": "ED722_AU1R_1.xac",
+      "ordinal": 0,
+      "reference_phrase": "Pfarrbücherei Riezlern",
+      "source": "https://bvv.bvoe.at/bibliotheken-und-spielotheken-vorarlberg",
+      "unicode": "Ü"
+    }
+  },
+  "scope": "Independent spelling checks identify four display bytes only. These do not select search weights or establish a full code page."
+}

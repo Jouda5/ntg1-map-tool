@@ -1,12 +1,12 @@
 # NTG1 Explorer
 
-Persistent execution checklist: [Implementation plan](docs/IMPLEMENTATION-PLAN.md).
+Current status: [September 17 approach review](docs/APPROACH-REVIEW.md), [current capabilities](docs/CURRENT-STATE.md), [implementation plan](docs/IMPLEMENTATION-PLAN.md), and [algorithm status](work/README.md).
 
-Latest analysis: [0.28 — limits of coordinate precision](docs/COORDINATE-CELL-LIMITS.md). All 19,194 retained physical failures were screened. Three source-checked FI2G paths still reject the current cost kernel even when both coordinates vary throughout half-unit cells. A universal extra positive penalty cannot explain their opposite-sign discrepancies. The next task is geometry/heading and quantity aggregation with nearby source-associated controls; Phase 1 remains open.
+The structural decoder remains useful, but the open-ended cost/precision search is now parked. The revised names work enumerates 2,458 POI records, identifies four non-ASCII display characters and reproduces 161 of 162 search keys, including 59 of 60 in seven reserved tables. A parenthesis rule, broader character scope and entity IDs remain unresolved. The user-directed next task continues those decoding gaps; a restricted no-change member repacker remains available independently. See [analysis 0.31](docs/POI-TEXT-KEYS.md). A general new-map encoder remains unproven.
 
-Previous analysis: [0.27 — arithmetic and missing precision](docs/GEOMETRY-PRECISION-DIAGNOSTICS.md) isolates the SP3A axis cases and rules out nearby companion vertices. The validated [0.26 Q15 header generator](docs/VECTOR-METRICS.md) remains available; these precision experiments do not install a new production cost formula.
+Latest numerical evidence: [analysis 0.28](docs/COORDINATE-CELL-LIMITS.md) rejects the fixed cost kernel plus both-axis half-cell uncertainty on three source-checked paths. Constructed precision witnesses are not recovered map inputs. The [0.26 Q15 header generator](docs/VECTOR-METRICS.md) remains a validated field rule. Experimental cost kernels are not part of the app build.
 
-Start with [Current state and next work](docs/CURRENT-STATE.md) for the September 13 review through analysis 0.18. Versioned sections below retain historical findings and superseded next steps.
+Versioned sections below retain feature history and then-current next steps. Use the implementation plan for current execution, especially before running older recovery-default audit commands.
 
 ## Automatic OpenStreetMap background — September 11
 

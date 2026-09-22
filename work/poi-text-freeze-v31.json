@@ -1,0 +1,34 @@
+{
+  "hashes": {
+    "outputs/name-key-fixtures-v31/ED722_AU0J_1.xac.json": "950e648354fcdfc387b9654749467486c6de8efb81787d71d16a8a3e578c8fee",
+    "outputs/name-key-fixtures-v31/ED722_AU1R_1.xac.json": "a36283f6ea88780a976a790e77abf3462391c724546e17afd934f1eb3cbb8d90",
+    "outputs/name-key-fixtures-v31/ED722_CZ0K_1.xac.json": "7f52c9aee27d8d6169fbbdfdc5922ac63bb53490f80053b3abf16821bccf60b9",
+    "outputs/name-key-fixtures-v31/ED722_CZ17_1.xac.json": "ac88af0915bee23a276f818167cd411aa8a64884818d4b255e2085c46f5e2c0d",
+    "outputs/name-key-fixtures-v31/ED722_DE1D_1.xac.json": "bae1c9a541a12238e7a5771a827db3e138bcb100b3b7eaa953c679181274dc31",
+    "outputs/name-key-fixtures-v31/ED722_DE7Z_1.xac.json": "dd421ba8b9a41fed1385eebf26ab3ee99803da50c67d37618fdcf06668c52bee",
+    "outputs/name-key-fixtures-v31/ED722_FR0H_1.xac.json": "0d4e17d44e372452f3a7d453241aafd6f81631f37542aeae007490b87eb9d39f",
+    "outputs/name-key-fixtures-v31/ED722_FRAH_1.xac.json": "cf91fbd24f8ed2838d0697a196d2a7d3fbcf5cc11107c3d50d82c30541e48911",
+    "outputs/name-key-fixtures-v31/ED722_PO0H_1.xac.json": "d958419b39f672b8b38c3e1a636d85d08bdcb72765afde1e07192b4648478066",
+    "outputs/name-key-fixtures-v31/ED722_PO23_1.xac.json": "c12efc250ee73fea12cc6dce01afd82e2054454cc1dfba40544ad0dac141ad59",
+    "outputs/name-key-fixtures-v31/ED722_SP0H_1.xac.json": "bc918bffbf5216037c61929c0a13c537cccd1161826b0fd02a8807c72b368194",
+    "outputs/name-key-fixtures-v31/ED722_SP1Y_1.xac.json": "e84d44329708f7e6b35358193b3456fb2cc7f69e1f561ebd0e3c947c2a9a11c9",
+    "outputs/name-key-fixtures-v31/ED722_SW0K_1.xac.json": "66fcfed772e267c519085dc791c1d2379d8833b0a06768c8c79153e3019c0393",
+    "outputs/name-key-fixtures-v31/ED722_SW1R_1.xac.json": "34ea39b9a01d0af5ba62b461f40fd3d577761a37a0a189fc08159bf94aea0b6e",
+    "outputs/name-key-fixtures-v31/manifest.json": "ad02aad3109d3455fb85eb82525ef87f3b216bc9c1d81f19010bd6b99f0572c6",
+    "outputs/poi-text-discovery-v31.json": "0cce4e7ae9145464b88036856ab51cf910f1c731635697bb17ccba6064a34dc3",
+    "outputs/poi-text-regression-v31.json": "bf1bf847843ee2dae63873b70ce6ac5d2cb838f951f6f038a4537fe9761bbced",
+    "work/NameKeyFixtureExport.swift": "2b7ca4bf3d96a0e7b92fb4e856156ed36241ea41f8b21afee6a66df541dc05a9",
+    "work/name-selection-v31.json": "6c7f27840c273b1babecfbc46572fa7a2b8fda1b980c2c5c9171a42c39fec274",
+    "work/name_stream_probe.py": "0c9771d5155758139d2c9d39a4df755e10cd8046d2eba7a8d180d5a597a30fc6",
+    "work/poi-display-evidence-v31.json": "c2505935f544cbeb174576eeaef131005224515d520bd520971c6b9e5e1be6cd",
+    "work/poi_metadata_probe.py": "81ab837dbccbba2aa79bd2fb90bd5e08f13e90df3151fc7ff0f7ff27c6297c54",
+    "work/poi_text_probe.py": "d2ea29ddb895251d51c0829f7fccb9177ad27ffe69a6e3e226316dc01d03e667"
+  },
+  "rules": {
+    "display": "ASCII 20..7E; C4=Ä, C5=Å, D6=Ö, DC=Ü only. All other bytes explicit unsupported.",
+    "scope": "A candidate for all ten digit weights; discovery anchors directly exercise only digit input 31,32,34,35 plus prior AU0N 31. Track reserved coverage rather than claiming all digits source-validated. Four letter weights have discovery-anchor evidence.",
+    "search": "Delete ASCII period, comma, apostrophe; hyphen becomes space. Digit 30..39 maps to E0..E9. C4->AE, C5->5B, D6->OE, DC->UE. Other printable ASCII passes through. Expand then truncate to eight bytes and NUL-pad. Unknown contributing bytes rejected."
+  },
+  "stage": "Frozen after seven-table discovery and old-table regression, before reserved compressed-content inspection",
+  "stop": "Run unchanged on seven reserved tables; keep any unknown text or key discrepancies without tuning."
+}

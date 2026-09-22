@@ -1,5 +1,7 @@
 # Side-link minimum field and FR9N inspection — analysis 0.22
 
+> Planning status, September 17, 2026: this is an evidence note; its next-step paragraphs are historical. Use the [implementation plan](IMPLEMENTATION-PLAN.md) and [approach review](APPROACH-REVIEW.md) for current work.
+
 Follow-up analysis 0.23: [pair categories and fixed arithmetic](JUNCTION-PAIR-ARITHMETIC.md) tests the next junction coefficient hypothesis and rejects a family of FR9N heading-grid explanations. This minimum-field decoder remains valid; current next tasks are in the follow-up and implementation plan.
 
 The DE1W counterexamples reveal a new numerical field relationship: the first summary word's low three bits store **one less than the minimum low-three-bit attribute value among side links**, or **7 when there are no side links**. The relationship passes a separate 47-fresh-plus-four-regression audit. It explains the DE1W field values; it does not complete their cost calculation.

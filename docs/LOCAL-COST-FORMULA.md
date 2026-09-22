@@ -1,5 +1,7 @@
 # Local cost formula — analysis 0.18
 
+> Planning status, September 17, 2026: this is an evidence note; its next-step paragraphs are historical. Use the [implementation plan](IMPLEMENTATION-PLAN.md) and [approach review](APPROACH-REVIEW.md) for current work.
+
 Analysis 0.21: [junction context and local costs](JUNCTION-COSTS.md) adds a separately audited partial correction for FR65/FR01, with explicit context and numerical counterexamples.
 
 Analysis 0.20 follow-up: [geometry inputs and precision bounds](GEOMETRY-INPUTS.md) rules out several simple explanations on source-addressed fixtures; exact quantity generation remains unresolved.

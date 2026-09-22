@@ -1,5 +1,7 @@
 # Local quantity precision and reciprocal-path audit — analysis 0.19
 
+> Planning status, September 17, 2026: this is an evidence note; its next-step paragraphs are historical. Use the [implementation plan](IMPLEMENTATION-PLAN.md) and [approach review](APPROACH-REVIEW.md) for current work.
+
 [Analysis 0.24](INTEGER-COST-AND-PRECISION.md) distinguishes a reverse greedy branch from an alternative simple graph path: 92 inspected cases have unique simple paths under the boundary exclusions, despite 72 reverse greedy branches. Vendor walk/legality semantics remain unknown. It also finds exact conditional integer residuals and stronger shared-vertex length bounds. The 0.19 measurements below remain historical evidence.
 
 Analysis 0.20 follow-up: [geometry inputs and precision bounds](GEOMETRY-INPUTS.md) rules out several simple explanations on source-addressed fixtures; exact quantity generation remains unresolved.

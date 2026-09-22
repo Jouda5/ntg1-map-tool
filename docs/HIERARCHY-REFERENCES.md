@@ -1,5 +1,7 @@
 # Higher-level path reference sections — analysis 0.9
 
+> Planning status, September 17, 2026: this is an evidence note; its next-step paragraphs are historical. Use the [implementation plan](IMPLEMENTATION-PLAN.md) and [approach review](APPROACH-REVIEW.md) for current work.
+
 Geographic update (September 11): [FORMAT-NOTES.md](FORMAT-NOTES.md) now documents the independently checked ED722 conversion `longitude = x / 72000`, `latitude = y * 0.000009`. Existing native-coordinate equality checks remain valid and can be displayed geographically using those constants. The 653 internal hierarchy anchors are still not independent geographic controls, and this update does not resolve compact commands, aggregation or opcode semantics.
 
 ## What is now established

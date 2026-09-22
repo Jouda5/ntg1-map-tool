@@ -1,5 +1,7 @@
 # Local path summaries — analysis 0.16
 
+> Planning status, September 17, 2026: this is an evidence note; its next-step paragraphs are historical. Use the [implementation plan](IMPLEMENTATION-PLAN.md) and [approach review](APPROACH-REVIEW.md) for current work.
+
 **Analysis 0.17 update:** [LOCAL-SUMMARY-ATTRIBUTES.md](LOCAL-SUMMARY-ATTRIBUTES.md) extends the packed-field rule to a five-bit source boundary attribute mask, validates branching references and adds a limited encoding primitive. Simple cost models for the second quantity still fail.
 
 Longer local-reference records have strong empirical evidence of a path summary: their third extra word expands to a metre-scaled length of the connection between the selected link ends. Bits 11–12 of their first extra word match the same bits of every expanded link attribute along topology-forced connecting paths. The complete packed word, second quantity, exact length calculation and selection at branches remain unresolved.
