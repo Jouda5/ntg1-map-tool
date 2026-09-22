@@ -1,5 +1,7 @@
 # Geometry inputs and precision bounds — analysis 0.20
 
+> Planning status, September 17, 2026: this is an evidence note; its next-step paragraphs are historical. Use the [implementation plan](IMPLEMENTATION-PLAN.md) and [approach review](APPROACH-REVIEW.md) for current work.
+
 Analysis 0.21: [junction context and local costs](JUNCTION-COSTS.md) adds a separately audited partial correction for FR65/FR01, with explicit context and numerical counterexamples.
 
 Phase 1C of the [implementation plan](IMPLEMENTATION-PLAN.md) now has a source-level inventory and concrete negative tests. The exact quantity formula remains unresolved. This analysis also finds a strong packed-pair storage candidate in node metadata; its routing meaning and ordering are not established.

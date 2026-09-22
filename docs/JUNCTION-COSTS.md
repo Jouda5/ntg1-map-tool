@@ -1,5 +1,7 @@
 # Junction context and local costs — analysis 0.21
 
+> Planning status, September 17, 2026: this is an evidence note; its next-step paragraphs are historical. Use the [implementation plan](IMPLEMENTATION-PLAN.md) and [approach review](APPROACH-REVIEW.md) for current work.
+
 Current follow-up: [analysis 0.24](INTEGER-COST-AND-PRECISION.md) inspects the raw ordering cases, tightens precision bounds and validates a conditional integer cost relationship on 48 new members. The implementation plan tracks the remaining geometry-to-integer task.
 
 Analysis 0.23: [pair categories and fixed arithmetic](JUNCTION-PAIR-ARITHMETIC.md) replaces the exploratory summary cap with a separately tested pair-category hypothesis. It selects both DE1W exceptions but leaves exact costs unresolved. That note and the implementation plan contain the current next tasks.

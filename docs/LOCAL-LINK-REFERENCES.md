@@ -1,5 +1,7 @@
 # Detailed local link references — analysis 0.14
 
+> Planning status, September 17, 2026: this is an evidence note; its next-step paragraphs are historical. Use the [implementation plan](IMPLEMENTATION-PLAN.md) and [approach review](APPROACH-REVIEW.md) for current work.
+
 **Analysis 0.15 update:** [LOCAL-ENDPOINT-GROUPS.md](LOCAL-ENDPOINT-GROUPS.md) resolves the payload modes, target low bit and short-form control bit 5 as ordered stored-end groups and reciprocal endpoint tags. Statements below describing those fields as unassigned record the earlier state. Other control fields, longer-record prefix values and relationship applicability remain unresolved.
 
 The previously opaque local tails contain structured references to **other forward link descriptors**. Both their short and long record forms now have a checked parser and inverse encoder. This identifies another set of addresses that must be relocated when editing a map.

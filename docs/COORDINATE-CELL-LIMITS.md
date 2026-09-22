@@ -1,5 +1,7 @@
 # Coordinate precision does not complete the cost formula — analysis 0.28
 
+> Planning status, September 17, 2026: this is an evidence note; its next-step paragraphs are historical. Use the [implementation plan](IMPLEMENTATION-PLAN.md) and [approach review](APPROACH-REVIEW.md) for current work.
+
 **The frozen 0.25 integer geometry rule still fails even after admitting continuous coordinate-rounding uncertainty in both axes.** Three source-checked FI2G paths exclude every vector sequence in a conservative half-cell enclosure. This rejects coordinate quantization alone as a complete explanation under that rule. It does not identify the vendor's replacement arithmetic or prove that particular original coordinates are absent.
 
 This continues [analysis 0.27](GEOMETRY-PRECISION-DIAGNOSTICS.md) and Phase 1 of the [implementation plan](IMPLEMENTATION-PLAN.md). All source images and recovery maps remain read-only. The only Explorer source change adds a `--precision` mode to the analysis exporter; no candidate costs or invented coordinates enter the app.

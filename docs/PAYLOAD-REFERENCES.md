@@ -1,5 +1,7 @@
 # Link payload backward references — version 0.6
 
+> Planning status, September 17, 2026: this is an evidence note; its next-step paragraphs are historical. Use the [implementation plan](IMPLEMENTATION-PLAN.md) and [approach review](APPROACH-REVIEW.md) for current work.
+
 ## Address rule
 
 The first word after a forward link descriptor has a reference form when bit 11 (`0x0800`) is set. Its low 11 bits hold an unsigned backward distance in **16-bit words**, measured from the referring forward descriptor to an earlier forward descriptor in the **same vector block**:
