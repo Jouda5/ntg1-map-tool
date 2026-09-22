@@ -1,0 +1,104 @@
+# Reader integration — September 22, 2026
+
+Local `master` merged `backup/local-0.31` after GitHub's PR #1 merge. Git merged
+the only shared edit (`FORMAT-NOTES.md`) without a conflict. The substantive
+reconciliation is that analyses 0.29–0.31 remain frozen research evidence while
+the contributor's complete street/POI grammar becomes a production reader in
+both implementations. The historical failures and reserved-cohort records are
+preserved; current README, capability and planning documents describe the merged
+state. No push is part of this integration.
+
+## Feature comparison
+
+| Capability | Python web app | Swift native app |
+|---|---|---|
+| ISO/FLDB reading, vendor MD5 admission, section/byte/string inspection, extraction | Retained | Retained |
+| Geometry, cross-block links, neighboring tiles, ED722/OSM background | Retained | Retained |
+| Every ZE-NAMEN name, duplicate reuse, tags/trailers, decoded anchors | Implemented by PR #1 | Ported into `NameDecoder` |
+| Street names on road hover and name-ID highlighting | Yes | Yes |
+| Local POIs, addresses/phones/brands, categories, signed positions, linked-road hover | Yes | Yes |
+| Cuisines and inferred rest-area types; opaque extras retained | Yes | Yes |
+| Global POIs, separate map toggle and source filename | Cached per ISO | Cached per ISO |
+| Road-tier styling, speed/lane/direction hints, potential one-way/divided roads | Experimental | Same formulas and qualifications |
+| Elevated/depressed node hints | Experimental | Same metadata high-byte rule |
+| Clicked-road local-reference display | Yes | Yes, with stored endpoint details |
+| Vector partitions and raw cost-table inspection, per-road cost lookup | Yes | Yes |
+| Remember last ISO; geometry export | Yes | Yes; native export also includes global POIs |
+
+The selected app/platform remains undecided. SwiftUI/AppKit currently targets
+macOS. The Python core remains independent of Flask and runs on Linux; retaining
+both readers and a cross-language regression check preserves options for a
+future dedicated cross-platform application. This change does not introduce a
+new framework or promise a Windows/Linux SwiftUI build.
+
+## Implementation details that affect interpretation
+
+- `Names.swift` contains the shared text primitive and street/POI readers so the
+  existing standalone Swift audit/export build commands retain their source
+  dependencies. It adds explicit bounds checks for every variable POI read.
+- `Geometry.swift` attaches name text, local POIs and experimental hints;
+  `App.swift` caches global POIs and cost tables for the opened disc.
+- `MapView.swift` adds POI/road hit testing, overlays, tooltips and local-reference
+  inspection. Native node selection and tile context menus remain available.
+- Swift preserves trailers too large for `Int64` as `trailerBytes`. Example:
+  AU05 name 785 has Python's numeric trailer `213733599649617527555`. Its meaning
+  remains unknown. The parity checker reconstructs that integer solely for
+  comparison; the reader never truncates those bytes or loses the name.
+- Latin-1 is the contributor's display convention. Analysis 0.31 independently
+  establishes only its stated byte subset and search weights; `ELTEN (AS)` still
+  fails the frozen search-key candidate. Neither app claims a complete search
+  index generator. Original frozen scripts/hashes/reports stay unchanged.
+- Category and cuisine labels mirror the ED722 language-table mappings in the
+  Python implementation. Rest-area labels remain inferred. Short local and
+  global road references, some flags, and tag/trailer semantics stay unresolved.
+- Road hints are correlations, not vendor-confirmed travel permissions. Raw cost
+  lookup is distinct from a geometry-derived cost generator; exact-cost research
+  stays parked. Reader parity does not complete a map writer or hardware test.
+
+## Reproduction and evidence
+
+From the repository root:
+
+```sh
+sh explorer/test.sh
+python3 -m unittest discover -s work -p 'test_*.py'
+sh explorer/test-reader-parity.sh
+# Use a new output directory for each source audit; outputs refuse overwrite.
+sh explorer/test-reader-parity.sh mbndvdca-entg1v19_valid.iso outputs/reader-parity-run --all-names-pois
+python3 work/compare_reader_parity.py mbndvdca-entg1v19_valid.iso outputs/reader-parity-run
+sh explorer/build.sh
+```
+
+The source audit uses strict production admission (all nine vendor MD5 checks).
+Its whole-disc Swift scan successfully reads **2,843 street sections / 10,958,419
+names** and **2,812 local POI sections / 3,040,978 POIs**, matching the contributor's
+reported counts with every stream/block consumed exactly. All **15,383 global
+POIs** compare field-for-field against Python.
+
+The selected comparison covers Monaco, Vatican, Belgrade, western coordinates in
+UK00, the DE7Z search-key counterexample, AU0N, large/overflow-trailer AU05, SW1R,
+PO0H and SP0H. Exact comparison passed for **14,230 street names, 14,492 local
+POIs and 199,130 roads**, alongside all global POIs. It checks complete street tables, every POI field/subcategory,
+geometry and grade hints, each road's names/attribute hints/raw cost, local
+reference addresses/end bits, and vector partitions. It compares two independent
+implementations of the same discovered rules, not independent vendor semantics.
+
+Synthetic checks include duplicate street and POI names, tag/trailer boundaries,
+oversized trailer preservation, Latin-1 literals, malformed controls/literal
+runs, invalid prefixes/anchors, signed western coordinates, cuisines, inferred
+rest areas, full/short/global references and truncated records/dictionaries.
+The original Swift synthetic suite and all 130 Python research tests pass.
+All three frozen 0.29/0.30/0.31 source verifiers still pass without rewriting
+their reports, including the retained 161/162 search-key result.
+
+The rebuilt, locally signed app opened the verified image, rendered Monaco with
+579 local POIs and 15,383 cached global POIs, and exposed decoded names and the
+cost/partition inspectors in a native UI smoke check. Automated pointer/scroll
+interaction was unavailable in the computer-control service (`noWindowsAvailable`),
+so hover/selection behavior has code and data coverage but no automated end-to-end
+pointer assertion in this run. The app build succeeds with existing macOS API
+deprecation warnings.
+
+Build/test scripts use one absolute module-cache path (overridable with
+`SWIFT_MODULE_CACHE_PATH`) to avoid the installed Swift compiler treating relative
+and absolute references to the old cache as duplicate Foundation modules.

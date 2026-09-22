@@ -24,6 +24,10 @@ import AppKit
     @Published var nameNote=""
     @Published var tileDirectory:TileDirectory?
     @Published var directoryNote=""
+    @Published var globalPOIs:[MapPOI]=[]
+    @Published var costTables:CostTables?
+    @Published var partitions:VectorBlockPartitions?
+    @Published var featureNote=""
     var geometryGeneration=UUID()
     var selected: Item? { disc.flatMap { d in (d.members+d.containers).first {$0.id==selection} } }
     var items: [Item] {
@@ -44,11 +48,16 @@ import AppKit
         busy=true;message="Reading ISO and archive directories…"
         Task {
             do {
-                let (d,directory,note)=try await Task.detached {
+                let (d,directory,note,pois,costs,features)=try await Task.detached {
                     let d=try Disc(url:url,mapURL:map)
-                    do {return (d,try TileDirectory.decode(d) as TileDirectory?,"")} catch {return (d,nil as TileDirectory?,error.localizedDescription)}
+                    var directory:TileDirectory?,note="",features="",pois:[MapPOI]=[],costs:CostTables?
+                    do {directory=try TileDirectory.decode(d)} catch {note=error.localizedDescription}
+                    do {pois=try POIDecoder.global(d)} catch {features+="Global POIs: \(error.localizedDescription)\n"}
+                    do {costs=try CostTables.decode(d)} catch {features+="Cost tables: \(error.localizedDescription)\n"}
+                    return (d,directory,note,pois,costs,features)
                 }.value
                 tileDirectory=directory;directoryNote=note
+                globalPOIs=pois;costTables=costs;featureNote=features
                 disc=d;selection=nil;group="All internal files";search=""
                 selection=d.members.first(where:{$0.name=="ED722_MO00_1.xac"})?.id ?? d.members.first?.id
                 UserDefaults.standard.set(url.standardizedFileURL.resolvingSymlinksInPath().path, forKey:lastISOPathKey)
@@ -73,19 +82,21 @@ import AppKit
         return candidates.first(where:{fm.fileExists(atPath:$0.path)})
     }
     func refresh() {
-        page="0";sections=[];strings=[];hexText="";nameTables=[];nameNote=""
+        page="0";sections=[];strings=[];hexText="";nameTables=[];nameNote="";partitions=nil
         geometry=nil;geometryBusy=false;geometryGeneration=UUID()
         neighborMaps=[];neighborNote="";neighborsBusy=false
         guard let d=disc,let item=selected else{return}
         do {let s=try d.inspect(item);sections=s.sections;sectionNote=s.explanation;try readPage()} catch {message=error.localizedDescription}
         do {nameTables=try NameDecoder.decode(d,item)} catch {nameNote=error.localizedDescription}
+        if item.kind=="xac" {do {partitions=try VectorBlockPartitions.decode(d,item)} catch {sectionNote+="\nVector partitions: \(error.localizedDescription)"}}
         let generation=geometryGeneration
+        let costs=costTables
         let neighborNames=tileDirectory?.directMembers(for:item.name) ?? []
         neighborNote=tileDirectory == nil ? "Neighbors unavailable: " + directoryNote : ""
         geometryBusy=true
         Task {
             do {
-                let decoded=try await Task.detached {try GeometryDecoder.decode(d,item)}.value
+                let decoded=try await Task.detached {var map=try GeometryDecoder.decode(d,item);costs?.attach(to:&map);return map}.value
                 guard geometryGeneration==generation else{return}
                 geometry=decoded
                 geometryBusy=false
@@ -99,6 +110,7 @@ import AppKit
                     let (layer,note)=await Task.detached { () -> (NeighborMap?,String?) in
                         do {
                             var map=try GeometryDecoder.decode(d,member)
+                            costs?.attach(to:&map)
                             var note:String?
                             if map.points.isEmpty || map.skippedBlocks>0 || map.skippedNodes>0 {
                                 note="\(name): \(map.points.count) nodes, \(map.skippedBlocks) omitted blocks, \(map.skippedNodes) omitted nodes"
@@ -156,9 +168,9 @@ import AppKit
         panel.message="Native database coordinates with source offsets. This is not GeoJSON or a navigation-ready map."
         if panel.runModal() == .OK,let url=panel.url {
             do {
-                struct Export: Encodable {let sourceISO:String;let sourceMap:String;let member:Item;let geometry:DecodedMap}
+                struct Export: Encodable {let sourceISO:String;let sourceMap:String;let member:Item;let geometry:DecodedMap;let globalPOIs:[MapPOI]}
                 let encoder=JSONEncoder();encoder.outputFormatting=[.prettyPrinted,.sortedKeys]
-                let data=try encoder.encode(Export(sourceISO:d.url.path,sourceMap:d.mapURL?.path ?? "none",member:item,geometry:geometry))
+                let data=try encoder.encode(Export(sourceISO:d.url.path,sourceMap:d.mapURL?.path ?? "none",member:item,geometry:geometry,globalPOIs:globalPOIs))
                 try data.write(to:url,options:.withoutOverwriting)
                 message="Exported decoded geometry and provenance to \(url.path)."
             }catch {message=error.localizedDescription}
@@ -265,10 +277,11 @@ struct ContentView: View {
                 if model.tab=="Map" {
                     if model.geometryBusy {ProgressView("Decoding vector blocks…").frame(maxWidth:.infinity,maxHeight:.infinity)}
                     else if let geometry=model.geometry {
-                        GeometryMapView(map:geometry,mainName:item.name,neighbors:model.neighborMaps,neighborsBusy:model.neighborsBusy,neighborNote:model.neighborNote,onOpenTile:{name in
+                        GeometryMapView(map:geometry,mainName:item.name,neighbors:model.neighborMaps,neighborsBusy:model.neighborsBusy,neighborNote:model.neighborNote,globalPOIs:model.globalPOIs,onOpenTile:{name in
                             model.selection=d.members.first(where:{$0.name==name})?.id
                             model.tab="Map"
                         }).id(item.id)
+                        if !model.featureNote.isEmpty {Text(model.featureNote).font(.caption).foregroundStyle(.orange)}
                         Button("Export geometry JSON…",action:model.exportGeometry).disabled(geometry.points.isEmpty)
                     }
                 } else if model.tab=="Tiles" {
@@ -288,7 +301,7 @@ struct ContentView: View {
                         } else {Text("Select a tile with an intact header to browse its neighbors.")}
                     } else {Text(model.directoryNote)}
                 } else if model.tab=="Names" {
-                    Text("Street and POI search indexes and compression dictionaries. Fragments are not complete names or assigned map labels. <02> and similar markers are control bytes.").font(.callout).foregroundStyle(.secondary)
+                    Text("Complete street names, decoded POI search anchors and compression dictionaries. Display uses the Python reader’s Latin-1 convention; full search-key generation remains under investigation.").font(.callout).foregroundStyle(.secondary)
                     if model.nameTables.isEmpty {Text(model.nameNote.isEmpty ? "No intact supported name tables in this file.":model.nameNote)}
                     ScrollView {LazyVStack(alignment:.leading,spacing:8) {
                         ForEach(model.nameTables) {table in
@@ -306,6 +319,20 @@ struct ContentView: View {
                     }
                     ScrollView {
                         LazyVStack(alignment:.leading,spacing:1) {
+                            if let p=model.partitions {
+                                DisclosureGroup("Vector-block partitions · \(p.blockOffsets.count) blocks") {
+                                    Text("Base \(hex(p.base)) · span \(p.span) bytes\nCutoffs (bytes): \(p.cutoffBytes.map(String.init).joined(separator:", "))\nCutoffs (ordinals): \(p.cutoffOrdinals.map(String.init).joined(separator:", "))\nSubcutoffs (bytes): \(p.subcutoffBytes.map(String.init).joined(separator:", "))\nSubcutoffs (ordinals): \(p.subcutoffOrdinals.map(String.init).joined(separator:", "))").font(.caption.monospaced()).textSelection(.enabled)
+                                }
+                            }
+                            if let costs=model.costTables {
+                                DisclosureGroup("ETA-KOSTEN · 512 primary + 8 auxiliary values") {
+                                    Text("Raw storage; numeric units and routing meaning remain unconfirmed.").font(.caption)
+                                    Text("Auxiliary: "+costs.auxiliaryValues.map(String.init).joined(separator:", ")).font(.caption.monospaced()).textSelection(.enabled)
+                                    ForEach(0..<64,id:\.self) {row in
+                                        Text("\(row*8): "+costs.primaryValues[row*8..<row*8+8].map(String.init).joined(separator:"  ")).font(.caption.monospaced()).textSelection(.enabled)
+                                    }
+                                }
+                            }
                             ForEach(model.sections) {s in
                                 Button {model.go(s.offset);model.tab="Bytes"} label: {
                                     HStack {
@@ -337,13 +364,13 @@ struct ContentView: View {
                     ScrollView {
                         VStack(alignment:.leading,spacing:18) {
                             Text("What is decoded").font(.headline)
-                            Text("ISO directory → FLDB member directory → named map sections → vector node records and reciprocal links within and across blocks of each tile. Street and POI search anchors and dictionary fragments are exposed in Names. Missing sectors are carried through to files and sections; unresolved vector blocks are omitted from the map.")
+                            Text("ISO/FLDB containers, vector records and reciprocal links, full street names, local/global POIs, categories and cuisines. Names exposes decoded street text and POI search anchors. Road tiers, speed, lanes, direction and bridge/tunnel overlays are experimental correlations. Rest-area subtypes are inferred. Source admission requires all vendor MD5 checks.")
                             Text("Observed FLDB layout").font(.headline)
                             Text("Little-endian header: +0 table offset (544), +12 member count, +16 entry stride (36), +20 FLDB. Each entry holds +0 data offset, +4 byte length, +8 a 24-byte filename, and +32 an unidentified 32-bit word. The last word is not assumed to be CRC32.").textSelection(.enabled)
                             Text("Observed map-section layout").font(.headline)
                             Text("16 ASCII bytes name the section. A big-endian length at +16 counts the payload after the 20-byte header. The next section begins at current offset + 20 + length. The first payload halfword is shown as a version word; deeper field semantics remain unverified.")
                             Text("Next reverse-engineering milestones").font(.headline)
-                            Text("1. Decode complete names, curved shapes, geographic projection and links between tiles.\n2. Resolve street-name references, POI locations/categories, road classes and turn restrictions.\n3. Export verified roads as GeoJSON and compare known locations.\n4. Rebuild an unchanged dataset byte-for-byte, including indexes and checksums.\n5. Add licensed map data and validate on a spare unit.")
+                            Text("1. Resolve remaining search-key punctuation and character mappings.\n2. Resolve short/global POI road references, unknown POI flags, curved shapes, road semantics and turn restrictions.\n3. Build a restricted unchanged-data repacker with explicit dependencies.\n4. Validate supported changes before provider import and hardware testing. Exact cost research remains parked.")
                             Text("Map updates are not implemented").font(.headline)
                             Text("The Map tab shows partial node/link geometry in database coordinates. The reader cannot yet produce a DVD the car can use. OpenStreetMap is a candidate update source under ODbL; Google Maps content should not be treated as an exportable database.")
                             if let word=item.storedWord {Text("This member’s unidentified directory word: \(hex(word)). Record at ISO \(hex(item.directoryOffset)).").font(.callout.monospaced()).textSelection(.enabled)}

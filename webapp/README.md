@@ -15,6 +15,10 @@ MD5s, download files), different look.
 
 ## Run it
 
+The street-name and POI discoveries from this port are also implemented in the
+native Swift viewer. Both implementations are retained while the final app and
+platform approach is evaluated. See [reader parity and validation](../docs/READER-PARITY.md).
+
 ```sh
 cd webapp
 python3 -m venv .venv        # first time only

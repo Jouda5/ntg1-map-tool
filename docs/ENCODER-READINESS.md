@@ -2,7 +2,7 @@
 
 Current assessment (September 17, 2026): [APPROACH-REVIEW.md](APPROACH-REVIEW.md). Current capabilities are summarized in [CURRENT-STATE.md](CURRENT-STATE.md); execution follows [IMPLEMENTATION-PLAN.md](IMPLEMENTATION-PLAN.md).
 
-The structural reader and scoped field inverses are retained. The general cost generator is unproven and its open-ended precision search is parked. Complete name decoding and a restricted member repacker now proceed independently. Reading stored quantities does not require recovering the original compiler formula; producing a new-map database still requires supported dependencies and independent semantic/device validation.
+September 22 integration: [street-name decompression](NAME-COMPRESSION.md) and [local/global POI reading](POI-DECODING.md) now run in both viewers; see [reader parity](READER-PARITY.md). The general cost generator is unproven and its open-ended precision search is parked. A restricted member repacker remains independent work. Reading stored text/quantities does not establish search-index generation or a new-map writer; those still require supported dependencies and semantic/device validation.
 
 The inventory and versioned evidence below remain useful. Their “next” instructions and historical descriptions are not the current queue. In particular, cost packing from a source-inferred residual is not forward geometry prediction, and successful coordinate witnesses are not recovered source inputs.
 
@@ -49,12 +49,12 @@ This is a working specification for the recovered ED722 database. It is not a co
 | Section framing | 16-byte names, big-endian payload lengths | Inventory all internal relative/absolute offsets before changing sizes |
 | Nodes | Backlink-delimited records, group bounds, compact X/Y and explicit signed20 extended X/Y with inverse encoder; empirical ED722 geographic transform | Remaining upper-prefix metadata, coordinate-mode selection, quantization, datum metadata and broader geographic validation |
 | Links | Reciprocal references, payload framing, and same-block payload backward distances with relocation primitive | Exact payload reuse/override semantics, complete attributes/shapes and node metadata; distinguish storage direction from travel permissions |
-| Street associations | Name IDs grouped by block, pointing to forward-link byte addresses | Full name text decoding and associated metadata; update associations when graph records relocate |
-| Name compression | 250 ten-byte dictionary slots and search anchors | Full control/prefix grammar, language/variant handling, stable sorting, dictionary construction and search-key generation |
+| Street associations | Name IDs, complete text and forward-link byte addresses | Remaining tag/trailer semantics; update associations when graph records relocate |
+| Name compression | Complete token/literal/prefix grammar, duplicate names, tag/trailer framing and anchors | Language/variant handling, stable sorting, dictionary construction and complete search-key generation |
 | Tile directory | Tile IDs, directed `NACHBARN` lists, and boundary peer-node addresses validated across files | Slot roles, hierarchy construction, travel permissions and semantics of asymmetric neighbor lists |
 | Attributes and costs | Attribute dictionary indexing, escaped high/low words, optional pair/list fields and shared-record resolution; higher-level two-word suffix identified | Semantic packed-field meanings, local mode/shape grammar, suffix units, cost rules, travel permissions and turn restrictions |
 | Display | Partial node/link view, source provenance and automatic ED722/OSM geographic background | Intermediate shapes, broader projection validation, label placement, road styling and other feature geometry |
-| Address/POI search | Name tables and named sections | Entity records, positions, categories, house-number interpolation, locality/postcode associations and references |
+| Address/POI search | Local/global records, text/address fields, signed positions, categories/cuisines and full local road associations | Short/global road references, opaque flags, house-number interpolation and index/record generation |
 | Hierarchies | All 65 smart-container directories validated: tile IDs, offsets, section lengths and empty entries | Coarse graph construction, reference-section semantics, shortcuts, load tables and cross-level consistency |
 | Integrity | Recovery intersections, embedded MD5 manifest and exact extraction | Reproducible unchanged-data round trip of all semantics; resolve unexplained checksum fields and software/voice manifest mismatches |
 

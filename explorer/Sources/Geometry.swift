@@ -58,6 +58,7 @@ struct MapPoint: Codable {
     let y: Int
     let sectionOffset: Int
     let recordOffset: Int
+    var gradeHint:String?
 }
 struct MapEdge: Codable {
     let from: Int
@@ -69,6 +70,41 @@ struct MapEdge: Codable {
     var reverseRecordOffset:Int?
     var payloadReferenceOffset:Int?
     var attributeDecoding:DecodedPayload?
+    var streetNames:[StreetName]=[]
+    var roadTier:Int?
+    var speedCategory:Int?
+    var laneHint:String?
+    var bit16:Bool?
+    var dirTravelHint:String?
+    var multiplyDigitisedHint:Bool?
+    var costPrimaryIndex:Int?
+    var costPrimaryValue:Int?
+
+    mutating func attachHints() {
+        guard let w=attributeDecoding?.expandedDictionaryWord else{return}
+        roadTier=((w>>29)&1)*2+((w>>25)&1);speedCategory=(w>>5)&7
+        laneHint=[2:"fewer lanes (~1-2, exp.)",0:"mid lanes (~2-3, exp.)",1:"more lanes (~3-4+, exp.)"][((w>>12)&1)*2+((w>>17)&1)] ?? "lanes: unclear (exp.)"
+        bit16=(w>>16)&1 != 0;multiplyDigitisedHint=(w>>13)&1 != 0
+        dirTravelHint=["uncertain, leans one-way (~69%, exp., Belgrade-only)","likely two-way (~45% one-way, exp., Belgrade-only)","very likely one-way (~98%, exp., Belgrade-only)","likely one-way (~87%, exp., Belgrade-only)"][((w>>10)&1)*2+((w>>16)&1)]
+        costPrimaryIndex=((w>>10)&7)*64+(w&7)*8+((w>>5)&7)
+    }
+    var tooltip:String {
+        var lines=streetNames.map(\.text)
+        if lines.isEmpty {lines=["Name IDs: "+nameIDs.map(String.init).joined(separator:", ")]}
+        if let roadTier {lines.append("Road tier \(roadTier)/3 (experimental)")}
+        if let speedCategory {
+            let labels=[">130 km/h","101–130 km/h","91–100 km/h","71–90 km/h","51–70 km/h","31–50 km/h","11–30 km/h","<11 km/h"]
+            lines.append("Speed category \(speedCategory+1)/8: \(labels[speedCategory]) (experimental)")
+        }
+        if let laneHint {lines.append(laneHint)}
+        if bit16==false {lines.append("Potential one-way (unconfirmed)")}
+        if let dirTravelHint {lines.append(dirTravelHint)}
+        if multiplyDigitisedHint==true {lines.append("Potential multiply digitised road (unconfirmed)")}
+        if let index=costPrimaryIndex,let value=costPrimaryValue {lines.append("Cost table[\(index)] = \(value) (raw; units unknown)")}
+        if let refs=attributeDecoding?.localReferences {lines.append("\(refs.count) local references · click to inspect")}
+        lines.append("Link \(hex(recordOffset))"+(crossBlock ? " · cross-block":""))
+        return lines.joined(separator:"\n")
+    }
 }
 // The low 11 bits are a backward descriptor distance when bit 11 is set.
 // Other bits and all following words retain their original, unresolved meaning.
@@ -128,6 +164,7 @@ struct VectorBlockMetric: Codable {
     }
 }
 struct DecodedMap: Codable {
+    var pois:[MapPOI]=[]
     var coordinateSystem:String?
     var tileBounds: TileBounds?
     var points: [MapPoint] = []
@@ -411,16 +448,33 @@ enum GeometryDecoder {
         topology(&output,sectionOffsets:inspection.sections.filter{$0.name=="VEKTORBLOCK"}.map(\.offset))
         do {AttributeDecoder.attach(&output,dictionary:try AttributeDictionary.decode(disc).words,detailedBlockOffsets:item.name.hasSuffix("_1.xac") ? inspection.sections.filter{$0.name=="VEKTORBLOCK"}.map(\.offset):nil)}
         catch {output.notes.append("Attribute dictionary: \(error.localizedDescription)")}
+        for i in output.edges.indices {output.edges[i].attachHints()}
+        for record in output.records {
+            if record.coordinateWords==3,let point=record.pointIndex,let metadata=try? nodeLayout(record).metadata,let word=metadata.first {
+                output.points[point].gradeHint=word>>8==0x11 ? "elevated":(word>>8==0x0f ? "depressed":nil)
+            }
+        }
         if let names=inspection.sections.first(where:{$0.name=="ZE-NAMEN" && $0.missing==0}) {
             do {
                 let links=try NameDecoder.associations(disc.read(item.offset+names.offset+20,names.size-20),sectionOffset:names.offset,vectorOffsets:inspection.sections.filter{$0.name=="VEKTORBLOCK"}.map(\.offset))
                 output.nameAssociations=links
                 let byOffset=Dictionary(grouping:links.links,by:{$0.linkOffset})
                 for i in output.edges.indices {output.edges[i].nameIDs=Array(Set((byOffset[output.edges[i].recordOffset] ?? []).map(\.nameID))).sorted()}
+                do {
+                    let texts=try NameDecoder.decodeAll(disc.read(item.offset+names.offset+20,names.size-20))
+                    for i in output.edges.indices {output.edges[i].streetNames=output.edges[i].nameIDs.map{texts[$0]}}
+                } catch {output.notes.append("Street names: \(error.localizedDescription)")}
                 let drawn=Set(output.edges.map(\.recordOffset))
                 output.unmatchedNameLinks=links.links.filter{!drawn.contains($0.linkOffset)}.count
                 if output.unmatchedNameLinks>0 {output.notes.append("\(output.unmatchedNameLinks) name associations refer to links without accepted visible geometry.")}
             } catch {output.notes.append("Street associations: \(error.localizedDescription)")}
+        }
+        if let section=inspection.sections.first(where:{$0.name=="LOCAL POIS" && $0.missing==0}) {
+            do {
+                output.pois=try POIDecoder.decode(disc.read(item.offset+section.offset+20,section.size-20))
+                let offsets=inspection.sections.filter{$0.name=="VEKTORBLOCK"}.map(\.offset)
+                for i in output.pois.indices {if let block=output.pois[i].linkBlock,offsets.indices.contains(block) {output.pois[i].linkRecordOffset=offsets[block]+output.pois[i].linkOffset}}
+            } catch {output.notes.append("Local POIs: \(error.localizedDescription)")}
         }
         if output.decodedBlocks==0 {output.notes.append("No intact, supported version-3 vector block was decoded in this file.")}
         return output
