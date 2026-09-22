@@ -1,5 +1,7 @@
 # Geometry arithmetic and missing precision — analysis 0.27
 
+> Planning status, September 17, 2026: this is an evidence note; its next-step paragraphs are historical. Use the [implementation plan](IMPLEMENTATION-PLAN.md) and [approach review](APPROACH-REVIEW.md) for current work.
+
 Follow-up: [analysis 0.28](COORDINATE-CELL-LIMITS.md) completes the planned broader X-only screen, adds shared-vertex continuous solving, and finds three source-checked FI2G cases that also reject both-axis half-cell uncertainty. The experiments below remain frozen; the implementation plan records the new arithmetic/input blocker.
 
 Phase 1 follow-up to [the block-scale analysis](VECTOR-METRICS.md), using the verified `mbndvdca-entg1v19.iso`. Source files remain read-only. This analysis narrows the remaining input/arithmetic problem; it does not establish a complete quantity generator.

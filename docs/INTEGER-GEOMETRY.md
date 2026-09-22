@@ -1,5 +1,7 @@
 # Integer geometry and rounding order — analysis 0.25
 
+> Planning status, September 17, 2026: this is an evidence note; its next-step paragraphs are historical. Use the [implementation plan](IMPLEMENTATION-PLAN.md) and [approach review](APPROACH-REVIEW.md) for current work.
+
 September 15, 2026. Continues Phase 1C of the [implementation plan](IMPLEMENTATION-PLAN.md) and the [integer arithmetic targets from 0.24](INTEGER-COST-AND-PRECISION.md).
 
 Follow-up: [analysis 0.26](VECTOR-METRICS.md) identifies the stored block-scale word and generates all 59,886 values exactly. It does not replace this cost candidate: exhaustive constant-scale constraints retain concrete length/heading failures, including two small source-checked SP3A paths. Use the updated implementation plan for the next experiment.

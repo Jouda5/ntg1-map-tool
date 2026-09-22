@@ -1,5 +1,7 @@
 # Integer cost residuals and shared-vertex precision — analysis 0.24
 
+> Planning status, September 17, 2026: this is an evidence note; its next-step paragraphs are historical. Use the [implementation plan](IMPLEMENTATION-PLAN.md) and [approach review](APPROACH-REVIEW.md) for current work.
+
 September 15, 2026. Continues the [implementation plan](IMPLEMENTATION-PLAN.md) after [analysis 0.23](JUNCTION-PAIR-ARITHMETIC.md).
 
 Follow-up: [analysis 0.25](INTEGER-GEOMETRY.md) tests geometry-derived integers directly. Native-unit vector, length and absolute-heading rounding matches both inputs on 89,660 / 126,050 fresh records, and joint subcell witnesses cover all ten short physical controls. This does not complete the input derivation; the bounds below retain their stated rounding-order assumptions.

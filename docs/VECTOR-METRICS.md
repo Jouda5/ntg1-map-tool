@@ -1,5 +1,7 @@
 # Vector-block scale and integer-geometry constraints — analysis 0.26
 
+> Planning status, September 17, 2026: this is an evidence note; its next-step paragraphs are historical. Use the [implementation plan](IMPLEMENTATION-PLAN.md) and [approach review](APPROACH-REVIEW.md) for current work.
+
 Follow-up: [analysis 0.27](GEOMETRY-PRECISION-DIAGNOSTICS.md) carries out the SP3A arithmetic and companion-geometry experiments below, adds heading-envelope certificates and audits the independent information in the retained summaries. The 0.26 results remain frozen; consult the implementation plan for the current next step.
 
 September 15, 2026. Continues [integer geometry analysis 0.25](INTEGER-GEOMETRY.md) and Phase 1 of the [implementation plan](IMPLEMENTATION-PLAN.md).

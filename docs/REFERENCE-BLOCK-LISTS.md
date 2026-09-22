@@ -1,5 +1,7 @@
 # Ordered reference groups and block lists — analysis 0.12
 
+> Planning status, September 17, 2026: this is an evidence note; its next-step paragraphs are historical. Use the [implementation plan](IMPLEMENTATION-PLAN.md) and [approach review](APPROACH-REVIEW.md) for current work.
+
 Analysis 0.13 extends these results in [VECTOR-PARTITIONS.md](VECTOR-PARTITIONS.md): all-member header coverage, two additional cutoffs, empty-vector handling and separately qualified block-domain path candidates. The baseline counts and assumptions below are retained for comparison.
 
 ## Resolved structure

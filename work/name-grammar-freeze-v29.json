@@ -1,0 +1,18 @@
+{
+  "algorithm": "ASCII POI fields: tokens 6..255 expand to first NUL; 01 escapes one byte; 03 then u8 length escapes that many bytes; 02 terminates a field, including at token end. Per-record two-byte metadata uses first-byte bits 0,1,2,4 for optional fields following the mandatory name; second byte must be zero. Other bits and controls rejected. Every anchor must address a record start with matching name prefix.",
+  "control_01": "Candidate inherited from Vatican street discovery; absent in seven-record POI discovery.",
+  "discovery_result": {
+    "anchors": 1,
+    "bytes_consumed": 74,
+    "records": 7
+  },
+  "hashes": {
+    "outputs/name-discovery-v29.json": "7367f87e5e57b0d8c3dfef38bc989f4961364ab519b50f34e1dad64d0be3cb72",
+    "outputs/name-fixtures-v29/manifest.json": "bebb08b7cd39442b86e0b22990236efbd0b472dbc6452f2169b96c207d1895eb",
+    "work/NameFixtureExport.swift": "4f5afaa0f7af70672ae596e54179dc757a3b018d17bf8d076b80f50accf26796",
+    "work/name-selection-v29.json": "2c727f1a8de0967a6870275e3c751816e8db69884a8f5ed3fdc34dba2f2aea1d",
+    "work/name_stream_probe.py": "0c9771d5155758139d2c9d39a4df755e10cd8046d2eba7a8d180d5a597a30fc6"
+  },
+  "stage": "Frozen after Vatican discovery, before reading Monaco compressed contents in this session",
+  "validation": "Run unchanged once on reserved Monaco POIs; retain any failure without adapting this frozen algorithm."
+}

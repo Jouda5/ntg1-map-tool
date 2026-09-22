@@ -1,0 +1,29 @@
+{
+  "discovery": {
+    "monaco_anchors": 37,
+    "monaco_bytes": 11279,
+    "monaco_fields": 3194,
+    "monaco_records": 579,
+    "vatican_bytes": 74,
+    "vatican_records": 7
+  },
+  "grammar": {
+    "anchors": "One per 16 records, exact stream offsets. Candidate eight-byte key deletes ASCII period/comma/apostrophe and replaces hyphen with space. Non-ASCII mapping failures are reported separately, not normalized using a guessed charset.",
+    "fields": "06..FF first-NUL dictionary fragments; 01 one literal byte; 03 u8-length literal run; 02 field terminator. Non-ASCII bytes retained without a charset assignment. Unknown controls rejected.",
+    "metadata": "First byte bitmap bits 0,1,2,3,4,6,7 select one field each in ascending bit order. Bit 5 rejected. Second byte counts prefix bytes from the previous name including its terminator. A length+1 prefix reuses the entire terminated name with no compressed name bytes. First and every sixteenth record require zero prefix.",
+    "semantics": "Bits 0..4 postcode/locality/street/house/phone candidates, bit 6 brand-like text, bit 7 opaque text. Ordinals not verified external entity IDs."
+  },
+  "hashes": {
+    "outputs/name-reservation-v30/manifest.json": "6191a246b109e53b92db0440896927f9423a377390a54787c6f33e12b81ce98a",
+    "outputs/name-reservation-v30/reserved.json": "23e04a07cbd27f26e01631cd7a5a8cdc938fdff984a2d996c6c3cd06298cc533",
+    "outputs/poi-metadata-discovery-v30.json": "18f8518ad2a4b8280d4d1cbad82d3736781cc6ef9f894cc023124e1ada510858",
+    "outputs/poi-metadata-regression-v30.json": "b2af454e8a4ed5fe5d5f0762e8e2294d78cf4ef78ed0688894bbd6adfe5d0d8e",
+    "work/NameReservationExport.swift": "8f71fbd366c9c74743b879fa098b84b36dda6d1702b660ff482c557eb36a576c",
+    "work/name-selection-v30.json": "fa9572b1393062cc11ecb20048f9363921952f4787d752a193251063558513da",
+    "work/name_stream_probe.py": "0c9771d5155758139d2c9d39a4df755e10cd8046d2eba7a8d180d5a597a30fc6",
+    "work/poi_metadata_probe.py": "81ab837dbccbba2aa79bd2fb90bd5e08f13e90df3151fc7ff0f7ff27c6297c54"
+  },
+  "reservation": "ED722_AU0N_1.xac",
+  "stage": "Frozen after Monaco discovery and Vatican regression, before opening Austrian reserved compressed contents",
+  "stop": "Run the unchanged candidate once on the reservation. Do not amend this frozen implementation using validation failures."
+}

@@ -1,0 +1,119 @@
+{
+  "analysis": "0.31",
+  "date": "2026-09-18",
+  "deliverable": "A scoped search-key rule and evidenced character mappings, independent reserved trial, exact unresolved cases and source addresses; no external entity-ID claim without a separate source association.",
+  "hypotheses": [
+    "Digits have search weights separate from displayed bytes",
+    "Diacritic/collation mappings and text code pages are distinct layers; search keys cannot alone establish Unicode rendering"
+  ],
+  "inventory_sha256": "f64a5a6eabb05b8c672098793ee71cf0ea7fdb9964220a1cf83920d6233b3ea8",
+  "members": [
+    {
+      "cohort": "discovery",
+      "declared_names": 121,
+      "encoded_size": 2110,
+      "member": "ED722_AU1R_1.xac",
+      "section_iso_offset": 2213348604
+    },
+    {
+      "cohort": "reserved",
+      "declared_names": 143,
+      "encoded_size": 2558,
+      "member": "ED722_AU0J_1.xac",
+      "section_iso_offset": 2174604420
+    },
+    {
+      "cohort": "discovery",
+      "declared_names": 177,
+      "encoded_size": 3970,
+      "member": "ED722_DE1D_1.xac",
+      "section_iso_offset": 2405654560
+    },
+    {
+      "cohort": "reserved",
+      "declared_names": 194,
+      "encoded_size": 4356,
+      "member": "ED722_DE7Z_1.xac",
+      "section_iso_offset": 2642252280
+    },
+    {
+      "cohort": "discovery",
+      "declared_names": 106,
+      "encoded_size": 2832,
+      "member": "ED722_FR0H_1.xac",
+      "section_iso_offset": 2829678488
+    },
+    {
+      "cohort": "reserved",
+      "declared_names": 111,
+      "encoded_size": 2876,
+      "member": "ED722_FRAH_1.xac",
+      "section_iso_offset": 3142823656
+    },
+    {
+      "cohort": "discovery",
+      "declared_names": 144,
+      "encoded_size": 3125,
+      "member": "ED722_CZ0K_1.xac",
+      "section_iso_offset": 2329887708
+    },
+    {
+      "cohort": "reserved",
+      "declared_names": 154,
+      "encoded_size": 2546,
+      "member": "ED722_CZ17_1.xac",
+      "section_iso_offset": 2343905952
+    },
+    {
+      "cohort": "discovery",
+      "declared_names": 100,
+      "encoded_size": 2000,
+      "member": "ED722_SP1Y_1.xac",
+      "section_iso_offset": 1717418780
+    },
+    {
+      "cohort": "reserved",
+      "declared_names": 106,
+      "encoded_size": 2703,
+      "member": "ED722_SP0H_1.xac",
+      "section_iso_offset": 1669635260
+    },
+    {
+      "cohort": "discovery",
+      "declared_names": 105,
+      "encoded_size": 2513,
+      "member": "ED722_PO23_1.xac",
+      "section_iso_offset": 1588013040
+    },
+    {
+      "cohort": "reserved",
+      "declared_names": 107,
+      "encoded_size": 3069,
+      "member": "ED722_PO0H_1.xac",
+      "section_iso_offset": 1537504096
+    },
+    {
+      "cohort": "discovery",
+      "declared_names": 102,
+      "encoded_size": 1793,
+      "member": "ED722_SW0K_1.xac",
+      "section_iso_offset": 1965749324
+    },
+    {
+      "cohort": "reserved",
+      "declared_names": 102,
+      "encoded_size": 1759,
+      "member": "ED722_SW1R_1.xac",
+      "section_iso_offset": 1998764620
+    }
+  ],
+  "negative_controls": [
+    "Original v30 key rule must retain its AU0N discrepancy",
+    "Do not assume Latin-1 for every byte or country; keep unknown bytes explicit",
+    "A rule must predict reserved keys exactly, not just align record offsets"
+  ],
+  "observation": "AU0N ordinal 48 has name ASCII P1 but anchor 50 E1; 37 retained fields have non-ASCII bytes with no assigned character set.",
+  "prior_use": "These members may have historical structural/geometry use. Compressed-content reservation applies to this session only. AU0N, Monaco and Vatican are regression/discovery.",
+  "selection_rule": "For each listed member prefix, sort prior header inventory by (declared count, member name), among level-1 POI tables with at least 100 records, excluding AU0N. First is discovery, second is reserved. No new compressed contents or dictionaries inspected before selection.",
+  "stop": "Freeze before opening reserved compressed contents. Retain failures without tuning; do not resume costs or silently replace unresolved byte values."
+}

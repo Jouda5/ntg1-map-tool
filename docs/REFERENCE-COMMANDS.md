@@ -1,5 +1,7 @@
 # Hierarchy command experiments — analysis 0.10
 
+> Planning status, September 17, 2026: this is an evidence note; its next-step paragraphs are historical. Use the [implementation plan](IMPLEMENTATION-PLAN.md) and [approach review](APPROACH-REVIEW.md) for current work.
+
 This pass uses `mbndvdca-entg1v19.iso`, admitted through the normal strict `Disc` reader with all nine vendor manifest checks passing. It does not bypass integrity checks or use the unresolved recovery ISO. The GPS conversion is the existing empirical ED722 formula: longitude = X / 72000, latitude = Y × 0.000009. No new OSM requests or fitted geographic constants are involved.
 
 ## Revalidated anchors and expanded fixtures

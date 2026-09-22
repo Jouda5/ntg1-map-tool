@@ -1,5 +1,7 @@
 # Full-disc decoder validation
 
+> Planning status, September 17, 2026: this is an evidence note; its next-step paragraphs are historical. Use the [implementation plan](../IMPLEMENTATION-PLAN.md) and [approach review](../APPROACH-REVIEW.md) for current work. These counts describe a historical recovery image/parser revision, not current verified-source coverage.
+
 All 5,810 XAC members were inspected. This measures the implemented subset; it does not certify full map decoding or encoder correctness.
 
 | Metric | Count |
