@@ -1,0 +1,175 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>NTG1 Explorer</title>
+<link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}">
+</head>
+<body>
+<header id="topbar">
+  <div id="brand">
+    <span id="brand-icon">&#9679;</span>
+    <div>
+      <h1>NTG1 Explorer</h1>
+      <div id="brand-sub">Navigation database research</div>
+    </div>
+  </div>
+  <div id="open-controls">
+    <input id="iso-path" type="text" placeholder="/path/to/image.iso" autocomplete="off">
+    <input id="map-path" type="text" placeholder="optional .map override" autocomplete="off">
+    <button id="open-btn">Open ISO</button>
+    <span id="busy-spinner" class="spinner" hidden></span>
+  </div>
+</header>
+
+<div id="metrics" hidden>
+  <div class="metric"><span class="metric-label">INTERNAL FILES</span><span class="metric-value" id="m-members">-</span></div>
+  <div class="metric"><span class="metric-label">ISO SIZE</span><span class="metric-value" id="m-size">-</span></div>
+  <div class="metric"><span class="metric-label">MD5 VERIFIED</span><span class="metric-value" id="m-md5">-</span></div>
+  <div class="metric"><span class="metric-label">INTEGRITY</span><span class="metric-value" id="m-integrity">-</span></div>
+  <div class="metric-spacer"></div>
+  <div id="read-only-tag">Read-only source</div>
+</div>
+
+<main id="workspace" hidden>
+  <aside id="sidebar">
+    <select id="group-select"></select>
+    <input id="search-input" type="text" placeholder="Search internal filenames">
+    <div id="item-count" class="hint"></div>
+    <div id="item-list"></div>
+  </aside>
+
+  <section id="inspector">
+    <div id="empty-hint" class="hint centered">Select an internal file to inspect it.</div>
+    <div id="inspector-body" hidden>
+      <div id="item-head">
+        <h2 id="item-name"></h2>
+        <div id="item-parent" class="hint"></div>
+        <div id="item-meta" class="mono hint"></div>
+        <div id="item-verify" class="hint"></div>
+      </div>
+      <div id="action-row">
+        <button id="extract-btn">Export file&hellip;</button>
+        <button id="md5-btn">Compute MD5</button>
+        <div class="tab-bar" id="tab-bar">
+          <button data-tab="map" class="tab-btn active">Map</button>
+          <button data-tab="names" class="tab-btn">Names</button>
+          <button data-tab="tiles" class="tab-btn">Tiles</button>
+          <button data-tab="structure" class="tab-btn">Structure</button>
+          <button data-tab="bytes" class="tab-btn">Bytes</button>
+          <button data-tab="strings" class="tab-btn">Strings</button>
+          <button data-tab="research" class="tab-btn">Research</button>
+        </div>
+      </div>
+
+      <div id="tab-map" class="tab-panel">
+        <div class="map-toolbar">
+          <span id="map-summary" class="hint"></span>
+          <label class="chk"><input type="checkbox" id="chk-cross" checked> Block links</label>
+          <label class="chk"><input type="checkbox" id="chk-nodes"> Nodes</label>
+          <label class="chk" title="Experimental: road width/brightness by an inferred importance tier, derived from bits in the shared attribute dictionary word and correlated against real OSM road classes. Not a confirmed vendor field."><input type="checkbox" id="chk-tiers" checked> Road tiers (experimental)</label>
+          <label class="chk" title="Unconfirmed: bit 16 of the shared attribute dictionary word (bit16=false). Correlates with OSM oneway status across 3 independent cities (93-95% match when set), but the inverse case is much weaker (39-69%) and the relationship to road importance flips sign between cities -- so this is not a confirmed Direction-of-Travel field, just a real, reproducible lean."><input type="checkbox" id="chk-bit16"> Potential one-way (unconfirmed)</label>
+          <label class="chk" title="Unconfirmed: bit 13 of the shared attribute dictionary word. Named after NAVSTREETS 'Multiply Digitised' (Sec. 6.1.73) -- a >3m physical median means opposing carriageways get digitized as two separate parallel links instead of a Divider flag. bit13=true enriched 4-20x for a geometrically-detected parallel-edge partner across 3 cities (Belgrade 15%->56%, Nice 8%->49%, Berlin 2%->43%), independent of the lane hint. Precision/recall vary by city -- not confirmed."><input type="checkbox" id="chk-multiplydig"> Potential Multiply Digitised (unconfirmed)</label>
+          <label class="chk" title="Points of interest from the tile's LOCAL POIS section. Hover a dot for its name, address, category and linked road."><input type="checkbox" id="chk-pois" checked> <span style="color:#ff7a45">&#9679;</span> POIs</label>
+          <label class="chk" title="Country-level POIs from the ED722_&lt;n&gt;.poi files: motorway exits, junctions and services, border crossings and airports, for all of Europe. Hover a diamond for details."><input type="checkbox" id="chk-global-pois" checked> <span style="color:#ff4fa3">&#9670;</span> Global POIs</label>
+          <span class="hint" title="Experimental: derived from extended-node metadata words, correlated against real OSM bridge/tunnel/layer tags across two independent tiles."><span style="color:#ffb020">&#9679;</span> possible bridge <span style="color:#4da6ff">&#9679;</span> possible tunnel (exp.)</span>
+          <button id="zoom-out">&minus;</button>
+          <button id="zoom-in">+</button>
+          <button id="zoom-fit">Fit</button>
+        </div>
+        <div class="map-toolbar">
+          <label class="chk"><input type="checkbox" id="chk-osm"> OpenStreetMap background</label>
+          <span id="osm-note" class="hint"></span>
+          <select id="neighbor-level">
+            <option value="detailed">Neighbors: Detailed (_1)</option>
+            <option value="sparse" selected>Neighbors: Sparse (_2)</option>
+            <option value="hidden">Neighbors: Hidden</option>
+          </select>
+          <span style="color:#46c8e0">&#9632; Main</span>
+          <span style="color:#b07bf0">&#9632; Neighbors</span>
+          <span id="neighbor-count" class="hint"></span>
+          <span class="hint" title="Experimental, detailed (_1.xac) tiles only: decoded 'local link' references from a clicked link to nearby link descriptors, drawn midpoint-to-midpoint. Addresses and reciprocal endpoint matching are decoded; the field meanings behind them (routing? adjacency? turn data?) are not established -- this is not a routing path.">
+            <span style="color:#e664dc">&#8213;&#8213;</span> local link refs (click a link, exp.)
+          </span>
+        </div>
+        <div id="neighbor-note-wrap" class="hint" hidden>
+          <details><summary>Neighbor coverage</summary><pre id="neighbor-note"></pre></details>
+        </div>
+        <div class="map-toolbar" id="name-highlight-row" hidden>
+          <span>Street name ID</span>
+          <input id="name-id-input" type="text" size="6">
+          <button id="name-highlight-btn">Highlight links</button>
+          <button id="name-reset-btn">Reset highlight</button>
+          <span id="name-assoc-count" class="hint"></span>
+        </div>
+        <div id="map-canvas-wrap">
+          <canvas id="map-canvas"></canvas>
+          <div id="map-hover-panel" class="overlay-panel"></div>
+          <div id="map-zoom-panel" class="overlay-panel"></div>
+          <div id="poi-tooltip" class="overlay-panel" hidden></div>
+          <div id="map-busy-panel" class="overlay-panel" hidden>Loading neighboring tiles&hellip;</div>
+          <div id="map-attribution" class="overlay-panel" hidden>
+            <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">Map data &copy; OpenStreetMap contributors &middot; ODbL</a>
+            &middot;
+            <a href="https://www.openstreetmap.org/fixthemap" target="_blank" rel="noopener">Report a map issue</a>
+          </div>
+        </div>
+        <div id="link-info" class="link-info">Click a line to see its name ID(s); hover to preview.</div>
+        <div id="map-stats" class="hint"></div>
+        <div id="map-stats2"></div>
+        <div class="hint">Purple context shows direct neighbor tiles; inspection and counts apply to the main tile. Inter-tile road connections are not decoded. Travel direction, restrictions, curved shapes and road classes remain undecoded; selecting neighbors explores connectivity, not a driving route.</div>
+        <div id="map-notes-wrap" class="hint" hidden>
+          <details id="map-notes-details"><summary>Decoder notes</summary><pre id="map-notes"></pre></details>
+        </div>
+        <button id="export-geometry-btn" hidden>Export geometry JSON&hellip;</button>
+      </div>
+
+      <div id="tab-names" class="tab-panel" hidden>
+        <div class="hint">Street and POI search indexes and compression dictionaries. Search anchors now show a decoded full name (⇒) -- a 250-word fragment dictionary plus a literal-character escape for letters with no matching fragment, verified against real street/place names in multiple countries. Most of a table's declared names sit between anchors and are reached only by walking the compressed stream from scratch, which is not yet cracked, so those remain undecoded fragments below. &lt;XX&gt; markers are still-unresolved bytes (usually accented/extended characters).</div>
+        <div id="names-body"></div>
+      </div>
+
+      <div id="tab-tiles" class="tab-panel" hidden>
+        <div id="tiles-body"></div>
+      </div>
+
+      <div id="tab-structure" class="tab-panel" hidden>
+        <div id="structure-note" class="hint"></div>
+        <div id="structure-body"></div>
+      </div>
+
+      <div id="tab-bytes" class="tab-panel" hidden>
+        <div class="map-toolbar">
+          <span>File offset</span>
+          <input id="page-offset" type="text" size="12" value="0">
+          <button id="page-go">Go</button>
+          <button id="page-next-bytes">Next 512 B</button>
+        </div>
+        <div class="hint">?? marks bytes unresolved in the map. Offsets below are relative to this file.</div>
+        <pre id="hex-view" class="mono"></pre>
+      </div>
+
+      <div id="tab-strings" class="tab-panel" hidden>
+        <div class="map-toolbar">
+          <span>File offset</span>
+          <input id="page-offset-2" type="text" size="12" value="0">
+          <button id="page-go-2">Go</button>
+          <button id="page-next-strings">Next 64 KiB</button>
+        </div>
+        <div class="hint">Printable ASCII runs in the next 64 KiB. These are observations, not decoded name records. Unresolved bytes break runs.</div>
+        <div id="strings-body"></div>
+      </div>
+
+      <div id="tab-research" class="tab-panel" hidden>
+        <div id="research-body"></div>
+      </div>
+    </div>
+  </section>
+</main>
+
+<footer id="message-bar">Open a fully verified ISO to begin.</footer>
+
+<script src="{{ url_for('static', filename='app.js') }}"></script>
+</body>
+</html>

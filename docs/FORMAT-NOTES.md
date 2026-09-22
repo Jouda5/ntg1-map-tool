@@ -212,7 +212,7 @@ The Names view exposes validated table boundaries, dictionary fragments and sear
 | Dictionary offset/size, u32 pair | 32 / 36 | 46 / 50 |
 | Encoded name offset/size, u32 pair | 44 / 48 | 8 / 12 |
 
-Each search anchor is 12 bytes: an eight-byte ASCII key prefix and a u32 offset within the encoded name stream. Dictionary storage is 250 entries of ten bytes, mapped to tokens 6–255. Each fragment ends at its first NUL; embedded controls are displayed as `<02>` etc. Bytes after NUL are not concatenated. The complete prefix/backtracking and control grammar remains unresolved: naive token expansion produces truncated or incorrectly joined names, so the app deliberately does not present those as names.
+Each search anchor is 12 bytes: an eight-byte ASCII key prefix and a u32 offset within the encoded name stream. Dictionary storage is 250 entries of ten bytes, mapped to tokens 6–255. Each fragment ends at its first NUL; embedded controls are displayed as `<02>` etc. Bytes after NUL are not concatenated. The complete prefix/backtracking and control grammar remains unresolved: naive token expansion produces truncated or incorrectly joined names, so the app deliberately does not present those as names. **Update 2026-09-19:** the `ZE-NAMEN` grammar is solved; see [NAME-COMPRESSION.md](NAME-COMPRESSION.md).
 
 All supported name tables in the 66 sampled tiles passed boundary, size and anchor checks. Monaco declares 286 street names and 579 local POI names; Vatican declares 48 and 7. `monaco-name-tables.json` records the exposed fields and source offsets. This does not establish that each declared name corresponds to a distinct road or POI entity.
 
