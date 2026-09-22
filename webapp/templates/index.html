@@ -126,7 +126,7 @@
       </div>
 
       <div id="tab-names" class="tab-panel" hidden>
-        <div class="hint">Street and POI search indexes and compression dictionaries. Search anchors now show a decoded full name (⇒) -- a 250-word fragment dictionary plus a literal-character escape for letters with no matching fragment, verified against real street/place names in multiple countries. Most of a table's declared names sit between anchors and are reached only by walking the compressed stream from scratch, which is not yet cracked, so those remain undecoded fragments below. &lt;XX&gt; markers are still-unresolved bytes (usually accented/extended characters).</div>
+        <div class="hint">Complete street names, decoded street/POI search anchors and 250-token compression dictionaries. Display uses the reader's Latin-1 convention; complete search-key generation remains under investigation. Local analysis 0.31 preserves the unresolved parenthesis case separately from text decoding. Dictionary &lt;XX&gt; markers show raw control or extended bytes.</div>
         <div id="names-body"></div>
       </div>
 

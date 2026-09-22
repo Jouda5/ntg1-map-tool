@@ -232,6 +232,7 @@ struct GeometryMapView: View {
     var neighbors: [NeighborMap] = []
     var neighborsBusy = false
     var neighborNote = ""
+    var globalPOIs:[MapPOI]=[]
     var onOpenTile: (String)->Void = {_ in}
     @State private var neighborLevel="Sparse"
     @State private var zoom=1.0
@@ -245,6 +246,15 @@ struct GeometryMapView: View {
     }
     @State private var selected:NodeHit?
     @State private var showCross=true
+    @State private var showPOIs=true
+    @State private var showGlobalPOIs=true
+    @State private var showTiers=true
+    @State private var showOneWay=false
+    @State private var showDivided=false
+    @State private var showGrade=true
+    @State private var selectedEdge:EdgeHit?
+    private struct EdgeHit {let name:String;let index:Int}
+    private struct POIHit {let name:String;let poi:MapPOI;let global:Bool}
     @State private var nameID=""
     @State private var highlightedName:Int?
     @AppStorage("showOSMBackground") private var showOSM=false
@@ -278,6 +288,96 @@ struct GeometryMapView: View {
         }
         return found
     }
+    private func nearestEdge(_ location:CGPoint?,size:CGSize) -> EdgeHit? {
+        guard let location else{return nil}
+        let view=viewport(size)
+        var best=8.0,hit:EdgeHit?
+        for tile in visibleTiles {
+            for (index,edge) in tile.map.edges.enumerated() where showCross || !edge.crossBlock {
+                let a=view.project(tile.map.points[edge.from]),b=view.project(tile.map.points[edge.to])
+                let dx=b.x-a.x,dy=b.y-a.y,length=dx*dx+dy*dy
+                let t=length==0 ? 0:min(1,max(0,((location.x-a.x)*dx+(location.y-a.y)*dy)/length))
+                let distance=hypot(location.x-a.x-t*dx,location.y-a.y-t*dy)
+                if distance<best {best=distance;hit=EdgeHit(name:tile.name,index:index)}
+            }
+        }
+        return hit
+    }
+    private func poiPoint(_ poi:MapPOI)->MapPoint {MapPoint(x:poi.x,y:poi.y,sectionOffset:0,recordOffset:0)}
+    private func nearestPOI(_ location:CGPoint?,size:CGSize)->POIHit? {
+        guard let location else{return nil}
+        let view=viewport(size)
+        var best=9.0,hit:POIHit?
+        func consider(_ poi:MapPOI,name:String,global:Bool) {
+            let xy=view.project(poiPoint(poi)),distance=hypot(xy.x-location.x,xy.y-location.y)
+            if distance<best {best=distance;hit=POIHit(name:name,poi:poi,global:global)}
+        }
+        if showPOIs {for tile in visibleTiles {for poi in tile.map.pois {consider(poi,name:tile.name,global:false)}}}
+        if showGlobalPOIs && supportsOSM {for poi in globalPOIs {consider(poi,name:poi.source ?? "Global",global:true)}}
+        return hit
+    }
+    private func drawFeatures(_ context:inout GraphicsContext,size:CGSize,view:GeometryViewport) {
+        func segment(_ edge:MapEdge,_ map:DecodedMap)->Path {
+            var path=Path();path.move(to:view.project(map.points[edge.from]));path.addLine(to:view.project(map.points[edge.to]));return path
+        }
+        let rectangle=CGRect(origin:.zero,size:size).insetBy(dx:-10,dy:-10)
+        for tile in visibleTiles {
+            if showTiers {
+                for tier in 0...3 {
+                    var path=Path()
+                    for edge in tile.map.edges where edge.roadTier==tier && (showCross || !edge.crossBlock) {path.addPath(segment(edge,tile.map))}
+                    let color:Color=tile.name==mainName ? .cyan:.purple
+                    context.stroke(path,with:.color(color.opacity(0.25+Double(tier)*0.2)),lineWidth:[0.65,1.0,1.6,2.4][tier])
+                }
+            }
+            for edge in tile.map.edges where showCross || !edge.crossBlock {
+                if showOneWay && edge.bit16==false {context.stroke(segment(edge,tile.map),with:.color(.yellow.opacity(0.75)),lineWidth:2)}
+                if showDivided && edge.multiplyDigitisedHint==true {context.stroke(segment(edge,tile.map),with:.color(.green.opacity(0.8)),lineWidth:2)}
+            }
+            if showGrade {
+                for point in tile.map.points where point.gradeHint != nil {
+                    let xy=view.project(point)
+                    if rectangle.contains(xy) {context.fill(Path(ellipseIn:CGRect(x:xy.x-2,y:xy.y-2,width:4,height:4)),with:.color(point.gradeHint=="elevated" ? .orange:.blue))}
+                }
+            }
+            if showPOIs {
+                var dots=Path()
+                for poi in tile.map.pois {let xy=view.project(poiPoint(poi));if rectangle.contains(xy) {dots.addEllipse(in:CGRect(x:xy.x-3,y:xy.y-3,width:6,height:6))}}
+                context.fill(dots,with:.color(.orange))
+            }
+        }
+        if showGlobalPOIs && supportsOSM {
+            var diamonds=Path()
+            for poi in globalPOIs {
+                let xy=view.project(poiPoint(poi));guard rectangle.contains(xy) else{continue}
+                diamonds.move(to:CGPoint(x:xy.x,y:xy.y-5));diamonds.addLine(to:CGPoint(x:xy.x+5,y:xy.y));diamonds.addLine(to:CGPoint(x:xy.x,y:xy.y+5));diamonds.addLine(to:CGPoint(x:xy.x-5,y:xy.y));diamonds.closeSubpath()
+            }
+            context.fill(diamonds,with:.color(.pink))
+        }
+        if let hit=selectedEdge,let tile=visibleTiles.first(where:{$0.name==hit.name}),tile.map.edges.indices.contains(hit.index) {
+            let edge=tile.map.edges[hit.index]
+            context.stroke(segment(edge,tile.map),with:.color(.yellow),lineWidth:4)
+            let a=view.project(tile.map.points[edge.from]),b=view.project(tile.map.points[edge.to]),center=CGPoint(x:(a.x+b.x)/2,y:(a.y+b.y)/2)
+            let targets=Set((edge.attributeDecoding?.localReferences ?? []).compactMap(\.resolvedTargetByteOffset))
+            var links=Path()
+            for target in tile.map.edges where targets.contains(target.recordOffset) {
+                let c=view.project(tile.map.points[target.from]),d=view.project(tile.map.points[target.to])
+                links.move(to:center);links.addLine(to:CGPoint(x:(c.x+d.x)/2,y:(c.y+d.y)/2))
+                context.stroke(segment(target,tile.map),with:.color(.pink),lineWidth:3)
+            }
+            context.stroke(links,with:.color(.pink),style:StrokeStyle(lineWidth:1.5,dash:[4,3]))
+        }
+        if let poi=nearestPOI(pointer,size:size),!poi.global,let tile=visibleTiles.first(where:{$0.name==poi.name}),let edge=tile.map.edges.first(where:{$0.recordOffset==poi.poi.linkRecordOffset}) {
+            context.stroke(segment(edge,tile.map),with:.color(.orange),lineWidth:4)
+        } else if let hit=nearestEdge(pointer,size:size),let tile=visibleTiles.first(where:{$0.name==hit.name}) {
+            context.stroke(segment(tile.map.edges[hit.index],tile.map),with:.color(.white),lineWidth:2.5)
+        }
+    }
+    private func hoverDescription(size:CGSize)->String? {
+        if let hit=nearestPOI(pointer,size:size) {return hit.poi.tooltip}
+        if let hit=nearestEdge(pointer,size:size),let tile=visibleTiles.first(where:{$0.name==hit.name}) {return hit.name+"\n"+tile.map.edges[hit.index].tooltip}
+        return nil
+    }
     var body: some View {
         VStack(alignment:.leading,spacing:10) {
             HStack {
@@ -308,6 +408,17 @@ struct GeometryMapView: View {
                 Text("Neighbors").foregroundStyle(.purple)
                 Text("\(visibleTiles.count-1) direct tiles").foregroundStyle(.secondary)
             }.font(.caption)
+            ScrollView(.horizontal) {
+                HStack {
+                    Toggle("POIs (orange)",isOn:$showPOIs)
+                    Toggle("Global POIs (pink)",isOn:$showGlobalPOIs).disabled(!supportsOSM)
+                    Toggle("Road tiers (exp.)",isOn:$showTiers)
+                    Toggle("Potential one-way",isOn:$showOneWay)
+                    Toggle("Potential divided roads",isOn:$showDivided)
+                    Toggle("Bridge/tunnel hints",isOn:$showGrade).help("Experimental node metadata: orange = elevated/bridge-like; blue = depressed/tunnel-like.")
+                }.toggleStyle(.checkbox).font(.caption)
+            }
+            Text("Road attributes are experimental; direction is a statistical hint, not a travel permission. Click a road to inspect its stored local references.").font(.caption).foregroundStyle(.secondary)
             if !neighborNote.isEmpty {
                 DisclosureGroup("Neighbor coverage") {Text(neighborNote).font(.caption).textSelection(.enabled)}
             }
@@ -382,6 +493,7 @@ struct GeometryMapView: View {
                     }
                     context.stroke(cross,with:.color(.orange.opacity(hasOSMBackground ? 0.25 : 0.8)),lineWidth:crossLineWidth)
                     context.stroke(adjacent,with:.color(.yellow),lineWidth:3)
+                    drawFeatures(&context,size:size,view:view)
                     if showNodes || map.edges.isEmpty {
                         var dots=Path()
                         for p in map.points {let xy=project(p);dots.addEllipse(in:CGRect(x:xy.x-1.5,y:xy.y-1.5,width:3,height:3))}
@@ -426,7 +538,7 @@ struct GeometryMapView: View {
                             pan.width += dx
                             pan.height += dy
                         }
-                    }, onHover: { pointer=$0 }, onClick: { selected=nearestNode($0,size:geometry.size) }, onDrag: { delta, ended in
+                    }, onHover: { pointer=$0 }, onClick: { selected=nearestNode($0,size:geometry.size);selectedEdge=nearestEdge($0,size:geometry.size) }, onDrag: { delta, ended in
                         if ended {pan.width+=delta.width;pan.height+=delta.height;drag = .zero}
                         else {drag=delta}
                     }, menuEntries: { location in
@@ -468,21 +580,30 @@ struct GeometryMapView: View {
                     Text("Drag to pan · right-click for tiles · \(zoom,specifier:"%.1f")×").font(.caption).padding(8).background(.black.opacity(0.65)).padding(10).allowsHitTesting(false)
                 }
                 .overlay(alignment:.topLeading) {
-                    if neighborsBusy {
-                        HStack(spacing:8) {ProgressView().controlSize(.small);Text("Loading neighboring tiles…")}
-                            .font(.caption).padding(10).background(.black.opacity(0.8)).cornerRadius(6).padding(10).allowsHitTesting(false)
-                    }
+                    VStack(alignment:.leading,spacing:6) {
+                        if neighborsBusy {HStack(spacing:8) {ProgressView().controlSize(.small);Text("Loading neighboring tiles…")}}
+                        if let description=hoverDescription(size:geometry.size) {Text(description).fixedSize(horizontal:false,vertical:true)}
+                    }.font(.caption).padding(10).frame(maxWidth:380,alignment:.leading).background(.black.opacity(0.85)).cornerRadius(6).padding(10).allowsHitTesting(false)
                 }
                 }
             }
             Text("\(map.matchedLinks) / \(map.declaredLinks) declared links matched · \(map.crossBlockLinks) visible links across blocks · \(map.linksWithoutCoordinates) links lack coordinates").font(.caption)
             Text("\(map.decodedBlocks) decoded blocks · \(map.skippedBlocks) omitted blocks · \(map.skippedNodes) omitted nodes").font(.callout)
+            Text("\(map.pois.count) local POIs · \(globalPOIs.count) global POIs loaded").font(.caption)
+            if let hit=selectedEdge,let tile=visibleTiles.first(where:{$0.name==hit.name}),tile.map.edges.indices.contains(hit.index) {
+                DisclosureGroup("Selected road · local references") {
+                    Text(tile.map.edges[hit.index].tooltip).font(.caption).textSelection(.enabled)
+                    ForEach(Array((tile.map.edges[hit.index].attributeDecoding?.localReferences ?? []).enumerated()),id:\.offset) {entry in
+                        Text("Target \(entry.element.resolvedTargetByteOffset.map(hex) ?? "unresolved") · block \(entry.element.explicitBlockOrdinal.map(String.init) ?? "same") · ends \(entry.element.endpointSelection?.source.rawValue ?? "unknown") → \(entry.element.endpointSelection?.target.rawValue ?? "unknown")").font(.caption.monospaced()).textSelection(.enabled)
+                    }
+                }
+            }
             Text("Purple context shows direct neighbor tiles; inspection and counts apply to the main tile. Inter-tile road connections are not decoded. Travel direction, restrictions, curved shapes and road classes remain undecoded; selecting neighbors explores connectivity, not a driving route.").font(.caption).foregroundStyle(.secondary)
             if !map.notes.isEmpty {
                 DisclosureGroup("Decoder notes (\(map.notes.count))") {
                     ScrollView {Text(map.notes.joined(separator:"\n")).font(.caption.monospaced()).textSelection(.enabled).frame(maxWidth:.infinity,alignment:.leading)}.frame(maxHeight:100)
                 }.font(.caption)
             }
-        }.onChange(of:neighborLevel) {_ in selected=nil}
+        }.onChange(of:neighborLevel) {_ in selected=nil;selectedEdge=nil}
     }
 }

@@ -6,17 +6,17 @@ Created September 13, 2026 from [the current-state review](CURRENT-STATE.md). Th
 
 **Strategy revised September 17, 2026.** The [approach review](APPROACH-REVIEW.md) parks the open-ended cost/precision search. Phase 1 remains incomplete; it no longer blocks independent decoding or structural writer work. Analysis 0.28 disproves half-cell quantization as a complete repair of the fixed 0.25 kernel. Constructed coordinates are diagnostic witnesses, not recovered inputs.
 
-**Current result: Phase 4A complete; 4B–4C remain open.** Analysis [0.31](POI-TEXT-KEYS.md) resolves the original `P1` search-weight mismatch and independently supports display bytes `C4/C5/D6/DC → Ä/Å/Ö/Ü`, separate from their search transforms. Across discovery, seven reserved tables and old regression tables, all 2,458 records / 13,702 fields / 51,704 compressed bytes and 162 anchor addresses independently agree. Keys match 161/162 overall and 59/60 reserved; DE7Z's `ELTEN (AS)` parenthesis case remains explicit. The full code page, bit-7 semantics, street controls and external POI entity IDs are not decoded. No viewer labels were promoted.
+**Current result, September 22: PR #1 and local 0.31 integrated; both readers display street names and POI entities.** The contributor's full street grammar, POI records/positions/categories, cuisines and global POIs are implemented in Swift as well as Python; see [reader parity](READER-PARITY.md). Local [0.31](POI-TEXT-KEYS.md) remains the scoped evidence for display/search transforms (2,458 records, 161/162 keys, four independently supported character mappings). Its `ELTEN (AS)` counterexample remains unresolved. Short/global POI road references, opaque flags, complete code-page/collation rules and reversible generation remain open. The old 4B/4C reports are historical experiment results, not current viewer limitations.
 
 **Next execution task, following the user's unresolved-decoding direction:** a bounded punctuation/search-key study. DE7Z is now discovery/regression. Reserve another appropriate table before choosing rules, and distinguish deletion, spacing and context-dependent handling using source keys. The current counterexample exposes an opening parenthesis but does not determine the closing parenthesis beyond the key's eight-byte prefix. Keep Unicode display mapping separate from search weights; do not claim unobserved digit or character coverage from synthetic tests.
 
-**Independent work available:** Phase 5A's restricted no-change member repacker, reconstructing known fields and explicitly preserving opaque spans with a dependency inventory; external POI-ID source association; Phase 2 local semantics. The repacker must reject unsupported moves/mutations, and a whole-buffer copy does not satisfy its gate. Exact-cost research remains parked. The bounded global ZF-LTMAP/ZF-TOKEN check in 0.31 did not establish a character-to-key table.
+**Independent work available:** Phase 5A's restricted no-change member repacker, reconstructing known fields and explicitly preserving opaque spans with a dependency inventory; remaining short/global POI road associations; Phase 2 local semantics. The repacker must reject unsupported moves/mutations, and a whole-buffer copy does not satisfy its gate. Exact-cost research remains parked. The bounded global ZF-LTMAP/ZF-TOKEN check in 0.31 did not establish a character-to-key table.
 
 ## Execution order and decision gates
 
 | Track | Status | Deliverable that advances it |
 |---|---|---|
-| 4A–4C — Names | Current user-directed track; 2,458 records / four display mappings / 161 of 162 keys | Resolve punctuation, broader character scope and entity IDs before label integration |
+| 4A–4C — Names | Full read/display integration in both apps; 0.31 search evidence retained | Resolve remaining collation, metadata and reference gaps; establish writer rules |
 | 5A — Repacker | Ready independently | Known fields regenerated, opaque spans listed, whole member compared; unknown relocation dependencies rejected |
 | 2 — Local semantics | Ready for a bounded source study | Incidence ordering/FE escape or one control-field rule; explicit counterexamples and applicability |
 | 1 — Exact cost generation | Parked pending new evidence | An independently associated input or quantity, or executable evidence that discriminates the surviving models |
@@ -70,14 +70,16 @@ This can advance independently of exact costs. Keep storage rules separate from 
 ## Phase 4 — Names, POIs and addresses
 
 - [x] 4A. Freeze a small-table fixture with raw compressed bytes, 250 dictionary tokens, anchor offsets, declared counts and name-ID associations; reserve another table before grammar selection. Analysis 0.29 exports Vatican/Monaco name sections and existing street associations; the session's Monaco compressed-content reservation and historical-use limitations are recorded.
-- [ ] 4B. Decode text/control records with exact counts, stream boundaries and anchor/ID resolution. Explicitly retain unknown control ranges if blocked. Stop the session with an evidence report if no grammar is established; do not replace this task with another cost sweep.
+- [x] 4B reader milestone. Decode street and POI text with exact counts and stream boundaries, and resolve street anchors and full local POI road references. PR #1 provides the grammar; Swift parity adds independent implementation checks. Unknown metadata semantics and short/global road references remain explicit.
 - 4B partial (0.29): exact candidate enumeration of seven Vatican POIs / 30 fields / 74 bytes, including the literal-run escape. One anchor resolves; external POI entity-ID mapping and street controls remain unknown. The frozen reserved Monaco trial rejects metadata `5F 00` at record zero.
 - 4B storage milestone (0.30): field bitmap, previous-name byte prefixes and 22 whole-name reuse cases explain all 579 Monaco records. Frozen validation consumes all 100 reserved AU0N records; together with Vatican regression, 686 records / 3,810 logical fields / 13,494 bytes and 45 anchor boundaries independently agree. One Austrian key, character encoding, bit-7 meaning and external entity IDs remain unresolved, so 4B/4C stay incomplete.
 - 4B/4C partial text milestone (0.31): separate display mappings for four observed bytes from digit/letter search weights; resolve AU0N's `P1` key. All 2,458 records and 162 anchor offsets independently reproduce; 161 keys match including 59/60 in seven reserved tables. Retain the DE7Z parenthesis failure. Independent spelling evidence supports four Unicode mappings only; external entity IDs and full character/punctuation rules remain open, so neither phase is complete.
 - [ ] 4C. Independently check actual decoded text and the reserved table, then integrate verified labels. A self-consistent encoder/decoder round trip alone does not validate text.
+- 4C reader integration (September 22): names and POIs now display in both apps using the contributor's format evidence and existing independent checks. Full character/semantic validation remains open; cross-language parity is implementation verification, not new vendor evidence.
 - [ ] Decode language variants, sorting, dictionaries and search-key construction.
-- [ ] Decode entity positions/categories, localities/postcodes and house-number/interpolation records.
-- [ ] Add verified labels and entities to the viewer; support reversible text and association changes.
+- [x] Decode POI positions/categories and stored address fields, including cuisines and global entities.
+- [x] Add decoded street labels and POI entities to both viewers; keep inferred/unconfirmed interpretations labeled.
+- [ ] Decode house-number interpolation and remaining locality/postcode relationships; support reversible text/search/association changes.
 
 **Exit:** enumerate and reconstruct supported entities and search indexes without opaque text copying.
 
@@ -107,6 +109,8 @@ After each task, update Current focus, completed checkboxes and the session log.
 Historical experiment documents retain their then-current “next” sections for provenance; those sections do not schedule work. Use Current focus above. Old recovery-default scripts need explicit source/argument review before a new audit; never replace a historical report with results from a different source under the same identity.
 
 ## Session log
+
+- September 22, 2026, integration: merged `backup/local-0.31` into PR-merged `master`; preserved frozen 0.29–0.31 evidence and ported the Python reader/viewer additions into Swift. Whole-disc Swift text/POI decoding passes (10,958,419 street names; 3,040,978 local POIs). Ten-tile cross-language comparison passes on 14,230 names, 14,492 local POIs and 199,130 roads, plus all 15,383 global POIs. The original Swift suite, new reader synthetic tests, 130 Python tests and frozen source verifiers pass; the native bundle builds. Current documentation and both apps' stale research text were reconciled. Final platform selection remains open; see [reader parity](READER-PARITY.md).
 
 - September 13, 2026: plan created; Phase 1 started from the retained analysis 0.16–0.18 fixtures. Baseline and priorities are in [CURRENT-STATE.md](CURRENT-STATE.md).
 

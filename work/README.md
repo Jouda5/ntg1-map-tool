@@ -4,7 +4,7 @@ Reviewed September 17, 2026. The [implementation plan](../docs/IMPLEMENTATION-PL
 
 ## Active boundary
 
-New work follows the user's unresolved-names direction. Analysis [0.31](../docs/POI-TEXT-KEYS.md) identifies four display characters separately from search weights, resolving the original Austrian `P1` issue. Across 2,458 records, 161/162 keys match; the parenthesis counterexample and external entity IDs remain open. A restricted no-change member repacker remains available independently. There is no scheduled expansion of geometry/rounding sweeps or coordinate-witness searches. The production decoder is in `explorer/Sources/`; `explorer/build.sh` does not compile the experimental cost kernels into the app.
+September 22: PR #1's complete street and POI readers are integrated in both apps; see [reader parity](../docs/READER-PARITY.md). The frozen 0.29–0.31 scripts remain unchanged as historical experiments. Analysis [0.31](../docs/POI-TEXT-KEYS.md) still supplies the scoped display/search evidence: 2,458 records, 161/162 keys, and the retained parenthesis counterexample. Remaining short/global road references, unknown metadata and general collation stay open. A restricted no-change repacker is independent work; geometry/rounding sweeps remain parked. `explorer/build.sh` includes raw `CostTables` storage but not experimental cost-generation kernels.
 
 ## POI display/search experiment (0.31)
 
@@ -35,7 +35,7 @@ AU0N is now discovery/regression data. Its historical `P1` versus `P<E1>` discre
 - [verify_name_stream.py](verify_name_stream.py): separate whole-stream expansion and ISO reread; checks the frozen Vatican result without importing the candidate.
 - [test_name_stream_probe.py](test_name_stream_probe.py): twelve focused synthetic/source checks. Source-dependent cases skip when the exported fixture is absent.
 
-The original v29 next question (Monaco bits `08` and `40`) is addressed by v30 above. Preserve these v29 files and their historical failure unchanged. Labels and POI entity IDs are not integrated.
+The original v29 next question (Monaco bits `08` and `40`) is addressed by v30 above. Preserve these v29 files and their historical failure unchanged. Their then-missing viewer/POI integration is superseded by PR #1 and the Swift port; these frozen scripts remain research fixtures.
 
 Retired means removed from the active research queue, not that every helper in the file is mathematically wrong. Existing imports and source/report SHA-256 bindings require those files to stay byte-unchanged. For example, `integer_cost_probe.py` imports quantity unpacking from `junction_pair_probe.py`, and precision certificates share mathematical helpers with older experiments. Do not delete a rejected driver together with its still-used support code.
 

@@ -38,10 +38,9 @@ STATE = {
 }
 
 RESEARCH_TEXT = {
-    "whatIsDecoded": ("ISO directory → FLDB member directory → named map sections → vector node "
-                       "records and reciprocal links within and across blocks of each tile. Street and POI "
-                       "search anchors and dictionary fragments are exposed in Names. Missing sectors are "
-                       "carried through to files and sections; unresolved vector blocks are omitted from the map."),
+    "whatIsDecoded": ("ISO/FLDB containers, vector records and reciprocal links, complete street names, "
+                       "local/global POIs, addresses, categories and cuisines. Road attributes are experimental "
+                       "correlations; rest-area subtypes are inferred. Source admission requires vendor MD5 checks."),
     "fldbLayout": ("Little-endian header: +0 table offset (544), +12 member count, +16 entry stride (36), "
                    "+20 FLDB. Each entry holds +0 data offset, +4 byte length, +8 a 24-byte filename, and +32 "
                    "an unidentified 32-bit word. The last word is not assumed to be CRC32."),
@@ -49,11 +48,10 @@ RESEARCH_TEXT = {
                        "the 20-byte header. The next section begins at current offset + 20 + length. The "
                        "first payload halfword is shown as a version word; deeper field semantics remain "
                        "unverified."),
-    "milestones": ("1. Decode complete names, curved shapes, geographic projection and links between tiles.\n"
-                    "2. Resolve street-name references, POI locations/categories, road classes and turn "
-                    "restrictions.\n3. Export verified roads as GeoJSON and compare known locations.\n"
-                    "4. Rebuild an unchanged dataset byte-for-byte, including indexes and checksums.\n"
-                    "5. Add licensed map data and validate on a spare unit."),
+    "milestones": ("1. Resolve remaining search-key punctuation and character mappings.\n"
+                    "2. Resolve short/global POI road references, unknown flags, curved shapes and routing semantics.\n"
+                    "3. Build a restricted unchanged-data repacker with explicit dependencies.\n"
+                    "4. Validate supported changes before provider import and hardware testing. Exact-cost research stays parked."),
     "mapUpdates": ("The Map tab shows partial node/link geometry in database coordinates. The reader cannot "
                     "yet produce a DVD the car can use. OpenStreetMap is a candidate update source under "
                     "ODbL; Google Maps content should not be treated as an exportable database."),

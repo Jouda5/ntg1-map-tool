@@ -1,23 +1,23 @@
 # Current state and next work
 
-Updated September 17, 2026 after the [approach review](APPROACH-REVIEW.md). Use the [implementation plan](IMPLEMENTATION-PLAN.md) for execution and the [work index](../work/README.md) for algorithm status. Historical analysis notes are evidence records; their old “next” paragraphs are not the current queue.
+Updated September 22, 2026 after merging PR #1 and local analysis 0.31 and bringing the Swift viewer to [reader parity](READER-PARITY.md). Use the [implementation plan](IMPLEMENTATION-PLAN.md) for execution and the [work index](../work/README.md) for algorithm status. Historical analysis notes are evidence records; their old “next” paragraphs are not the current queue.
 
-**The structural decoder and viewer are useful; a complete new-map encoder is still unproven.** The open-ended geometry/rounding search is now parked. The next task is a small compressed name table, followed by a restricted no-change member repacker. Neither requires completing the cost formula first.
+**Both readers now decode street names and POI entities; a complete new-map encoder is still unproven.** The open-ended geometry/rounding search stays parked. Remaining name/search work and a restricted no-change member repacker can proceed independently. No final platform has been selected: SwiftUI is currently macOS-specific; Python provides the Linux-capable alternative.
 
 ## Established capabilities and remaining gaps
 
 | Area | Established in the documented scope | Still missing |
 |---|---|---|
 | Source and containers | Strict admission of `mbndvdca-entg1v19.iso` through nine vendor MD5 checks; ISO/FLDB/section reading | Integrated allocation, all internal address/integrity dependencies and unit acceptance |
-| Geographic viewer | ED722 transform `lon=x/72000`, `lat=y*0.000009`, independently checked in six regions; graph and OSM display | Full curves/shape data, labels and broader geographic guarantees |
+| Geographic viewer | ED722 transform, graph/OSM display, street hover labels, local/global POIs, experimental attribute overlays | Full curves/shape data, persistent label placement and broader geographic guarantees |
 | Graph and attributes | Explicit compact/extended coordinates, record framing, reciprocal and shared-payload references, several inverse/relocation primitives | Attribute meanings, access/one-way/turn semantics, scalar/metadata interpretation and complete boundary behavior |
 | Local relationships | Target addresses, endpoint groups, five source-linked bits and the side-minimum field | Which relationships must exist, remaining controls, branching behavior and complete quantity generation |
 | Quantities | Table storage, base-four packing, strong conditional integer cost lattice | Source-independent geometry-to-quantity rule, mixed coefficients, junction behavior and new exponent selection |
 | Block headers and hierarchy | Q15 latitude-scale generator; XAC partitions; hierarchy indexes and compact list storage | Full path execution, class-01/class-10 generation, coarse graphs and aggregate quantities |
-| Names, POIs and addresses | Dictionary tokens, anchors, compressed-region boundaries and numeric street-name associations | Text/control grammar, search keys, categories/positions, locality/postcode and house-number records |
+| Names, POIs and addresses | Complete street text, POI text/records, signed positions, categories, cuisines, full local road references, global POIs; scoped search-key evidence from 0.31 | General collation/code page, short/global road references, unknown extra flags, name tag/trailer meanings, interpolation and reversible generation |
 | Writer | Field/record inverses and limited buffer mutations | A member repacker, supported edit/dependency contract, generated networks and hardware behavior |
 
-The app currently renders lines between decoded graph nodes. `NameDecoder.table` exposes dictionary tokens and search anchors, not full decoded names. Stored orientation and conditional topology walks are not established legal routing. The native coordinate transform is empirical for ED722, not a recovered vendor CRS declaration.
+Both apps render lines between decoded graph nodes with decoded street names and POI overlays. Display uses the contributor's Latin-1 convention; the local 0.31 study independently supports only its stated character subset. Stored orientation, inferred road attributes and conditional topology walks are not established legal routing. The native coordinate transform remains empirical for ED722.
 
 ## Cost research: what the results mean
 
@@ -31,7 +31,7 @@ The cost research branch can reopen when a new independently associated field, a
 
 ## Execution priorities
 
-1. **Names:** export and decode one small compressed table with exact counts, anchors and ID associations; reserve another table before choosing the grammar. Keep undecoded controls explicit. This advances the full-content viewer.
+1. **Remaining search/POI semantics:** retain 0.31's punctuation counterexample and investigate broader character/search transforms, short/global road references and opaque flags. Full name decoding and basic POI entity display are implemented; do not repeat their discovery tasks.
 2. **Member repacker:** regenerate known structures, preserve inventoried opaque spans and compare the entire member. Reject unsupported relocation/mutations. This tests integration of existing inverses without claiming a new-map compiler.
 3. **Local metadata and controls:** establish incidence ordering/`FE` escapes or a remaining control rule from source relationships, independently of the exact cost formula.
 4. **Hierarchy and general encoding:** continue as their required semantics become available. Provider import remains deferred; unit acceptance and routing behavior require separate evidence.

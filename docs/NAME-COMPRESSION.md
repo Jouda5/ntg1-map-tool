@@ -311,6 +311,15 @@ been written.
 
 ## 11. Reproducing
 
+The Swift implementation is `NameDecoder.decodeAll` in `explorer/Sources/Names.swift`;
+cross-reader reproduction is documented in [READER-PARITY.md](READER-PARITY.md).
+Some opaque trailers exceed a 64-bit integer (for example AU05 name 785).
+Swift retains those as `trailerBytes` with no numeric `trailer`; ordinary trailers
+retain the existing integer representation. The bytes preserve all continuation
+groups without imposing an unproven numeric limit on street-name decoding.
+Local [analysis 0.31](POI-TEXT-KEYS.md) remains the scoped search-key/character
+evidence; reader display does not complete collation or encoding.
+
 - Code: `NameDecoder.decode_all(section_payload, section)` in `webapp/ntg/names.py`
   returns `nameID`, `text`, `byteStart`, `reuse`, `area`, `tag`, `trailer` per name.
   `NameDecoder.table()` feeds the Names tab (anchors, every name, the dictionary).

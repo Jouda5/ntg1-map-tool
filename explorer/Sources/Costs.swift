@@ -25,6 +25,14 @@ enum Base4Quantity {
 
 // Raw ETA-KOSTEN storage. Index meanings, numeric units and routing behavior are unresolved.
 struct CostTables: Codable {
+    static func decode(_ disc:Disc) throws -> CostTables {
+        try demand(disc.contentIsVerified,"Costs require a verified ISO")
+        guard let item=disc.members.first(where:{$0.name=="ED722.xah"}),let section=try disc.inspect(item).sections.first(where:{$0.name=="ETA-KOSTEN" && $0.missing==0}) else {throw ReadError.invalid("No intact cost table")}
+        return try parse(disc.read(item.offset+section.offset+20,section.size-20))
+    }
+    func attach(to map:inout DecodedMap) {
+        for i in map.edges.indices {if let index=map.edges[i].costPrimaryIndex {map.edges[i].costPrimaryValue=primaryValues[index]}}
+    }
     let reservedWord:Int
     let primaryValues:[Int]
     let auxiliaryValues:[Int]

@@ -128,11 +128,13 @@ import Foundation
         var names=[UInt8](repeating:0,count:2600)
         func nput(_ p:Int,_ v:Int,_ length:Int=4) {for i in 0..<length {names[p+i]=UInt8((v>>(8*(length-i-1)))&255)}}
         nput(0,2,2);nput(4,1);nput(8,84);nput(12,12);nput(16,1)
-        nput(28,250);nput(32,100);nput(36,2500);nput(44,2600);nput(48,20)
+        nput(20,96);nput(24,2)
+        nput(28,250);nput(32,100);nput(36,2500);nput(44,2600);nput(48,1)
+        names[2580]=6
         names[64]=65;names[80]=66;names[81]=2
         let nameSection=Section(name:"ZE-NAMEN",offset:100,size:2620,versionWord:2,missing:0)
         let nameTable=try NameDecoder.table(names,section:nameSection)
-        try demand(nameTable.entries.count==251 && nameTable.entries[1].value=="B<02>" && nameTable.entries[1].offset==200,"Name dictionary framing, controls and provenance")
+        try demand(nameTable.entries.count==252 && nameTable.entries[1].value=="B" && nameTable.entries[2].value=="B<02>" && nameTable.entries[2].offset==200,"Full name, dictionary framing, controls and provenance")
         nput(72,20)
         try fails("name anchor outside encoded data"){_ = try NameDecoder.table(names,section:nameSection)}
         var assoc=[UInt8](repeating:0,count:96)
