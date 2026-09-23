@@ -1,0 +1,2333 @@
+{
+  "analysis": "0.32",
+  "cohorts": {
+    "discovery": {
+      "informative_input_counts": {
+        "20": 510,
+        "26": 2,
+        "27": 5,
+        "28": 5,
+        "2c": 100,
+        "2d": 59,
+        "2e": 92,
+        "2f": 2,
+        "30": 1,
+        "31": 2,
+        "32": 2,
+        "33": 1,
+        "34": 1,
+        "35": 1,
+        "37": 1,
+        "41": 880,
+        "42": 254,
+        "43": 221,
+        "44": 334,
+        "45": 798,
+        "46": 139,
+        "47": 201,
+        "48": 401,
+        "49": 507,
+        "4a": 20,
+        "4b": 266,
+        "4c": 471,
+        "4d": 277,
+        "4e": 504,
+        "4f": 383,
+        "50": 283,
+        "51": 3,
+        "52": 691,
+        "53": 710,
+        "54": 470,
+        "55": 278,
+        "56": 84,
+        "57": 101,
+        "58": 9,
+        "59": 31,
+        "5a": 105,
+        "c4": 15,
+        "d6": 25,
+        "dc": 39
+      },
+      "mode_counts": {
+        "collapse_spaces": {
+          "exact": 1164,
+          "key_mismatch": 3
+        },
+        "delete_both_parentheses": {
+          "exact": 1167
+        },
+        "delete_selected": {
+          "exact": 1163,
+          "key_mismatch": 4
+        },
+        "open_only": {
+          "exact": 1163,
+          "key_mismatch": 4
+        },
+        "scoped": {
+          "exact": 1167
+        },
+        "space_selected": {
+          "exact": 1162,
+          "key_mismatch": 5
+        },
+        "v31": {
+          "exact": 1158,
+          "key_mismatch": 9
+        }
+      },
+      "totals": {
+        "anchor_count": 1167,
+        "compressed_bytes": 466943,
+        "fields": 110647,
+        "records": 18627,
+        "stream_size": 466943,
+        "unknown_display_fields": 1
+      }
+    },
+    "regression": {
+      "informative_input_counts": {
+        "20": 96,
+        "27": 4,
+        "28": 1,
+        "2c": 6,
+        "2d": 7,
+        "2e": 8,
+        "31": 5,
+        "32": 1,
+        "34": 1,
+        "35": 1,
+        "41": 132,
+        "42": 35,
+        "43": 40,
+        "44": 48,
+        "45": 121,
+        "46": 14,
+        "47": 24,
+        "48": 24,
+        "49": 75,
+        "4a": 5,
+        "4b": 29,
+        "4c": 82,
+        "4d": 37,
+        "4e": 76,
+        "4f": 72,
+        "50": 35,
+        "51": 1,
+        "52": 70,
+        "53": 82,
+        "54": 78,
+        "55": 42,
+        "56": 18,
+        "57": 3,
+        "58": 4,
+        "59": 1,
+        "5a": 5,
+        "c4": 3,
+        "c5": 1,
+        "d6": 4,
+        "dc": 1
+      },
+      "mode_counts": {
+        "collapse_spaces": {
+          "exact": 162
+        },
+        "delete_both_parentheses": {
+          "exact": 162
+        },
+        "delete_selected": {
+          "exact": 162
+        },
+        "open_only": {
+          "exact": 162
+        },
+        "scoped": {
+          "exact": 162
+        },
+        "space_selected": {
+          "exact": 161,
+          "key_mismatch": 1
+        },
+        "v31": {
+          "exact": 161,
+          "key_mismatch": 1
+        }
+      },
+      "totals": {
+        "anchor_count": 162,
+        "compressed_bytes": 51704,
+        "fields": 13702,
+        "records": 2458,
+        "stream_size": 51704,
+        "unknown_display_fields": 0
+      }
+    },
+    "reserved": {
+      "informative_input_counts": {
+        "20": 561,
+        "26": 4,
+        "27": 12,
+        "2c": 118,
+        "2d": 75,
+        "2e": 125,
+        "30": 2,
+        "31": 4,
+        "32": 3,
+        "33": 3,
+        "34": 3,
+        "36": 2,
+        "37": 2,
+        "38": 2,
+        "39": 1,
+        "41": 875,
+        "42": 289,
+        "43": 241,
+        "44": 356,
+        "45": 869,
+        "46": 169,
+        "47": 219,
+        "48": 380,
+        "49": 532,
+        "4a": 29,
+        "4b": 300,
+        "4c": 462,
+        "4d": 261,
+        "4e": 547,
+        "4f": 380,
+        "50": 261,
+        "51": 5,
+        "52": 725,
+        "53": 701,
+        "54": 473,
+        "55": 299,
+        "56": 90,
+        "57": 101,
+        "58": 8,
+        "59": 44,
+        "5a": 127,
+        "c4": 21,
+        "d6": 23,
+        "dc": 37
+      },
+      "mode_counts": {
+        "collapse_spaces": {
+          "exact": 1220,
+          "key_mismatch": 5
+        },
+        "delete_both_parentheses": {
+          "exact": 1225
+        },
+        "delete_selected": {
+          "exact": 1221,
+          "key_mismatch": 4
+        },
+        "open_only": {
+          "exact": 1221,
+          "key_mismatch": 4
+        },
+        "scoped": {
+          "exact": 1225
+        },
+        "space_selected": {
+          "exact": 1225
+        },
+        "v31": {
+          "exact": 1221,
+          "key_mismatch": 4
+        }
+      },
+      "totals": {
+        "anchor_count": 1225,
+        "compressed_bytes": 502223,
+        "fields": 116199,
+        "records": 19544,
+        "stream_size": 502223,
+        "unknown_display_fields": 0
+      }
+    }
+  },
+  "examples": [
+    {
+      "cohort": "discovery",
+      "display": {
+        "escaped_display": "SIXT (HAMBURG NORDERSTEDT) GUTENBERGRING",
+        "text": "SIXT (HAMBURG NORDERSTEDT) GUTENBERGRING",
+        "unknown_bytes": []
+      },
+      "fixture_path": "outputs/name-key-fixtures-v32/ED722_DE5U_1.xac.json",
+      "fixture_sha256": "b487634495fc7201671ea57c4c4866247c6308c6cd14cddaac5e7ac72df84cdd",
+      "key_hex": "534958542048414d",
+      "member": "ED722_DE5U_1.xac",
+      "name_hex": "53495854202848414d42555247204e4f5244455253544544542920475554454e4245524752494e47",
+      "ordinal": 48,
+      "predictions": {
+        "collapse_spaces": {
+          "key_hex": "534958542048414d",
+          "status": "exact"
+        },
+        "delete_both_parentheses": {
+          "key_hex": "534958542048414d",
+          "status": "exact"
+        },
+        "delete_selected": {
+          "key_hex": "534958542048414d",
+          "status": "exact"
+        },
+        "open_only": {
+          "key_hex": "534958542048414d",
+          "status": "exact"
+        },
+        "scoped": {
+          "key_hex": "534958542048414d",
+          "status": "exact"
+        },
+        "space_selected": {
+          "key_hex": "5349585420204841",
+          "status": "key_mismatch"
+        },
+        "v31": {
+          "key_hex": "5349585420284841",
+          "status": "key_mismatch"
+        }
+      },
+      "record_stream_range": [
+        1471,
+        1520
+      ],
+      "section_sha256": "31f72e6e2c3ce8fcc6927fd5ba9a867659538883dc039c86ec07a105ff0a1615",
+      "source_iso_offset": 2566010020,
+      "source_offset": 55812,
+      "stream_offset": 1471,
+      "trace": [
+        {
+          "emitted_hex": "53",
+          "input_byte": 83,
+          "key_begin": 0,
+          "key_end": 1,
+          "name_byte_index": 0,
+          "rule": "ascii_identity_candidate"
+        },
+        {
+          "emitted_hex": "49",
+          "input_byte": 73,
+          "key_begin": 1,
+          "key_end": 2,
+          "name_byte_index": 1,
+          "rule": "ascii_identity_candidate"
+        },
+        {
+          "emitted_hex": "58",
+          "input_byte": 88,
+          "key_begin": 2,
+          "key_end": 3,
+          "name_byte_index": 2,
+          "rule": "ascii_identity_candidate"
+        },
+        {
+          "emitted_hex": "54",
+          "input_byte": 84,
+          "key_begin": 3,
+          "key_end": 4,
+          "name_byte_index": 3,
+          "rule": "ascii_identity_candidate"
+        },
+        {
+          "emitted_hex": "20",
+          "input_byte": 32,
+          "key_begin": 4,
+          "key_end": 5,
+          "name_byte_index": 4,
+          "rule": "ascii_identity_candidate"
+        },
+        {
+          "emitted_hex": "",
+          "input_byte": 40,
+          "key_begin": 5,
+          "key_end": 5,
+          "name_byte_index": 5,
+          "rule": "opening_parenthesis"
+        },
+        {
+          "emitted_hex": "48",
+          "input_byte": 72,
+          "key_begin": 5,
+          "key_end": 6,
+          "name_byte_index": 6,
+          "rule": "ascii_identity_candidate"
+        },
+        {
+          "emitted_hex": "41",
+          "input_byte": 65,
+          "key_begin": 6,
+          "key_end": 7,
+          "name_byte_index": 7,
+          "rule": "ascii_identity_candidate"
+        },
+        {
+          "emitted_hex": "4d",
+          "input_byte": 77,
+          "key_begin": 7,
+          "key_end": 8,
+          "name_byte_index": 8,
+          "rule": "ascii_identity_candidate"
+        }
+      ]
+    },
+    {
+      "cohort": "discovery",
+      "display": {
+        "escaped_display": "CUP & CINO",
+        "text": "CUP & CINO",
+        "unknown_bytes": []
+      },
+      "fixture_path": "outputs/name-key-fixtures-v32/ED722_DE5U_1.xac.json",
+      "fixture_sha256": "b487634495fc7201671ea57c4c4866247c6308c6cd14cddaac5e7ac72df84cdd",
+      "key_hex": "4355502020204349",
+      "member": "ED722_DE5U_1.xac",
+      "name_hex": "43555020262043494e4f",
+      "ordinal": 1296,
+      "predictions": {
+        "collapse_spaces": {
+          "key_hex": "4355502043494e4f",
+          "status": "key_mismatch"
+        },
+        "delete_both_parentheses": {
+          "key_hex": "4355502020204349",
+          "status": "exact"
+        },
+        "delete_selected": {
+          "key_hex": "435550202043494e",
+          "status": "key_mismatch"
+        },
+        "open_only": {
+          "key_hex": "4355502026204349",
+          "status": "key_mismatch"
+        },
+        "scoped": {
+          "key_hex": "4355502020204349",
+          "status": "exact"
+        },
+        "space_selected": {
+          "key_hex": "4355502020204349",
+          "status": "exact"
+        },
+        "v31": {
+          "key_hex": "4355502026204349",
+          "status": "key_mismatch"
+        }
+      },
+      "record_stream_range": [
+        30546,
+        30575
+      ],
+      "section_sha256": "31f72e6e2c3ce8fcc6927fd5ba9a867659538883dc039c86ec07a105ff0a1615",
+      "source_iso_offset": 2566010956,
+      "source_offset": 56748,
+      "stream_offset": 30546,
+      "trace": [
+        {
+          "emitted_hex": "43",
+          "input_byte": 67,
+          "key_begin": 0,
+          "key_end": 1,
+          "name_byte_index": 0,
+          "rule": "ascii_identity_candidate"
+        },
+        {
+          "emitted_hex": "55",
+          "input_byte": 85,
+          "key_begin": 1,
+          "key_end": 2,
+          "name_byte_index": 1,
+          "rule": "ascii_identity_candidate"
+        },
+        {
+          "emitted_hex": "50",
+          "input_byte": 80,
+          "key_begin": 2,
+          "key_end": 3,
+          "name_byte_index": 2,
+          "rule": "ascii_identity_candidate"
+        },
+        {
+          "emitted_hex": "20",
+          "input_byte": 32,
+          "key_begin": 3,
+          "key_end": 4,
+          "name_byte_index": 3,
+          "rule": "ascii_identity_candidate"
+        },
+        {
+          "emitted_hex": "20",
+          "input_byte": 38,
+          "key_begin": 4,
+          "key_end": 5,
+          "name_byte_index": 4,
+          "rule": "ampersand_or_slash"
+        },
+        {
+          "emitted_hex": "20",
+          "input_byte": 32,
+          "key_begin": 5,
+          "key_end": 6,
+          "name_byte_index": 5,
+          "rule": "ascii_identity_candidate"
+        },
+        {
+          "emitted_hex": "43",
+          "input_byte": 67,
+          "key_begin": 6,
+          "key_end": 7,
+          "name_byte_index": 6,
+          "rule": "ascii_identity_candidate"
+        },
+        {
+          "emitted_hex": "49",
+          "input_byte": 73,
+          "key_begin": 7,
+          "key_end": 8,
+          "name_byte_index": 7,
+          "rule": "ascii_identity_candidate"
+        }
+      ]
+    },
+    {
+      "cohort": "discovery",
+      "display": {
+        "escaped_display": "SIXT (RIBNITZ-DAMGARTEN) DAMGARTENER CHAUSSEE",
+        "text": "SIXT (RIBNITZ-DAMGARTEN) DAMGARTENER CHAUSSEE",
+        "unknown_bytes": []
+      },
+      "fixture_path": "outputs/name-key-fixtures-v32/ED722_DE56_1.xac.json",
+      "fixture_sha256": "afadcf2cee278d7b9d04e1e13ceac0f972cb668068461c1bd04232edaf978351",
+      "key_hex": "5349585420524942",
+      "member": "ED722_DE56_1.xac",
+      "name_hex": "5349585420285249424e49545a2d44414d47415254454e292044414d47415254454e4552204348415553534545",
+      "ordinal": 48,
+      "predictions": {
+        "collapse_spaces": {
+          "key_hex": "5349585420524942",
+          "status": "exact"
+        },
+        "delete_both_parentheses": {
+          "key_hex": "5349585420524942",
+          "status": "exact"
+        },
+        "delete_selected": {
+          "key_hex": "5349585420524942",
+          "status": "exact"
+        },
+        "open_only": {
+          "key_hex": "5349585420524942",
+          "status": "exact"
+        },
+        "scoped": {
+          "key_hex": "5349585420524942",
+          "status": "exact"
+        },
+        "space_selected": {
+          "key_hex": "5349585420205249",
+          "status": "key_mismatch"
+        },
+        "v31": {
+          "key_hex": "5349585420285249",
+          "status": "key_mismatch"
+        }
+      },
+      "record_stream_range": [
+        1714,
+        1768
+      ],
+      "section_sha256": "1373b0560491bf0d3dffba490d33fe3af37f8df5bdce78f677831c32980b6ac0",
+      "source_iso_offset": 2542093048,
+      "source_offset": 59416,
+      "stream_offset": 1714,
+      "trace": [
+        {
+          "emitted_hex": "53",
+          "input_byte": 83,
+          "key_begin": 0,
+          "key_end": 1,
+          "name_byte_index": 0,
+          "rule": "ascii_identity_candidate"
+        },
+        {
+          "emitted_hex": "49",
+          "input_byte": 73,
+          "key_begin": 1,
+          "key_end": 2,
+          "name_byte_index": 1,
+          "rule": "ascii_identity_candidate"
+        },
+        {
+          "emitted_hex": "58",
+          "input_byte": 88,
+          "key_begin": 2,
+          "key_end": 3,
+          "name_byte_index": 2,
+          "rule": "ascii_identity_candidate"
+        },
+        {
+          "emitted_hex": "54",
+          "input_byte": 84,
+          "key_begin": 3,
+          "key_end": 4,
+          "name_byte_index": 3,
+          "rule": "ascii_identity_candidate"
+        },
+        {
+          "emitted_hex": "20",
+          "input_byte": 32,
+          "key_begin": 4,
+          "key_end": 5,
+          "name_byte_index": 4,
+          "rule": "ascii_identity_candidate"
+        },
+        {
+          "emitted_hex": "",
+          "input_byte": 40,
+          "key_begin": 5,
+          "key_end": 5,
+          "name_byte_index": 5,
+          "rule": "opening_parenthesis"
+        },
+        {
+          "emitted_hex": "52",
+          "input_byte": 82,
+          "key_begin": 5,
+          "key_end": 6,
+          "name_byte_index": 6,
+          "rule": "ascii_identity_candidate"
+        },
+        {
+          "emitted_hex": "49",
+          "input_byte": 73,
+          "key_begin": 6,
+          "key_end": 7,
+          "name_byte_index": 7,
+          "rule": "ascii_identity_candidate"
+        },
+        {
+          "emitted_hex": "42",
+          "input_byte": 66,
+          "key_begin": 7,
+          "key_end": 8,
+          "name_byte_index": 8,
+          "rule": "ascii_identity_candidate"
+        }
+      ]
+    },
+    {
+      "cohort": "discovery",
+      "display": {
+        "escaped_display": "SIXT (LUDWIGSHAFEN) BRUCHWIESENSTR.",
+        "text": "SIXT (LUDWIGSHAFEN) BRUCHWIESENSTR.",
+        "unknown_bytes": []
+      },
+      "fixture_path": "outputs/name-key-fixtures-v32/ED722_DE32_1.xac.json",
+      "fixture_sha256": "eb220c9d6bf22148f327cb8950891ddbad3f34d25c827018c6b942e53ad30a5b",
+      "key_hex": "53495854204c5544",
+      "member": "ED722_DE32_1.xac",
+      "name_hex": "5349585420284c554457494753484146454e2920425255434857494553454e5354522e",
+      "ordinal": 64,
+      "predictions": {
+        "collapse_spaces": {
+          "key_hex": "53495854204c5544",
+          "status": "exact"
+        },
+        "delete_both_parentheses": {
+          "key_hex": "53495854204c5544",
+          "status": "exact"
+        },
+        "delete_selected": {
+          "key_hex": "53495854204c5544",
+          "status": "exact"
+        },
+        "open_only": {
+          "key_hex": "53495854204c5544",
+          "status": "exact"
+        },
+        "scoped": {
+          "key_hex": "53495854204c5544",
+          "status": "exact"
+        },
+        "space_selected": {
+          "key_hex": "5349585420204c55",
+          "status": "key_mismatch"
+        },
+        "v31": {
+          "key_hex": "5349585420284c55",
+          "status": "key_mismatch"
+        }
+      },
+      "record_stream_range": [
+        1794,
+        1839
+      ],
+      "section_sha256": "3dabd8be702589f9eebf588976334878268618c2e964e5d2da1b062bd8d1bebf",
+      "source_iso_offset": 2464711092,
+      "source_offset": 60684,
+      "stream_offset": 1794,
+      "trace": [
+        {
+          "emitted_hex": "53",
+          "input_byte": 83,
+          "key_begin": 0,
+          "key_end": 1,
+          "name_byte_index": 0,
+          "rule": "ascii_identity_candidate"
+        },
+        {
+          "emitted_hex": "49",
+          "input_byte": 73,
+          "key_begin": 1,
+          "key_end": 2,
+          "name_byte_index": 1,
+          "rule": "ascii_identity_candidate"
+        },
+        {
+          "emitted_hex": "58",
+          "input_byte": 88,
+          "key_begin": 2,
+          "key_end": 3,
+          "name_byte_index": 2,
+          "rule": "ascii_identity_candidate"
+        },
+        {
+          "emitted_hex": "54",
+          "input_byte": 84,
+          "key_begin": 3,
+          "key_end": 4,
+          "name_byte_index": 3,
+          "rule": "ascii_identity_candidate"
+        },
+        {
+          "emitted_hex": "20",
+          "input_byte": 32,
+          "key_begin": 4,
+          "key_end": 5,
+          "name_byte_index": 4,
+          "rule": "ascii_identity_candidate"
+        },
+        {
+          "emitted_hex": "",
+          "input_byte": 40,
+          "key_begin": 5,
+          "key_end": 5,
+          "name_byte_index": 5,
+          "rule": "opening_parenthesis"
+        },
+        {
+          "emitted_hex": "4c",
+          "input_byte": 76,
+          "key_begin": 5,
+          "key_end": 6,
+          "name_byte_index": 6,
+          "rule": "ascii_identity_candidate"
+        },
+        {
+          "emitted_hex": "55",
+          "input_byte": 85,
+          "key_begin": 6,
+          "key_end": 7,
+          "name_byte_index": 7,
+          "rule": "ascii_identity_candidate"
+        },
+        {
+          "emitted_hex": "44",
+          "input_byte": 68,
+          "key_begin": 7,
+          "key_end": 8,
+          "name_byte_index": 8,
+          "rule": "ascii_identity_candidate"
+        }
+      ]
+    },
+    {
+      "cohort": "discovery",
+      "display": {
+        "escaped_display": "AM WALL/DOM",
+        "text": "AM WALL/DOM",
+        "unknown_bytes": []
+      },
+      "fixture_path": "outputs/name-key-fixtures-v32/ED722_DE5A_1.xac.json",
+      "fixture_sha256": "5729e1e39d5d95169735f77f3fbb60b91248ea555bae6157042996030c27cfb6",
+      "key_hex": "414d2057414c4c20",
+      "member": "ED722_DE5A_1.xac",
+      "name_hex": "414d2057414c4c2f444f4d",
+      "ordinal": 1152,
+      "predictions": {
+        "collapse_spaces": {
+          "key_hex": "414d2057414c4c20",
+          "status": "exact"
+        },
+        "delete_both_parentheses": {
+          "key_hex": "414d2057414c4c20",
+          "status": "exact"
+        },
+        "delete_selected": {
+          "key_hex": "414d2057414c4c44",
+          "status": "key_mismatch"
+        },
+        "open_only": {
+          "key_hex": "414d2057414c4c2f",
+          "status": "key_mismatch"
+        },
+        "scoped": {
+          "key_hex": "414d2057414c4c20",
+          "status": "exact"
+        },
+        "space_selected": {
+          "key_hex": "414d2057414c4c20",
+          "status": "exact"
+        },
+        "v31": {
+          "key_hex": "414d2057414c4c2f",
+          "status": "key_mismatch"
+        }
+      },
+      "record_stream_range": [
+        30487,
+        30502
+      ],
+      "section_sha256": "6770a128a192311cb2cb53a760896b6242a88fa9844a13f4386442997665d6f3",
+      "source_iso_offset": 2546887368,
+      "source_offset": 65512,
+      "stream_offset": 30487,
+      "trace": [
+        {
+          "emitted_hex": "41",
+          "input_byte": 65,
+          "key_begin": 0,
+          "key_end": 1,
+          "name_byte_index": 0,
+          "rule": "ascii_identity_candidate"
+        },
+        {
+          "emitted_hex": "4d",
+          "input_byte": 77,
+          "key_begin": 1,
+          "key_end": 2,
+          "name_byte_index": 1,
+          "rule": "ascii_identity_candidate"
+        },
+        {
+          "emitted_hex": "20",
+          "input_byte": 32,
+          "key_begin": 2,
+          "key_end": 3,
+          "name_byte_index": 2,
+          "rule": "ascii_identity_candidate"
+        },
+        {
+          "emitted_hex": "57",
+          "input_byte": 87,
+          "key_begin": 3,
+          "key_end": 4,
+          "name_byte_index": 3,
+          "rule": "ascii_identity_candidate"
+        },
+        {
+          "emitted_hex": "41",
+          "input_byte": 65,
+          "key_begin": 4,
+          "key_end": 5,
+          "name_byte_index": 4,
+          "rule": "ascii_identity_candidate"
+        },
+        {
+          "emitted_hex": "4c",
+          "input_byte": 76,
+          "key_begin": 5,
+          "key_end": 6,
+          "name_byte_index": 5,
+          "rule": "ascii_identity_candidate"
+        },
+        {
+          "emitted_hex": "4c",
+          "input_byte": 76,
+          "key_begin": 6,
+          "key_end": 7,
+          "name_byte_index": 6,
+          "rule": "ascii_identity_candidate"
+        },
+        {
+          "emitted_hex": "20",
+          "input_byte": 47,
+          "key_begin": 7,
+          "key_end": 8,
+          "name_byte_index": 7,
+          "rule": "ampersand_or_slash"
+        }
+      ]
+    },
+    {
+      "cohort": "discovery",
+      "display": {
+        "escaped_display": "GRUND- UND HAUPTSCHULE, GARTENWEG",
+        "text": "GRUND- UND HAUPTSCHULE, GARTENWEG",
+        "unknown_bytes": []
+      },
+      "fixture_path": "outputs/name-key-fixtures-v32/ED722_DE5A_1.xac.json",
+      "fixture_sha256": "5729e1e39d5d95169735f77f3fbb60b91248ea555bae6157042996030c27cfb6",
+      "key_hex": "4752554e44202055",
+      "member": "ED722_DE5A_1.xac",
+      "name_hex": "4752554e442d20554e44204841555054534348554c452c2047415254454e574547",
+      "ordinal": 1856,
+      "predictions": {
+        "collapse_spaces": {
+          "key_hex": "4752554e4420554e",
+          "status": "key_mismatch"
+        },
+        "delete_both_parentheses": {
+          "key_hex": "4752554e44202055",
+          "status": "exact"
+        },
+        "delete_selected": {
+          "key_hex": "4752554e44202055",
+          "status": "exact"
+        },
+        "open_only": {
+          "key_hex": "4752554e44202055",
+          "status": "exact"
+        },
+        "scoped": {
+          "key_hex": "4752554e44202055",
+          "status": "exact"
+        },
+        "space_selected": {
+          "key_hex": "4752554e44202055",
+          "status": "exact"
+        },
+        "v31": {
+          "key_hex": "4752554e44202055",
+          "status": "exact"
+        }
+      },
+      "record_stream_range": [
+        48895,
+        48934
+      ],
+      "section_sha256": "6770a128a192311cb2cb53a760896b6242a88fa9844a13f4386442997665d6f3",
+      "source_iso_offset": 2546887896,
+      "source_offset": 66040,
+      "stream_offset": 48895,
+      "trace": [
+        {
+          "emitted_hex": "47",
+          "input_byte": 71,
+          "key_begin": 0,
+          "key_end": 1,
+          "name_byte_index": 0,
+          "rule": "ascii_identity_candidate"
+        },
+        {
+          "emitted_hex": "52",
+          "input_byte": 82,
+          "key_begin": 1,
+          "key_end": 2,
+          "name_byte_index": 1,
+          "rule": "ascii_identity_candidate"
+        },
+        {
+          "emitted_hex": "55",
+          "input_byte": 85,
+          "key_begin": 2,
+          "key_end": 3,
+          "name_byte_index": 2,
+          "rule": "ascii_identity_candidate"
+        },
+        {
+          "emitted_hex": "4e",
+          "input_byte": 78,
+          "key_begin": 3,
+          "key_end": 4,
+          "name_byte_index": 3,
+          "rule": "ascii_identity_candidate"
+        },
+        {
+          "emitted_hex": "44",
+          "input_byte": 68,
+          "key_begin": 4,
+          "key_end": 5,
+          "name_byte_index": 4,
+          "rule": "ascii_identity_candidate"
+        },
+        {
+          "emitted_hex": "20",
+          "input_byte": 45,
+          "key_begin": 5,
+          "key_end": 6,
+          "name_byte_index": 5,
+          "rule": "hyphen_to_space_v31"
+        },
+        {
+          "emitted_hex": "20",
+          "input_byte": 32,
+          "key_begin": 6,
+          "key_end": 7,
+          "name_byte_index": 6,
+          "rule": "ascii_identity_candidate"
+        },
+        {
+          "emitted_hex": "55",
+          "input_byte": 85,
+          "key_begin": 7,
+          "key_end": 8,
+          "name_byte_index": 7,
+          "rule": "ascii_identity_candidate"
+        }
+      ]
+    },
+    {
+      "cohort": "discovery",
+      "display": {
+        "escaped_display": "ALTACH (AS)",
+        "text": "ALTACH (AS)",
+        "unknown_bytes": []
+      },
+      "fixture_path": "outputs/name-key-fixtures-v32/ED722_AU1P_1.xac.json",
+      "fixture_sha256": "7b19454c5f9d76c70551589c6ee707be758dc06abb427de5b5d47ef5497b3751",
+      "key_hex": "414c544143482041",
+      "member": "ED722_AU1P_1.xac",
+      "name_hex": "414c544143482028415329",
+      "ordinal": 0,
+      "predictions": {
+        "collapse_spaces": {
+          "key_hex": "414c544143482041",
+          "status": "exact"
+        },
+        "delete_both_parentheses": {
+          "key_hex": "414c544143482041",
+          "status": "exact"
+        },
+        "delete_selected": {
+          "key_hex": "414c544143482041",
+          "status": "exact"
+        },
+        "open_only": {
+          "key_hex": "414c544143482041",
+          "status": "exact"
+        },
+        "scoped": {
+          "key_hex": "414c544143482041",
+          "status": "exact"
+        },
+        "space_selected": {
+          "key_hex": "414c544143482020",
+          "status": "key_mismatch"
+        },
+        "v31": {
+          "key_hex": "414c544143482028",
+          "status": "key_mismatch"
+        }
+      },
+      "record_stream_range": [
+        0,
+        9
+      ],
+      "section_sha256": "eafd7406c672c4348cea7fe394d0aa8be8429b22e872958d78b6287139612303",
+      "source_iso_offset": 2213197152,
+      "source_offset": 59204,
+      "stream_offset": 0,
+      "trace": [
+        {
+          "emitted_hex": "41",
+          "input_byte": 65,
+          "key_begin": 0,
+          "key_end": 1,
+          "name_byte_index": 0,
+          "rule": "ascii_identity_candidate"
+        },
+        {
+          "emitted_hex": "4c",
+          "input_byte": 76,
+          "key_begin": 1,
+          "key_end": 2,
+          "name_byte_index": 1,
+          "rule": "ascii_identity_candidate"
+        },
+        {
+          "emitted_hex": "54",
+          "input_byte": 84,
+          "key_begin": 2,
+          "key_end": 3,
+          "name_byte_index": 2,
+          "rule": "ascii_identity_candidate"
+        },
+        {
+          "emitted_hex": "41",
+          "input_byte": 65,
+          "key_begin": 3,
+          "key_end": 4,
+          "name_byte_index": 3,
+          "rule": "ascii_identity_candidate"
+        },
+        {
+          "emitted_hex": "43",
+          "input_byte": 67,
+          "key_begin": 4,
+          "key_end": 5,
+          "name_byte_index": 4,
+          "rule": "ascii_identity_candidate"
+        },
+        {
+          "emitted_hex": "48",
+          "input_byte": 72,
+          "key_begin": 5,
+          "key_end": 6,
+          "name_byte_index": 5,
+          "rule": "ascii_identity_candidate"
+        },
+        {
+          "emitted_hex": "20",
+          "input_byte": 32,
+          "key_begin": 6,
+          "key_end": 7,
+          "name_byte_index": 6,
+          "rule": "ascii_identity_candidate"
+        },
+        {
+          "emitted_hex": "",
+          "input_byte": 40,
+          "key_begin": 7,
+          "key_end": 7,
+          "name_byte_index": 7,
+          "rule": "opening_parenthesis"
+        },
+        {
+          "emitted_hex": "41",
+          "input_byte": 65,
+          "key_begin": 7,
+          "key_end": 8,
+          "name_byte_index": 8,
+          "rule": "ascii_identity_candidate"
+        }
+      ]
+    },
+    {
+      "cohort": "discovery",
+      "display": {
+        "escaped_display": "K & K KNOBLAUCH & KONSORTEN",
+        "text": "K & K KNOBLAUCH & KONSORTEN",
+        "unknown_bytes": []
+      },
+      "fixture_path": "outputs/name-key-fixtures-v32/ED722_AU1P_1.xac.json",
+      "fixture_sha256": "7b19454c5f9d76c70551589c6ee707be758dc06abb427de5b5d47ef5497b3751",
+      "key_hex": "4b2020204b204b4e",
+      "member": "ED722_AU1P_1.xac",
+      "name_hex": "4b2026204b204b4e4f424c415543482026204b4f4e534f5254454e",
+      "ordinal": 1360,
+      "predictions": {
+        "collapse_spaces": {
+          "key_hex": "4b204b204b4e4f42",
+          "status": "key_mismatch"
+        },
+        "delete_both_parentheses": {
+          "key_hex": "4b2020204b204b4e",
+          "status": "exact"
+        },
+        "delete_selected": {
+          "key_hex": "4b20204b204b4e4f",
+          "status": "key_mismatch"
+        },
+        "open_only": {
+          "key_hex": "4b2026204b204b4e",
+          "status": "key_mismatch"
+        },
+        "scoped": {
+          "key_hex": "4b2020204b204b4e",
+          "status": "exact"
+        },
+        "space_selected": {
+          "key_hex": "4b2020204b204b4e",
+          "status": "exact"
+        },
+        "v31": {
+          "key_hex": "4b2026204b204b4e",
+          "status": "key_mismatch"
+        }
+      },
+      "record_stream_range": [
+        29536,
+        29574
+      ],
+      "section_sha256": "eafd7406c672c4348cea7fe394d0aa8be8429b22e872958d78b6287139612303",
+      "source_iso_offset": 2213198172,
+      "source_offset": 60224,
+      "stream_offset": 29536,
+      "trace": [
+        {
+          "emitted_hex": "4b",
+          "input_byte": 75,
+          "key_begin": 0,
+          "key_end": 1,
+          "name_byte_index": 0,
+          "rule": "ascii_identity_candidate"
+        },
+        {
+          "emitted_hex": "20",
+          "input_byte": 32,
+          "key_begin": 1,
+          "key_end": 2,
+          "name_byte_index": 1,
+          "rule": "ascii_identity_candidate"
+        },
+        {
+          "emitted_hex": "20",
+          "input_byte": 38,
+          "key_begin": 2,
+          "key_end": 3,
+          "name_byte_index": 2,
+          "rule": "ampersand_or_slash"
+        },
+        {
+          "emitted_hex": "20",
+          "input_byte": 32,
+          "key_begin": 3,
+          "key_end": 4,
+          "name_byte_index": 3,
+          "rule": "ascii_identity_candidate"
+        },
+        {
+          "emitted_hex": "4b",
+          "input_byte": 75,
+          "key_begin": 4,
+          "key_end": 5,
+          "name_byte_index": 4,
+          "rule": "ascii_identity_candidate"
+        },
+        {
+          "emitted_hex": "20",
+          "input_byte": 32,
+          "key_begin": 5,
+          "key_end": 6,
+          "name_byte_index": 5,
+          "rule": "ascii_identity_candidate"
+        },
+        {
+          "emitted_hex": "4b",
+          "input_byte": 75,
+          "key_begin": 6,
+          "key_end": 7,
+          "name_byte_index": 6,
+          "rule": "ascii_identity_candidate"
+        },
+        {
+          "emitted_hex": "4e",
+          "input_byte": 78,
+          "key_begin": 7,
+          "key_end": 8,
+          "name_byte_index": 7,
+          "rule": "ascii_identity_candidate"
+        }
+      ]
+    },
+    {
+      "cohort": "discovery",
+      "display": {
+        "escaped_display": "ALLAND (AS)",
+        "text": "ALLAND (AS)",
+        "unknown_bytes": []
+      },
+      "fixture_path": "outputs/name-key-fixtures-v32/ED722_AU00_1.xac.json",
+      "fixture_sha256": "dc7d9f3b297b7ef743defb3e03a38c3008b0dfbc11db68a01dcade4b4e81bf12",
+      "key_hex": "414c4c414e442041",
+      "member": "ED722_AU00_1.xac",
+      "name_hex": "414c4c414e442028415329",
+      "ordinal": 0,
+      "predictions": {
+        "collapse_spaces": {
+          "key_hex": "414c4c414e442041",
+          "status": "exact"
+        },
+        "delete_both_parentheses": {
+          "key_hex": "414c4c414e442041",
+          "status": "exact"
+        },
+        "delete_selected": {
+          "key_hex": "414c4c414e442041",
+          "status": "exact"
+        },
+        "open_only": {
+          "key_hex": "414c4c414e442041",
+          "status": "exact"
+        },
+        "scoped": {
+          "key_hex": "414c4c414e442041",
+          "status": "exact"
+        },
+        "space_selected": {
+          "key_hex": "414c4c414e442020",
+          "status": "key_mismatch"
+        },
+        "v31": {
+          "key_hex": "414c4c414e442028",
+          "status": "key_mismatch"
+        }
+      },
+      "record_stream_range": [
+        0,
+        12
+      ],
+      "section_sha256": "2ff722142d29984cbab2defe9c7be6febfe3f59f9b6bd352b3c7657060d66ec5",
+      "source_iso_offset": 2154963816,
+      "source_offset": 77044,
+      "stream_offset": 0,
+      "trace": [
+        {
+          "emitted_hex": "41",
+          "input_byte": 65,
+          "key_begin": 0,
+          "key_end": 1,
+          "name_byte_index": 0,
+          "rule": "ascii_identity_candidate"
+        },
+        {
+          "emitted_hex": "4c",
+          "input_byte": 76,
+          "key_begin": 1,
+          "key_end": 2,
+          "name_byte_index": 1,
+          "rule": "ascii_identity_candidate"
+        },
+        {
+          "emitted_hex": "4c",
+          "input_byte": 76,
+          "key_begin": 2,
+          "key_end": 3,
+          "name_byte_index": 2,
+          "rule": "ascii_identity_candidate"
+        },
+        {
+          "emitted_hex": "41",
+          "input_byte": 65,
+          "key_begin": 3,
+          "key_end": 4,
+          "name_byte_index": 3,
+          "rule": "ascii_identity_candidate"
+        },
+        {
+          "emitted_hex": "4e",
+          "input_byte": 78,
+          "key_begin": 4,
+          "key_end": 5,
+          "name_byte_index": 4,
+          "rule": "ascii_identity_candidate"
+        },
+        {
+          "emitted_hex": "44",
+          "input_byte": 68,
+          "key_begin": 5,
+          "key_end": 6,
+          "name_byte_index": 5,
+          "rule": "ascii_identity_candidate"
+        },
+        {
+          "emitted_hex": "20",
+          "input_byte": 32,
+          "key_begin": 6,
+          "key_end": 7,
+          "name_byte_index": 6,
+          "rule": "ascii_identity_candidate"
+        },
+        {
+          "emitted_hex": "",
+          "input_byte": 40,
+          "key_begin": 7,
+          "key_end": 7,
+          "name_byte_index": 7,
+          "rule": "opening_parenthesis"
+        },
+        {
+          "emitted_hex": "41",
+          "input_byte": 65,
+          "key_begin": 7,
+          "key_end": 8,
+          "name_byte_index": 8,
+          "rule": "ascii_identity_candidate"
+        }
+      ]
+    },
+    {
+      "cohort": "discovery",
+      "display": {
+        "escaped_display": "RAMSAU/ZILLERTAL ARENA",
+        "text": "RAMSAU/ZILLERTAL ARENA",
+        "unknown_bytes": []
+      },
+      "fixture_path": "outputs/name-key-fixtures-v32/ED722_AU0Z_1.xac.json",
+      "fixture_sha256": "1b1e38fb9cf64b72b7481b53deeca0166483aa6194f1e769b9d7f4f049145f1a",
+      "key_hex": "52414d534155205a",
+      "member": "ED722_AU0Z_1.xac",
+      "name_hex": "52414d5341552f5a494c4c455254414c204152454e41",
+      "ordinal": 2688,
+      "predictions": {
+        "collapse_spaces": {
+          "key_hex": "52414d534155205a",
+          "status": "exact"
+        },
+        "delete_both_parentheses": {
+          "key_hex": "52414d534155205a",
+          "status": "exact"
+        },
+        "delete_selected": {
+          "key_hex": "52414d5341555a49",
+          "status": "key_mismatch"
+        },
+        "open_only": {
+          "key_hex": "52414d5341552f5a",
+          "status": "key_mismatch"
+        },
+        "scoped": {
+          "key_hex": "52414d534155205a",
+          "status": "exact"
+        },
+        "space_selected": {
+          "key_hex": "52414d534155205a",
+          "status": "exact"
+        },
+        "v31": {
+          "key_hex": "52414d5341552f5a",
+          "status": "key_mismatch"
+        }
+      },
+      "record_stream_range": [
+        63271,
+        63301
+      ],
+      "section_sha256": "bec2e355bd0835bfba53d834b325dc0a3ea5f3e542a8fe5cdcda38dde455dd29",
+      "source_iso_offset": 2190216132,
+      "source_offset": 80740,
+      "stream_offset": 63271,
+      "trace": [
+        {
+          "emitted_hex": "52",
+          "input_byte": 82,
+          "key_begin": 0,
+          "key_end": 1,
+          "name_byte_index": 0,
+          "rule": "ascii_identity_candidate"
+        },
+        {
+          "emitted_hex": "41",
+          "input_byte": 65,
+          "key_begin": 1,
+          "key_end": 2,
+          "name_byte_index": 1,
+          "rule": "ascii_identity_candidate"
+        },
+        {
+          "emitted_hex": "4d",
+          "input_byte": 77,
+          "key_begin": 2,
+          "key_end": 3,
+          "name_byte_index": 2,
+          "rule": "ascii_identity_candidate"
+        },
+        {
+          "emitted_hex": "53",
+          "input_byte": 83,
+          "key_begin": 3,
+          "key_end": 4,
+          "name_byte_index": 3,
+          "rule": "ascii_identity_candidate"
+        },
+        {
+          "emitted_hex": "41",
+          "input_byte": 65,
+          "key_begin": 4,
+          "key_end": 5,
+          "name_byte_index": 4,
+          "rule": "ascii_identity_candidate"
+        },
+        {
+          "emitted_hex": "55",
+          "input_byte": 85,
+          "key_begin": 5,
+          "key_end": 6,
+          "name_byte_index": 5,
+          "rule": "ascii_identity_candidate"
+        },
+        {
+          "emitted_hex": "20",
+          "input_byte": 47,
+          "key_begin": 6,
+          "key_end": 7,
+          "name_byte_index": 6,
+          "rule": "ampersand_or_slash"
+        },
+        {
+          "emitted_hex": "5a",
+          "input_byte": 90,
+          "key_begin": 7,
+          "key_end": 8,
+          "name_byte_index": 7,
+          "rule": "ascii_identity_candidate"
+        }
+      ]
+    },
+    {
+      "cohort": "regression",
+      "display": {
+        "escaped_display": "ELTEN (AS)",
+        "text": "ELTEN (AS)",
+        "unknown_bytes": []
+      },
+      "fixture_path": "outputs/name-key-fixtures-v31/ED722_DE7Z_1.xac.json",
+      "fixture_sha256": "dd421ba8b9a41fed1385eebf26ab3ee99803da50c67d37618fdcf06668c52bee",
+      "key_hex": "454c54454e204153",
+      "member": "ED722_DE7Z_1.xac",
+      "name_hex": "454c54454e2028415329",
+      "ordinal": 0,
+      "predictions": {
+        "collapse_spaces": {
+          "key_hex": "454c54454e204153",
+          "status": "exact"
+        },
+        "delete_both_parentheses": {
+          "key_hex": "454c54454e204153",
+          "status": "exact"
+        },
+        "delete_selected": {
+          "key_hex": "454c54454e204153",
+          "status": "exact"
+        },
+        "open_only": {
+          "key_hex": "454c54454e204153",
+          "status": "exact"
+        },
+        "scoped": {
+          "key_hex": "454c54454e204153",
+          "status": "exact"
+        },
+        "space_selected": {
+          "key_hex": "454c54454e202041",
+          "status": "key_mismatch"
+        },
+        "v31": {
+          "key_hex": "454c54454e202841",
+          "status": "key_mismatch"
+        }
+      },
+      "record_stream_range": [
+        0,
+        8
+      ],
+      "section_sha256": "ea17f01514333ba278084ce1257dc06edda34dd138d6922a7bb1ef82ff80cfe6",
+      "source_iso_offset": 2642258204,
+      "source_offset": 5924,
+      "stream_offset": 0,
+      "trace": [
+        {
+          "emitted_hex": "45",
+          "input_byte": 69,
+          "key_begin": 0,
+          "key_end": 1,
+          "name_byte_index": 0,
+          "rule": "ascii_identity_candidate"
+        },
+        {
+          "emitted_hex": "4c",
+          "input_byte": 76,
+          "key_begin": 1,
+          "key_end": 2,
+          "name_byte_index": 1,
+          "rule": "ascii_identity_candidate"
+        },
+        {
+          "emitted_hex": "54",
+          "input_byte": 84,
+          "key_begin": 2,
+          "key_end": 3,
+          "name_byte_index": 2,
+          "rule": "ascii_identity_candidate"
+        },
+        {
+          "emitted_hex": "45",
+          "input_byte": 69,
+          "key_begin": 3,
+          "key_end": 4,
+          "name_byte_index": 3,
+          "rule": "ascii_identity_candidate"
+        },
+        {
+          "emitted_hex": "4e",
+          "input_byte": 78,
+          "key_begin": 4,
+          "key_end": 5,
+          "name_byte_index": 4,
+          "rule": "ascii_identity_candidate"
+        },
+        {
+          "emitted_hex": "20",
+          "input_byte": 32,
+          "key_begin": 5,
+          "key_end": 6,
+          "name_byte_index": 5,
+          "rule": "ascii_identity_candidate"
+        },
+        {
+          "emitted_hex": "",
+          "input_byte": 40,
+          "key_begin": 6,
+          "key_end": 6,
+          "name_byte_index": 6,
+          "rule": "opening_parenthesis"
+        },
+        {
+          "emitted_hex": "41",
+          "input_byte": 65,
+          "key_begin": 6,
+          "key_end": 7,
+          "name_byte_index": 7,
+          "rule": "ascii_identity_candidate"
+        },
+        {
+          "emitted_hex": "53",
+          "input_byte": 83,
+          "key_begin": 7,
+          "key_end": 8,
+          "name_byte_index": 8,
+          "rule": "ascii_identity_candidate"
+        }
+      ]
+    },
+    {
+      "cohort": "reserved",
+      "display": {
+        "escaped_display": "SPORT- UND FREIZEITPARK",
+        "text": "SPORT- UND FREIZEITPARK",
+        "unknown_bytes": []
+      },
+      "fixture_path": "outputs/name-key-fixtures-v32/ED722_DE2B_1.xac.json",
+      "fixture_sha256": "b1c074975b0cbd128fd96ee679d52127e7ecdf67994a5c00e521c17acbd67b3b",
+      "key_hex": "53504f5254202055",
+      "member": "ED722_DE2B_1.xac",
+      "name_hex": "53504f52542d20554e4420465245495a4549545041524b",
+      "ordinal": 1280,
+      "predictions": {
+        "collapse_spaces": {
+          "key_hex": "53504f525420554e",
+          "status": "key_mismatch"
+        },
+        "delete_both_parentheses": {
+          "key_hex": "53504f5254202055",
+          "status": "exact"
+        },
+        "delete_selected": {
+          "key_hex": "53504f5254202055",
+          "status": "exact"
+        },
+        "open_only": {
+          "key_hex": "53504f5254202055",
+          "status": "exact"
+        },
+        "scoped": {
+          "key_hex": "53504f5254202055",
+          "status": "exact"
+        },
+        "space_selected": {
+          "key_hex": "53504f5254202055",
+          "status": "exact"
+        },
+        "v31": {
+          "key_hex": "53504f5254202055",
+          "status": "exact"
+        }
+      },
+      "record_stream_range": [
+        32264,
+        32299
+      ],
+      "section_sha256": "ea0e719492ff3dc1139ae0057f8631ae1780186cccf8c546eab614422e33cb2c",
+      "source_iso_offset": 2437943000,
+      "source_offset": 64312,
+      "stream_offset": 32264,
+      "trace": [
+        {
+          "emitted_hex": "53",
+          "input_byte": 83,
+          "key_begin": 0,
+          "key_end": 1,
+          "name_byte_index": 0,
+          "rule": "ascii_identity_candidate"
+        },
+        {
+          "emitted_hex": "50",
+          "input_byte": 80,
+          "key_begin": 1,
+          "key_end": 2,
+          "name_byte_index": 1,
+          "rule": "ascii_identity_candidate"
+        },
+        {
+          "emitted_hex": "4f",
+          "input_byte": 79,
+          "key_begin": 2,
+          "key_end": 3,
+          "name_byte_index": 2,
+          "rule": "ascii_identity_candidate"
+        },
+        {
+          "emitted_hex": "52",
+          "input_byte": 82,
+          "key_begin": 3,
+          "key_end": 4,
+          "name_byte_index": 3,
+          "rule": "ascii_identity_candidate"
+        },
+        {
+          "emitted_hex": "54",
+          "input_byte": 84,
+          "key_begin": 4,
+          "key_end": 5,
+          "name_byte_index": 4,
+          "rule": "ascii_identity_candidate"
+        },
+        {
+          "emitted_hex": "20",
+          "input_byte": 45,
+          "key_begin": 5,
+          "key_end": 6,
+          "name_byte_index": 5,
+          "rule": "hyphen_to_space_v31"
+        },
+        {
+          "emitted_hex": "20",
+          "input_byte": 32,
+          "key_begin": 6,
+          "key_end": 7,
+          "name_byte_index": 6,
+          "rule": "ascii_identity_candidate"
+        },
+        {
+          "emitted_hex": "55",
+          "input_byte": 85,
+          "key_begin": 7,
+          "key_end": 8,
+          "name_byte_index": 7,
+          "rule": "ascii_identity_candidate"
+        }
+      ]
+    },
+    {
+      "cohort": "reserved",
+      "display": {
+        "escaped_display": "GRUND- UND HAUPTSCHULE ÖSCHINGEN",
+        "text": "GRUND- UND HAUPTSCHULE ÖSCHINGEN",
+        "unknown_bytes": []
+      },
+      "fixture_path": "outputs/name-key-fixtures-v32/ED722_DE2B_1.xac.json",
+      "fixture_sha256": "b1c074975b0cbd128fd96ee679d52127e7ecdf67994a5c00e521c17acbd67b3b",
+      "key_hex": "4752554e44202055",
+      "member": "ED722_DE2B_1.xac",
+      "name_hex": "4752554e442d20554e44204841555054534348554c4520d6534348494e47454e",
+      "ordinal": 1792,
+      "predictions": {
+        "collapse_spaces": {
+          "key_hex": "4752554e4420554e",
+          "status": "key_mismatch"
+        },
+        "delete_both_parentheses": {
+          "key_hex": "4752554e44202055",
+          "status": "exact"
+        },
+        "delete_selected": {
+          "key_hex": "4752554e44202055",
+          "status": "exact"
+        },
+        "open_only": {
+          "key_hex": "4752554e44202055",
+          "status": "exact"
+        },
+        "scoped": {
+          "key_hex": "4752554e44202055",
+          "status": "exact"
+        },
+        "space_selected": {
+          "key_hex": "4752554e44202055",
+          "status": "exact"
+        },
+        "v31": {
+          "key_hex": "4752554e44202055",
+          "status": "exact"
+        }
+      },
+      "record_stream_range": [
+        45361,
+        45396
+      ],
+      "section_sha256": "ea0e719492ff3dc1139ae0057f8631ae1780186cccf8c546eab614422e33cb2c",
+      "source_iso_offset": 2437943384,
+      "source_offset": 64696,
+      "stream_offset": 45361,
+      "trace": [
+        {
+          "emitted_hex": "47",
+          "input_byte": 71,
+          "key_begin": 0,
+          "key_end": 1,
+          "name_byte_index": 0,
+          "rule": "ascii_identity_candidate"
+        },
+        {
+          "emitted_hex": "52",
+          "input_byte": 82,
+          "key_begin": 1,
+          "key_end": 2,
+          "name_byte_index": 1,
+          "rule": "ascii_identity_candidate"
+        },
+        {
+          "emitted_hex": "55",
+          "input_byte": 85,
+          "key_begin": 2,
+          "key_end": 3,
+          "name_byte_index": 2,
+          "rule": "ascii_identity_candidate"
+        },
+        {
+          "emitted_hex": "4e",
+          "input_byte": 78,
+          "key_begin": 3,
+          "key_end": 4,
+          "name_byte_index": 3,
+          "rule": "ascii_identity_candidate"
+        },
+        {
+          "emitted_hex": "44",
+          "input_byte": 68,
+          "key_begin": 4,
+          "key_end": 5,
+          "name_byte_index": 4,
+          "rule": "ascii_identity_candidate"
+        },
+        {
+          "emitted_hex": "20",
+          "input_byte": 45,
+          "key_begin": 5,
+          "key_end": 6,
+          "name_byte_index": 5,
+          "rule": "hyphen_to_space_v31"
+        },
+        {
+          "emitted_hex": "20",
+          "input_byte": 32,
+          "key_begin": 6,
+          "key_end": 7,
+          "name_byte_index": 6,
+          "rule": "ascii_identity_candidate"
+        },
+        {
+          "emitted_hex": "55",
+          "input_byte": 85,
+          "key_begin": 7,
+          "key_end": 8,
+          "name_byte_index": 7,
+          "rule": "ascii_identity_candidate"
+        }
+      ]
+    },
+    {
+      "cohort": "reserved",
+      "display": {
+        "escaped_display": "FIT & FUN",
+        "text": "FIT & FUN",
+        "unknown_bytes": []
+      },
+      "fixture_path": "outputs/name-key-fixtures-v32/ED722_DE2B_1.xac.json",
+      "fixture_sha256": "b1c074975b0cbd128fd96ee679d52127e7ecdf67994a5c00e521c17acbd67b3b",
+      "key_hex": "4649542020204655",
+      "member": "ED722_DE2B_1.xac",
+      "name_hex": "46495420262046554e",
+      "ordinal": 2000,
+      "predictions": {
+        "collapse_spaces": {
+          "key_hex": "4649542046554e00",
+          "status": "key_mismatch"
+        },
+        "delete_both_parentheses": {
+          "key_hex": "4649542020204655",
+          "status": "exact"
+        },
+        "delete_selected": {
+          "key_hex": "464954202046554e",
+          "status": "key_mismatch"
+        },
+        "open_only": {
+          "key_hex": "4649542026204655",
+          "status": "key_mismatch"
+        },
+        "scoped": {
+          "key_hex": "4649542020204655",
+          "status": "exact"
+        },
+        "space_selected": {
+          "key_hex": "4649542020204655",
+          "status": "exact"
+        },
+        "v31": {
+          "key_hex": "4649542026204655",
+          "status": "key_mismatch"
+        }
+      },
+      "record_stream_range": [
+        51187,
+        51215
+      ],
+      "section_sha256": "ea0e719492ff3dc1139ae0057f8631ae1780186cccf8c546eab614422e33cb2c",
+      "source_iso_offset": 2437943540,
+      "source_offset": 64852,
+      "stream_offset": 51187,
+      "trace": [
+        {
+          "emitted_hex": "46",
+          "input_byte": 70,
+          "key_begin": 0,
+          "key_end": 1,
+          "name_byte_index": 0,
+          "rule": "ascii_identity_candidate"
+        },
+        {
+          "emitted_hex": "49",
+          "input_byte": 73,
+          "key_begin": 1,
+          "key_end": 2,
+          "name_byte_index": 1,
+          "rule": "ascii_identity_candidate"
+        },
+        {
+          "emitted_hex": "54",
+          "input_byte": 84,
+          "key_begin": 2,
+          "key_end": 3,
+          "name_byte_index": 2,
+          "rule": "ascii_identity_candidate"
+        },
+        {
+          "emitted_hex": "20",
+          "input_byte": 32,
+          "key_begin": 3,
+          "key_end": 4,
+          "name_byte_index": 3,
+          "rule": "ascii_identity_candidate"
+        },
+        {
+          "emitted_hex": "20",
+          "input_byte": 38,
+          "key_begin": 4,
+          "key_end": 5,
+          "name_byte_index": 4,
+          "rule": "ampersand_or_slash"
+        },
+        {
+          "emitted_hex": "20",
+          "input_byte": 32,
+          "key_begin": 5,
+          "key_end": 6,
+          "name_byte_index": 5,
+          "rule": "ascii_identity_candidate"
+        },
+        {
+          "emitted_hex": "46",
+          "input_byte": 70,
+          "key_begin": 6,
+          "key_end": 7,
+          "name_byte_index": 6,
+          "rule": "ascii_identity_candidate"
+        },
+        {
+          "emitted_hex": "55",
+          "input_byte": 85,
+          "key_begin": 7,
+          "key_end": 8,
+          "name_byte_index": 7,
+          "rule": "ascii_identity_candidate"
+        }
+      ]
+    },
+    {
+      "cohort": "reserved",
+      "display": {
+        "escaped_display": "B&C LOUNGE",
+        "text": "B&C LOUNGE",
+        "unknown_bytes": []
+      },
+      "fixture_path": "outputs/name-key-fixtures-v32/ED722_AU08_1.xac.json",
+      "fixture_sha256": "5999dbd1a6145b5bfa33eb2980eb491de9c6fb64828441e1eb8d615a39e1f78a",
+      "key_hex": "422043204c4f554e",
+      "member": "ED722_AU08_1.xac",
+      "name_hex": "422643204c4f554e4745",
+      "ordinal": 1392,
+      "predictions": {
+        "collapse_spaces": {
+          "key_hex": "422043204c4f554e",
+          "status": "exact"
+        },
+        "delete_both_parentheses": {
+          "key_hex": "422043204c4f554e",
+          "status": "exact"
+        },
+        "delete_selected": {
+          "key_hex": "4243204c4f554e47",
+          "status": "key_mismatch"
+        },
+        "open_only": {
+          "key_hex": "422643204c4f554e",
+          "status": "key_mismatch"
+        },
+        "scoped": {
+          "key_hex": "422043204c4f554e",
+          "status": "exact"
+        },
+        "space_selected": {
+          "key_hex": "422043204c4f554e",
+          "status": "exact"
+        },
+        "v31": {
+          "key_hex": "422643204c4f554e",
+          "status": "key_mismatch"
+        }
+      },
+      "record_stream_range": [
+        31964,
+        31992
+      ],
+      "section_sha256": "28b669ddd7912b2e422f2f5d36f870250ae2660045d95612e7210d982b965a70",
+      "source_iso_offset": 2163843252,
+      "source_offset": 72216,
+      "stream_offset": 31964,
+      "trace": [
+        {
+          "emitted_hex": "42",
+          "input_byte": 66,
+          "key_begin": 0,
+          "key_end": 1,
+          "name_byte_index": 0,
+          "rule": "ascii_identity_candidate"
+        },
+        {
+          "emitted_hex": "20",
+          "input_byte": 38,
+          "key_begin": 1,
+          "key_end": 2,
+          "name_byte_index": 1,
+          "rule": "ampersand_or_slash"
+        },
+        {
+          "emitted_hex": "43",
+          "input_byte": 67,
+          "key_begin": 2,
+          "key_end": 3,
+          "name_byte_index": 2,
+          "rule": "ascii_identity_candidate"
+        },
+        {
+          "emitted_hex": "20",
+          "input_byte": 32,
+          "key_begin": 3,
+          "key_end": 4,
+          "name_byte_index": 3,
+          "rule": "ascii_identity_candidate"
+        },
+        {
+          "emitted_hex": "4c",
+          "input_byte": 76,
+          "key_begin": 4,
+          "key_end": 5,
+          "name_byte_index": 4,
+          "rule": "ascii_identity_candidate"
+        },
+        {
+          "emitted_hex": "4f",
+          "input_byte": 79,
+          "key_begin": 5,
+          "key_end": 6,
+          "name_byte_index": 5,
+          "rule": "ascii_identity_candidate"
+        },
+        {
+          "emitted_hex": "55",
+          "input_byte": 85,
+          "key_begin": 6,
+          "key_end": 7,
+          "name_byte_index": 6,
+          "rule": "ascii_identity_candidate"
+        },
+        {
+          "emitted_hex": "4e",
+          "input_byte": 78,
+          "key_begin": 7,
+          "key_end": 8,
+          "name_byte_index": 7,
+          "rule": "ascii_identity_candidate"
+        }
+      ]
+    },
+    {
+      "cohort": "reserved",
+      "display": {
+        "escaped_display": "BIER & BLUES",
+        "text": "BIER & BLUES",
+        "unknown_bytes": []
+      },
+      "fixture_path": "outputs/name-key-fixtures-v32/ED722_AU08_1.xac.json",
+      "fixture_sha256": "5999dbd1a6145b5bfa33eb2980eb491de9c6fb64828441e1eb8d615a39e1f78a",
+      "key_hex": "4249455220202042",
+      "member": "ED722_AU08_1.xac",
+      "name_hex": "42494552202620424c554553",
+      "ordinal": 1408,
+      "predictions": {
+        "collapse_spaces": {
+          "key_hex": "4249455220424c55",
+          "status": "key_mismatch"
+        },
+        "delete_both_parentheses": {
+          "key_hex": "4249455220202042",
+          "status": "exact"
+        },
+        "delete_selected": {
+          "key_hex": "424945522020424c",
+          "status": "key_mismatch"
+        },
+        "open_only": {
+          "key_hex": "4249455220262042",
+          "status": "key_mismatch"
+        },
+        "scoped": {
+          "key_hex": "4249455220202042",
+          "status": "exact"
+        },
+        "space_selected": {
+          "key_hex": "4249455220202042",
+          "status": "exact"
+        },
+        "v31": {
+          "key_hex": "4249455220262042",
+          "status": "key_mismatch"
+        }
+      },
+      "record_stream_range": [
+        32438,
+        32476
+      ],
+      "section_sha256": "28b669ddd7912b2e422f2f5d36f870250ae2660045d95612e7210d982b965a70",
+      "source_iso_offset": 2163843264,
+      "source_offset": 72228,
+      "stream_offset": 32438,
+      "trace": [
+        {
+          "emitted_hex": "42",
+          "input_byte": 66,
+          "key_begin": 0,
+          "key_end": 1,
+          "name_byte_index": 0,
+          "rule": "ascii_identity_candidate"
+        },
+        {
+          "emitted_hex": "49",
+          "input_byte": 73,
+          "key_begin": 1,
+          "key_end": 2,
+          "name_byte_index": 1,
+          "rule": "ascii_identity_candidate"
+        },
+        {
+          "emitted_hex": "45",
+          "input_byte": 69,
+          "key_begin": 2,
+          "key_end": 3,
+          "name_byte_index": 2,
+          "rule": "ascii_identity_candidate"
+        },
+        {
+          "emitted_hex": "52",
+          "input_byte": 82,
+          "key_begin": 3,
+          "key_end": 4,
+          "name_byte_index": 3,
+          "rule": "ascii_identity_candidate"
+        },
+        {
+          "emitted_hex": "20",
+          "input_byte": 32,
+          "key_begin": 4,
+          "key_end": 5,
+          "name_byte_index": 4,
+          "rule": "ascii_identity_candidate"
+        },
+        {
+          "emitted_hex": "20",
+          "input_byte": 38,
+          "key_begin": 5,
+          "key_end": 6,
+          "name_byte_index": 5,
+          "rule": "ampersand_or_slash"
+        },
+        {
+          "emitted_hex": "20",
+          "input_byte": 32,
+          "key_begin": 6,
+          "key_end": 7,
+          "name_byte_index": 6,
+          "rule": "ascii_identity_candidate"
+        },
+        {
+          "emitted_hex": "42",
+          "input_byte": 66,
+          "key_begin": 7,
+          "key_end": 8,
+          "name_byte_index": 7,
+          "rule": "ascii_identity_candidate"
+        }
+      ]
+    },
+    {
+      "cohort": "reserved",
+      "display": {
+        "escaped_display": "KLEIN & FEIN",
+        "text": "KLEIN & FEIN",
+        "unknown_bytes": []
+      },
+      "fixture_path": "outputs/name-key-fixtures-v32/ED722_AU01_1.xac.json",
+      "fixture_sha256": "019a5090fc385c8bb4832a4bcfa17142781d20764be71bac9876ff5aa58d9258",
+      "key_hex": "4b4c45494e202020",
+      "member": "ED722_AU01_1.xac",
+      "name_hex": "4b4c45494e2026204645494e",
+      "ordinal": 1744,
+      "predictions": {
+        "collapse_spaces": {
+          "key_hex": "4b4c45494e204645",
+          "status": "key_mismatch"
+        },
+        "delete_both_parentheses": {
+          "key_hex": "4b4c45494e202020",
+          "status": "exact"
+        },
+        "delete_selected": {
+          "key_hex": "4b4c45494e202046",
+          "status": "key_mismatch"
+        },
+        "open_only": {
+          "key_hex": "4b4c45494e202620",
+          "status": "key_mismatch"
+        },
+        "scoped": {
+          "key_hex": "4b4c45494e202020",
+          "status": "exact"
+        },
+        "space_selected": {
+          "key_hex": "4b4c45494e202020",
+          "status": "exact"
+        },
+        "v31": {
+          "key_hex": "4b4c45494e202620",
+          "status": "key_mismatch"
+        }
+      },
+      "record_stream_range": [
+        43380,
+        43412
+      ],
+      "section_sha256": "bdfd1bc4992ad7d56577336b749b3695d2ee31c7ea9844ac793f8de9a4ff33b5",
+      "source_iso_offset": 2156347804,
+      "source_offset": 84460,
+      "stream_offset": 43380,
+      "trace": [
+        {
+          "emitted_hex": "4b",
+          "input_byte": 75,
+          "key_begin": 0,
+          "key_end": 1,
+          "name_byte_index": 0,
+          "rule": "ascii_identity_candidate"
+        },
+        {
+          "emitted_hex": "4c",
+          "input_byte": 76,
+          "key_begin": 1,
+          "key_end": 2,
+          "name_byte_index": 1,
+          "rule": "ascii_identity_candidate"
+        },
+        {
+          "emitted_hex": "45",
+          "input_byte": 69,
+          "key_begin": 2,
+          "key_end": 3,
+          "name_byte_index": 2,
+          "rule": "ascii_identity_candidate"
+        },
+        {
+          "emitted_hex": "49",
+          "input_byte": 73,
+          "key_begin": 3,
+          "key_end": 4,
+          "name_byte_index": 3,
+          "rule": "ascii_identity_candidate"
+        },
+        {
+          "emitted_hex": "4e",
+          "input_byte": 78,
+          "key_begin": 4,
+          "key_end": 5,
+          "name_byte_index": 4,
+          "rule": "ascii_identity_candidate"
+        },
+        {
+          "emitted_hex": "20",
+          "input_byte": 32,
+          "key_begin": 5,
+          "key_end": 6,
+          "name_byte_index": 5,
+          "rule": "ascii_identity_candidate"
+        },
+        {
+          "emitted_hex": "20",
+          "input_byte": 38,
+          "key_begin": 6,
+          "key_end": 7,
+          "name_byte_index": 6,
+          "rule": "ampersand_or_slash"
+        },
+        {
+          "emitted_hex": "20",
+          "input_byte": 32,
+          "key_begin": 7,
+          "key_end": 8,
+          "name_byte_index": 7,
+          "rule": "ascii_identity_candidate"
+        }
+      ]
+    }
+  ],
+  "freeze": "work/poi-punctuation-freeze-v32.json",
+  "limits": "Opening-parenthesis and slash rules have discovery/regression evidence only: reserved prefixes contain neither. Closing-parenthesis treatment has no contributing observation. Digits 0-9 occur across cohorts, but no single reserved cohort covers all ten; no broader code-page or collation claim.",
+  "reports_sha256": {
+    "outputs/poi-punctuation-discovery-v32.json": "b44a0eec35e4d598f95563d0aa69408aecc16a6f17629ec1301fd85860b4d352",
+    "outputs/poi-punctuation-regression-v32.json": "07da172d6f0b3b35b9b7ffc3031e12fb3849d8ce4a36d45dca7c2c2c50c751d3",
+    "outputs/poi-punctuation-reserved-v32.json": "dd499fe36a7b40ed265b83fa3d0b75bf86791f32ad75a8502348f2b6a2c4dca8"
+  },
+  "source_manifest": "outputs/name-key-fixtures-v32/manifest.json",
+  "unknown_fields": [
+    {
+      "cohort": "discovery",
+      "field_index": 0,
+      "fixture_path": "outputs/name-key-fixtures-v32/ED722_DE5A_1.xac.json",
+      "member": "ED722_DE5A_1.xac",
+      "ordinal": 1514,
+      "raw_hex": "4a454e53454e532042d846485553",
+      "stream_range": [
+        39164,
+        39173
+      ],
+      "unknown_bytes": [
+        {
+          "byte": 216,
+          "position": 9
+        }
+      ]
+    }
+  ]
+}

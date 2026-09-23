@@ -4,7 +4,18 @@ Reviewed September 17, 2026. The [implementation plan](../docs/IMPLEMENTATION-PL
 
 ## Active boundary
 
-September 22: PR #1's complete street and POI readers are integrated in both apps; see [reader parity](../docs/READER-PARITY.md). The frozen 0.29–0.31 scripts remain unchanged as historical experiments. Analysis [0.31](../docs/POI-TEXT-KEYS.md) still supplies the scoped display/search evidence: 2,458 records, 161/162 keys, and the retained parenthesis counterexample. Remaining short/global road references, unknown metadata and general collation stay open. A restricted no-change repacker is independent work; geometry/rounding sweeps remain parked. `explorer/build.sh` includes raw `CostTables` storage but not experimental cost-generation kernels.
+September 23: PR #1's complete street and POI readers remain integrated in both apps; see [reader parity](../docs/READER-PARITY.md). The frozen 0.29–0.31 scripts remain unchanged as historical experiments. Analysis [0.32](../docs/POI-PUNCTUATION.md) resolves the retained parenthesis counterexample and adds scoped punctuation rules: 40,629 records / 2,554 exact keys independently reproduce. Reserved source prefixes validate ampersand spacing, but not parentheses or slashes. Remaining short/global road references, unknown metadata and general collation stay open. A restricted no-change repacker is independent work; geometry/rounding sweeps remain parked. `explorer/build.sh` includes raw `CostTables` storage but not experimental cost-generation kernels.
+
+## POI punctuation experiment (0.32)
+
+- [name-selection-v32.json](name-selection-v32.json): header-only selection of eight discovery and eight reserved DE/AU tables before content inspection; all previous tables are regression.
+- [poi_punctuation_probe.py](poi_punctuation_probe.py): separate search-key primitive and seven executable candidate/negative-control comparisons; preserves original byte positions, unknown bytes and per-prefix coverage. No display changes or complete collation claim.
+- [poi-punctuation-freeze-v32.json](poi-punctuation-freeze-v32.json): candidate, dependency, fixture and discovery/regression hashes frozen before the reserved trial.
+- [poi-punctuation-evidence-v32.json](poi-punctuation-evidence-v32.json): compact source-addressed examples, coverage counts, result hashes and the unresolved D8 display field.
+- [verify_poi_punctuation.py](verify_poi_punctuation.py): independent ISO/whole-stream record, field, key, trace and cohort verifier; no candidate imports.
+- [test_poi_punctuation_probe.py](test_poi_punctuation_probe.py): eight focused tests, including controls showing why closing-parenthesis treatment remains ambiguous.
+
+The bounded trial is complete. All 33 tables are now reused data. Next work must reserve a new cohort and seek informative prefixes for unresolved contexts; do not infer a closing-parenthesis mapping from `ELTEN (AS)` or claim parenthesis/slash reserved coverage from the overall pass. The full work suite passes 138 tests.
 
 ## POI display/search experiment (0.31)
 
@@ -15,7 +26,7 @@ September 22: PR #1's complete street and POI readers are integrated in both app
 - [test_poi_text_probe.py](test_poi_text_probe.py): eleven tests for weights versus display, truncation order, unknown bytes and the frozen parenthesis counterexample.
 - [NameSourceTables.swift](NameSourceTables.swift): bounded source-only global ZF-LTMAP/ZF-TOKEN export. It did not establish a character map; keep the negative result scoped.
 
-All v31 reserved members are now regression/discovery for future work. Do not tune their rule and call them fresh validation. The next source question distinguishes opening-parenthesis deletion from broader punctuation handling; a closing parenthesis beyond an eight-byte key is not evidence for its mapping.
+All v31 reserved members are now regression/discovery for future work. Do not tune their rule and call them fresh validation. The opening-parenthesis question was advanced by 0.32 above; a closing parenthesis beyond an eight-byte key still supplies no evidence for its mapping.
 
 ## POI metadata experiment (0.30)
 

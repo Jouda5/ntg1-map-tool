@@ -1,0 +1,135 @@
+{
+  "analysis": "0.32",
+  "date": "2026-09-23",
+  "deliverable": "A frozen scoped punctuation rule, discriminating source examples, independently re-read reserved results, and explicit stop or remaining ambiguities.",
+  "hypotheses": [
+    "Opening-parenthesis deletion only",
+    "Deletion of both parentheses",
+    "Parentheses replaced by spaces, with or without whitespace collapse",
+    "Context-dependent punctuation handling"
+  ],
+  "inventory_sha256": "f64a5a6eabb05b8c672098793ee71cf0ea7fdb9964220a1cf83920d6233b3ea8",
+  "members": [
+    {
+      "cohort": "discovery",
+      "declared_names": 2011,
+      "encoded_size": 50569,
+      "member": "ED722_DE5U_1.xac",
+      "section_iso_offset": 2565954208
+    },
+    {
+      "cohort": "reserved",
+      "declared_names": 2030,
+      "encoded_size": 52802,
+      "member": "ED722_DE2U_1.xac",
+      "section_iso_offset": 2456820528
+    },
+    {
+      "cohort": "discovery",
+      "declared_names": 2040,
+      "encoded_size": 54120,
+      "member": "ED722_DE56_1.xac",
+      "section_iso_offset": 2542033632
+    },
+    {
+      "cohort": "reserved",
+      "declared_names": 2092,
+      "encoded_size": 53890,
+      "member": "ED722_DE6U_1.xac",
+      "section_iso_offset": 2601699352
+    },
+    {
+      "cohort": "discovery",
+      "declared_names": 2142,
+      "encoded_size": 55172,
+      "member": "ED722_DE32_1.xac",
+      "section_iso_offset": 2464650408
+    },
+    {
+      "cohort": "reserved",
+      "declared_names": 2154,
+      "encoded_size": 56878,
+      "member": "ED722_DE1H_1.xac",
+      "section_iso_offset": 2409300104
+    },
+    {
+      "cohort": "discovery",
+      "declared_names": 2188,
+      "encoded_size": 59091,
+      "member": "ED722_DE5A_1.xac",
+      "section_iso_offset": 2546821856
+    },
+    {
+      "cohort": "reserved",
+      "declared_names": 2234,
+      "encoded_size": 57703,
+      "member": "ED722_DE2B_1.xac",
+      "section_iso_offset": 2437878688
+    },
+    {
+      "cohort": "discovery",
+      "declared_names": 2068,
+      "encoded_size": 52925,
+      "member": "ED722_AU0Q_1.xac",
+      "section_iso_offset": 2181103932
+    },
+    {
+      "cohort": "reserved",
+      "declared_names": 2087,
+      "encoded_size": 51079,
+      "member": "ED722_AU13_1.xac",
+      "section_iso_offset": 2194279472
+    },
+    {
+      "cohort": "discovery",
+      "declared_names": 2348,
+      "encoded_size": 53325,
+      "member": "ED722_AU1P_1.xac",
+      "section_iso_offset": 2213137948
+    },
+    {
+      "cohort": "reserved",
+      "declared_names": 2600,
+      "encoded_size": 64791,
+      "member": "ED722_AU08_1.xac",
+      "section_iso_offset": 2163771036
+    },
+    {
+      "cohort": "discovery",
+      "declared_names": 2807,
+      "encoded_size": 70247,
+      "member": "ED722_AU00_1.xac",
+      "section_iso_offset": 2154886772
+    },
+    {
+      "cohort": "reserved",
+      "declared_names": 2964,
+      "encoded_size": 76041,
+      "member": "ED722_AU01_1.xac",
+      "section_iso_offset": 2156263344
+    },
+    {
+      "cohort": "discovery",
+      "declared_names": 3023,
+      "encoded_size": 71494,
+      "member": "ED722_AU0Z_1.xac",
+      "section_iso_offset": 2190135392
+    },
+    {
+      "cohort": "reserved",
+      "declared_names": 3383,
+      "encoded_size": 89039,
+      "member": "ED722_AU0H_1.xac",
+      "section_iso_offset": 2173241740
+    }
+  ],
+  "negative_controls": [
+    "Unchanged v31 rule retains the DE7Z failure",
+    "A parenthesis beyond the eight-byte prefix cannot establish its weight",
+    "Retain all mismatches and unsupported bytes; no general punctuation or code-page claim"
+  ],
+  "observation": "DE7Z ELTEN (AS) stores ELTEN AS; closing parenthesis is beyond the informative eight-byte key.",
+  "prior_use": "Reservation is compressed-content use for this experiment, not globally untouched data: integration whole-disc readers have already processed all tables.",
+  "selection_rule": "For DE then AU, sort level-1 header inventory with >=2000 names by (declared_names, member), excluding v31 members. Take first eight; alternating discovery/reserved. Selection occurs before new compressed-content inspection. DE7Z and all v31 tables are regression.",
+  "stop": "After one reserved trial, retain failures without tuning or enlarging cohorts."
+}
