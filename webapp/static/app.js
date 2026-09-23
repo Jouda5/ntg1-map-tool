@@ -663,15 +663,13 @@ function describeHouseNumbers(map, edge) {
   const left = [], right = [];
   rows.forEach(r => { (r.left || []).forEach(n => left.push(n)); (r.right || []).forEach(n => right.push(n)); });
   const uniq = a => Array.from(new Set(a)).sort((x, y) => x - y);
-  // The flag byte's two nibbles describe the two sides of the street, but which
-  // nibble is the physical left/right is not established -- so they are shown as
-  // two unlabelled sides. See docs/HOUSE-NUMBERS.md.
+  // The flag byte's low nibble is the left side of the link in its stored
+  // from->to direction, the high nibble the right side -- checked against OSM
+  // address positions in Cologne and Belgrade. See docs/HOUSE-NUMBERS.md.
   const parts = [];
-  if (left.length) parts.push(formatHouseNumbers(uniq(left)));
-  if (right.length) parts.push(formatHouseNumbers(uniq(right)));
-  if (!parts.length) return "";
-  const note = parts.length > 1 ? " (one side each; side order undecoded)" : "";
-  return ` · house numbers: ${parts.join(" | ")}${note}`;
+  if (left.length) parts.push("left " + formatHouseNumbers(uniq(left)));
+  if (right.length) parts.push("right " + formatHouseNumbers(uniq(right)));
+  return parts.length ? ` · house numbers: ${parts.join(", ")}` : "";
 }
 function describeEdge(name, edge, isMain, map) {
   const ids = edge.nameIDs && edge.nameIDs.length ? edge.nameIDs.join(", ") : "none";
