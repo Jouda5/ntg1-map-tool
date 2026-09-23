@@ -21,11 +21,12 @@ its own.
 | Records consumed byte-exactly by the grammar | 10,918,115 (99.73%) |
 | Address groups | 23,477,952 |
 | Link references | 36,252,077 |
-| House numbers after expanding ranges | 162,846,632 |
+| House numbers after expanding ranges | 179,933,118 |
 | Link references resolving to a decoded link that carries the record's own street name ID | Monaco 902/904, Nice 21,994/22,015, Cologne 9,355/9,355 |
 | OSM house numbers on name-matched streets that are also on the disc (central Cologne) | 96.4% (4,189 of 4,344) |
 | Distance from an OSM address point to the link the disc attaches that number to (Cologne) | median 13 m, 93% within 25 m |
 | Low-nibble numbers falling left of the link, high-nibble right (Cologne / Belgrade) | 98.2% / 96.9% and 98.6% / 97.1% |
+| Side forms decoded to numbers | 98.5% of side slots (§3.4) |
 
 ## 2. Section layout
 
@@ -133,21 +134,35 @@ Because the offsets shift parity, the byte's nibbles are almost always odd — w
 why they looked like a strange flag field before the rule was found. Adding this rule
 alone raised the Monaco match against OSM from 59.5% to 71.5%.
 
-### 3.3 Partially decoded forms
+### 3.3 The wide range forms, `A` and `B`
 
-Nibbles `9`, `A` and `B` (bit 3 set) put one extra byte in front of the numbers. Its
-meaning is **not established**. The decoder reads the first number after it and emits
-that as a single number, ignoring the modifier and any trailing byte:
+Nibbles `A` and `B` store a **two-byte start followed by a signed count of steps,
+biased by `0x80`**: `last = first + step × (byte − 0x80)`, with step 1 for `A` and 2
+for `B`. Two things fix that reading:
 
-- the byte after the modifier lands inside the street's own number range in 93.7%
-  (nibble `9`) and 93.1% (nibble `B`) of cases, versus 0.1% / 81.4% for any
-  two-byte reading, which is what fixes it as the number;
-- for nibble `B` the byte after it is *not* a same-parity partner (48.8%), so it is
-  not a plain range end and no range is claimed.
+- on streets that also carry nibble-`5` wide numbers, the two-byte start matches the
+  street's own number scale in **7,900 of 8,031** fields, against 131 for reading the
+  second byte alone;
+- the raw delta is odd about half the time, so `first + delta` would flip parity on
+  half of nibble `B`'s every-second-number ranges. Multiplying by the step keeps every
+  one of them on a single parity.
 
-Nibbles `6` and `7` (0.04% and 0.09%) are consumed at 4 bytes but not interpreted.
-Together the unresolved forms are about **2.5% of side slots** (measured over 40
-tiles, 312,794 slots); nibbles `0`, `1`, `2`, `3`, `5` and `C`/`D` cover 97.4%.
+Median |delta| is 13, i.e. a typical range of 13 numbers at step 2.
+
+### 3.4 The unresolved forms
+
+Nibble `9` is one leading byte then a **one-byte number**. The number is fixed by
+magnitude — it lands inside the street's own number range in 93.7% of cases against
+0.1% for any two-byte reading — but the leading byte is not explained. What it is
+*not*, measured over Finnish, Belgian and Norwegian tiles (§5.3): a letter suffix, a
+position within the enclosing number range (r = 0.005), or a street- or link-level
+attribute. It is near-unique per address point.
+
+Nibbles `6` and `7` (0.04% and 0.09%) are consumed at 4 bytes but not interpreted,
+and nibble `8` (0.05%) is two bytes carrying no number at all.
+
+Together the unresolved forms are about **1.5% of side slots**; nibbles `0`, `1`, `2`,
+`3`, `5`, `A`, `B` and `C`/`D` cover the rest.
 
 ## 4. Link references
 
@@ -223,15 +238,74 @@ Monaco (`ED722_MO00_1.xac`) scores lower — 250 of 347 OSM numbers, 72.0%, medi
 - `CHEMIN DES RÉVOIRES` matches a same-named French street in La Turbie whose OSM
   numbers are metric (2168, 2195, …), not the Monaco street's 2–26.
 
+### 5.3 What the side forms are used for
+
+The rarer nibbles are not scattered noise; each is a regional answer to a different
+addressing problem. Share of side slots, by country (120-tile sample):
+
+| Country | nibble `5` wide single | nibble `9` | nibble `B` |
+|---|---:|---:|---:|
+| Finland | 1.1% | **11.3%** | **3.1%** |
+| Sweden | **9.6%** | 0.3% | 0.6% |
+| Norway | **5.2%** | 1.8% | 0.5% |
+| Belgium | 0.8% | 1.9% | 0.1% |
+| France | 2.3% | 0.7% | 0.8% |
+| Germany | 0.3% | 0.3% | 0.0% |
+
+They also sit on visibly different roads. Median over five tiles (Helsinki, Brussels,
+Cologne, Swedish and Norwegian rural):
+
+| Side form | Median link length | Median numbers in the field | Metres per number |
+|---|---:|---:|---:|
+| `1` single | 68 m | 1 | 68 |
+| `2` consecutive run | 72 m | 4 | 12 |
+| `3` every second number | 95 m | 5 | 16 |
+| `5` wide single | 96 m | 1 | 96 |
+| `9` | 86 m | 1 | 86 |
+| `B` wide range | 124 m | 1 | 124 |
+| `C`/`D` derived | 109–117 m | 2–4 | 24–56 |
+
+So the wide and modifier forms are the sparse-addressing end of the disc: long links
+carrying one address each, which is what Nordic rural numbering looks like.
+
+**Nibble `9` marks an exact point inside a block that is already listed.** Taking every
+single-number field whose street side also carries a range, and asking whether the
+number falls inside one of those ranges:
+
+| Form | Falls inside an already-listed range |
+|---|---:|
+| `1` single | 9,396 of 70,006 — 13.4% |
+| `5` wide single | 0 of 2,520 — 0.0% |
+| `9` | **4,384 of 6,631 — 66.1%** |
+
+The same shape shows up three other ways: a nibble-`9` number repeats on its own
+street 3.7% of the time against 0.3% for nibble `1`; a nibble-`9` side has a derived
+range opposite it 84.9% of the time against 4.8% for nibble `1`; and its leading byte
+is near-unique per point (on the 641 links carrying more than one such field, no two
+share a value). So the range says "this block is 1-13 odd" and the nibble-`9` entry
+says "and number 9 specifically is on *this* link".
+
+**Letter suffixes are not stored anywhere on the disc.** `LOCAL POIS` keeps house
+numbers as free text and could hold them: across 60 tiles, 43,863 POI house numbers
+are plain digits and 20 contain any letter at all (`121D`, `44A`, `KM 64`). In
+Helsinki, 14.9% of the OSM addresses matching a nibble-`1` decode and 9.8% of the
+nibble-`3` ones carry a letter in OSM, and the disc stores the bare number in every
+case. Nibble `9` is not the suffix field either: 0 of its 27 OSM-matched numbers were
+suffixed, below the baseline rather than above it.
+
 ## 6. Open questions
 
-- The meaning of the leading modifier byte on nibbles `8`, `9`, `A`, `B`, and how the
-  trailing byte of `A`/`B` completes the range.
-- Nibbles `6` and `7`: consumed, not interpreted.
+- The leading byte of nibble `9`. Ruled out so far: letter suffix, position within the
+  enclosing number range, and any street- or link-level attribute (§5.3). It is
+  near-unique per address point, which leaves a geometric offset along the link as the
+  most likely remaining candidate — untested, because the nibble-`9` streets that OSM
+  also knows rarely share the individual numbers needed to locate the point.
+- Nibbles `6` and `7`: consumed at 4 bytes, not interpreted. Nibble `8`: two bytes
+  carrying no number.
 - What the header's address-entry count at +36 counts exactly — it tracks the side
   count to within about 1%.
-- House-number suffixes (`12a`, `12b`) have not been located; they may be what the
-  modifier byte encodes.
+- House-number suffixes (`12a`, `12b`) are **not** stored: this is now answered
+  (§5.3), and it is a property of the data rather than a gap in the decoder.
 - The 0.27% of records this grammar rejects. They cluster in a few tiles (`FRBN`,
   `FR5G`), which suggests a variant form rather than scattered damage.
 

@@ -55,11 +55,22 @@ class HouseNumberSide:
         elif nibble == 5:
             self.kind = SINGLE
             self.first = self.last = (data[0] << 8) | data[1]
-        elif nibble in (9, 0x0A, 0x0B):
-            # A leading modifier byte, then the numbers. Only the first number is
-            # established (it lands inside the street's own number range for 93% of
-            # these fields, against 81% for any wider reading); what the modifier and
-            # the trailing byte add is not resolved, so no range is claimed here.
+        elif nibble in (0x0A, 0x0B):
+            # Two-byte start, then a signed count of steps biased by 0x80. On streets
+            # that also carry nibble-5 wide numbers, the two-byte reading matches the
+            # street's own number scale in 7,900 of 8,031 cases, and only the stepped
+            # end keeps a step-2 range on one parity (the raw delta is odd half the
+            # time, so "first + delta" would flip parity).
+            self.step = 1 if nibble == 0x0A else 2
+            self.kind = RUN if nibble == 0x0A else STEP2
+            self.first = (data[0] << 8) | data[1]
+            self.last = self.first + self.step * (data[2] - 0x80)
+        elif nibble == 9:
+            # A leading byte of unknown meaning, then a one-byte number. The number is
+            # fixed by magnitude: it lands inside the street's own number range for
+            # 93.7% of these fields, against 0.1% for a two-byte reading. The leading
+            # byte is near-unique per address point and does not track the number, the
+            # enclosing range, or the position within it -- see docs/HOUSE-NUMBERS.md.
             self.kind, self.first, self.last = SINGLE, data[1], data[1]
             self.modifier = data[0]
         elif nibble & 0x0C == 0x0C:
@@ -70,8 +81,12 @@ class HouseNumberSide:
             return []
         step = self.step if self.last >= self.first else -self.step
         if (self.last - self.first) % step:
-            return [self.first, self.last]
-        return list(range(self.first, self.last + step, step))
+            out = [self.first, self.last]
+        else:
+            out = list(range(self.first, self.last + step, step))
+        # A derived range can be shifted below 1, and a handful of nibble-9 fields
+        # carry a zero number byte; 0.004% of sides, never a real house number.
+        return [n for n in out if n >= 1]
 
     def to_json(self) -> dict:
         return {"kind": self.kind, "first": self.first, "last": self.last,
