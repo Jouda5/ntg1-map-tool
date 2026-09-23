@@ -255,6 +255,10 @@ class DecodedMap:
     unmatchedNameLinks: int = 0
     boundaryNodes: list = field(default_factory=list)
     pois: list = field(default_factory=list)
+    # {link recordOffset: [address group, ...]} from the tile's HAUSNUMMERN section.
+    houseNumbers: dict = field(default_factory=dict)
+    houseNumberEntries: int = 0
+    unparsedHouseNumberRecords: int = 0
     interpretation: str = DEFAULT_INTERPRETATION
 
     def to_json(self, include_records: bool = False) -> dict:
@@ -270,7 +274,10 @@ class DecodedMap:
             "matchedLinks": self.matchedLinks, "crossBlockLinks": self.crossBlockLinks,
             "linksWithoutCoordinates": self.linksWithoutCoordinates,
             "nameAssociations": self.nameAssociations, "unmatchedNameLinks": self.unmatchedNameLinks,
-            "pois": self.pois, "interpretation": self.interpretation,
+            "pois": self.pois, "houseNumbers": self.houseNumbers,
+            "houseNumberEntries": self.houseNumberEntries,
+            "unparsedHouseNumberRecords": self.unparsedHouseNumberRecords,
+            "interpretation": self.interpretation,
         }
         if include_records:
             out["records"] = [r.to_json() for r in self.records]
@@ -702,6 +709,27 @@ class GeometryDecoder:
                 output.pois.append(poi)
         except Exception as e:
             output.notes.append(f"Local POIs: {e}")
+
+        try:
+            from .housenumbers import HouseNumberDecoder
+            decoded = HouseNumberDecoder.decode_item(disc, item, inspection)
+            by_link: dict = {}
+            for name_id, rows in decoded.get("streets", {}).items():
+                for row in rows:
+                    entry = {"nameID": name_id, "flags": row["flags"],
+                             "left": row["leftNumbers"], "right": row["rightNumbers"],
+                             "leftKind": row["left"]["kind"], "rightKind": row["right"]["kind"]}
+                    for ref in row["links"]:
+                        if ref["recordOffset"] is not None:
+                            by_link.setdefault(ref["recordOffset"], []).append(entry)
+            output.houseNumbers = by_link
+            output.houseNumberEntries = decoded.get("entries", 0)
+            output.unparsedHouseNumberRecords = len(decoded.get("unparsed", []))
+            if output.unparsedHouseNumberRecords:
+                output.notes.append(f"{output.unparsedHouseNumberRecords} house-number records "
+                                     "use a side descriptor this reader does not decode.")
+        except Exception as e:
+            output.notes.append(f"House numbers: {e}")
 
         if output.decodedBlocks == 0:
             output.notes.append("No intact, supported version-3 vector block was decoded in this file.")

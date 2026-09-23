@@ -1,4 +1,4 @@
-# How much of the disc do we understand? — 2026-09-20
+# How much of the disc do we understand? — 2026-09-20, updated 2026-09-23
 
 A byte-level stocktake of the NTG1 image (`mbndvdca-entg1v19.iso`, 4,670,652,416
 bytes): how much of it is decoded to real content, how much only parses
@@ -12,18 +12,18 @@ Of the **whole ISO**:
 
 | | Share | What it means |
 |---|---|---|
-| Understood as content | **~26%** | names, POIs, coordinates and road topology can be read out |
+| Understood as content | **~30%** | names, house numbers, POIs, coordinates and road topology can be read out |
 | Parsed, not understood | **~18%** | records split byte-exactly, field meanings unknown |
-| Untouched | **~56%** | almost entirely two large blobs: `.gdb` (30%) and `.LIT` (17%) |
+| Untouched | **~52%** | almost entirely two large blobs: `.gdb` (30%) and `.LIT` (17%) |
 
 Of the **map database only** (tiles + `.poi` + `.b`/`.v` + `.xah` = 2.42 GB, i.e.
 excluding those two blobs, raster and voice):
 
 | | Share |
 |---|---|
-| Understood as content | **~50%** |
+| Understood as content | **~58%** |
 | Parsed, not understood | **~35%** (mostly road-link attribute payloads) |
-| Untouched | **~16%** (house numbers, spelling tables, place names) |
+| Untouched | **~8%** (spelling tables, place names) |
 
 "Understood" means the bytes can be turned back into their real-world content.
 It does not mean every flag is explained: the road attribute bits (road class,
@@ -59,7 +59,7 @@ Section totals across all 5,810 tiles (size + 20-byte framing header):
 |---|---:|---:|---:|---|
 | `VEKTORBLOCK` (road geometry) | 59,886 | 1,595,023,268 | 34.2% | structure fully parsed; content partly understood (below) |
 | `ZE-NAMEN` (street names + link associations) | 2,843 | 256,021,380 | 5.5% | **fully decoded** ([NAME-COMPRESSION.md](NAME-COMPRESSION.md)) |
-| `HAUSNUMMERN` (house numbers) | 2,779 | 186,785,124 | 4.0% | **not decoded** — the largest untouched piece of the map itself |
+| `HAUSNUMMERN` (house numbers) | 2,779 | 186,785,124 | 4.0% | **decoded** ([HOUSE-NUMBERS.md](HOUSE-NUMBERS.md)) — 99.7% of records byte-exact |
 | `LOCAL POIS` | 2,812 | 167,548,168 | 3.6% | **fully decoded** ([POI-DECODING.md](POI-DECODING.md)) |
 | `ZE-NAMEN-MMI` (on-screen spelling / next-letter tables) | 2,843 | 118,981,020 | 2.5% | not decoded |
 | `LAYER 1 VERWEISE` | 2,861 | 26,738,032 | 0.6% | structure parsed, commands unknown ([HIERARCHY-REFERENCES.md](HIERARCHY-REFERENCES.md)) |
@@ -98,15 +98,12 @@ Everything else in the 797 MB file is unexamined. Hotel star/price/review data i
 
 ## 5. Where the remaining value is
 
-1. **`HAUSNUMMERN`, 187 MB** — house numbers, inside tiles we already parse, very
-   likely reusing the same name compression. The cheapest large win, and it would
-   add addresses/buildings.
-2. **Road attribute payloads, ~0.5 GB** — they already parse; what's missing is
+1. **Road attribute payloads, ~0.5 GB** — they already parse; what's missing is
    the meaning of the bits (road class, direction, restrictions). Requires
    OpenStreetMap correlation of the kind in `webapp/analysis/`.
-3. **`ZE-NAMEN-MMI` (119 MB) and `ZF-NAMEN` (22 MB)** — spelling and place-name
+2. **`ZE-NAMEN-MMI` (119 MB) and `ZF-NAMEN` (22 MB)** — spelling and place-name
    tables; both sit next to formats we understand.
-4. **`.gdb` (1.41 GB) and `.LIT` (797 MB)** — the two big blobs. Compressed or
+3. **`.gdb` (1.41 GB) and `.LIT` (797 MB)** — the two big blobs. Compressed or
    media-like, so a different kind of work from the record formats above.
 
 ## 6. Reproducing these numbers
