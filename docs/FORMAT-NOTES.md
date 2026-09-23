@@ -2,6 +2,8 @@
 
 > Planning status, September 17, 2026: this is an evidence note; its next-step paragraphs are historical. Use the [implementation plan](IMPLEMENTATION-PLAN.md) and [approach review](APPROACH-REVIEW.md) for current work.
 
+> September 23 integration: [house numbers](HOUSE-NUMBERS.md) are decoded — one record per street name ID, with each address tied to a specific road link.
+>
 > September 22 integration: complete [street text](NAME-COMPRESSION.md) and [local/global POI records](POI-DECODING.md) are now implemented in both viewers. Historical statements below that names or POI positions are wholly undecoded are superseded. General search-key generation and a writer remain incomplete; [reader parity](READER-PARITY.md) separates current capabilities from those gaps.
 
 ## ED722 geographic alignment — September 11, 2026

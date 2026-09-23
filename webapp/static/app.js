@@ -447,7 +447,10 @@ function renderMapSummary(main) {
   $("name-highlight-row").hidden = !main.nameAssociations;
   if (main.nameAssociations) $("name-assoc-count").textContent = `${main.nameAssociations.links.length} name/link associations`;
   $("map-stats").textContent = `${main.matchedLinks} / ${main.declaredLinks} declared links matched · ${main.crossBlockLinks} visible links across blocks · ${main.linksWithoutCoordinates} links lack coordinates`;
-  $("map-stats2").textContent = `${main.decodedBlocks} decoded blocks · ${main.skippedBlocks} omitted blocks · ${main.skippedNodes} omitted nodes`;
+  const houseLinks = main.houseNumbers ? Object.keys(main.houseNumbers).length : 0;
+  const houses = houseLinks
+    ? ` · house numbers on ${houseLinks} links (${main.houseNumberEntries} address entries)` : "";
+  $("map-stats2").textContent = `${main.decodedBlocks} decoded blocks · ${main.skippedBlocks} omitted blocks · ${main.skippedNodes} omitted nodes${houses}`;
   $("map-notes-wrap").hidden = main.notes.length === 0;
   $("map-notes").textContent = main.notes.join("\n");
   $("export-geometry-btn").hidden = main.points.length === 0;
@@ -642,7 +645,35 @@ function formatStreetNames(streetNames) {
 // plugins/navteq/navteq_mappings.hpp's speed_cat_metric[] table.
 const SPEED_CAT_LABELS = ["", ">130 km/h", "101-130 km/h", "91-100 km/h", "71-90 km/h",
                            "51-70 km/h", "31-50 km/h", "11-30 km/h", "<11 km/h"];
-function describeEdge(name, edge, isMain) {
+// Compress a decoded house-number list back to "12-24 even" / "3, 7, 9" for display.
+function formatHouseNumbers(nums) {
+  if (!nums || !nums.length) return "";
+  if (nums.length === 1) return String(nums[0]);
+  const step = nums[1] - nums[0];
+  const even = nums.every((n, i) => i === 0 || n - nums[i - 1] === step);
+  if (even && (step === 1 || step === -1)) return `${nums[0]}-${nums[nums.length - 1]}`;
+  if (even && (step === 2 || step === -2)) {
+    return `${nums[0]}-${nums[nums.length - 1]} ${nums[0] % 2 ? "odd" : "even"}`;
+  }
+  return nums.join(", ");
+}
+function describeHouseNumbers(map, edge) {
+  const rows = map && map.houseNumbers && map.houseNumbers[edge.recordOffset];
+  if (!rows || !rows.length) return "";
+  const left = [], right = [];
+  rows.forEach(r => { (r.left || []).forEach(n => left.push(n)); (r.right || []).forEach(n => right.push(n)); });
+  const uniq = a => Array.from(new Set(a)).sort((x, y) => x - y);
+  // The flag byte's two nibbles describe the two sides of the street, but which
+  // nibble is the physical left/right is not established -- so they are shown as
+  // two unlabelled sides. See docs/HOUSE-NUMBERS.md.
+  const parts = [];
+  if (left.length) parts.push(formatHouseNumbers(uniq(left)));
+  if (right.length) parts.push(formatHouseNumbers(uniq(right)));
+  if (!parts.length) return "";
+  const note = parts.length > 1 ? " (one side each; side order undecoded)" : "";
+  return ` · house numbers: ${parts.join(" | ")}${note}`;
+}
+function describeEdge(name, edge, isMain, map) {
   const ids = edge.nameIDs && edge.nameIDs.length ? edge.nameIDs.join(", ") : "none";
   const label = edge.nameIDs && edge.nameIDs.length > 1 ? "name IDs" : "name ID";
   const names = formatStreetNames(edge.streetNames);
@@ -660,7 +691,8 @@ function describeEdge(name, edge, isMain) {
   const refs = edge.attributeDecoding && edge.attributeDecoding.localReferences
     ? ` · ${edge.attributeDecoding.localReferences.length} local link ref${edge.attributeDecoding.localReferences.length === 1 ? "" : "s"} (exp.)`
     : "";
-  return `${name}${isMain ? " · main" : " · neighbor"} link · ${label}: ${ids}${names}${tier}${speed}${lanes}${b16}${dirHint}${md}${cost}${refs}${edge.crossBlock ? " · cross-block" : ""}`;
+  const houses = describeHouseNumbers(map, edge);
+  return `${name}${isMain ? " · main" : " · neighbor"} link · ${label}: ${ids}${names}${houses}${tier}${speed}${lanes}${b16}${dirHint}${md}${cost}${refs}${edge.crossBlock ? " · cross-block" : ""}`;
 }
 function updateLinkInfo(cache, visible, hoverEdge, hit) {
   const el = $("link-info");
@@ -674,14 +706,16 @@ function updateLinkInfo(cache, visible, hoverEdge, hit) {
   }
   if (hoverEdge) {
     const layer = visible.find(v => v.name === hoverEdge.name);
-    el.textContent = "Hovering " + describeEdge(hoverEdge.name, hoverEdge.edge, !!(layer && layer.isMain));
+    el.textContent = "Hovering " + describeEdge(hoverEdge.name, hoverEdge.edge,
+      !!(layer && layer.isMain), layer && layer.map);
     return;
   }
   if (mapState.selectedEdge) {
     const m = findMapByName(cache, mapState.selectedEdge.name);
     const edge = m && m.edges[mapState.selectedEdge.index];
     if (edge) {
-      el.textContent = "Selected " + describeEdge(mapState.selectedEdge.name, edge, cache.main.name === mapState.selectedEdge.name);
+      el.textContent = "Selected " + describeEdge(mapState.selectedEdge.name, edge,
+        cache.main.name === mapState.selectedEdge.name, m);
       return;
     }
   }
