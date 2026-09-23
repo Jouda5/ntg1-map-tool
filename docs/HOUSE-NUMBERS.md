@@ -25,6 +25,7 @@ its own.
 | Link references resolving to a decoded link that carries the record's own street name ID | Monaco 902/904, Nice 21,994/22,015, Cologne 9,355/9,355 |
 | OSM house numbers on name-matched streets that are also on the disc (central Cologne) | 96.4% (4,189 of 4,344) |
 | Distance from an OSM address point to the link the disc attaches that number to (Cologne) | median 13 m, 93% within 25 m |
+| Low-nibble numbers falling left of the link, high-nibble right (Cologne / Belgrade) | 98.2% / 96.9% and 98.6% / 97.1% |
 
 ## 2. Section layout
 
@@ -62,9 +63,9 @@ A record is a flat sequence of **address groups**. A group is:
 <flags byte> <left-side field bytes> <right-side field bytes> <link reference chain>
 ```
 
-The flags byte is two nibbles: **the low nibble describes one side of the street, the
-high nibble the other.** (Which physical side is which is not established; "left" and
-"right" below are just labels for low and high.) Each nibble is read as:
+The flags byte is two nibbles: **the low nibble describes the left side of the link,
+the high nibble the right side** — left and right of the link's own stored from→to
+direction (§5.1). Each nibble is read as:
 
 | Bits | Meaning |
 |---|---|
@@ -176,6 +177,28 @@ single record the grammar rejects there.
 
 ## 5. Verification against real maps
 
+### 5.1 Which nibble is which side
+
+Taking every address group that names exactly one link, and comparing the OSM
+position of each decoded number against the link's stored from→to direction (sign of
+the 2-D cross product):
+
+| Tile | Low nibble | High nibble |
+|---|---|---|
+| Cologne `DE7K_1` | 1,796 left / 33 right (**98.2% left**) | 60 left / 1,878 right (**96.9% right**) |
+| Belgrade `CS0Y_1` | 205 left / 3 right (**98.6% left**) | 8 left / 266 right (**97.1% right**) |
+
+Two cities, two alphabets, same answer, so the low nibble is the left side and the
+high nibble the right. The residual few percent are what you would expect from
+corner buildings and addresses mapped onto the far side of a junction.
+
+Parity does *not* settle this and was the reason the question stayed open: across 30
+tiles the low nibble carries an odd first number 51.4% of the time and the high
+nibble 50.3% — i.e. which side gets the odd numbers varies by street, so "odd side"
+is not what the nibbles encode.
+
+### 5.2 Against OpenStreetMap
+
 `ED722_DE7K_1.xac` covers Cologne. Comparing the decoded numbers with OSM
 `addr:housenumber`/`addr:street` data for a 0.016° × 0.025° box over the city centre,
 matching street names on their significant words:
@@ -205,7 +228,6 @@ Monaco (`ED722_MO00_1.xac`) scores lower — 250 of 347 OSM numbers, 72.0%, medi
 - The meaning of the leading modifier byte on nibbles `8`, `9`, `A`, `B`, and how the
   trailing byte of `A`/`B` completes the range.
 - Nibbles `6` and `7`: consumed, not interpreted.
-- Which physical side of the road the low and high nibbles denote.
 - What the header's address-entry count at +36 counts exactly — it tracks the side
   count to within about 1%.
 - House-number suffixes (`12a`, `12b`) have not been located; they may be what the
@@ -230,4 +252,4 @@ for name_id, groups in result["streets"].items():
 
 `GeometryDecoder.decode` also fills `DecodedMap.houseNumbers`, keyed by link record
 offset, which is what the map view uses: hover or click a road and the info line adds
-`house numbers: 1-31 odd | 2-22 even (one side each; side order undecoded)`.
+`house numbers: left 1-31 odd, right 2-22 even`.
