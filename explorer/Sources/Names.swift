@@ -242,7 +242,7 @@ enum POIDecoder {
         }
         return nil
     }
-    static func decode(_ b:[UInt8]) throws -> [MapPOI] {
+    static func decode(_ b:[UInt8],globalReferences:Bool=false) throws -> [MapPOI] {
         try demand(b.count>=1160 && uint(b,0,2,big:true)==9,"Unsupported POI header")
         func region(_ at:Int) throws -> (Int,Int) {
             let start=uint(b,at,big:true)-20,size=uint(b,at+4,big:true)
@@ -287,8 +287,12 @@ enum POIDecoder {
                 if flags&128 != 0 {_ = try take(1)}
                 let city=try take(linkFlags&1 != 0 ? 2:1)
                 if linkFlags&2 != 0 {_ = try take(2)}
-                let width=((linkFlags>>2)&3)+((linkFlags>>4)&1)
-                let prefix=width>0 ? try take(width):nil,link=try take(2)
+                // Local bit 4 selects offset width, not presence of a block.
+                // Global field splitting remains scoped to the legacy reader.
+                if !globalReferences {try demand(linkFlags&0x0e==0,"Unsupported local POI reference flags")}
+                let width=globalReferences ? ((linkFlags>>2)&3)+((linkFlags>>4)&1):1
+                let offsetWidth=globalReferences ? 2:1+((linkFlags>>4)&1)
+                let prefix=width>0 ? try take(width):nil,link=try take(offsetWidth)
                 var extensionSize=0
                 if linkFlags&128 != 0 {
                     extensionSize=try take(2)
@@ -309,7 +313,7 @@ enum POIDecoder {
         var result:[MapPOI]=[]
         for item in disc.members.filter({$0.kind=="poi"}).sorted(by:{$0.name<$1.name}) {
             for section in try disc.inspect(item).sections where section.name=="GLOBAL POIS" && section.missing==0 {
-                var pois=try decode(disc.read(item.offset+section.offset+20,section.size-20))
+                var pois=try decode(disc.read(item.offset+section.offset+20,section.size-20),globalReferences:true)
                 for i in pois.indices {pois[i].source=item.name}
                 result.append(contentsOf:pois)
             }

@@ -165,12 +165,13 @@ class PoiDecoder:
     #   flags bit 7           one extra byte after z (meaning unknown)
     #   link bit 0            city name ID is 2 bytes instead of 1
     #   link bit 1            a 2-byte field follows the city (GLOBAL POIS only; meaning unknown)
-    #   link bits 3:2 + bit 4 width of the link prefix before its u16 offset (0-3 bytes):
-    #                         LOCAL POIS use 1 byte = vector block number (bit 4), GLOBAL POIS
-    #                         2-3 bytes that address the higher-level network (not resolved)
+    #   LOCAL link bit 4     offset width minus 1; block is always one byte.
+    #                         Short references are block:u8 + offset:u8, not a bare u16.
+    #   GLOBAL references    retain the legacy field split pending a separate study;
+    #                         their higher-level targets are not resolved.
     #   link bit 7            extension follows: u16 total size, u16 count, extra link refs
     @staticmethod
-    def _records(b: bytes, h: dict) -> list[dict]:
+    def _records(b: bytes, h: dict, *, global_references: bool = False) -> list[dict]:
         refs = PoiDecoder.reference_points(b)
         base = h["record_offset"]
         offsets = [int.from_bytes(b[h["block_table_offset"] + 3 * i:h["block_table_offset"] + 3 * i + 3], "big")
@@ -199,10 +200,15 @@ class PoiDecoder:
                 wc = 2 if link_flags & 1 else 1
                 city = int.from_bytes(b[p:p + wc], "big")
                 p += wc + (2 if link_flags & 2 else 0)
-                pw = (link_flags >> 2 & 3) + (link_flags >> 4 & 1)
+                if global_references:
+                    pw, ow = (link_flags >> 2 & 3) + (link_flags >> 4 & 1), 2
+                else:
+                    demand(link_flags & 0x0E == 0, "Unsupported local POI reference flags")
+                    pw, ow = 1, 1 + (link_flags >> 4 & 1)
+                demand(p + pw + ow <= end, "POI reference past block")
                 link_prefix = int.from_bytes(b[p:p + pw], "big") if pw else None
-                link_offset = uint(b, p + pw, 2, big=True)
-                p += pw + 2
+                link_offset = uint(b, p + pw, ow, big=True)
+                p += pw + ow
                 link_block = link_prefix if pw == 1 else None
                 extension = 0
                 if link_flags & 0x80:
@@ -221,10 +227,10 @@ class PoiDecoder:
         return out
 
     @staticmethod
-    def decode(b: bytes) -> list[dict]:
+    def decode(b: bytes, *, global_references: bool = False) -> list[dict]:
         h = PoiDecoder._header(b)
         texts = PoiDecoder._texts(b, h)
-        records = PoiDecoder._records(b, h)
+        records = PoiDecoder._records(b, h, global_references=global_references)
         return [{"poiID": i, **t, **r, "subcategory": subcategory(r["category"], t["fields"].get("extra"))}
                 for i, (t, r) in enumerate(zip(texts, records))]
 
@@ -239,7 +245,8 @@ class PoiDecoder:
             for section in disc.inspect(item).sections:
                 if section.name != "GLOBAL POIS" or section.missing:
                     continue
-                for poi in PoiDecoder.decode(disc.read(item.offset + section.offset + 20, section.size - 20)):
+                for poi in PoiDecoder.decode(disc.read(item.offset + section.offset + 20, section.size - 20),
+                                             global_references=True):
                     poi["source"] = item.name
                     out.append(poi)
         return out

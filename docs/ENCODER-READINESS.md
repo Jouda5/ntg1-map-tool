@@ -4,6 +4,8 @@ Current assessment (September 17, 2026): [APPROACH-REVIEW.md](APPROACH-REVIEW.md
 
 September 22 integration: [street-name decompression](NAME-COMPRESSION.md) and [local/global POI reading](POI-DECODING.md) now run in both viewers; see [reader parity](READER-PARITY.md). The general cost generator is unproven and its open-ended precision search is parked. A restricted member repacker remains independent work. Reading stored text/quantities does not establish search-index generation or a new-map writer; those still require supported dependencies and semantic/device validation.
 
+September 23 evidence: [0.32](POI-PUNCTUATION.md) and [0.33](POI-PREFIX-COVERAGE.md) add scoped punctuation weights and terminal closing-parenthesis omission. [0.34](POI-ROAD-REFERENCES.md) decodes short local references as block:u8 + offset:u8 and checks 73,574 reconstructed reference bytes, preserving source width. Changing a target must account for block/offset fields, width flags and any downstream record-block offsets; automatic mutation/relocation is not implemented. Global references are next. Complete collation, dictionary/index construction and reversible entity dependencies remain open.
+
 The inventory and versioned evidence below remain useful. Their “next” instructions and historical descriptions are not the current queue. In particular, cost packing from a source-inferred residual is not forward geometry prediction, and successful coordinate witnesses are not recovered source inputs.
 
 ## Historical analysis summaries
@@ -54,7 +56,7 @@ This is a working specification for the recovered ED722 database. It is not a co
 | Tile directory | Tile IDs, directed `NACHBARN` lists, and boundary peer-node addresses validated across files | Slot roles, hierarchy construction, travel permissions and semantics of asymmetric neighbor lists |
 | Attributes and costs | Attribute dictionary indexing, escaped high/low words, optional pair/list fields and shared-record resolution; higher-level two-word suffix identified | Semantic packed-field meanings, local mode/shape grammar, suffix units, cost rules, travel permissions and turn restrictions |
 | Display | Partial node/link view, source provenance and automatic ED722/OSM geographic background | Intermediate shapes, broader projection validation, label placement, road styling and other feature geometry |
-| Address/POI search | Local/global records, text/address fields, signed positions, categories/cuisines and full local road associations | Short/global road references, opaque flags, house-number interpolation and index/record generation |
+| Address/POI search | Local/global records, text/address fields, signed positions, categories/cuisines and full/short nonzero local road associations | Global references, zero local references, opaque flags, house-number interpolation and index/record generation |
 | Hierarchies | All 65 smart-container directories validated: tile IDs, offsets, section lengths and empty entries | Coarse graph construction, reference-section semantics, shortcuts, load tables and cross-level consistency |
 | Integrity | Recovery intersections, embedded MD5 manifest and exact extraction | Reproducible unchanged-data round trip of all semantics; resolve unexplained checksum fields and software/voice manifest mismatches |
 

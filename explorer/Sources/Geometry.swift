@@ -473,7 +473,13 @@ enum GeometryDecoder {
             do {
                 output.pois=try POIDecoder.decode(disc.read(item.offset+section.offset+20,section.size-20))
                 let offsets=inspection.sections.filter{$0.name=="VEKTORBLOCK"}.map(\.offset)
-                for i in output.pois.indices {if let block=output.pois[i].linkBlock,offsets.indices.contains(block) {output.pois[i].linkRecordOffset=offsets[block]+output.pois[i].linkOffset}}
+                let poiLinkOffsets=Set(output.edges.map(\.recordOffset))
+                for i in output.pois.indices {
+                    if let block=output.pois[i].linkBlock,offsets.indices.contains(block) {
+                        let target=offsets[block]+output.pois[i].linkOffset
+                        if poiLinkOffsets.contains(target) {output.pois[i].linkRecordOffset=target}
+                    }
+                }
             } catch {output.notes.append("Local POIs: \(error.localizedDescription)")}
         }
         if output.decodedBlocks==0 {output.notes.append("No intact, supported version-3 vector block was decoded in this file.")}
