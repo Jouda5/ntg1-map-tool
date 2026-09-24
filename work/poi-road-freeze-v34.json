@@ -1,0 +1,28 @@
+{
+  "analysis": "0.34",
+  "bounded_discovery_controls": "Same-tile _2 graph and node/reverse-descriptor alternatives did not identify the nonzero short references. Spatial distances diagnosed the split but never selected a target; candidate uses source bytes only.",
+  "candidate": "LOCAL POIS only: fixed u8 vector block followed by big-endian offset of width 1+(linkFlags>>4 & 1); target is vector section start plus offset. Require exact decoded forward descriptor; zero/zero remains unresolved.",
+  "date": "2026-09-23",
+  "discovery": "16 nonzero short references in AU05 and two in Monaco resolve exactly; 134 zero/zero pairs remain unresolved. Full references retain previous fields.",
+  "hashes": {
+    "outputs/poi-road-discovery-v34.json": "7fa89fb0ef5efd585aee1da32fd7205bdb98dc234d398faade629f84b12a6709",
+    "outputs/poi-road-fixtures-v34/ED722_AU05_1.xac.bin": "1b2166ec51f6759d3c23dfd2834365d762c3962de6a405ffcc57e84ce1237889",
+    "outputs/poi-road-fixtures-v34/ED722_AU05_1.xac.geometry.json": "de10dd513f775969a7b75381dca970b80202851b2ce631dbd33f8bf2cb0016ba",
+    "outputs/poi-road-fixtures-v34/ED722_AU1A_1.xac.bin": "c1c4c9f91324540430b7402a69cf72ffc2497218e9042c85ead190383326faf7",
+    "outputs/poi-road-fixtures-v34/ED722_AU1A_1.xac.geometry.json": "b8f209b3fc355ea60c37d669938a29f1460f2dd74667a2a2c477f1b8aaa3fc9f",
+    "outputs/poi-road-fixtures-v34/ED722_DE4L_1.xac.bin": "d4dc54112a9e33678e13cf7b1973a3b08f437eec793bb5e079e388db6a05927f",
+    "outputs/poi-road-fixtures-v34/ED722_DE4L_1.xac.geometry.json": "6b49aedbcd0706c6bc707afa8a324fedf0471dad08ed901427618a88f34433b4",
+    "outputs/poi-road-fixtures-v34/ED722_MO00_1.xac.bin": "378990246312a511a750d5fd0429e9cc6846b6dc848012f262e7490ffd6d45fc",
+    "outputs/poi-road-fixtures-v34/ED722_MO00_1.xac.geometry.json": "9d8b67e4e582c7dba11bf783f4e50f262e941b2440f5da53f4d7bc56942a2fa4",
+    "outputs/poi-road-fixtures-v34/manifest.json": "4e36e20b8e61be6ef3f2ef536418424f3c9964de264d2a9e6050b40a3144b46f",
+    "outputs/poi-road-regression-v34.json": "545cfedd8c97b45dbd91297d2e863b30f0c4c964ad2c4ae326338c61f6b8e775",
+    "work/poi-road-selection-v34.json": "b2e2ea71de3de2a709bfe05ac47bd33414b25b3bb4dc5e3b3844ea741adf525c",
+    "work/poi_road_probe.py": "5569a6423460922d84f1bedcae79661ed9770218b4d007ded067feb936e18dea",
+    "work/test_poi_road_probe.py": "fd96c90acbf9d81cd13c004d8db8290b5c4fd1652fbfa17548c451bc8e3b8e13"
+  },
+  "negative_controls": [
+    "Raw u16 offset in block zero",
+    "Raw u16 offset in previous explicit POI block"
+  ],
+  "ordering": "Reserved geometry was decoded without POI records before freeze. Reserved POI records remain uninspected until the frozen trial."
+}

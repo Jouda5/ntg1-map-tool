@@ -1,0 +1,3237 @@
+{
+  "analysis": "0.33",
+  "cohorts": {
+    "discovery": {
+      "all_anchor_target_occurrences": {
+        "closing": 44,
+        "opening_after_space": 44,
+        "slash": 8
+      },
+      "coverage": {
+        "closing_delete": {
+          "exact": {
+            "closing": 2,
+            "opening_after_space": 6
+          },
+          "traversed": {
+            "closing": 2,
+            "opening_after_space": 6
+          }
+        },
+        "closing_space": {
+          "exact": {
+            "opening_after_space": 4
+          },
+          "traversed": {
+            "closing": 2,
+            "opening_after_space": 6
+          }
+        },
+        "closing_terminal_delete": {
+          "exact": {
+            "closing": 2,
+            "opening_after_space": 6
+          },
+          "traversed": {
+            "closing": 2,
+            "opening_after_space": 6
+          }
+        },
+        "opening_after_space": {
+          "exact": {
+            "opening_after_space": 4
+          },
+          "traversed": {
+            "closing": 2,
+            "opening_after_space": 6
+          }
+        },
+        "opening_space": {
+          "exact": {},
+          "traversed": {
+            "closing": 2,
+            "opening_after_space": 6
+          }
+        },
+        "slash_delete": {
+          "exact": {
+            "opening_after_space": 4
+          },
+          "traversed": {
+            "closing": 2,
+            "opening_after_space": 6
+          }
+        },
+        "slash_identity": {
+          "exact": {
+            "opening_after_space": 4
+          },
+          "traversed": {
+            "closing": 2,
+            "opening_after_space": 6
+          }
+        },
+        "v32": {
+          "exact": {
+            "opening_after_space": 4
+          },
+          "traversed": {
+            "closing": 2,
+            "opening_after_space": 6
+          }
+        }
+      },
+      "policy_counts": {
+        "closing_delete": {
+          "exact": 6524
+        },
+        "closing_space": {
+          "exact": 6522,
+          "key_mismatch": 2
+        },
+        "closing_terminal_delete": {
+          "exact": 6524
+        },
+        "opening_after_space": {
+          "exact": 6522,
+          "key_mismatch": 2
+        },
+        "opening_space": {
+          "exact": 6518,
+          "key_mismatch": 6
+        },
+        "slash_delete": {
+          "exact": 6522,
+          "key_mismatch": 2
+        },
+        "slash_identity": {
+          "exact": 6522,
+          "key_mismatch": 2
+        },
+        "v32": {
+          "exact": 6522,
+          "key_mismatch": 2
+        }
+      },
+      "totals": {
+        "anchor_count": 6524,
+        "compressed_bytes": 2862342,
+        "fields": 618095,
+        "records": 104291,
+        "stream_size": 2862342,
+        "unknown_display_fields": 0
+      }
+    },
+    "regression": {
+      "all_anchor_target_occurrences": {
+        "closing": 62,
+        "opening_after_space": 62,
+        "slash": 19
+      },
+      "coverage": {
+        "closing_delete": {
+          "exact": {
+            "opening_after_space": 6,
+            "slash": 2
+          },
+          "traversed": {
+            "opening_after_space": 6,
+            "slash": 2
+          }
+        },
+        "closing_space": {
+          "exact": {
+            "opening_after_space": 6,
+            "slash": 2
+          },
+          "traversed": {
+            "opening_after_space": 6,
+            "slash": 2
+          }
+        },
+        "closing_terminal_delete": {
+          "exact": {
+            "opening_after_space": 6,
+            "slash": 2
+          },
+          "traversed": {
+            "opening_after_space": 6,
+            "slash": 2
+          }
+        },
+        "opening_after_space": {
+          "exact": {
+            "opening_after_space": 6,
+            "slash": 2
+          },
+          "traversed": {
+            "opening_after_space": 6,
+            "slash": 2
+          }
+        },
+        "opening_space": {
+          "exact": {
+            "slash": 2
+          },
+          "traversed": {
+            "opening_after_space": 6,
+            "slash": 2
+          }
+        },
+        "slash_delete": {
+          "exact": {
+            "opening_after_space": 6
+          },
+          "traversed": {
+            "opening_after_space": 6,
+            "slash": 2
+          }
+        },
+        "slash_identity": {
+          "exact": {
+            "opening_after_space": 6
+          },
+          "traversed": {
+            "opening_after_space": 6,
+            "slash": 2
+          }
+        },
+        "v32": {
+          "exact": {
+            "opening_after_space": 6,
+            "slash": 2
+          },
+          "traversed": {
+            "opening_after_space": 6,
+            "slash": 2
+          }
+        }
+      },
+      "policy_counts": {
+        "closing_delete": {
+          "exact": 2554
+        },
+        "closing_space": {
+          "exact": 2554
+        },
+        "closing_terminal_delete": {
+          "exact": 2554
+        },
+        "opening_after_space": {
+          "exact": 2554
+        },
+        "opening_space": {
+          "exact": 2548,
+          "key_mismatch": 6
+        },
+        "slash_delete": {
+          "exact": 2552,
+          "key_mismatch": 2
+        },
+        "slash_identity": {
+          "exact": 2552,
+          "key_mismatch": 2
+        },
+        "v32": {
+          "exact": 2554
+        }
+      },
+      "totals": {
+        "anchor_count": 2554,
+        "compressed_bytes": 1020870,
+        "fields": 240548,
+        "records": 40629,
+        "stream_size": 1020870,
+        "unknown_display_fields": 1
+      }
+    },
+    "reserved": {
+      "all_anchor_target_occurrences": {
+        "closing": 43,
+        "opening_after_space": 43,
+        "slash": 16
+      },
+      "coverage": {
+        "closing_delete": {
+          "exact": {
+            "closing": 1,
+            "opening_after_space": 7
+          },
+          "traversed": {
+            "closing": 1,
+            "opening_after_space": 7
+          }
+        },
+        "closing_space": {
+          "exact": {
+            "opening_after_space": 6
+          },
+          "traversed": {
+            "closing": 1,
+            "opening_after_space": 7
+          }
+        },
+        "closing_terminal_delete": {
+          "exact": {
+            "closing": 1,
+            "opening_after_space": 7
+          },
+          "traversed": {
+            "closing": 1,
+            "opening_after_space": 7
+          }
+        },
+        "opening_after_space": {
+          "exact": {
+            "opening_after_space": 6
+          },
+          "traversed": {
+            "closing": 1,
+            "opening_after_space": 7
+          }
+        },
+        "opening_space": {
+          "exact": {},
+          "traversed": {
+            "opening_after_space": 7
+          }
+        },
+        "slash_delete": {
+          "exact": {
+            "opening_after_space": 6
+          },
+          "traversed": {
+            "closing": 1,
+            "opening_after_space": 7
+          }
+        },
+        "slash_identity": {
+          "exact": {
+            "opening_after_space": 6
+          },
+          "traversed": {
+            "closing": 1,
+            "opening_after_space": 7
+          }
+        },
+        "v32": {
+          "exact": {
+            "opening_after_space": 6
+          },
+          "traversed": {
+            "closing": 1,
+            "opening_after_space": 7
+          }
+        }
+      },
+      "policy_counts": {
+        "closing_delete": {
+          "exact": 3726
+        },
+        "closing_space": {
+          "exact": 3725,
+          "key_mismatch": 1
+        },
+        "closing_terminal_delete": {
+          "exact": 3726
+        },
+        "opening_after_space": {
+          "exact": 3725,
+          "key_mismatch": 1
+        },
+        "opening_space": {
+          "exact": 3719,
+          "key_mismatch": 7
+        },
+        "slash_delete": {
+          "exact": 3725,
+          "key_mismatch": 1
+        },
+        "slash_identity": {
+          "exact": 3725,
+          "key_mismatch": 1
+        },
+        "v32": {
+          "exact": 3725,
+          "key_mismatch": 1
+        }
+      },
+      "totals": {
+        "anchor_count": 3726,
+        "compressed_bytes": 1640107,
+        "fields": 351422,
+        "records": 59516,
+        "stream_size": 1640107,
+        "unknown_display_fields": 0
+      }
+    }
+  },
+  "examples": [
+    {
+      "cohort": "discovery",
+      "fixture_path": "outputs/name-key-fixtures-v33/ED722_DE4L_1.xac.json",
+      "fixture_sha256": "4ccfcd3b196ccd140682ecc0c3e8324edd4a945ae38f50e17ac6bb0a12bef69e",
+      "key_hex": "5349585420424552",
+      "member": "ED722_DE4L_1.xac",
+      "name_hex": "5349585420284245524c494e204f53542f4c414e445342455247455220414c4c454529",
+      "ordinal": 128,
+      "prefix_study": {
+        "all_target_positions": [
+          {
+            "byte": 40,
+            "context": "opening_after_space",
+            "position": 5
+          },
+          {
+            "byte": 47,
+            "context": "slash",
+            "position": 16
+          },
+          {
+            "byte": 41,
+            "context": "closing",
+            "position": 34
+          }
+        ],
+        "observations": {
+          "closing_delete": [
+            {
+              "byte": 40,
+              "context": "opening_after_space",
+              "output_position": 5,
+              "position": 5
+            }
+          ],
+          "closing_space": [
+            {
+              "byte": 40,
+              "context": "opening_after_space",
+              "output_position": 5,
+              "position": 5
+            }
+          ],
+          "closing_terminal_delete": [
+            {
+              "byte": 40,
+              "context": "opening_after_space",
+              "output_position": 5,
+              "position": 5
+            }
+          ],
+          "opening_after_space": [
+            {
+              "byte": 40,
+              "context": "opening_after_space",
+              "output_position": 5,
+              "position": 5
+            }
+          ],
+          "opening_space": [
+            {
+              "byte": 40,
+              "context": "opening_after_space",
+              "output_position": 5,
+              "position": 5
+            }
+          ],
+          "slash_delete": [
+            {
+              "byte": 40,
+              "context": "opening_after_space",
+              "output_position": 5,
+              "position": 5
+            }
+          ],
+          "slash_identity": [
+            {
+              "byte": 40,
+              "context": "opening_after_space",
+              "output_position": 5,
+              "position": 5
+            }
+          ],
+          "v32": [
+            {
+              "byte": 40,
+              "context": "opening_after_space",
+              "output_position": 5,
+              "position": 5
+            }
+          ]
+        },
+        "predictions": {
+          "closing_delete": {
+            "key_hex": "5349585420424552",
+            "status": "exact"
+          },
+          "closing_space": {
+            "key_hex": "5349585420424552",
+            "status": "exact"
+          },
+          "closing_terminal_delete": {
+            "key_hex": "5349585420424552",
+            "status": "exact"
+          },
+          "opening_after_space": {
+            "key_hex": "5349585420424552",
+            "status": "exact"
+          },
+          "opening_space": {
+            "key_hex": "5349585420204245",
+            "status": "key_mismatch"
+          },
+          "slash_delete": {
+            "key_hex": "5349585420424552",
+            "status": "exact"
+          },
+          "slash_identity": {
+            "key_hex": "5349585420424552",
+            "status": "exact"
+          },
+          "v32": {
+            "key_hex": "5349585420424552",
+            "status": "exact"
+          }
+        }
+      },
+      "record_stream_range": [
+        5230,
+        5284
+      ],
+      "section_sha256": "b9a394a86bd2e3ef447b226c4bd9944c2f2578b3f7e0a1b9953ce5698d044ac5",
+      "source_iso_offset": 2521164068
+    },
+    {
+      "cohort": "discovery",
+      "fixture_path": "outputs/name-key-fixtures-v33/ED722_DE4G_1.xac.json",
+      "fixture_sha256": "51c81f361633467faf57a33c16ae7cadacb2d1a366bb140821ed01ef10f00d81",
+      "key_hex": "4255444745542052",
+      "member": "ED722_DE4G_1.xac",
+      "name_hex": "425544474554202852dc434b47414245292d4245524c494e2d534348d64e4546454c4420464c5547484146454e",
+      "ordinal": 48,
+      "prefix_study": {
+        "all_target_positions": [
+          {
+            "byte": 40,
+            "context": "opening_after_space",
+            "position": 7
+          },
+          {
+            "byte": 41,
+            "context": "closing",
+            "position": 16
+          }
+        ],
+        "observations": {
+          "closing_delete": [
+            {
+              "byte": 40,
+              "context": "opening_after_space",
+              "output_position": 7,
+              "position": 7
+            }
+          ],
+          "closing_space": [
+            {
+              "byte": 40,
+              "context": "opening_after_space",
+              "output_position": 7,
+              "position": 7
+            }
+          ],
+          "closing_terminal_delete": [
+            {
+              "byte": 40,
+              "context": "opening_after_space",
+              "output_position": 7,
+              "position": 7
+            }
+          ],
+          "opening_after_space": [
+            {
+              "byte": 40,
+              "context": "opening_after_space",
+              "output_position": 7,
+              "position": 7
+            }
+          ],
+          "opening_space": [
+            {
+              "byte": 40,
+              "context": "opening_after_space",
+              "output_position": 7,
+              "position": 7
+            }
+          ],
+          "slash_delete": [
+            {
+              "byte": 40,
+              "context": "opening_after_space",
+              "output_position": 7,
+              "position": 7
+            }
+          ],
+          "slash_identity": [
+            {
+              "byte": 40,
+              "context": "opening_after_space",
+              "output_position": 7,
+              "position": 7
+            }
+          ],
+          "v32": [
+            {
+              "byte": 40,
+              "context": "opening_after_space",
+              "output_position": 7,
+              "position": 7
+            }
+          ]
+        },
+        "predictions": {
+          "closing_delete": {
+            "key_hex": "4255444745542052",
+            "status": "exact"
+          },
+          "closing_space": {
+            "key_hex": "4255444745542052",
+            "status": "exact"
+          },
+          "closing_terminal_delete": {
+            "key_hex": "4255444745542052",
+            "status": "exact"
+          },
+          "opening_after_space": {
+            "key_hex": "4255444745542052",
+            "status": "exact"
+          },
+          "opening_space": {
+            "key_hex": "4255444745542020",
+            "status": "key_mismatch"
+          },
+          "slash_delete": {
+            "key_hex": "4255444745542052",
+            "status": "exact"
+          },
+          "slash_identity": {
+            "key_hex": "4255444745542052",
+            "status": "exact"
+          },
+          "v32": {
+            "key_hex": "4255444745542052",
+            "status": "exact"
+          }
+        }
+      },
+      "record_stream_range": [
+        1115,
+        1171
+      ],
+      "section_sha256": "99e94e1473d5f3be1e877ba7b20c43f315013439ffadcee35751a56cf559def7",
+      "source_iso_offset": 2515555040
+    },
+    {
+      "cohort": "discovery",
+      "fixture_path": "outputs/name-key-fixtures-v33/ED722_DE3W_1.xac.json",
+      "fixture_sha256": "496c8096527bf45f723d7b5e7d75a68cee81183ca86880516f0f7591241e63fb",
+      "key_hex": "5349585420465241",
+      "member": "ED722_DE3W_1.xac",
+      "name_hex": "5349585420284652414e4b4655525420412e204d2e204f5354454e442f424d57292048414e41554552204c414e445354522e",
+      "ordinal": 160,
+      "prefix_study": {
+        "all_target_positions": [
+          {
+            "byte": 40,
+            "context": "opening_after_space",
+            "position": 5
+          },
+          {
+            "byte": 47,
+            "context": "slash",
+            "position": 28
+          },
+          {
+            "byte": 41,
+            "context": "closing",
+            "position": 32
+          }
+        ],
+        "observations": {
+          "closing_delete": [
+            {
+              "byte": 40,
+              "context": "opening_after_space",
+              "output_position": 5,
+              "position": 5
+            }
+          ],
+          "closing_space": [
+            {
+              "byte": 40,
+              "context": "opening_after_space",
+              "output_position": 5,
+              "position": 5
+            }
+          ],
+          "closing_terminal_delete": [
+            {
+              "byte": 40,
+              "context": "opening_after_space",
+              "output_position": 5,
+              "position": 5
+            }
+          ],
+          "opening_after_space": [
+            {
+              "byte": 40,
+              "context": "opening_after_space",
+              "output_position": 5,
+              "position": 5
+            }
+          ],
+          "opening_space": [
+            {
+              "byte": 40,
+              "context": "opening_after_space",
+              "output_position": 5,
+              "position": 5
+            }
+          ],
+          "slash_delete": [
+            {
+              "byte": 40,
+              "context": "opening_after_space",
+              "output_position": 5,
+              "position": 5
+            }
+          ],
+          "slash_identity": [
+            {
+              "byte": 40,
+              "context": "opening_after_space",
+              "output_position": 5,
+              "position": 5
+            }
+          ],
+          "v32": [
+            {
+              "byte": 40,
+              "context": "opening_after_space",
+              "output_position": 5,
+              "position": 5
+            }
+          ]
+        },
+        "predictions": {
+          "closing_delete": {
+            "key_hex": "5349585420465241",
+            "status": "exact"
+          },
+          "closing_space": {
+            "key_hex": "5349585420465241",
+            "status": "exact"
+          },
+          "closing_terminal_delete": {
+            "key_hex": "5349585420465241",
+            "status": "exact"
+          },
+          "opening_after_space": {
+            "key_hex": "5349585420465241",
+            "status": "exact"
+          },
+          "opening_space": {
+            "key_hex": "5349585420204652",
+            "status": "key_mismatch"
+          },
+          "slash_delete": {
+            "key_hex": "5349585420465241",
+            "status": "exact"
+          },
+          "slash_identity": {
+            "key_hex": "5349585420465241",
+            "status": "exact"
+          },
+          "v32": {
+            "key_hex": "5349585420465241",
+            "status": "exact"
+          }
+        }
+      },
+      "record_stream_range": [
+        5207,
+        5256
+      ],
+      "section_sha256": "606ce436399eac6845145176f8f3c5ea1673959212a25c07a7bf0db335b2eb8b",
+      "source_iso_offset": 2495374864
+    },
+    {
+      "cohort": "discovery",
+      "fixture_path": "outputs/name-key-fixtures-v33/ED722_AU09_1.xac.json",
+      "fixture_sha256": "6c2d28dca290aa18118cc683b3c5b32c0cf7b9b8ca8c0099c854147e6ec41f0a",
+      "key_hex": "42e7204153000000",
+      "member": "ED722_AU09_1.xac",
+      "name_hex": "42372028415329",
+      "ordinal": 0,
+      "prefix_study": {
+        "all_target_positions": [
+          {
+            "byte": 40,
+            "context": "opening_after_space",
+            "position": 3
+          },
+          {
+            "byte": 41,
+            "context": "closing",
+            "position": 6
+          }
+        ],
+        "observations": {
+          "closing_delete": [
+            {
+              "byte": 40,
+              "context": "opening_after_space",
+              "output_position": 3,
+              "position": 3
+            },
+            {
+              "byte": 41,
+              "context": "closing",
+              "output_position": 5,
+              "position": 6
+            }
+          ],
+          "closing_space": [
+            {
+              "byte": 40,
+              "context": "opening_after_space",
+              "output_position": 3,
+              "position": 3
+            },
+            {
+              "byte": 41,
+              "context": "closing",
+              "output_position": 5,
+              "position": 6
+            }
+          ],
+          "closing_terminal_delete": [
+            {
+              "byte": 40,
+              "context": "opening_after_space",
+              "output_position": 3,
+              "position": 3
+            },
+            {
+              "byte": 41,
+              "context": "closing",
+              "output_position": 5,
+              "position": 6
+            }
+          ],
+          "opening_after_space": [
+            {
+              "byte": 40,
+              "context": "opening_after_space",
+              "output_position": 3,
+              "position": 3
+            },
+            {
+              "byte": 41,
+              "context": "closing",
+              "output_position": 5,
+              "position": 6
+            }
+          ],
+          "opening_space": [
+            {
+              "byte": 40,
+              "context": "opening_after_space",
+              "output_position": 3,
+              "position": 3
+            },
+            {
+              "byte": 41,
+              "context": "closing",
+              "output_position": 6,
+              "position": 6
+            }
+          ],
+          "slash_delete": [
+            {
+              "byte": 40,
+              "context": "opening_after_space",
+              "output_position": 3,
+              "position": 3
+            },
+            {
+              "byte": 41,
+              "context": "closing",
+              "output_position": 5,
+              "position": 6
+            }
+          ],
+          "slash_identity": [
+            {
+              "byte": 40,
+              "context": "opening_after_space",
+              "output_position": 3,
+              "position": 3
+            },
+            {
+              "byte": 41,
+              "context": "closing",
+              "output_position": 5,
+              "position": 6
+            }
+          ],
+          "v32": [
+            {
+              "byte": 40,
+              "context": "opening_after_space",
+              "output_position": 3,
+              "position": 3
+            },
+            {
+              "byte": 41,
+              "context": "closing",
+              "output_position": 5,
+              "position": 6
+            }
+          ]
+        },
+        "predictions": {
+          "closing_delete": {
+            "key_hex": "42e7204153000000",
+            "status": "exact"
+          },
+          "closing_space": {
+            "key_hex": "42e7204153200000",
+            "status": "key_mismatch"
+          },
+          "closing_terminal_delete": {
+            "key_hex": "42e7204153000000",
+            "status": "exact"
+          },
+          "opening_after_space": {
+            "key_hex": "42e7204153290000",
+            "status": "key_mismatch"
+          },
+          "opening_space": {
+            "key_hex": "42e7202041532900",
+            "status": "key_mismatch"
+          },
+          "slash_delete": {
+            "key_hex": "42e7204153290000",
+            "status": "key_mismatch"
+          },
+          "slash_identity": {
+            "key_hex": "42e7204153290000",
+            "status": "key_mismatch"
+          },
+          "v32": {
+            "key_hex": "42e7204153290000",
+            "status": "key_mismatch"
+          }
+        }
+      },
+      "record_stream_range": [
+        0,
+        9
+      ],
+      "section_sha256": "b61c141fb3372c1c3efcf22f5155b398e92e106018fb699cf1d20aeb2c98f92e",
+      "source_iso_offset": 2165162964
+    },
+    {
+      "cohort": "discovery",
+      "fixture_path": "outputs/name-key-fixtures-v33/ED722_UK36_1.xac.json",
+      "fixture_sha256": "b129a935167251c3d095bf70bcf0cdfe810c2e4bd1833eae35369a360b8212f4",
+      "key_hex": "414f4c20554b0000",
+      "member": "ED722_UK36_1.xac",
+      "name_hex": "414f4c2028554b29",
+      "ordinal": 1824,
+      "prefix_study": {
+        "all_target_positions": [
+          {
+            "byte": 40,
+            "context": "opening_after_space",
+            "position": 4
+          },
+          {
+            "byte": 41,
+            "context": "closing",
+            "position": 7
+          }
+        ],
+        "observations": {
+          "closing_delete": [
+            {
+              "byte": 40,
+              "context": "opening_after_space",
+              "output_position": 4,
+              "position": 4
+            },
+            {
+              "byte": 41,
+              "context": "closing",
+              "output_position": 6,
+              "position": 7
+            }
+          ],
+          "closing_space": [
+            {
+              "byte": 40,
+              "context": "opening_after_space",
+              "output_position": 4,
+              "position": 4
+            },
+            {
+              "byte": 41,
+              "context": "closing",
+              "output_position": 6,
+              "position": 7
+            }
+          ],
+          "closing_terminal_delete": [
+            {
+              "byte": 40,
+              "context": "opening_after_space",
+              "output_position": 4,
+              "position": 4
+            },
+            {
+              "byte": 41,
+              "context": "closing",
+              "output_position": 6,
+              "position": 7
+            }
+          ],
+          "opening_after_space": [
+            {
+              "byte": 40,
+              "context": "opening_after_space",
+              "output_position": 4,
+              "position": 4
+            },
+            {
+              "byte": 41,
+              "context": "closing",
+              "output_position": 6,
+              "position": 7
+            }
+          ],
+          "opening_space": [
+            {
+              "byte": 40,
+              "context": "opening_after_space",
+              "output_position": 4,
+              "position": 4
+            },
+            {
+              "byte": 41,
+              "context": "closing",
+              "output_position": 7,
+              "position": 7
+            }
+          ],
+          "slash_delete": [
+            {
+              "byte": 40,
+              "context": "opening_after_space",
+              "output_position": 4,
+              "position": 4
+            },
+            {
+              "byte": 41,
+              "context": "closing",
+              "output_position": 6,
+              "position": 7
+            }
+          ],
+          "slash_identity": [
+            {
+              "byte": 40,
+              "context": "opening_after_space",
+              "output_position": 4,
+              "position": 4
+            },
+            {
+              "byte": 41,
+              "context": "closing",
+              "output_position": 6,
+              "position": 7
+            }
+          ],
+          "v32": [
+            {
+              "byte": 40,
+              "context": "opening_after_space",
+              "output_position": 4,
+              "position": 4
+            },
+            {
+              "byte": 41,
+              "context": "closing",
+              "output_position": 6,
+              "position": 7
+            }
+          ]
+        },
+        "predictions": {
+          "closing_delete": {
+            "key_hex": "414f4c20554b0000",
+            "status": "exact"
+          },
+          "closing_space": {
+            "key_hex": "414f4c20554b2000",
+            "status": "key_mismatch"
+          },
+          "closing_terminal_delete": {
+            "key_hex": "414f4c20554b0000",
+            "status": "exact"
+          },
+          "opening_after_space": {
+            "key_hex": "414f4c20554b2900",
+            "status": "key_mismatch"
+          },
+          "opening_space": {
+            "key_hex": "414f4c2020554b29",
+            "status": "key_mismatch"
+          },
+          "slash_delete": {
+            "key_hex": "414f4c20554b2900",
+            "status": "key_mismatch"
+          },
+          "slash_identity": {
+            "key_hex": "414f4c20554b2900",
+            "status": "key_mismatch"
+          },
+          "v32": {
+            "key_hex": "414f4c20554b2900",
+            "status": "key_mismatch"
+          }
+        }
+      },
+      "record_stream_range": [
+        43568,
+        43602
+      ],
+      "section_sha256": "25de5e052243f6b6c534eef9a092d265a58d0d2ae41de25996f1c494a2c7146b",
+      "source_iso_offset": 103907520
+    },
+    {
+      "cohort": "discovery",
+      "fixture_path": "outputs/name-key-fixtures-v33/ED722_FRDX_1.xac.json",
+      "fixture_sha256": "8ec4e20128a2e5d7769a1947d33d16ee7be9f15ed1d40d4256e61d987fcc64d3",
+      "key_hex": "5349585420504152",
+      "member": "ED722_FRDX_1.xac",
+      "name_hex": "53495854202850415249532047415245204445204c27455354292052554520445520464155424f555247205341494e542d4d415254494e",
+      "ordinal": 176,
+      "prefix_study": {
+        "all_target_positions": [
+          {
+            "byte": 40,
+            "context": "opening_after_space",
+            "position": 5
+          },
+          {
+            "byte": 41,
+            "context": "closing",
+            "position": 25
+          }
+        ],
+        "observations": {
+          "closing_delete": [
+            {
+              "byte": 40,
+              "context": "opening_after_space",
+              "output_position": 5,
+              "position": 5
+            }
+          ],
+          "closing_space": [
+            {
+              "byte": 40,
+              "context": "opening_after_space",
+              "output_position": 5,
+              "position": 5
+            }
+          ],
+          "closing_terminal_delete": [
+            {
+              "byte": 40,
+              "context": "opening_after_space",
+              "output_position": 5,
+              "position": 5
+            }
+          ],
+          "opening_after_space": [
+            {
+              "byte": 40,
+              "context": "opening_after_space",
+              "output_position": 5,
+              "position": 5
+            }
+          ],
+          "opening_space": [
+            {
+              "byte": 40,
+              "context": "opening_after_space",
+              "output_position": 5,
+              "position": 5
+            }
+          ],
+          "slash_delete": [
+            {
+              "byte": 40,
+              "context": "opening_after_space",
+              "output_position": 5,
+              "position": 5
+            }
+          ],
+          "slash_identity": [
+            {
+              "byte": 40,
+              "context": "opening_after_space",
+              "output_position": 5,
+              "position": 5
+            }
+          ],
+          "v32": [
+            {
+              "byte": 40,
+              "context": "opening_after_space",
+              "output_position": 5,
+              "position": 5
+            }
+          ]
+        },
+        "predictions": {
+          "closing_delete": {
+            "key_hex": "5349585420504152",
+            "status": "exact"
+          },
+          "closing_space": {
+            "key_hex": "5349585420504152",
+            "status": "exact"
+          },
+          "closing_terminal_delete": {
+            "key_hex": "5349585420504152",
+            "status": "exact"
+          },
+          "opening_after_space": {
+            "key_hex": "5349585420504152",
+            "status": "exact"
+          },
+          "opening_space": {
+            "key_hex": "5349585420205041",
+            "status": "key_mismatch"
+          },
+          "slash_delete": {
+            "key_hex": "5349585420504152",
+            "status": "exact"
+          },
+          "slash_identity": {
+            "key_hex": "5349585420504152",
+            "status": "exact"
+          },
+          "v32": {
+            "key_hex": "5349585420504152",
+            "status": "exact"
+          }
+        }
+      },
+      "record_stream_range": [
+        6158,
+        6220
+      ],
+      "section_sha256": "764fcae46cee251ea5e20cbe070a28a74d003e6cb60e266c2ba3fdde612c6b6d",
+      "source_iso_offset": 3250868420
+    },
+    {
+      "cohort": "regression",
+      "fixture_path": "outputs/name-key-fixtures-v32/ED722_DE5U_1.xac.json",
+      "fixture_sha256": "b487634495fc7201671ea57c4c4866247c6308c6cd14cddaac5e7ac72df84cdd",
+      "key_hex": "534958542048414d",
+      "member": "ED722_DE5U_1.xac",
+      "name_hex": "53495854202848414d42555247204e4f5244455253544544542920475554454e4245524752494e47",
+      "ordinal": 48,
+      "prefix_study": {
+        "all_target_positions": [
+          {
+            "byte": 40,
+            "context": "opening_after_space",
+            "position": 5
+          },
+          {
+            "byte": 41,
+            "context": "closing",
+            "position": 25
+          }
+        ],
+        "observations": {
+          "closing_delete": [
+            {
+              "byte": 40,
+              "context": "opening_after_space",
+              "output_position": 5,
+              "position": 5
+            }
+          ],
+          "closing_space": [
+            {
+              "byte": 40,
+              "context": "opening_after_space",
+              "output_position": 5,
+              "position": 5
+            }
+          ],
+          "closing_terminal_delete": [
+            {
+              "byte": 40,
+              "context": "opening_after_space",
+              "output_position": 5,
+              "position": 5
+            }
+          ],
+          "opening_after_space": [
+            {
+              "byte": 40,
+              "context": "opening_after_space",
+              "output_position": 5,
+              "position": 5
+            }
+          ],
+          "opening_space": [
+            {
+              "byte": 40,
+              "context": "opening_after_space",
+              "output_position": 5,
+              "position": 5
+            }
+          ],
+          "slash_delete": [
+            {
+              "byte": 40,
+              "context": "opening_after_space",
+              "output_position": 5,
+              "position": 5
+            }
+          ],
+          "slash_identity": [
+            {
+              "byte": 40,
+              "context": "opening_after_space",
+              "output_position": 5,
+              "position": 5
+            }
+          ],
+          "v32": [
+            {
+              "byte": 40,
+              "context": "opening_after_space",
+              "output_position": 5,
+              "position": 5
+            }
+          ]
+        },
+        "predictions": {
+          "closing_delete": {
+            "key_hex": "534958542048414d",
+            "status": "exact"
+          },
+          "closing_space": {
+            "key_hex": "534958542048414d",
+            "status": "exact"
+          },
+          "closing_terminal_delete": {
+            "key_hex": "534958542048414d",
+            "status": "exact"
+          },
+          "opening_after_space": {
+            "key_hex": "534958542048414d",
+            "status": "exact"
+          },
+          "opening_space": {
+            "key_hex": "5349585420204841",
+            "status": "key_mismatch"
+          },
+          "slash_delete": {
+            "key_hex": "534958542048414d",
+            "status": "exact"
+          },
+          "slash_identity": {
+            "key_hex": "534958542048414d",
+            "status": "exact"
+          },
+          "v32": {
+            "key_hex": "534958542048414d",
+            "status": "exact"
+          }
+        }
+      },
+      "record_stream_range": [
+        1471,
+        1520
+      ],
+      "section_sha256": "31f72e6e2c3ce8fcc6927fd5ba9a867659538883dc039c86ec07a105ff0a1615",
+      "source_iso_offset": 2566010020
+    },
+    {
+      "cohort": "regression",
+      "fixture_path": "outputs/name-key-fixtures-v32/ED722_DE56_1.xac.json",
+      "fixture_sha256": "afadcf2cee278d7b9d04e1e13ceac0f972cb668068461c1bd04232edaf978351",
+      "key_hex": "5349585420524942",
+      "member": "ED722_DE56_1.xac",
+      "name_hex": "5349585420285249424e49545a2d44414d47415254454e292044414d47415254454e4552204348415553534545",
+      "ordinal": 48,
+      "prefix_study": {
+        "all_target_positions": [
+          {
+            "byte": 40,
+            "context": "opening_after_space",
+            "position": 5
+          },
+          {
+            "byte": 41,
+            "context": "closing",
+            "position": 23
+          }
+        ],
+        "observations": {
+          "closing_delete": [
+            {
+              "byte": 40,
+              "context": "opening_after_space",
+              "output_position": 5,
+              "position": 5
+            }
+          ],
+          "closing_space": [
+            {
+              "byte": 40,
+              "context": "opening_after_space",
+              "output_position": 5,
+              "position": 5
+            }
+          ],
+          "closing_terminal_delete": [
+            {
+              "byte": 40,
+              "context": "opening_after_space",
+              "output_position": 5,
+              "position": 5
+            }
+          ],
+          "opening_after_space": [
+            {
+              "byte": 40,
+              "context": "opening_after_space",
+              "output_position": 5,
+              "position": 5
+            }
+          ],
+          "opening_space": [
+            {
+              "byte": 40,
+              "context": "opening_after_space",
+              "output_position": 5,
+              "position": 5
+            }
+          ],
+          "slash_delete": [
+            {
+              "byte": 40,
+              "context": "opening_after_space",
+              "output_position": 5,
+              "position": 5
+            }
+          ],
+          "slash_identity": [
+            {
+              "byte": 40,
+              "context": "opening_after_space",
+              "output_position": 5,
+              "position": 5
+            }
+          ],
+          "v32": [
+            {
+              "byte": 40,
+              "context": "opening_after_space",
+              "output_position": 5,
+              "position": 5
+            }
+          ]
+        },
+        "predictions": {
+          "closing_delete": {
+            "key_hex": "5349585420524942",
+            "status": "exact"
+          },
+          "closing_space": {
+            "key_hex": "5349585420524942",
+            "status": "exact"
+          },
+          "closing_terminal_delete": {
+            "key_hex": "5349585420524942",
+            "status": "exact"
+          },
+          "opening_after_space": {
+            "key_hex": "5349585420524942",
+            "status": "exact"
+          },
+          "opening_space": {
+            "key_hex": "5349585420205249",
+            "status": "key_mismatch"
+          },
+          "slash_delete": {
+            "key_hex": "5349585420524942",
+            "status": "exact"
+          },
+          "slash_identity": {
+            "key_hex": "5349585420524942",
+            "status": "exact"
+          },
+          "v32": {
+            "key_hex": "5349585420524942",
+            "status": "exact"
+          }
+        }
+      },
+      "record_stream_range": [
+        1714,
+        1768
+      ],
+      "section_sha256": "1373b0560491bf0d3dffba490d33fe3af37f8df5bdce78f677831c32980b6ac0",
+      "source_iso_offset": 2542093048
+    },
+    {
+      "cohort": "regression",
+      "fixture_path": "outputs/name-key-fixtures-v32/ED722_DE32_1.xac.json",
+      "fixture_sha256": "eb220c9d6bf22148f327cb8950891ddbad3f34d25c827018c6b942e53ad30a5b",
+      "key_hex": "53495854204c5544",
+      "member": "ED722_DE32_1.xac",
+      "name_hex": "5349585420284c554457494753484146454e2920425255434857494553454e5354522e",
+      "ordinal": 64,
+      "prefix_study": {
+        "all_target_positions": [
+          {
+            "byte": 40,
+            "context": "opening_after_space",
+            "position": 5
+          },
+          {
+            "byte": 41,
+            "context": "closing",
+            "position": 18
+          }
+        ],
+        "observations": {
+          "closing_delete": [
+            {
+              "byte": 40,
+              "context": "opening_after_space",
+              "output_position": 5,
+              "position": 5
+            }
+          ],
+          "closing_space": [
+            {
+              "byte": 40,
+              "context": "opening_after_space",
+              "output_position": 5,
+              "position": 5
+            }
+          ],
+          "closing_terminal_delete": [
+            {
+              "byte": 40,
+              "context": "opening_after_space",
+              "output_position": 5,
+              "position": 5
+            }
+          ],
+          "opening_after_space": [
+            {
+              "byte": 40,
+              "context": "opening_after_space",
+              "output_position": 5,
+              "position": 5
+            }
+          ],
+          "opening_space": [
+            {
+              "byte": 40,
+              "context": "opening_after_space",
+              "output_position": 5,
+              "position": 5
+            }
+          ],
+          "slash_delete": [
+            {
+              "byte": 40,
+              "context": "opening_after_space",
+              "output_position": 5,
+              "position": 5
+            }
+          ],
+          "slash_identity": [
+            {
+              "byte": 40,
+              "context": "opening_after_space",
+              "output_position": 5,
+              "position": 5
+            }
+          ],
+          "v32": [
+            {
+              "byte": 40,
+              "context": "opening_after_space",
+              "output_position": 5,
+              "position": 5
+            }
+          ]
+        },
+        "predictions": {
+          "closing_delete": {
+            "key_hex": "53495854204c5544",
+            "status": "exact"
+          },
+          "closing_space": {
+            "key_hex": "53495854204c5544",
+            "status": "exact"
+          },
+          "closing_terminal_delete": {
+            "key_hex": "53495854204c5544",
+            "status": "exact"
+          },
+          "opening_after_space": {
+            "key_hex": "53495854204c5544",
+            "status": "exact"
+          },
+          "opening_space": {
+            "key_hex": "5349585420204c55",
+            "status": "key_mismatch"
+          },
+          "slash_delete": {
+            "key_hex": "53495854204c5544",
+            "status": "exact"
+          },
+          "slash_identity": {
+            "key_hex": "53495854204c5544",
+            "status": "exact"
+          },
+          "v32": {
+            "key_hex": "53495854204c5544",
+            "status": "exact"
+          }
+        }
+      },
+      "record_stream_range": [
+        1794,
+        1839
+      ],
+      "section_sha256": "3dabd8be702589f9eebf588976334878268618c2e964e5d2da1b062bd8d1bebf",
+      "source_iso_offset": 2464711092
+    },
+    {
+      "cohort": "regression",
+      "fixture_path": "outputs/name-key-fixtures-v32/ED722_DE5A_1.xac.json",
+      "fixture_sha256": "5729e1e39d5d95169735f77f3fbb60b91248ea555bae6157042996030c27cfb6",
+      "key_hex": "414d2057414c4c20",
+      "member": "ED722_DE5A_1.xac",
+      "name_hex": "414d2057414c4c2f444f4d",
+      "ordinal": 1152,
+      "prefix_study": {
+        "all_target_positions": [
+          {
+            "byte": 47,
+            "context": "slash",
+            "position": 7
+          }
+        ],
+        "observations": {
+          "closing_delete": [
+            {
+              "byte": 47,
+              "context": "slash",
+              "output_position": 7,
+              "position": 7
+            }
+          ],
+          "closing_space": [
+            {
+              "byte": 47,
+              "context": "slash",
+              "output_position": 7,
+              "position": 7
+            }
+          ],
+          "closing_terminal_delete": [
+            {
+              "byte": 47,
+              "context": "slash",
+              "output_position": 7,
+              "position": 7
+            }
+          ],
+          "opening_after_space": [
+            {
+              "byte": 47,
+              "context": "slash",
+              "output_position": 7,
+              "position": 7
+            }
+          ],
+          "opening_space": [
+            {
+              "byte": 47,
+              "context": "slash",
+              "output_position": 7,
+              "position": 7
+            }
+          ],
+          "slash_delete": [
+            {
+              "byte": 47,
+              "context": "slash",
+              "output_position": 7,
+              "position": 7
+            }
+          ],
+          "slash_identity": [
+            {
+              "byte": 47,
+              "context": "slash",
+              "output_position": 7,
+              "position": 7
+            }
+          ],
+          "v32": [
+            {
+              "byte": 47,
+              "context": "slash",
+              "output_position": 7,
+              "position": 7
+            }
+          ]
+        },
+        "predictions": {
+          "closing_delete": {
+            "key_hex": "414d2057414c4c20",
+            "status": "exact"
+          },
+          "closing_space": {
+            "key_hex": "414d2057414c4c20",
+            "status": "exact"
+          },
+          "closing_terminal_delete": {
+            "key_hex": "414d2057414c4c20",
+            "status": "exact"
+          },
+          "opening_after_space": {
+            "key_hex": "414d2057414c4c20",
+            "status": "exact"
+          },
+          "opening_space": {
+            "key_hex": "414d2057414c4c20",
+            "status": "exact"
+          },
+          "slash_delete": {
+            "key_hex": "414d2057414c4c44",
+            "status": "key_mismatch"
+          },
+          "slash_identity": {
+            "key_hex": "414d2057414c4c2f",
+            "status": "key_mismatch"
+          },
+          "v32": {
+            "key_hex": "414d2057414c4c20",
+            "status": "exact"
+          }
+        }
+      },
+      "record_stream_range": [
+        30487,
+        30502
+      ],
+      "section_sha256": "6770a128a192311cb2cb53a760896b6242a88fa9844a13f4386442997665d6f3",
+      "source_iso_offset": 2546887368
+    },
+    {
+      "cohort": "regression",
+      "fixture_path": "outputs/name-key-fixtures-v32/ED722_AU1P_1.xac.json",
+      "fixture_sha256": "7b19454c5f9d76c70551589c6ee707be758dc06abb427de5b5d47ef5497b3751",
+      "key_hex": "414c544143482041",
+      "member": "ED722_AU1P_1.xac",
+      "name_hex": "414c544143482028415329",
+      "ordinal": 0,
+      "prefix_study": {
+        "all_target_positions": [
+          {
+            "byte": 40,
+            "context": "opening_after_space",
+            "position": 7
+          },
+          {
+            "byte": 41,
+            "context": "closing",
+            "position": 10
+          }
+        ],
+        "observations": {
+          "closing_delete": [
+            {
+              "byte": 40,
+              "context": "opening_after_space",
+              "output_position": 7,
+              "position": 7
+            }
+          ],
+          "closing_space": [
+            {
+              "byte": 40,
+              "context": "opening_after_space",
+              "output_position": 7,
+              "position": 7
+            }
+          ],
+          "closing_terminal_delete": [
+            {
+              "byte": 40,
+              "context": "opening_after_space",
+              "output_position": 7,
+              "position": 7
+            }
+          ],
+          "opening_after_space": [
+            {
+              "byte": 40,
+              "context": "opening_after_space",
+              "output_position": 7,
+              "position": 7
+            }
+          ],
+          "opening_space": [
+            {
+              "byte": 40,
+              "context": "opening_after_space",
+              "output_position": 7,
+              "position": 7
+            }
+          ],
+          "slash_delete": [
+            {
+              "byte": 40,
+              "context": "opening_after_space",
+              "output_position": 7,
+              "position": 7
+            }
+          ],
+          "slash_identity": [
+            {
+              "byte": 40,
+              "context": "opening_after_space",
+              "output_position": 7,
+              "position": 7
+            }
+          ],
+          "v32": [
+            {
+              "byte": 40,
+              "context": "opening_after_space",
+              "output_position": 7,
+              "position": 7
+            }
+          ]
+        },
+        "predictions": {
+          "closing_delete": {
+            "key_hex": "414c544143482041",
+            "status": "exact"
+          },
+          "closing_space": {
+            "key_hex": "414c544143482041",
+            "status": "exact"
+          },
+          "closing_terminal_delete": {
+            "key_hex": "414c544143482041",
+            "status": "exact"
+          },
+          "opening_after_space": {
+            "key_hex": "414c544143482041",
+            "status": "exact"
+          },
+          "opening_space": {
+            "key_hex": "414c544143482020",
+            "status": "key_mismatch"
+          },
+          "slash_delete": {
+            "key_hex": "414c544143482041",
+            "status": "exact"
+          },
+          "slash_identity": {
+            "key_hex": "414c544143482041",
+            "status": "exact"
+          },
+          "v32": {
+            "key_hex": "414c544143482041",
+            "status": "exact"
+          }
+        }
+      },
+      "record_stream_range": [
+        0,
+        9
+      ],
+      "section_sha256": "eafd7406c672c4348cea7fe394d0aa8be8429b22e872958d78b6287139612303",
+      "source_iso_offset": 2213197152
+    },
+    {
+      "cohort": "regression",
+      "fixture_path": "outputs/name-key-fixtures-v32/ED722_AU00_1.xac.json",
+      "fixture_sha256": "dc7d9f3b297b7ef743defb3e03a38c3008b0dfbc11db68a01dcade4b4e81bf12",
+      "key_hex": "414c4c414e442041",
+      "member": "ED722_AU00_1.xac",
+      "name_hex": "414c4c414e442028415329",
+      "ordinal": 0,
+      "prefix_study": {
+        "all_target_positions": [
+          {
+            "byte": 40,
+            "context": "opening_after_space",
+            "position": 7
+          },
+          {
+            "byte": 41,
+            "context": "closing",
+            "position": 10
+          }
+        ],
+        "observations": {
+          "closing_delete": [
+            {
+              "byte": 40,
+              "context": "opening_after_space",
+              "output_position": 7,
+              "position": 7
+            }
+          ],
+          "closing_space": [
+            {
+              "byte": 40,
+              "context": "opening_after_space",
+              "output_position": 7,
+              "position": 7
+            }
+          ],
+          "closing_terminal_delete": [
+            {
+              "byte": 40,
+              "context": "opening_after_space",
+              "output_position": 7,
+              "position": 7
+            }
+          ],
+          "opening_after_space": [
+            {
+              "byte": 40,
+              "context": "opening_after_space",
+              "output_position": 7,
+              "position": 7
+            }
+          ],
+          "opening_space": [
+            {
+              "byte": 40,
+              "context": "opening_after_space",
+              "output_position": 7,
+              "position": 7
+            }
+          ],
+          "slash_delete": [
+            {
+              "byte": 40,
+              "context": "opening_after_space",
+              "output_position": 7,
+              "position": 7
+            }
+          ],
+          "slash_identity": [
+            {
+              "byte": 40,
+              "context": "opening_after_space",
+              "output_position": 7,
+              "position": 7
+            }
+          ],
+          "v32": [
+            {
+              "byte": 40,
+              "context": "opening_after_space",
+              "output_position": 7,
+              "position": 7
+            }
+          ]
+        },
+        "predictions": {
+          "closing_delete": {
+            "key_hex": "414c4c414e442041",
+            "status": "exact"
+          },
+          "closing_space": {
+            "key_hex": "414c4c414e442041",
+            "status": "exact"
+          },
+          "closing_terminal_delete": {
+            "key_hex": "414c4c414e442041",
+            "status": "exact"
+          },
+          "opening_after_space": {
+            "key_hex": "414c4c414e442041",
+            "status": "exact"
+          },
+          "opening_space": {
+            "key_hex": "414c4c414e442020",
+            "status": "key_mismatch"
+          },
+          "slash_delete": {
+            "key_hex": "414c4c414e442041",
+            "status": "exact"
+          },
+          "slash_identity": {
+            "key_hex": "414c4c414e442041",
+            "status": "exact"
+          },
+          "v32": {
+            "key_hex": "414c4c414e442041",
+            "status": "exact"
+          }
+        }
+      },
+      "record_stream_range": [
+        0,
+        12
+      ],
+      "section_sha256": "2ff722142d29984cbab2defe9c7be6febfe3f59f9b6bd352b3c7657060d66ec5",
+      "source_iso_offset": 2154963816
+    },
+    {
+      "cohort": "regression",
+      "fixture_path": "outputs/name-key-fixtures-v32/ED722_AU0Z_1.xac.json",
+      "fixture_sha256": "1b1e38fb9cf64b72b7481b53deeca0166483aa6194f1e769b9d7f4f049145f1a",
+      "key_hex": "52414d534155205a",
+      "member": "ED722_AU0Z_1.xac",
+      "name_hex": "52414d5341552f5a494c4c455254414c204152454e41",
+      "ordinal": 2688,
+      "prefix_study": {
+        "all_target_positions": [
+          {
+            "byte": 47,
+            "context": "slash",
+            "position": 6
+          }
+        ],
+        "observations": {
+          "closing_delete": [
+            {
+              "byte": 47,
+              "context": "slash",
+              "output_position": 6,
+              "position": 6
+            }
+          ],
+          "closing_space": [
+            {
+              "byte": 47,
+              "context": "slash",
+              "output_position": 6,
+              "position": 6
+            }
+          ],
+          "closing_terminal_delete": [
+            {
+              "byte": 47,
+              "context": "slash",
+              "output_position": 6,
+              "position": 6
+            }
+          ],
+          "opening_after_space": [
+            {
+              "byte": 47,
+              "context": "slash",
+              "output_position": 6,
+              "position": 6
+            }
+          ],
+          "opening_space": [
+            {
+              "byte": 47,
+              "context": "slash",
+              "output_position": 6,
+              "position": 6
+            }
+          ],
+          "slash_delete": [
+            {
+              "byte": 47,
+              "context": "slash",
+              "output_position": 6,
+              "position": 6
+            }
+          ],
+          "slash_identity": [
+            {
+              "byte": 47,
+              "context": "slash",
+              "output_position": 6,
+              "position": 6
+            }
+          ],
+          "v32": [
+            {
+              "byte": 47,
+              "context": "slash",
+              "output_position": 6,
+              "position": 6
+            }
+          ]
+        },
+        "predictions": {
+          "closing_delete": {
+            "key_hex": "52414d534155205a",
+            "status": "exact"
+          },
+          "closing_space": {
+            "key_hex": "52414d534155205a",
+            "status": "exact"
+          },
+          "closing_terminal_delete": {
+            "key_hex": "52414d534155205a",
+            "status": "exact"
+          },
+          "opening_after_space": {
+            "key_hex": "52414d534155205a",
+            "status": "exact"
+          },
+          "opening_space": {
+            "key_hex": "52414d534155205a",
+            "status": "exact"
+          },
+          "slash_delete": {
+            "key_hex": "52414d5341555a49",
+            "status": "key_mismatch"
+          },
+          "slash_identity": {
+            "key_hex": "52414d5341552f5a",
+            "status": "key_mismatch"
+          },
+          "v32": {
+            "key_hex": "52414d534155205a",
+            "status": "exact"
+          }
+        }
+      },
+      "record_stream_range": [
+        63271,
+        63301
+      ],
+      "section_sha256": "bec2e355bd0835bfba53d834b325dc0a3ea5f3e542a8fe5cdcda38dde455dd29",
+      "source_iso_offset": 2190216132
+    },
+    {
+      "cohort": "regression",
+      "fixture_path": "outputs/name-key-fixtures-v31/ED722_DE7Z_1.xac.json",
+      "fixture_sha256": "dd421ba8b9a41fed1385eebf26ab3ee99803da50c67d37618fdcf06668c52bee",
+      "key_hex": "454c54454e204153",
+      "member": "ED722_DE7Z_1.xac",
+      "name_hex": "454c54454e2028415329",
+      "ordinal": 0,
+      "prefix_study": {
+        "all_target_positions": [
+          {
+            "byte": 40,
+            "context": "opening_after_space",
+            "position": 6
+          },
+          {
+            "byte": 41,
+            "context": "closing",
+            "position": 9
+          }
+        ],
+        "observations": {
+          "closing_delete": [
+            {
+              "byte": 40,
+              "context": "opening_after_space",
+              "output_position": 6,
+              "position": 6
+            }
+          ],
+          "closing_space": [
+            {
+              "byte": 40,
+              "context": "opening_after_space",
+              "output_position": 6,
+              "position": 6
+            }
+          ],
+          "closing_terminal_delete": [
+            {
+              "byte": 40,
+              "context": "opening_after_space",
+              "output_position": 6,
+              "position": 6
+            }
+          ],
+          "opening_after_space": [
+            {
+              "byte": 40,
+              "context": "opening_after_space",
+              "output_position": 6,
+              "position": 6
+            }
+          ],
+          "opening_space": [
+            {
+              "byte": 40,
+              "context": "opening_after_space",
+              "output_position": 6,
+              "position": 6
+            }
+          ],
+          "slash_delete": [
+            {
+              "byte": 40,
+              "context": "opening_after_space",
+              "output_position": 6,
+              "position": 6
+            }
+          ],
+          "slash_identity": [
+            {
+              "byte": 40,
+              "context": "opening_after_space",
+              "output_position": 6,
+              "position": 6
+            }
+          ],
+          "v32": [
+            {
+              "byte": 40,
+              "context": "opening_after_space",
+              "output_position": 6,
+              "position": 6
+            }
+          ]
+        },
+        "predictions": {
+          "closing_delete": {
+            "key_hex": "454c54454e204153",
+            "status": "exact"
+          },
+          "closing_space": {
+            "key_hex": "454c54454e204153",
+            "status": "exact"
+          },
+          "closing_terminal_delete": {
+            "key_hex": "454c54454e204153",
+            "status": "exact"
+          },
+          "opening_after_space": {
+            "key_hex": "454c54454e204153",
+            "status": "exact"
+          },
+          "opening_space": {
+            "key_hex": "454c54454e202041",
+            "status": "key_mismatch"
+          },
+          "slash_delete": {
+            "key_hex": "454c54454e204153",
+            "status": "exact"
+          },
+          "slash_identity": {
+            "key_hex": "454c54454e204153",
+            "status": "exact"
+          },
+          "v32": {
+            "key_hex": "454c54454e204153",
+            "status": "exact"
+          }
+        }
+      },
+      "record_stream_range": [
+        0,
+        8
+      ],
+      "section_sha256": "ea17f01514333ba278084ce1257dc06edda34dd138d6922a7bb1ef82ff80cfe6",
+      "source_iso_offset": 2642258204
+    },
+    {
+      "cohort": "reserved",
+      "fixture_path": "outputs/name-key-fixtures-v33/ED722_DE3K_1.xac.json",
+      "fixture_sha256": "cc822690e2a657856c449447662c75a9cbafb72178f6b94a6c3060524478b7f1",
+      "key_hex": "53495854204d5545",
+      "member": "ED722_DE3K_1.xac",
+      "name_hex": "5349585420284ddc4e4348454e20414c5453544144542d4c4548454c2920534549545a5354522e",
+      "ordinal": 224,
+      "prefix_study": {
+        "all_target_positions": [
+          {
+            "byte": 40,
+            "context": "opening_after_space",
+            "position": 5
+          },
+          {
+            "byte": 41,
+            "context": "closing",
+            "position": 28
+          }
+        ],
+        "observations": {
+          "closing_delete": [
+            {
+              "byte": 40,
+              "context": "opening_after_space",
+              "output_position": 5,
+              "position": 5
+            }
+          ],
+          "closing_space": [
+            {
+              "byte": 40,
+              "context": "opening_after_space",
+              "output_position": 5,
+              "position": 5
+            }
+          ],
+          "closing_terminal_delete": [
+            {
+              "byte": 40,
+              "context": "opening_after_space",
+              "output_position": 5,
+              "position": 5
+            }
+          ],
+          "opening_after_space": [
+            {
+              "byte": 40,
+              "context": "opening_after_space",
+              "output_position": 5,
+              "position": 5
+            }
+          ],
+          "opening_space": [
+            {
+              "byte": 40,
+              "context": "opening_after_space",
+              "output_position": 5,
+              "position": 5
+            }
+          ],
+          "slash_delete": [
+            {
+              "byte": 40,
+              "context": "opening_after_space",
+              "output_position": 5,
+              "position": 5
+            }
+          ],
+          "slash_identity": [
+            {
+              "byte": 40,
+              "context": "opening_after_space",
+              "output_position": 5,
+              "position": 5
+            }
+          ],
+          "v32": [
+            {
+              "byte": 40,
+              "context": "opening_after_space",
+              "output_position": 5,
+              "position": 5
+            }
+          ]
+        },
+        "predictions": {
+          "closing_delete": {
+            "key_hex": "53495854204d5545",
+            "status": "exact"
+          },
+          "closing_space": {
+            "key_hex": "53495854204d5545",
+            "status": "exact"
+          },
+          "closing_terminal_delete": {
+            "key_hex": "53495854204d5545",
+            "status": "exact"
+          },
+          "opening_after_space": {
+            "key_hex": "53495854204d5545",
+            "status": "exact"
+          },
+          "opening_space": {
+            "key_hex": "5349585420204d55",
+            "status": "key_mismatch"
+          },
+          "slash_delete": {
+            "key_hex": "53495854204d5545",
+            "status": "exact"
+          },
+          "slash_identity": {
+            "key_hex": "53495854204d5545",
+            "status": "exact"
+          },
+          "v32": {
+            "key_hex": "53495854204d5545",
+            "status": "exact"
+          }
+        }
+      },
+      "record_stream_range": [
+        7021,
+        7075
+      ],
+      "section_sha256": "3932977c2b07df168fa192a40885ce79427bbb006271918a121aa8f51bbb2bad",
+      "source_iso_offset": 2482476496
+    },
+    {
+      "cohort": "reserved",
+      "fixture_path": "outputs/name-key-fixtures-v33/ED722_DE3K_1.xac.json",
+      "fixture_sha256": "cc822690e2a657856c449447662c75a9cbafb72178f6b94a6c3060524478b7f1",
+      "key_hex": "53495854204d5545",
+      "member": "ED722_DE3K_1.xac",
+      "name_hex": "5349585420284ddc4e4348454e204d455353455354414454205249454d29205745524e45522d45434b4552542d5354522e",
+      "ordinal": 240,
+      "prefix_study": {
+        "all_target_positions": [
+          {
+            "byte": 40,
+            "context": "opening_after_space",
+            "position": 5
+          },
+          {
+            "byte": 41,
+            "context": "closing",
+            "position": 29
+          }
+        ],
+        "observations": {
+          "closing_delete": [
+            {
+              "byte": 40,
+              "context": "opening_after_space",
+              "output_position": 5,
+              "position": 5
+            }
+          ],
+          "closing_space": [
+            {
+              "byte": 40,
+              "context": "opening_after_space",
+              "output_position": 5,
+              "position": 5
+            }
+          ],
+          "closing_terminal_delete": [
+            {
+              "byte": 40,
+              "context": "opening_after_space",
+              "output_position": 5,
+              "position": 5
+            }
+          ],
+          "opening_after_space": [
+            {
+              "byte": 40,
+              "context": "opening_after_space",
+              "output_position": 5,
+              "position": 5
+            }
+          ],
+          "opening_space": [
+            {
+              "byte": 40,
+              "context": "opening_after_space",
+              "output_position": 5,
+              "position": 5
+            }
+          ],
+          "slash_delete": [
+            {
+              "byte": 40,
+              "context": "opening_after_space",
+              "output_position": 5,
+              "position": 5
+            }
+          ],
+          "slash_identity": [
+            {
+              "byte": 40,
+              "context": "opening_after_space",
+              "output_position": 5,
+              "position": 5
+            }
+          ],
+          "v32": [
+            {
+              "byte": 40,
+              "context": "opening_after_space",
+              "output_position": 5,
+              "position": 5
+            }
+          ]
+        },
+        "predictions": {
+          "closing_delete": {
+            "key_hex": "53495854204d5545",
+            "status": "exact"
+          },
+          "closing_space": {
+            "key_hex": "53495854204d5545",
+            "status": "exact"
+          },
+          "closing_terminal_delete": {
+            "key_hex": "53495854204d5545",
+            "status": "exact"
+          },
+          "opening_after_space": {
+            "key_hex": "53495854204d5545",
+            "status": "exact"
+          },
+          "opening_space": {
+            "key_hex": "5349585420204d55",
+            "status": "key_mismatch"
+          },
+          "slash_delete": {
+            "key_hex": "53495854204d5545",
+            "status": "exact"
+          },
+          "slash_identity": {
+            "key_hex": "53495854204d5545",
+            "status": "exact"
+          },
+          "v32": {
+            "key_hex": "53495854204d5545",
+            "status": "exact"
+          }
+        }
+      },
+      "record_stream_range": [
+        7776,
+        7840
+      ],
+      "section_sha256": "3932977c2b07df168fa192a40885ce79427bbb006271918a121aa8f51bbb2bad",
+      "source_iso_offset": 2482476508
+    },
+    {
+      "cohort": "reserved",
+      "fixture_path": "outputs/name-key-fixtures-v33/ED722_DE5X_1.xac.json",
+      "fixture_sha256": "ba88da598e9fc8f7488219d5b58208bdce22c71894097a4be60bbc7866d02622",
+      "key_hex": "534958542048414d",
+      "member": "ED722_DE5X_1.xac",
+      "name_hex": "53495854202848414d425552472f424d57204d4f544f5252414429204f4646414b414d50",
+      "ordinal": 96,
+      "prefix_study": {
+        "all_target_positions": [
+          {
+            "byte": 40,
+            "context": "opening_after_space",
+            "position": 5
+          },
+          {
+            "byte": 47,
+            "context": "slash",
+            "position": 13
+          },
+          {
+            "byte": 41,
+            "context": "closing",
+            "position": 26
+          }
+        ],
+        "observations": {
+          "closing_delete": [
+            {
+              "byte": 40,
+              "context": "opening_after_space",
+              "output_position": 5,
+              "position": 5
+            }
+          ],
+          "closing_space": [
+            {
+              "byte": 40,
+              "context": "opening_after_space",
+              "output_position": 5,
+              "position": 5
+            }
+          ],
+          "closing_terminal_delete": [
+            {
+              "byte": 40,
+              "context": "opening_after_space",
+              "output_position": 5,
+              "position": 5
+            }
+          ],
+          "opening_after_space": [
+            {
+              "byte": 40,
+              "context": "opening_after_space",
+              "output_position": 5,
+              "position": 5
+            }
+          ],
+          "opening_space": [
+            {
+              "byte": 40,
+              "context": "opening_after_space",
+              "output_position": 5,
+              "position": 5
+            }
+          ],
+          "slash_delete": [
+            {
+              "byte": 40,
+              "context": "opening_after_space",
+              "output_position": 5,
+              "position": 5
+            }
+          ],
+          "slash_identity": [
+            {
+              "byte": 40,
+              "context": "opening_after_space",
+              "output_position": 5,
+              "position": 5
+            }
+          ],
+          "v32": [
+            {
+              "byte": 40,
+              "context": "opening_after_space",
+              "output_position": 5,
+              "position": 5
+            }
+          ]
+        },
+        "predictions": {
+          "closing_delete": {
+            "key_hex": "534958542048414d",
+            "status": "exact"
+          },
+          "closing_space": {
+            "key_hex": "534958542048414d",
+            "status": "exact"
+          },
+          "closing_terminal_delete": {
+            "key_hex": "534958542048414d",
+            "status": "exact"
+          },
+          "opening_after_space": {
+            "key_hex": "534958542048414d",
+            "status": "exact"
+          },
+          "opening_space": {
+            "key_hex": "5349585420204841",
+            "status": "key_mismatch"
+          },
+          "slash_delete": {
+            "key_hex": "534958542048414d",
+            "status": "exact"
+          },
+          "slash_identity": {
+            "key_hex": "534958542048414d",
+            "status": "exact"
+          },
+          "v32": {
+            "key_hex": "534958542048414d",
+            "status": "exact"
+          }
+        }
+      },
+      "record_stream_range": [
+        3488,
+        3549
+      ],
+      "section_sha256": "bb338ee48c428a4a3c8f25b3592c40044a91331fa68155eecd0c215b87ad7dbb",
+      "source_iso_offset": 2569178756
+    },
+    {
+      "cohort": "reserved",
+      "fixture_path": "outputs/name-key-fixtures-v33/ED722_DE7U_1.xac.json",
+      "fixture_sha256": "68147dd4f7673eb116b5d7754574c28c17b0b115e95002db6f2a71035168f18d",
+      "key_hex": "5349585420445545",
+      "member": "ED722_DE7U_1.xac",
+      "name_hex": "53495854202844dc5353454c444f5246204bd62f494e544552434f4e54494e454e5429204bd64e494753414c4c4545",
+      "ordinal": 96,
+      "prefix_study": {
+        "all_target_positions": [
+          {
+            "byte": 40,
+            "context": "opening_after_space",
+            "position": 5
+          },
+          {
+            "byte": 47,
+            "context": "slash",
+            "position": 19
+          },
+          {
+            "byte": 41,
+            "context": "closing",
+            "position": 34
+          }
+        ],
+        "observations": {
+          "closing_delete": [
+            {
+              "byte": 40,
+              "context": "opening_after_space",
+              "output_position": 5,
+              "position": 5
+            }
+          ],
+          "closing_space": [
+            {
+              "byte": 40,
+              "context": "opening_after_space",
+              "output_position": 5,
+              "position": 5
+            }
+          ],
+          "closing_terminal_delete": [
+            {
+              "byte": 40,
+              "context": "opening_after_space",
+              "output_position": 5,
+              "position": 5
+            }
+          ],
+          "opening_after_space": [
+            {
+              "byte": 40,
+              "context": "opening_after_space",
+              "output_position": 5,
+              "position": 5
+            }
+          ],
+          "opening_space": [
+            {
+              "byte": 40,
+              "context": "opening_after_space",
+              "output_position": 5,
+              "position": 5
+            }
+          ],
+          "slash_delete": [
+            {
+              "byte": 40,
+              "context": "opening_after_space",
+              "output_position": 5,
+              "position": 5
+            }
+          ],
+          "slash_identity": [
+            {
+              "byte": 40,
+              "context": "opening_after_space",
+              "output_position": 5,
+              "position": 5
+            }
+          ],
+          "v32": [
+            {
+              "byte": 40,
+              "context": "opening_after_space",
+              "output_position": 5,
+              "position": 5
+            }
+          ]
+        },
+        "predictions": {
+          "closing_delete": {
+            "key_hex": "5349585420445545",
+            "status": "exact"
+          },
+          "closing_space": {
+            "key_hex": "5349585420445545",
+            "status": "exact"
+          },
+          "closing_terminal_delete": {
+            "key_hex": "5349585420445545",
+            "status": "exact"
+          },
+          "opening_after_space": {
+            "key_hex": "5349585420445545",
+            "status": "exact"
+          },
+          "opening_space": {
+            "key_hex": "5349585420204455",
+            "status": "key_mismatch"
+          },
+          "slash_delete": {
+            "key_hex": "5349585420445545",
+            "status": "exact"
+          },
+          "slash_identity": {
+            "key_hex": "5349585420445545",
+            "status": "exact"
+          },
+          "v32": {
+            "key_hex": "5349585420445545",
+            "status": "exact"
+          }
+        }
+      },
+      "record_stream_range": [
+        3374,
+        3430
+      ],
+      "section_sha256": "4938ff87798da39c5eb9a61d58fc93c55c44bf9e2b6f169a9efe6d6e3ca4a4d2",
+      "source_iso_offset": 2638137168
+    },
+    {
+      "cohort": "reserved",
+      "fixture_path": "outputs/name-key-fixtures-v33/ED722_AU0R_1.xac.json",
+      "fixture_sha256": "1530737388598304fcc18ea18f1feb48fd8658c7ef6f26f79dd4000c478219c6",
+      "key_hex": "4f53542050205200",
+      "member": "ED722_AU0R_1.xac",
+      "name_hex": "4f5354202850265229",
+      "ordinal": 704,
+      "prefix_study": {
+        "all_target_positions": [
+          {
+            "byte": 40,
+            "context": "opening_after_space",
+            "position": 4
+          },
+          {
+            "byte": 41,
+            "context": "closing",
+            "position": 8
+          }
+        ],
+        "observations": {
+          "closing_delete": [
+            {
+              "byte": 40,
+              "context": "opening_after_space",
+              "output_position": 4,
+              "position": 4
+            },
+            {
+              "byte": 41,
+              "context": "closing",
+              "output_position": 7,
+              "position": 8
+            }
+          ],
+          "closing_space": [
+            {
+              "byte": 40,
+              "context": "opening_after_space",
+              "output_position": 4,
+              "position": 4
+            },
+            {
+              "byte": 41,
+              "context": "closing",
+              "output_position": 7,
+              "position": 8
+            }
+          ],
+          "closing_terminal_delete": [
+            {
+              "byte": 40,
+              "context": "opening_after_space",
+              "output_position": 4,
+              "position": 4
+            },
+            {
+              "byte": 41,
+              "context": "closing",
+              "output_position": 7,
+              "position": 8
+            }
+          ],
+          "opening_after_space": [
+            {
+              "byte": 40,
+              "context": "opening_after_space",
+              "output_position": 4,
+              "position": 4
+            },
+            {
+              "byte": 41,
+              "context": "closing",
+              "output_position": 7,
+              "position": 8
+            }
+          ],
+          "opening_space": [
+            {
+              "byte": 40,
+              "context": "opening_after_space",
+              "output_position": 4,
+              "position": 4
+            }
+          ],
+          "slash_delete": [
+            {
+              "byte": 40,
+              "context": "opening_after_space",
+              "output_position": 4,
+              "position": 4
+            },
+            {
+              "byte": 41,
+              "context": "closing",
+              "output_position": 7,
+              "position": 8
+            }
+          ],
+          "slash_identity": [
+            {
+              "byte": 40,
+              "context": "opening_after_space",
+              "output_position": 4,
+              "position": 4
+            },
+            {
+              "byte": 41,
+              "context": "closing",
+              "output_position": 7,
+              "position": 8
+            }
+          ],
+          "v32": [
+            {
+              "byte": 40,
+              "context": "opening_after_space",
+              "output_position": 4,
+              "position": 4
+            },
+            {
+              "byte": 41,
+              "context": "closing",
+              "output_position": 7,
+              "position": 8
+            }
+          ]
+        },
+        "predictions": {
+          "closing_delete": {
+            "key_hex": "4f53542050205200",
+            "status": "exact"
+          },
+          "closing_space": {
+            "key_hex": "4f53542050205220",
+            "status": "key_mismatch"
+          },
+          "closing_terminal_delete": {
+            "key_hex": "4f53542050205200",
+            "status": "exact"
+          },
+          "opening_after_space": {
+            "key_hex": "4f53542050205229",
+            "status": "key_mismatch"
+          },
+          "opening_space": {
+            "key_hex": "4f53542020502052",
+            "status": "key_mismatch"
+          },
+          "slash_delete": {
+            "key_hex": "4f53542050205229",
+            "status": "key_mismatch"
+          },
+          "slash_identity": {
+            "key_hex": "4f53542050205229",
+            "status": "key_mismatch"
+          },
+          "v32": {
+            "key_hex": "4f53542050205229",
+            "status": "key_mismatch"
+          }
+        }
+      },
+      "record_stream_range": [
+        17568,
+        17575
+      ],
+      "section_sha256": "9f88fe4958bb3964954b1cf48f26cb2e94ebd73b81a324cc1bcd87fb733603ed",
+      "source_iso_offset": 2182326464
+    },
+    {
+      "cohort": "reserved",
+      "fixture_path": "outputs/name-key-fixtures-v33/ED722_UK1X_1.xac.json",
+      "fixture_sha256": "87bb8a517b77ef6b95837f4ad34e1b7c33d624ddb9621d02104f2c82b470f06f",
+      "key_hex": "5349585420474c41",
+      "member": "ED722_UK1X_1.xac",
+      "name_hex": "534958542028474c4153474f57204541535429205357494e544f4e204352455343454e54",
+      "ordinal": 32,
+      "prefix_study": {
+        "all_target_positions": [
+          {
+            "byte": 40,
+            "context": "opening_after_space",
+            "position": 5
+          },
+          {
+            "byte": 41,
+            "context": "closing",
+            "position": 18
+          }
+        ],
+        "observations": {
+          "closing_delete": [
+            {
+              "byte": 40,
+              "context": "opening_after_space",
+              "output_position": 5,
+              "position": 5
+            }
+          ],
+          "closing_space": [
+            {
+              "byte": 40,
+              "context": "opening_after_space",
+              "output_position": 5,
+              "position": 5
+            }
+          ],
+          "closing_terminal_delete": [
+            {
+              "byte": 40,
+              "context": "opening_after_space",
+              "output_position": 5,
+              "position": 5
+            }
+          ],
+          "opening_after_space": [
+            {
+              "byte": 40,
+              "context": "opening_after_space",
+              "output_position": 5,
+              "position": 5
+            }
+          ],
+          "opening_space": [
+            {
+              "byte": 40,
+              "context": "opening_after_space",
+              "output_position": 5,
+              "position": 5
+            }
+          ],
+          "slash_delete": [
+            {
+              "byte": 40,
+              "context": "opening_after_space",
+              "output_position": 5,
+              "position": 5
+            }
+          ],
+          "slash_identity": [
+            {
+              "byte": 40,
+              "context": "opening_after_space",
+              "output_position": 5,
+              "position": 5
+            }
+          ],
+          "v32": [
+            {
+              "byte": 40,
+              "context": "opening_after_space",
+              "output_position": 5,
+              "position": 5
+            }
+          ]
+        },
+        "predictions": {
+          "closing_delete": {
+            "key_hex": "5349585420474c41",
+            "status": "exact"
+          },
+          "closing_space": {
+            "key_hex": "5349585420474c41",
+            "status": "exact"
+          },
+          "closing_terminal_delete": {
+            "key_hex": "5349585420474c41",
+            "status": "exact"
+          },
+          "opening_after_space": {
+            "key_hex": "5349585420474c41",
+            "status": "exact"
+          },
+          "opening_space": {
+            "key_hex": "534958542020474c",
+            "status": "key_mismatch"
+          },
+          "slash_delete": {
+            "key_hex": "5349585420474c41",
+            "status": "exact"
+          },
+          "slash_identity": {
+            "key_hex": "5349585420474c41",
+            "status": "exact"
+          },
+          "v32": {
+            "key_hex": "5349585420474c41",
+            "status": "exact"
+          }
+        }
+      },
+      "record_stream_range": [
+        973,
+        1022
+      ],
+      "section_sha256": "b29c35857f309b692b83c20fef0aae71c8d4b7bb8df9c94291d708ed91117ebc",
+      "source_iso_offset": 56138920
+    },
+    {
+      "cohort": "reserved",
+      "fixture_path": "outputs/name-key-fixtures-v33/ED722_FR8J_1.xac.json",
+      "fixture_sha256": "d2d51e7b92fc1afe29800cd8b9b92e0fd816b250b0f2b16d7587c0814b95933b",
+      "key_hex": "5349585420504152",
+      "member": "ED722_FR8J_1.xac",
+      "name_hex": "534958542028504152495320504f525445204d41494c4c4f54292041562e20434841524c4553204445204741554c4c45",
+      "ordinal": 48,
+      "prefix_study": {
+        "all_target_positions": [
+          {
+            "byte": 40,
+            "context": "opening_after_space",
+            "position": 5
+          },
+          {
+            "byte": 41,
+            "context": "closing",
+            "position": 25
+          }
+        ],
+        "observations": {
+          "closing_delete": [
+            {
+              "byte": 40,
+              "context": "opening_after_space",
+              "output_position": 5,
+              "position": 5
+            }
+          ],
+          "closing_space": [
+            {
+              "byte": 40,
+              "context": "opening_after_space",
+              "output_position": 5,
+              "position": 5
+            }
+          ],
+          "closing_terminal_delete": [
+            {
+              "byte": 40,
+              "context": "opening_after_space",
+              "output_position": 5,
+              "position": 5
+            }
+          ],
+          "opening_after_space": [
+            {
+              "byte": 40,
+              "context": "opening_after_space",
+              "output_position": 5,
+              "position": 5
+            }
+          ],
+          "opening_space": [
+            {
+              "byte": 40,
+              "context": "opening_after_space",
+              "output_position": 5,
+              "position": 5
+            }
+          ],
+          "slash_delete": [
+            {
+              "byte": 40,
+              "context": "opening_after_space",
+              "output_position": 5,
+              "position": 5
+            }
+          ],
+          "slash_identity": [
+            {
+              "byte": 40,
+              "context": "opening_after_space",
+              "output_position": 5,
+              "position": 5
+            }
+          ],
+          "v32": [
+            {
+              "byte": 40,
+              "context": "opening_after_space",
+              "output_position": 5,
+              "position": 5
+            }
+          ]
+        },
+        "predictions": {
+          "closing_delete": {
+            "key_hex": "5349585420504152",
+            "status": "exact"
+          },
+          "closing_space": {
+            "key_hex": "5349585420504152",
+            "status": "exact"
+          },
+          "closing_terminal_delete": {
+            "key_hex": "5349585420504152",
+            "status": "exact"
+          },
+          "opening_after_space": {
+            "key_hex": "5349585420504152",
+            "status": "exact"
+          },
+          "opening_space": {
+            "key_hex": "5349585420205041",
+            "status": "key_mismatch"
+          },
+          "slash_delete": {
+            "key_hex": "5349585420504152",
+            "status": "exact"
+          },
+          "slash_identity": {
+            "key_hex": "5349585420504152",
+            "status": "exact"
+          },
+          "v32": {
+            "key_hex": "5349585420504152",
+            "status": "exact"
+          }
+        }
+      },
+      "record_stream_range": [
+        1855,
+        1907
+      ],
+      "section_sha256": "80ec0975d3dadf9ce32ed9ac7c0075e05c0506286233011df1527e07cd209414",
+      "source_iso_offset": 3083064100
+    }
+  ],
+  "freeze": "work/poi-prefix-freeze-v33.json",
+  "limits": "Three terminal closing-parenthesis observations (two discovery, one reserved) show omission. General deletion and terminal-only deletion remain equivalent. No new contributing slash or non-space opening context; do not extend the cohort. D8 display remains unresolved.",
+  "reports_sha256": {
+    "outputs/poi-prefix-discovery-v33.json": "476f574e203c1ae8a1561370e639b57d8b88e07f56474ac22c2cf77e0dae3a80",
+    "outputs/poi-prefix-regression-v33.json": "62b944d4f1f39c6482725c10c0c5f5492a6481fa11cafa89d5d0456dca4af7b7",
+    "outputs/poi-prefix-reserved-v33.json": "40c2329bc81ba74f76236f614d984960853f349fd098db07ef3122d22556efdf",
+    "outputs/poi-prefix-verification-v33.json": "a24f5d42a17b1785afe80c431e9c521b6be4d05985da69f49b12434fdd60769a"
+  },
+  "selected_policy": "closing_delete"
+}

@@ -4,7 +4,29 @@ Reviewed September 17, 2026. The [implementation plan](../docs/IMPLEMENTATION-PL
 
 ## Active boundary
 
-September 23: PR #1's complete street and POI readers remain integrated in both apps; see [reader parity](../docs/READER-PARITY.md). The frozen 0.29–0.31 scripts remain unchanged as historical experiments. Analysis [0.32](../docs/POI-PUNCTUATION.md) resolves the retained parenthesis counterexample and adds scoped punctuation rules: 40,629 records / 2,554 exact keys independently reproduce. Reserved source prefixes validate ampersand spacing, but not parentheses or slashes. Remaining short/global road references, unknown metadata and general collation stay open. A restricted no-change repacker is independent work; geometry/rounding sweeps remain parked. `explorer/build.sh` includes raw `CostTables` storage but not experimental cost-generation kernels.
+September 23: both readers now include [0.34's short local POI reference fix](../docs/POI-ROAD-REFERENCES.md): block:u8 plus offset:u8/u16. All 28 nonzero short references and 24,396 full controls resolve in four independently checked tiles; zero pairs remain unresolved. Frozen 0.29–0.33 algorithms/evidence remain unchanged. Global reference widths and target address spaces are next. General collation and opaque metadata stay open; prefix expansion and geometry/rounding sweeps remain parked. The restricted repacker is independent work. `explorer/build.sh` includes raw `CostTables` storage but not experimental cost-generation kernels.
+
+## Short local POI road references (0.34)
+
+- [poi-road-selection-v34.json](poi-road-selection-v34.json): AU05 discovery, AU1A/DE4L reservation and Monaco regression, selected before reference interpretation.
+- [export_poi_roads.py](export_poi_roads.py): verified-source member/graph export without parsing reserved POIs; all 13 fixture files reproduce byte-for-byte.
+- [poi_road_probe.py](poi_road_probe.py): bounded raw record walk, exact source-width reconstruction, explicit zero pairs, descriptor targets and negative controls.
+- [poi-road-freeze-v34.json](poi-road-freeze-v34.json) and [poi-road-evidence-v34.json](poi-road-evidence-v34.json): pre-reservation freeze, all 193 short records and eight full controls, source addresses and report hashes.
+- [POIRoadAudit.swift](POIRoadAudit.swift) and [verify_poi_roads.py](verify_poi_roads.py): independent source/Swift geometry verification and integrated Python/Swift POI comparison; whole-disc structural check recorded separately from four-tile target validation.
+- [test_poi_road_probe.py](test_poi_road_probe.py) and [test_poi_road_reader.py](test_poi_road_reader.py): eleven tests for correct field splitting, source widths, bounds, zeros and global scope. All 157 work tests and the Swift suites pass; native app rebuild passes.
+
+Both production readers are fixed. Global decoding explicitly retains its earlier split pending the next bounded study. Local zero/zero references retain raw fields and have no resolved road target.
+
+## POI prefix coverage (0.33)
+
+- [name-selection-v33.json](name-selection-v33.json): header-only selection of twelve discovery/twelve reserved tables, excluding the 33 previous tables; declared stop after one trial.
+- [poi_prefix_coverage.py](poi_prefix_coverage.py): eight policy comparisons, exact original-byte punctuation contexts and explicit suffix versus contributing-prefix coverage. `predict(raw, 'closing_delete')` runs the selected candidate; default `v32` preserves the baseline.
+- [poi-prefix-freeze-v33.json](poi-prefix-freeze-v33.json): selected candidate, terminal-only rival and hashes frozen before reserved decoding.
+- [poi-prefix-evidence-v33.json](poi-prefix-evidence-v33.json): compact source-addressed examples, coverage and report hashes; full results remain in `outputs/`.
+- [verify_poi_prefix_coverage.py](verify_poi_prefix_coverage.py): independent policy/coverage implementation over frozen independent raw-source verification, importing no candidate code.
+- [test_poi_prefix_coverage.py](test_poi_prefix_coverage.py): eight tests including terminal-only ambiguity, output-prefix limits and unknown-byte coverage. All 146 work tests pass.
+
+All 57 tables are reused data. Stop punctuation cohort expansion until a new independently identified informative source exists; do not promote the terminal examples into an interior-parenthesis rule. The subsequent short local reference study is recorded in 0.34 above.
 
 ## POI punctuation experiment (0.32)
 
@@ -15,7 +37,7 @@ September 23: PR #1's complete street and POI readers remain integrated in both 
 - [verify_poi_punctuation.py](verify_poi_punctuation.py): independent ISO/whole-stream record, field, key, trace and cohort verifier; no candidate imports.
 - [test_poi_punctuation_probe.py](test_poi_punctuation_probe.py): eight focused tests, including controls showing why closing-parenthesis treatment remains ambiguous.
 
-The bounded trial is complete. All 33 tables are now reused data. Next work must reserve a new cohort and seek informative prefixes for unresolved contexts; do not infer a closing-parenthesis mapping from `ELTEN (AS)` or claim parenthesis/slash reserved coverage from the overall pass. The full work suite passes 138 tests.
+The bounded trial is complete. All 33 tables are reused data. The follow-up prefix study is recorded in 0.33 above; `ELTEN (AS)` itself still supplies no closing-parenthesis evidence. This milestone's full work suite passed 138 tests.
 
 ## POI display/search experiment (0.31)
 

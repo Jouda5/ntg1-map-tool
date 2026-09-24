@@ -1,6 +1,6 @@
 # Current state and next work
 
-Updated September 22, 2026 after merging PR #1 and local analysis 0.31 and bringing the Swift viewer to [reader parity](READER-PARITY.md). Use the [implementation plan](IMPLEMENTATION-PLAN.md) for execution and the [work index](../work/README.md) for algorithm status. Historical analysis notes are evidence records; their old “next” paragraphs are not the current queue.
+Updated September 23, 2026 through [analysis 0.34](POI-ROAD-REFERENCES.md), including the short local POI reference fix in both readers. [Reader parity](READER-PARITY.md) records the earlier integration. Use the [implementation plan](IMPLEMENTATION-PLAN.md) for execution and the [work index](../work/README.md) for algorithm status. Historical analysis notes are evidence records; their old “next” paragraphs are not the current queue.
 
 **Both readers now decode street names and POI entities; a complete new-map encoder is still unproven.** The open-ended geometry/rounding search stays parked. Remaining name/search work and a restricted no-change member repacker can proceed independently. No final platform has been selected: SwiftUI is currently macOS-specific; Python provides the Linux-capable alternative.
 
@@ -14,7 +14,7 @@ Updated September 22, 2026 after merging PR #1 and local analysis 0.31 and bring
 | Local relationships | Target addresses, endpoint groups, five source-linked bits and the side-minimum field | Which relationships must exist, remaining controls, branching behavior and complete quantity generation |
 | Quantities | Table storage, base-four packing, strong conditional integer cost lattice | Source-independent geometry-to-quantity rule, mixed coefficients, junction behavior and new exponent selection |
 | Block headers and hierarchy | Q15 latitude-scale generator; XAC partitions; hierarchy indexes and compact list storage | Full path execution, class-01/class-10 generation, coarse graphs and aggregate quantities |
-| Names, POIs and addresses | Complete street text, POI text/records, signed positions, categories, cuisines, full local road references, global POIs; scoped search-key evidence from 0.31 | General collation/code page, short/global road references, unknown extra flags, name tag/trailer meanings, interpolation and reversible generation |
+| Names, POIs and addresses | Complete street text, POI text/records, signed positions, categories/cuisines, full and nonzero short local road references, global entities; scoped search evidence through 0.33 | General collation/code page, global references, zero local references, unknown extra flags, name tag/trailer meanings, interpolation and reversible generation |
 | Writer | Field/record inverses and limited buffer mutations | A member repacker, supported edit/dependency contract, generated networks and hardware behavior |
 
 Both apps render lines between decoded graph nodes with decoded street names and POI overlays. Display uses the contributor's Latin-1 convention; the local 0.31 study independently supports only its stated character subset. Stored orientation, inferred road attributes and conditional topology walks are not established legal routing. The native coordinate transform remains empirical for ED722.
@@ -31,7 +31,7 @@ The cost research branch can reopen when a new independently associated field, a
 
 ## Execution priorities
 
-1. **Remaining search/POI semantics:** retain 0.31's punctuation counterexample and investigate broader character/search transforms, short/global road references and opaque flags. Full name decoding and basic POI entity display are implemented; do not repeat their discovery tasks.
+1. **Remaining search/POI semantics:** investigate global reference widths and target address spaces after 0.34's local short-reference fix. Zero local references, opaque flags and broader collation remain open. The punctuation studies ended with scoped rules and explicit context limits; their historical counterexamples are retained, not scheduled for rediscovery.
 2. **Member repacker:** regenerate known structures, preserve inventoried opaque spans and compare the entire member. Reject unsupported relocation/mutations. This tests integration of existing inverses without claiming a new-map compiler.
 3. **Local metadata and controls:** establish incidence ordering/`FE` escapes or a remaining control rule from source relationships, independently of the exact cost formula.
 4. **Hierarchy and general encoding:** continue as their required semantics become available. Provider import remains deferred; unit acceptance and routing behavior require separate evidence.

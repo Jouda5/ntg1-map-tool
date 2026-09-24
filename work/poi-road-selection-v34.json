@@ -1,0 +1,50 @@
+{
+  "analysis": "0.34",
+  "date": "2026-09-23",
+  "deliverable": "Exact raw record framing and a decoded reference rule or explicit stop; compare source-defined targets with fully resolved controls and independent reserved evidence.",
+  "hypotheses": [
+    "A different compact address space or reference indirection",
+    "A flag-defined special value rather than a direct road descriptor",
+    "A stored grouping relationship supplies the missing block"
+  ],
+  "inventory_sha256": "f64a5a6eabb05b8c672098793ee71cf0ea7fdb9964220a1cf83920d6233b3ea8",
+  "members": [
+    {
+      "cohort": "discovery",
+      "declared_names": 13109,
+      "encoded_size": 376192,
+      "member": "ED722_AU05_1.xac",
+      "section_iso_offset": 2160139744
+    },
+    {
+      "cohort": "reserved",
+      "declared_names": 3490,
+      "encoded_size": 90179,
+      "member": "ED722_AU1A_1.xac",
+      "section_iso_offset": 2202456540
+    },
+    {
+      "cohort": "reserved",
+      "declared_names": 7411,
+      "encoded_size": 204968,
+      "member": "ED722_DE4L_1.xac",
+      "section_iso_offset": 2520943000
+    },
+    {
+      "cohort": "regression",
+      "declared_names": 579,
+      "encoded_size": 11279,
+      "member": "ED722_MO00_1.xac",
+      "section_iso_offset": 1332133076
+    }
+  ],
+  "negative_controls": [
+    "Block zero plus raw u16",
+    "Previous explicit POI block plus raw u16",
+    "Nearest geometry is diagnostic only and cannot select an encoded reference"
+  ],
+  "observation": "Local POI references with no prefix are two bytes and have no assigned vector block. Block-zero and previous-POI-block interpretations previously failed.",
+  "prior_use": "These tiles have prior reader/text use; reservation concerns road-reference interpretation in this session only.",
+  "selection_rule": "Largest Austrian POI table is discovery; second-largest Austrian and largest German POI tables are reserved, chosen from header inventory by (-count,name). Monaco is an existing full-reference regression control.",
+  "stop": "One fixed four-tile study and one reserved trial; preserve unsupported values and failures, no cohort enlargement or global-reference reinterpretation."
+}

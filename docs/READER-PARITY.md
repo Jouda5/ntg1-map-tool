@@ -1,5 +1,7 @@
 # Reader integration — September 22, 2026
 
+September 23 update: [analysis 0.34](POI-ROAD-REFERENCES.md) corrects short local references in both readers and guards resolved targets against actual road descriptors. All 24,589 POIs in four tiles agree, including 28 newly resolved short associations; 15,383 global entities retain the previous fields. The historical integration results below remain unchanged evidence. Call `PoiDecoder.decode(..., global_references=True)` / `POIDecoder.decode(..., globalReferences:true)` explicitly for global sections.
+
 Local `master` merged `backup/local-0.31` after GitHub's PR #1 merge. Git merged
 the only shared edit (`FORMAT-NOTES.md`) without a conflict. The substantive
 reconciliation is that analyses 0.29–0.31 remain frozen research evidence while

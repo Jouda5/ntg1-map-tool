@@ -691,10 +691,14 @@ class GeometryDecoder:
         try:
             from .pois import PoiDecoder
             vector_offsets = [s.offset for s in inspection.sections if s.name == "VEKTORBLOCK"]
+            poi_link_offsets = {e.recordOffset for e in output.edges}
             for poi in PoiDecoder.decode_item(disc, item, inspection.sections):
                 block = poi["linkBlock"]
-                poi["linkRecordOffset"] = (vector_offsets[block] + poi["linkOffset"]
-                                           if block is not None and block < len(vector_offsets) else None)
+                target = (vector_offsets[block] + poi["linkOffset"]
+                          if block is not None and 0 <= block < len(vector_offsets) else None)
+                # A zero pair points at a section header, not a road. Other
+                # unresolved descriptors also retain their raw fields only.
+                poi["linkRecordOffset"] = target if target in poi_link_offsets else None
                 output.pois.append(poi)
         except Exception as e:
             output.notes.append(f"Local POIs: {e}")

@@ -1,0 +1,225 @@
+{
+  "analysis": "0.33",
+  "date": "2026-09-23",
+  "deliverable": "Frozen candidate or explicit no-change decision, discriminating raw source keys and per-character coverage, independent reserved verification; document unsupported cases.",
+  "excluded_members": [
+    "ED722_AU00_1.xac",
+    "ED722_AU01_1.xac",
+    "ED722_AU08_1.xac",
+    "ED722_AU0H_1.xac",
+    "ED722_AU0J_1.xac",
+    "ED722_AU0N_1.xac",
+    "ED722_AU0Q_1.xac",
+    "ED722_AU0Z_1.xac",
+    "ED722_AU13_1.xac",
+    "ED722_AU1P_1.xac",
+    "ED722_AU1R_1.xac",
+    "ED722_CZ0K_1.xac",
+    "ED722_CZ17_1.xac",
+    "ED722_DE1D_1.xac",
+    "ED722_DE1H_1.xac",
+    "ED722_DE2B_1.xac",
+    "ED722_DE2U_1.xac",
+    "ED722_DE32_1.xac",
+    "ED722_DE56_1.xac",
+    "ED722_DE5A_1.xac",
+    "ED722_DE5U_1.xac",
+    "ED722_DE6U_1.xac",
+    "ED722_DE7Z_1.xac",
+    "ED722_FR0H_1.xac",
+    "ED722_FRAH_1.xac",
+    "ED722_MO00_1.xac",
+    "ED722_PO0H_1.xac",
+    "ED722_PO23_1.xac",
+    "ED722_SP0H_1.xac",
+    "ED722_SP1Y_1.xac",
+    "ED722_SW0K_1.xac",
+    "ED722_SW1R_1.xac",
+    "ED722_VA01_1.xac"
+  ],
+  "hypotheses": [
+    "Closing parenthesis is identity, deletion or space",
+    "Opening-parenthesis deletion is general or requires a preceding source space",
+    "Slash spacing predicts independent anchors rather than deletion or identity"
+  ],
+  "inventory_sha256": "f64a5a6eabb05b8c672098793ee71cf0ea7fdb9964220a1cf83920d6233b3ea8",
+  "members": [
+    {
+      "cohort": "discovery",
+      "declared_names": 7411,
+      "encoded_size": 204968,
+      "member": "ED722_DE4L_1.xac",
+      "section_iso_offset": 2520943000
+    },
+    {
+      "cohort": "reserved",
+      "declared_names": 7390,
+      "encoded_size": 206811,
+      "member": "ED722_DE3K_1.xac",
+      "section_iso_offset": 2482253556
+    },
+    {
+      "cohort": "discovery",
+      "declared_names": 7288,
+      "encoded_size": 201251,
+      "member": "ED722_DE4G_1.xac",
+      "section_iso_offset": 2515337996
+    },
+    {
+      "cohort": "reserved",
+      "declared_names": 6163,
+      "encoded_size": 183101,
+      "member": "ED722_DE5X_1.xac",
+      "section_iso_offset": 2568982072
+    },
+    {
+      "cohort": "discovery",
+      "declared_names": 4480,
+      "encoded_size": 121810,
+      "member": "ED722_DE3W_1.xac",
+      "section_iso_offset": 2495242792
+    },
+    {
+      "cohort": "reserved",
+      "declared_names": 4070,
+      "encoded_size": 109311,
+      "member": "ED722_DE7U_1.xac",
+      "section_iso_offset": 2638018464
+    },
+    {
+      "cohort": "discovery",
+      "declared_names": 13109,
+      "encoded_size": 376192,
+      "member": "ED722_AU05_1.xac",
+      "section_iso_offset": 2160139744
+    },
+    {
+      "cohort": "reserved",
+      "declared_names": 3490,
+      "encoded_size": 90179,
+      "member": "ED722_AU1A_1.xac",
+      "section_iso_offset": 2202456540
+    },
+    {
+      "cohort": "discovery",
+      "declared_names": 1910,
+      "encoded_size": 45490,
+      "member": "ED722_AU09_1.xac",
+      "section_iso_offset": 2165112472
+    },
+    {
+      "cohort": "reserved",
+      "declared_names": 1774,
+      "encoded_size": 44866,
+      "member": "ED722_AU0V_1.xac",
+      "section_iso_offset": 2185928452
+    },
+    {
+      "cohort": "discovery",
+      "declared_names": 1732,
+      "encoded_size": 44776,
+      "member": "ED722_AU06_1.xac",
+      "section_iso_offset": 2162230496
+    },
+    {
+      "cohort": "reserved",
+      "declared_names": 1654,
+      "encoded_size": 41362,
+      "member": "ED722_AU0R_1.xac",
+      "section_iso_offset": 2182280084
+    },
+    {
+      "cohort": "discovery",
+      "declared_names": 16773,
+      "encoded_size": 458474,
+      "member": "ED722_UK36_1.xac",
+      "section_iso_offset": 103412948
+    },
+    {
+      "cohort": "reserved",
+      "declared_names": 8485,
+      "encoded_size": 225608,
+      "member": "ED722_UK4A_1.xac",
+      "section_iso_offset": 145961128
+    },
+    {
+      "cohort": "discovery",
+      "declared_names": 7900,
+      "encoded_size": 218996,
+      "member": "ED722_UK49_1.xac",
+      "section_iso_offset": 144359968
+    },
+    {
+      "cohort": "reserved",
+      "declared_names": 4935,
+      "encoded_size": 135610,
+      "member": "ED722_UK47_1.xac",
+      "section_iso_offset": 141910532
+    },
+    {
+      "cohort": "discovery",
+      "declared_names": 4812,
+      "encoded_size": 128325,
+      "member": "ED722_UK3I_1.xac",
+      "section_iso_offset": 116257912
+    },
+    {
+      "cohort": "reserved",
+      "declared_names": 4778,
+      "encoded_size": 125244,
+      "member": "ED722_UK1X_1.xac",
+      "section_iso_offset": 56002916
+    },
+    {
+      "cohort": "discovery",
+      "declared_names": 28198,
+      "encoded_size": 782611,
+      "member": "ED722_FRDX_1.xac",
+      "section_iso_offset": 3250028100
+    },
+    {
+      "cohort": "reserved",
+      "declared_names": 6779,
+      "encoded_size": 196844,
+      "member": "ED722_FR8J_1.xac",
+      "section_iso_offset": 3082852480
+    },
+    {
+      "cohort": "discovery",
+      "declared_names": 6248,
+      "encoded_size": 173000,
+      "member": "ED722_FR2D_1.xac",
+      "section_iso_offset": 2890091780
+    },
+    {
+      "cohort": "reserved",
+      "declared_names": 5809,
+      "encoded_size": 162129,
+      "member": "ED722_FR9C_1.xac",
+      "section_iso_offset": 3109012124
+    },
+    {
+      "cohort": "discovery",
+      "declared_names": 4430,
+      "encoded_size": 106449,
+      "member": "ED722_FR9A_1.xac",
+      "section_iso_offset": 3106776920
+    },
+    {
+      "cohort": "reserved",
+      "declared_names": 4189,
+      "encoded_size": 119042,
+      "member": "ED722_FRA4_1.xac",
+      "section_iso_offset": 3131905192
+    }
+  ],
+  "negative_controls": [
+    "Do not count punctuation beyond eight output bytes as informative",
+    "Keep unknown contributing characters and every key mismatch explicit",
+    "Do not infer Unicode display from key weights"
+  ],
+  "observation": "V32 has no contributing closing parenthesis, no opening parenthesis outside a preceding-space context, and no reserved slash.",
+  "prior_use": "Compressed-content reservation within this experiment only; whole-disc integration readers previously processed the source. AU05 also has prior reader-parity use.",
+  "selection_rule": "For DE, AU, UK, FR independently: exclude all 33 v32 tables, sort level-1 POI header inventory by descending declared count then member, select first six; alternate discovery/reserved. Large tables increase anchor opportunities without content-based selection.",
+  "stop": "One fixed 24-table study, one reserved trial. Do not tune after reservation or enlarge cohort. If target prefixes remain absent, document that stop and advance to another decoder relationship."
+}
