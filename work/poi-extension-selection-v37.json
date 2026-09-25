@@ -1,0 +1,30 @@
+{
+  "analysis": "0.37",
+  "date": "2026-09-25",
+  "observation": "Readers retain extension size but skip the payload. Existing notes describe a size/count header and 04/44 items, without independently validated complete framing or target addresses.",
+  "members": [
+    {"member": "ED722_AU05_1.xac", "cohort": "discovery"},
+    {"member": "ED722_AU1A_1.xac", "cohort": "discovery"},
+    {"member": "ED722_DE4L_1.xac", "cohort": "discovery"},
+    {"member": "ED722_MO00_1.xac", "cohort": "discovery"},
+    {"member": "ED722_0.poi", "cohort": "discovery"},
+    {"member": "ED722_3.poi", "cohort": "discovery"},
+    {"member": "ED722_AU00_1.xac", "cohort": "reserved"},
+    {"member": "ED722_12.poi", "cohort": "reserved"}
+  ],
+  "selection_rule": "Reuse the six v36 discovery members. Reserve AU00 and Spain by identity before inspecting their extension contents in this study. No substitution or cohort enlargement after validation.",
+  "prior_use": "All members have historical reader coverage; AU00 has earlier POI geometry use. Reservation concerns extension framing/target interpretation in this study, not historically untouched bytes.",
+  "hypotheses": [
+    "Extension size includes its header and count denotes items, not bytes or references",
+    "Item control bits encode reference widths and multiplicity",
+    "Additional references use the same local or global block address space as the main reference"
+  ],
+  "negative_controls": [
+    "Count interpreted as number of references instead of item records",
+    "Fixed reference widths regardless of item control",
+    "Raw descriptor-like words outside parsed node link fields do not establish targets",
+    "No nearest-road selection, deduplication, sorting or inferred travel direction"
+  ],
+  "deliverable": "A supported extension framing/reference subset with raw inverse and independent source/Swift target checks, or retained failures. Unknown controls remain opaque.",
+  "stop": "Freeze after discovery and run one reserved trial. Do not revise the candidate from reserved failures. Byte reconstruction does not establish ordering, access, new-POI selection or zero-pair fallback semantics."
+}

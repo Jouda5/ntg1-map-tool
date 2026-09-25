@@ -70,6 +70,17 @@ import Foundation
             }
         }
         try rejects("global flags in local decoder"){_ = try POIDecoder.decode(poiFixture(global:true))}
+        let mixed=try POIDecoder.referenceExtension([0,10,0,2,0x40,2,100,3,0x12,0x34])
+        try demand(mixed.status=="decoded" && mixed.references.map(\.linkOffset)==[100,0x1234] && mixed.references.map(\.linkOffsetBytes)==[1,2],"Paired widths, low nibble first")
+        let globalExtension=try POIDecoder.referenceExtension([0,9,0,1,2,0,0x9c,0xa5,100],globalReferences:true)
+        try demand(globalExtension.references[0].linkBlock==nil && globalExtension.references[0].linkPrefix==0x9ca5 && globalExtension.references[0].linkPrefixBytes==3 && globalExtension.references[0].linkOffset==100,"Global extension ID width and short offset")
+        for bytes:[UInt8] in [[0,8,0,1,8,2,0x20,0x3e],[0,8,0,1,0x44,2,0x20,0x3e],[0,8,0,2,4,2,0x20,0x3e],[0,5,0,0,0],[0,15,0,3,0x44,2,0,100,3,0,200,8,4,1,44]] {
+            let opaque=try POIDecoder.referenceExtension(bytes)
+            try demand(opaque.status=="opaque" && opaque.references.isEmpty && opaque.rawHex.count==2*bytes.count,"Opaque extensions retain bytes without partial links")
+        }
+        let duplicate=try POIDecoder.referenceExtension([0,11,0,2,0x44,2,0,100,2,0,100])
+        try demand(duplicate.references.count==2 && duplicate.references.map(\.byteOffset)==[5,8],"Extension duplicates and order retained")
+        try rejects("extension size"){_ = try POIDecoder.referenceExtension([0,9,0,1,4,2,0x20,0x3e])}
         try demand(POIDecoder.subcategory(category:44,extra:"64=5")?.inferred==true,"Rest-area label stays inferred")
         bad=fixture;put(&bad,60,uint(bad,60,big:true)-1)
         try rejects("truncated POI record"){_ = try POIDecoder.decode(bad)}

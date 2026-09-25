@@ -197,6 +197,21 @@ struct POISubcategory:Codable {
     let kind:String
     let inferred:Bool
 }
+struct POIExtensionReference:Codable {
+    let byteOffset:Int
+    let linkBlock:Int?
+    let linkPrefix:Int
+    let linkPrefixBytes:Int
+    let linkOffset:Int
+    let linkOffsetBytes:Int
+}
+struct POIReferenceExtension:Codable {
+    let rawHex:String
+    let referenceCount:Int
+    let status:String
+    let references:[POIExtensionReference]
+    var reason:String?
+}
 struct MapPOI:Codable {
     let poiID:Int
     let name:String
@@ -214,6 +229,7 @@ struct MapPOI:Codable {
     let linkPrefixBytes:Int
     let linkOffset:Int
     let extensionBytes:Int
+    let referenceExtension:POIReferenceExtension?
     let flags:Int
     let linkFlags:Int
     let subcategory:POISubcategory?
@@ -231,6 +247,33 @@ struct MapPOI:Codable {
 // LOCAL/GLOBAL POIS v9, ported from webapp/ntg/pois.py. Storage is shared;
 // the two UIs remain independent. Every variable read is bounded by its region.
 enum POIDecoder {
+    // v37 storage subset. Opaque layouts retain bytes without partial links.
+    static func referenceExtension(_ raw:[UInt8],globalReferences:Bool=false) throws -> POIReferenceExtension {
+        try demand(raw.count>=4 && uint(raw,0,2,big:true)==raw.count,"POI extension size")
+        let count=uint(raw,2,2,big:true),hex=raw.map{String(format:"%02x",$0)}.joined()
+        func opaque(_ reason:String)->POIReferenceExtension {
+            POIReferenceExtension(rawHex:hex,referenceCount:count,status:"opaque",references:[],reason:reason)
+        }
+        var p=4,refs=[POIExtensionReference]()
+        var control=0
+        for index in 0..<count {
+            // Each even reference starts a new pair, described low nibble first.
+            if index%2==0 {
+                if p>=raw.count {return opaque("missing control")}
+                control=Int(raw[p]);p+=1
+                if index==count-1 && control&0xf0 != 0 {return opaque("unused control nibble")}
+            }
+            let nibble=(control>>(index%2*4))&15
+            if nibble&8 != 0 {return opaque("unknown control bit")}
+            let pw=(nibble&3)+1,ow=(nibble&4)==0 ? 1:2
+            if pw+ow>raw.count-p {return opaque("reference bounds")}
+            let prefix=uint(raw,p,pw,big:true)
+            refs.append(POIExtensionReference(byteOffset:p,linkBlock:globalReferences ? nil:prefix,linkPrefix:prefix,linkPrefixBytes:pw,linkOffset:uint(raw,p+pw,ow,big:true),linkOffsetBytes:ow))
+            p+=pw+ow
+        }
+        if p != raw.count {return opaque("unconsumed bytes")}
+        return POIReferenceExtension(rawHex:hex,referenceCount:count,status:"decoded",references:refs)
+    }
     static let fieldNames=["postcode","city","street","houseNumber","phone","field20","brand","extra"]
     static let categories:[Int:String]=[
         1:"MOTORWAY ACCESS",2:"M-WAY JUNCTION",5:"CAR RENTAL",7:"STATION",9:"LIBRARY",10:"POST OFFICE",11:"BUS STATION",12:"CASINO",13:"HIST. MONUMENT",15:"SHOPPING CENTRE",16:"ICE SKATING",17:"FERRY/AUTORAIL",18:"AIRPORT",21:"PARK/RECREATION",22:"ATM CASH",24:"LAW COURT",25:"COMPANY BRANCH",27:"GOLF COURSE",29:"HOTEL/MOTEL",30:"CINEMA",31:"HOSPITAL",32:"GROCERY STORE",33:"EXHIBITION CENTRE",34:"MUSEUM",37:"AERODROME",38:"PARK & RIDE",39:"M.-S. CAR PARK",40:"CAR PARK",41:"LOCAL TRAIN",44:"REST AREA",45:"POLICE STATION",46:"RESTAURANT",47:"SCHOOL",50:"SKI RESORT",51:"WINERY",52:"BOWLING CENTRE",53:"ACTIVE SPORTS",54:"STADIUM/ARENA",55:"CITY HALL",56:"PETROL STATION",57:"THEATRE",58:"TOURIST INFO",59:"TOURIST SITE",60:"UNIV./COLLEGE",62:"AMUSEMENT PARK",63:"MARINA",68:"NIGHTLIFE",69:"MERCEDES-BENZ DEALER",72:"BORDER XING",73:"M-WAY SERVICES",74:"PARKING FACIL.",93:"EMBASSY"]
@@ -295,15 +338,17 @@ enum POIDecoder {
                 let offsetWidth=1+((linkFlags>>4)&1)
                 let prefix=width>0 ? try take(width):nil,link=try take(offsetWidth)
                 var extensionSize=0
+                var referenceExtension:POIReferenceExtension?
                 if linkFlags&128 != 0 {
                     extensionSize=try take(2)
                     try demand(extensionSize>=4 && extensionSize-2<=end-p,"Invalid POI extension")
+                    referenceExtension=try Self.referenceExtension(Array(b[p-2..<p+extensionSize-2]),globalReferences:globalReferences)
                     p+=extensionSize-2
                 }
                 let ref=(flags>>5)&3,referenceOffset=76+10*ref
                 func signed32(_ at:Int)->Int {Int(Int32(bitPattern:UInt32(uint(b,at,big:true))))}
                 let id=16*block+j,category=Int(categoryBytes[j]),fields=names[id].1
-                result.append(MapPOI(poiID:id,name:names[id].0,fields:fields,category:category,categoryName:categories[category],x:signed32(referenceOffset)+dx,y:signed32(referenceOffset+4)+dy,reference:ref,z:z,recordExtra:recordExtra,cityNameID:city,linkBlock:globalReferences ? nil:prefix,linkPrefix:prefix,linkPrefixBytes:width,linkOffset:link,extensionBytes:extensionSize,flags:flags,linkFlags:linkFlags,subcategory:subcategory(category:category,extra:fields["extra"])))
+                result.append(MapPOI(poiID:id,name:names[id].0,fields:fields,category:category,categoryName:categories[category],x:signed32(referenceOffset)+dx,y:signed32(referenceOffset+4)+dy,reference:ref,z:z,recordExtra:recordExtra,cityNameID:city,linkBlock:globalReferences ? nil:prefix,linkPrefix:prefix,linkPrefixBytes:width,linkOffset:link,extensionBytes:extensionSize,referenceExtension:referenceExtension,flags:flags,linkFlags:linkFlags,subcategory:subcategory(category:category,extra:fields["extra"])))
             }
             try demand(p==end,"POI block not consumed exactly")
         }

@@ -1,0 +1,35 @@
+{
+  "analysis": "0.37",
+  "candidate": "u16 size includes 4-byte header; u16 count is references. Each control byte describes up to two references, low nibble first. Nibble bits 1:0 encode prefix width minus one; bit 2 encodes offset width minus one. Reject active bit 3 and nonzero unused high nibble as unsupported. Prefix names local ordinal or global vector ID according to section. Preserve order, duplicate entries and widths.",
+  "date": "2026-09-25",
+  "discovery": {
+    "exact_descriptor_targets": 44761,
+    "extension_bytes": 206185,
+    "extensions": 1518,
+    "references": 44761,
+    "unknown_controls": 0
+  },
+  "hashes": {
+    "outputs/global-poi-fixtures-v35/manifest.json": "017c42a6409ed5f167ae949bf27293ef800884494caec289ee18da346d7f4bd6",
+    "outputs/global-poi-fixtures-v35/vectors.json": "bd06d7dd9839525c95c5be387252665df7127749c27e3348bd509f7d8c24fe1d",
+    "outputs/poi-extension-discovery-v37.json": "a5a98fc19361ca3e66620e3e2b1a24ac3d20190a9a33b090a46326f42b3c0c68",
+    "outputs/poi-extension-fixtures-v37/ED722_0.poi.bin": "e364d8702fdb6b2765ed5db2c9f14b7342a22df7742195b132232f7c9d4618f0",
+    "outputs/poi-extension-fixtures-v37/ED722_12.poi.bin": "a30f9e768481e3ce7b883a05819a6aab8d497bbe4613da10e98802a23583da5b",
+    "outputs/poi-extension-fixtures-v37/ED722_3.poi.bin": "6522ebd63aa1033b6d7ea569a15a854ad1ecf0fbe1e02d5b9972dc45c98dd02c",
+    "outputs/poi-extension-fixtures-v37/ED722_AU00_1.xac.bin": "f9307adb90c741000dca80bd21f9d3569fa085e8b864a3d394be4b497a202317",
+    "outputs/poi-extension-fixtures-v37/ED722_AU05_1.xac.bin": "1b2166ec51f6759d3c23dfd2834365d762c3962de6a405ffcc57e84ce1237889",
+    "outputs/poi-extension-fixtures-v37/ED722_AU1A_1.xac.bin": "c1c4c9f91324540430b7402a69cf72ffc2497218e9042c85ead190383326faf7",
+    "outputs/poi-extension-fixtures-v37/ED722_DE4L_1.xac.bin": "d4dc54112a9e33678e13cf7b1973a3b08f437eec793bb5e079e388db6a05927f",
+    "outputs/poi-extension-fixtures-v37/ED722_MO00_1.xac.bin": "378990246312a511a750d5fd0429e9cc6846b6dc848012f262e7490ffd6d45fc",
+    "outputs/poi-extension-fixtures-v37/manifest.json": "e3edf280ac4e28e0d8797316cbe8f96ff2ea88135ed84b1a45d3746cce34ec6c",
+    "work/export_poi_zero.py": "34dc52b04b4beaf64feb6c5ca6b3a13f6b4d7f5323c8d6e1f2e901395ba562e5",
+    "work/global_poi_probe.py": "8493896bee9671313351b319efd9c3b7bccacb5eaefa884104b7c3a9eb1149d3",
+    "work/poi-extension-selection-v37.json": "01a160bb4672324c28e5a614f4720d04fe73ba73eedce69d928e48405ceb076a",
+    "work/poi_extension_probe.py": "bfc51bd0cac2884676a17af47a3081cd1dd4cda6c16f8d4a7cb526b278d3cd48",
+    "work/poi_road_probe.py": "5569a6423460922d84f1bedcae79661ed9770218b4d007ded067feb936e18dea",
+    "work/test_poi_extension_probe.py": "6ddb7abe78e93b07574dd947cb54e8fdd74b704e87ce527819231d2310cfc7a1"
+  },
+  "limits": "Parsed descriptor identity is not access direction, reference ordering semantics, new-POI selection or device behavior. Unknown control/layout cases remain opaque.",
+  "ordering": "AU00 and Spain were selected and exported before discovery; their extension contents are uninspected in this study until this freeze.",
+  "rejected_hypothesis": "Header count is references, not control items; 1287 discovery extensions distinguish this. Fixed-width controls fail on 44 extensions; high-first nibble order disagrees on 869."
+}

@@ -4,7 +4,17 @@ Reviewed September 17, 2026. The [implementation plan](../docs/IMPLEMENTATION-PL
 
 ## Active boundary
 
-September 25: both readers include [0.34's local fix](../docs/POI-ROAD-REFERENCES.md), [0.35's global correction](../docs/GLOBAL-POI-REFERENCES.md), and [0.36's raw extra-byte preservation](../docs/POI-ZERO-REFERENCES.md). Extra `06` marks all 175 zero pairs in the fixed 27,515-record study; none has an extension. Fallback semantics remain open and require explicit relationship/device evidence. Extension framing and additional references are next. Frozen 0.29–0.35 algorithms/evidence remain unchanged. General collation and opaque metadata stay open; prefix expansion and geometry/rounding sweeps remain parked. The restricted repacker is independent work. `explorer/build.sh` includes raw `CostTables` storage but not experimental cost-generation kernels.
+September 25, through [0.37](../docs/POI-EXTENSION-REFERENCES.md): both readers decode main and extension POI addresses and preserve raw extra/extension bytes. The extension count is references; paired nibbles encode widths. All 46,729 fixed-cohort targets resolve, including 1,968 reserved references. Global city/area fields are next. Frozen 0.29–0.36 algorithms/evidence remain unchanged. Zero-pair fallback, access/order semantics, general collation and opaque metadata stay open; prefix expansion and geometry/rounding sweeps remain parked. The restricted repacker is independent work. `explorer/build.sh` includes raw `CostTables` storage but not experimental cost-generation kernels.
+
+## POI extension framing and references (0.37)
+
+- [poi-extension-selection-v37.json](poi-extension-selection-v37.json), [poi-extension-freeze-v37.json](poi-extension-freeze-v37.json), [poi-extension-evidence-v37.json](poi-extension-evidence-v37.json): six reused discovery members, AU00/Spain reservation, pre-trial freeze, source examples and hashes. Reuses [export_poi_zero.py](export_poi_zero.py) for verified raw export without reserved record decoding.
+- [poi_extension_probe.py](poi_extension_probe.py): reference count, low/high width nibbles, exact field inverse, source descriptor targets and count/fixed-width/order controls. Unknown layouts stay explicit.
+- [POIExtensionAudit.swift](POIExtensionAudit.swift) and [verify_poi_extensions.py](verify_poi_extensions.py): independent raw-source, directory, 2,271,189 descriptor-field and integrated-reader checks; all 215,641 extension bytes reconstruct.
+- [POIExtensionCoverage.swift](POIExtensionCoverage.swift): separate whole-disc structural check, 37,678 extensions / 629,466 references, no opaque cases. This does not enlarge target validation.
+- [test_poi_extension_probe.py](test_poi_extension_probe.py), [test_poi_extension_reader.py](test_poi_extension_reader.py): fifteen new tests; all 189 Python tests, both Swift suites and native build pass.
+
+Both readers export optional `referenceExtension`, preserving raw bytes and reference order. Unsupported inner layouts return opaque data and no partial references. Older snapshot schemas stay frozen; current compatibility checks exclude only the added field. Access/order/new-POI choice, extension highlighting and cross-member navigation remain separate work.
 
 ## Zero POI references and raw extra byte (0.36)
 
