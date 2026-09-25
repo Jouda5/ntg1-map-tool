@@ -38,9 +38,10 @@ import Foundation
             if malformed==[6,1] {cursor=1}
             try rejects("text escape/control"){_ = try NameDecoder.readText(malformed,at:&cursor,tokens:dictionary)}
         }
-        func poiFixture(global:Bool=false)->[UInt8] {
+        func poiFixture(global:Bool=false,extra:UInt8?=nil)->[UInt8] {
             let text:[UInt8]=[6,3,1,57,2,3,4,36,50,61,49,2]
-            let first:[UInt8]=global ? [0,10,255,2,3,4,0,99,1,2,0,20]:[0,16,255,2,3,4,0,0,20]
+            var first:[UInt8]=global ? [0,10,255,2,3,4,0,99,0,1,2,20]:[0,16,255,2,3,4,0,0,20]
+            if let extra {first[0]|=128;first.insert(extra,at:5)}
             let second:[UInt8]=[0,0,1,254,3,4,19,104]
             let records:[UInt8]=[46,56]+first+second
             let recordStart=3664+text.count+3
@@ -59,8 +60,15 @@ import Foundation
         try demand(pois[0].subcategory?.name=="ITALIAN CUISINE" && pois[1].fields["extra"]=="$2=1" && pois[1].subcategory==nil,"Cuisine and unknown extra preservation")
         try demand(pois[0].linkBlock==0 && pois[0].linkOffset==20 && pois[1].linkBlock==19 && pois[1].linkOffset==104 && pois[1].linkPrefixBytes==1,"Full and short local references")
         let globals=try POIDecoder.decode(poiFixture(global:true),globalReferences:true)
-        try demand(globals[0].linkPrefix==258 && globals[0].linkPrefixBytes==2 && globals[0].linkBlock==nil,"Global prefix width and optional city field")
-        try demand(globals[1].linkPrefix==nil && globals[1].linkOffset==4968,"Legacy global short split remains scoped")
+        try demand(globals[0].linkPrefix==258 && globals[0].linkPrefixBytes==3 && globals[0].linkOffset==20 && globals[0].linkBlock==nil,"Global leading-zero prefix and optional city field")
+        try demand(globals[1].linkPrefix==19 && globals[1].linkPrefixBytes==1 && globals[1].linkOffset==104 && globals[1].linkBlock==nil,"Global short offset and separate address space")
+        try demand(pois[0].recordExtra==nil && globals[0].recordExtra==nil,"Absent raw POI extra")
+        for extra:UInt8 in [0,2,4,6,173] {
+            for global in [false,true] {
+                let value=try POIDecoder.decode(poiFixture(global:global,extra:extra),globalReferences:global)[0]
+                try demand(value.recordExtra==Int(extra) && value.cityNameID==4 && value.linkOffset==20,"Preserve opaque extra, including zero and unknown values, without altering references")
+            }
+        }
         try rejects("global flags in local decoder"){_ = try POIDecoder.decode(poiFixture(global:true))}
         try demand(POIDecoder.subcategory(category:44,extra:"64=5")?.inferred==true,"Rest-area label stays inferred")
         bad=fixture;put(&bad,60,uint(bad,60,big:true)-1)

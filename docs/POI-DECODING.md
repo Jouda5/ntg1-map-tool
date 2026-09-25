@@ -6,7 +6,9 @@ is attached to. The implementation is `PoiDecoder` in
 [`webapp/ntg/pois.py`](../webapp/ntg/pois.py). The map view draws the POIs as
 orange dots; hovering one shows its details and highlights its linked road.
 
-September 23 correction: [analysis 0.34](POI-ROAD-REFERENCES.md) resolves short local references as a block byte plus an offset byte. Earlier framing checks consumed the right number of bytes but split these fields incorrectly. Both readers now resolve the nonzero short form; zero pairs and global-reference semantics remain open.
+September 23–24 corrections: [analysis 0.34](POI-ROAD-REFERENCES.md) resolves short local references as a block byte plus an offset byte. [Analysis 0.35](GLOBAL-POI-REFERENCES.md) resolves global widths and identifies the prefix as a global vector ID. Earlier framing checks consumed the right number of bytes but split short fields incorrectly. Both readers are corrected; zero pairs, extensions and cross-member viewer navigation remain open.
+
+September 25: [analysis 0.36](POI-ZERO-REFERENCES.md) independently checks 27,515 records and establishes extra `06` iff zero main reference in that fixed scope, including six reserved cases. Both readers now retain the byte as `recordExtra`. None of the 175 zero records has an inline extension; device fallback and individual bit meanings remain unknown.
 
 The text layer reuses the street-name compression described in
 [NAME-COMPRESSION.md](NAME-COMPRESSION.md): same 250-token dictionary format,
@@ -250,12 +252,12 @@ flags  linkflags  dx  dy  z  [extra]  city  link  [extension]
 | Field | Size | Meaning |
 |---|---|---|
 | `flags` | 1 | bits 1:0 = width−1 of `dx`; bits 3:2 = width−1 of `dy`; bit 4 = `z` is 2 bytes; bits 6:5 = reference point 0–3; bit 7 = one extra byte after `z` |
-| `linkflags` | 1 | bit 0 = `city` is 2 bytes (else 1); local bit 4 selects a 2-byte offset (else 1), with an always-present block byte; local bits 3:1 are zero in the checked source; bit 7 = extension follows. Global fields retain the legacy split below pending separate verification |
+| `linkflags` | 1 | bit 0 = `city` is 2 bytes (else 1); bit 4 selects a 2-byte offset (else 1); local block is always one byte, local bits 3:1 are zero in the checked source; global bits 3:2 = ID width minus one, bit 1 adds a u16 after city; bit 7 = extension follows |
 | `dx`, `dy` | 1–4 each | **signed** big-endian offsets from the reference point |
 | `z` | 1–2 | unknown (small values; see §7) |
 | `extra` | 0–1 | unknown; present when `flags` bit 7 is set |
 | `city` | 1–2 | ZE-NAMEN **name ID** of the city/area (Belgrade: 141 = NOVI BEOGRAD, 240 = ZVEZDARA, 62 = CUKARICA; Monaco: 160 / 170 split MONACO / MONTE-CARLO exactly) |
-| `link` | local 2–3; global legacy 2–5 | local block:u8 + offset:u8/u16be (bit 4 selects offset width). Global prefixes/offset widths and higher-level targets remain under study (§5.3) |
+| `link` | local 2–3; global observed 2–5 | local block:u8 or global ID of width `1+bits3:2`, followed by offset:u8/u16be (bit 4 selects offset width); see §5.3 |
 | extension | variable | u16 total size (including itself), u16 count, then more link references (items `04` + one link or `44` + two links). Used for POIs attached to several road segments, e.g. motorway junctions |
 
 Position:
@@ -279,15 +281,17 @@ Local reference widths (corrected by 0.34):
 | `0x00`, `0x01` | 1 byte | 1 byte |
 | `0x10`, `0x11` | 1 byte | 2 bytes |
 
-The global reader currently preserves the previous split, `prefixWidth = bits3:2 + bit4`, followed by u16 offset: `86` gives prefix width 1, `96` width 2, `9A` width 3. This is retained parsing behavior, not a source-validated assignment of the global address fields. The next analysis tests those widths and targets independently.
+Global widths (corrected by 0.35) are `prefixWidth = 1 + bits3:2` and `offsetWidth = 1 + bit4`. Thus `86` gives 2+1 bytes, `96` gives 2+2, and `9A` gives 3+2. The prefix is the big-endian global vector ID stored at vector section +52; the offset is relative to that section start. Both readers retain `linkPrefix`/`linkPrefixBytes` and leave global `linkBlock` null to distinguish it from a local ordinal. Three-byte prefixes in the study have leading zeros; do not normalize their widths during unchanged reconstruction. The previous split consumed the same bytes but misread 22 nonzero short references in the selected study.
 
 ### 5.3 Global POIs (`ED722_<n>.poi`)
 
 Country-level POIs live in 16 separate members, `ED722_0.poi` … `ED722_15.poi`, each
 with one `GLOBAL POIS` section. The section uses **exactly the same format** as
 `LOCAL POIS` (header, text, word table, categories, records); only wider values
-occur (3–4 byte offsets, 2–3 byte link prefixes, the extra field after `city`).
+occur (3–4 byte coordinate deltas, 1–3 byte link prefixes, the extra field after `city`).
 The same `PoiDecoder` reads both with explicit global-reference mode, and all 968 global record blocks fill their space exactly. Equal stream consumption alone does not validate the reference field split, as the short-local correction demonstrates.
+
+[Analysis 0.35](GLOBAL-POI-REFERENCES.md) independently checks 6,241 nonzero references across four country members, including 4,018 reserved records. Every target is a parsed forward descriptor in a detailed XAC block. The whole-disc catalogue also retains byte-identical higher-level copies; global IDs are not exclusive to higher-level containers. Four zero pairs remain unresolved. Global POIs still have no viewer `linkRecordOffset`: cross-member navigation requires both a member identity and an offset, and is not implemented by this field correction.
 
 They contain 15,383 POIs of five categories: 7,678 MOTORWAY ACCESS, 3,278
 M-WAY SERVICES, 2,404 BORDER XING, 1,039 AIRPORT, 984 M-WAY JUNCTION. Each file
@@ -301,10 +305,11 @@ the Madrid-Barajas terminals to −3.57° E, 40.46–40.49° N, and the Canary I
 Madeira and Azores fall where they should.
 
 Their link references (e.g. `00 9C A5 | 52 62` in Luxembourg, `67 B9 | 1A 88` in
-France) share a prefix across consecutive items and differ in an even u16 offset. The
-prefix is not a tile ID (Luxembourg's tile is `0x734`); it probably addresses the
-higher-level `.b` road network (see [HIERARCHY-REFERENCES.md](HIERARCHY-REFERENCES.md)).
-This is not resolved yet, so global POIs are shown by position only.
+France) can share a global vector-ID prefix across consecutive items. Analysis 0.35
+locates these IDs in `ED722_LU00_1.xac` and `ED722_FRAE_1.xac`; they are not tile IDs
+and do not imply an exclusively higher-level `.b` network. Offsets may be u8 or u16.
+Global POIs are still shown by position only because cross-member viewer navigation
+has not been integrated.
 
 ### 5.4 Worked examples
 
@@ -341,8 +346,8 @@ a 3-byte `dx` and a 2-byte `dy`.
 
 ## 7. Open questions
 
-- **Zero local reference pairs**: nonzero two-byte references are now resolved as block:u8 + offset:u8. The full-disc structural inventory has 11,167 short records, including 7,874 zero pairs; their absence/extra-flag semantics remain unknown. Both readers keep zero-pair road targets null. Global widths and address spaces remain a separate unresolved task.
-- **`z`** and the **extra byte**: meanings unknown. `z` is small and usually
+- **Zero reference pairs**: nonzero local two-byte references are resolved as block:u8 + offset:u8. The full-disc local structural inventory has 11,167 short records, including 7,874 zero pairs; global decoding has another 12 zero pairs. Analysis 0.36 validates `06` as a scoped marker on 175 zero records and finds no inline extensions. Alternate-locality entity controls do not establish a fallback pointer. Both readers keep zero-pair road targets null.
+- **`z`** and the **extra byte's individual bits**: meanings unknown. The raw byte is exported as `recordExtra`, distinct from textual `fields.extra`. `z` is small and usually
   opposite in sign to dx/dy for 5-byte offsets, so it may be a side-of-road or
   along-link value.
 - **The u16 after each reference point**, the u16 at header offset 54, and the
@@ -350,8 +355,7 @@ a 3-byte `dx` and a 2-byte `dy`.
 - **The `extra` keyed flags** `$R=1` (golf) and `$2=0/1` (petrol), and how the keys
   (`$R`, `$2`, `64`) encode attribute IDs. Rest-area type names are inferred, not
   read from the disc (§4.2).
-- **Global POI links**: the 2–3 byte prefixes (§5.3) and the 2-byte field after
-  `city` (`linkflags` bit 1).
+- **Global POI links**: widths and main descriptor addresses are resolved in the 0.35 scope (§5.3); extension semantics, cross-member viewer navigation and the 2-byte field after `city` (`linkflags` bit 1) remain open.
 - **Search anchors / `FBB` tables**: parsed only structurally (the anchors
   decode to POI names; `FBB` looks like the next-letter tables used by the speller).
 
@@ -360,7 +364,7 @@ a 3-byte `dx` and a 2-byte `dy`.
 - `PoiDecoder.decode(payload)` reads local sections and returns, per POI: `poiID`, `name`, `fields`
   (`postcode`, `city`, `street`, `houseNumber`, `phone`, `brand`, `extra`),
   `category`, `categoryName`, `subcategory`, `x`, `y`, `reference`, `z`, `cityNameID`, `linkBlock`, `linkOffset`,
-  `extensionBytes`, `flags`, `linkFlags`. It raises `InvalidError` on any structural
+  `extensionBytes`, `flags`, `linkFlags`, `recordExtra` (null when absent). It raises `InvalidError` on any structural
   mismatch.
 - `PoiDecoder.decode_global(disc)` selects `decode(..., global_references=True)` and returns all global POIs, each with `source`
   (the `.poi` member name). Records also carry `linkPrefix` / `linkPrefixBytes`.

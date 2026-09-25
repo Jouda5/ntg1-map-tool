@@ -49,7 +49,7 @@ RESEARCH_TEXT = {
                        "first payload halfword is shown as a version word; deeper field semantics remain "
                        "unverified."),
     "milestones": ("1. Resolve remaining search-key punctuation and character mappings.\n"
-                    "2. Resolve global POI road references, zero local references, unknown flags, curved shapes and routing semantics.\n"
+                    "2. Resolve zero POI references, reference extensions, unknown flags, curved shapes and routing semantics.\n"
                     "3. Build a restricted unchanged-data repacker with explicit dependencies.\n"
                     "4. Validate supported changes before provider import and hardware testing. Exact-cost research stays parked."),
     "mapUpdates": ("The Map tab shows partial node/link geometry in database coordinates. The reader cannot "

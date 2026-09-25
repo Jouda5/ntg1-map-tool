@@ -1,5 +1,9 @@
 # Reader integration — September 22, 2026
 
+September 25 update: [analysis 0.36](POI-ZERO-REFERENCES.md) adds raw optional `recordExtra` to both readers. Independent source/Swift/Python checks pass on 27,515 selected records and 1,337 extra bytes. All 26,816 reused records retain previous fields, and integrated local road targets remain unchanged. The v36 verifier compares historical snapshots after excluding only the added field; older full-object snapshot verifiers retain their historical schema.
+
+September 24 update: [analysis 0.35](GLOBAL-POI-REFERENCES.md) corrects global ID/offset widths in both readers. All 15,383 global POIs agree across implementations; 6,241 nonzero targets in four fixed country members resolve independently to exact descriptor fields. Global `linkBlock` is always null; `linkPrefix` carries the global ID. Cross-member viewer navigation and zero/extension semantics remain open. Older results below retain their historical scope.
+
 September 23 update: [analysis 0.34](POI-ROAD-REFERENCES.md) corrects short local references in both readers and guards resolved targets against actual road descriptors. All 24,589 POIs in four tiles agree, including 28 newly resolved short associations; 15,383 global entities retain the previous fields. The historical integration results below remain unchanged evidence. Call `PoiDecoder.decode(..., global_references=True)` / `POIDecoder.decode(..., globalReferences:true)` explicitly for global sections.
 
 Local `master` merged `backup/local-0.31` after GitHub's PR #1 merge. Git merged
