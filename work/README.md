@@ -4,7 +4,27 @@ Reviewed September 17, 2026. The [implementation plan](../docs/IMPLEMENTATION-PL
 
 ## Active boundary
 
-September 23: both readers now include [0.34's short local POI reference fix](../docs/POI-ROAD-REFERENCES.md): block:u8 plus offset:u8/u16. All 28 nonzero short references and 24,396 full controls resolve in four independently checked tiles; zero pairs remain unresolved. Frozen 0.29–0.33 algorithms/evidence remain unchanged. Global reference widths and target address spaces are next. General collation and opaque metadata stay open; prefix expansion and geometry/rounding sweeps remain parked. The restricted repacker is independent work. `explorer/build.sh` includes raw `CostTables` storage but not experimental cost-generation kernels.
+September 25: both readers include [0.34's local fix](../docs/POI-ROAD-REFERENCES.md), [0.35's global correction](../docs/GLOBAL-POI-REFERENCES.md), and [0.36's raw extra-byte preservation](../docs/POI-ZERO-REFERENCES.md). Extra `06` marks all 175 zero pairs in the fixed 27,515-record study; none has an extension. Fallback semantics remain open and require explicit relationship/device evidence. Extension framing and additional references are next. Frozen 0.29–0.35 algorithms/evidence remain unchanged. General collation and opaque metadata stay open; prefix expansion and geometry/rounding sweeps remain parked. The restricted repacker is independent work. `explorer/build.sh` includes raw `CostTables` storage but not experimental cost-generation kernels.
+
+## Zero POI references and raw extra byte (0.36)
+
+- [poi-zero-selection-v36.json](poi-zero-selection-v36.json), [poi-zero-freeze-v36.json](poi-zero-freeze-v36.json), [poi-zero-evidence-v36.json](poi-zero-evidence-v36.json): six reused discovery members, FR65 reservation, pre-trial freeze and 194 source-addressed examples.
+- [export_poi_zero.py](export_poi_zero.py): verified-source export without reserved record decoding; all nine vendor MD5 payloads checked.
+- [poi_zero_probe.py](poi_zero_probe.py): frozen local/global framing, marker/extension controls, and exact-position/name/category/area context without reference inheritance.
+- [POIZeroAudit.swift](POIZeroAudit.swift) and [verify_poi_zero.py](verify_poi_zero.py): independent source fields, extra-byte inverse, ZE-NAMEN area IDs, context calculations and reader parity. All 26,816 reused records retain prior fields; integrated local graph targets remain unchanged.
+- [test_poi_zero_probe.py](test_poi_zero_probe.py) and [test_poi_zero_reader.py](test_poi_zero_reader.py): nine new tests; 174 Python tests, both Swift suites and native app build pass.
+
+Both readers export optional `recordExtra` without assigning extra-bit or fallback semantics. Current compatibility verification excludes only this newly added field from historical snapshots; frozen earlier full-object verifiers/reports keep their original schema. The zero-pair branch stops here pending explicit entity/device evidence, rather than expanding coincident-name searches.
+
+## Global POI reference addresses (0.35)
+
+- [global-poi-selection-v35.json](global-poi-selection-v35.json), [global-poi-freeze-v35.json](global-poi-freeze-v35.json) and [global-poi-evidence-v35.json](global-poi-evidence-v35.json): selection before inspection, pre-trial freeze and compact source-addressed evidence.
+- [export_global_poi.py](export_global_poi.py): nine-manifest verified export and whole-disc global vector-ID catalogue, retaining identical physical copies and rejecting conflicting IDs.
+- [global_poi_probe.py](global_poi_probe.py): bounded raw record walk, candidate and legacy splits, source-width inverse and exact parsed forward-descriptor targets.
+- [GlobalPOIAudit.swift](GlobalPOIAudit.swift), [verify_global_poi.py](verify_global_poi.py) and [global_poi_controls.py](global_poi_controls.py): independent source/directory/descriptor verification, tile/local-ordinal controls and whole-disc reader parity.
+- [test_global_poi_probe.py](test_global_poi_probe.py) and updated [test_poi_road_reader.py](test_poi_road_reader.py): leading zeros, short offsets, address-space separation, optional fields and malformed references. All 165 work tests and both Swift suites pass; native app builds.
+
+All 25,330 selected reference bytes reconstruct; four zeros remain unresolved. Global `linkPrefix` is an ID, not a local ordinal; cross-member viewer navigation is separate. The 15,383-POI whole-disc parity check is implementation coverage, not a larger target-validation cohort.
 
 ## Short local POI road references (0.34)
 
@@ -15,7 +35,7 @@ September 23: both readers now include [0.34's short local POI reference fix](..
 - [POIRoadAudit.swift](POIRoadAudit.swift) and [verify_poi_roads.py](verify_poi_roads.py): independent source/Swift geometry verification and integrated Python/Swift POI comparison; whole-disc structural check recorded separately from four-tile target validation.
 - [test_poi_road_probe.py](test_poi_road_probe.py) and [test_poi_road_reader.py](test_poi_road_reader.py): eleven tests for correct field splitting, source widths, bounds, zeros and global scope. All 157 work tests and the Swift suites pass; native app rebuild passes.
 
-Both production readers are fixed. Global decoding explicitly retains its earlier split pending the next bounded study. Local zero/zero references retain raw fields and have no resolved road target.
+Both production readers are fixed. The then-pending global split is corrected by 0.35 above. Local zero/zero references retain raw fields and have no resolved road target.
 
 ## POI prefix coverage (0.33)
 

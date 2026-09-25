@@ -1,0 +1,29 @@
+{
+  "analysis": "0.36",
+  "date": "2026-09-25",
+  "observation": "All 165 local zero pairs in 0.34 and four global zero pairs in 0.35 carry extra byte 06, whose meaning is unknown.",
+  "hypotheses": [
+    "Extra byte 06 is a sufficient and necessary marker of an absent main reference",
+    "Zero pairs carry a source-defined alternate reference in an extension or associated entity record",
+    "The extra byte encodes another independent property and zero-pair fallback semantics remain unidentified"
+  ],
+  "negative_controls": [
+    "Nonzero references with the same extra byte, flags and category",
+    "Zero pairs without an extension and nonzero pairs with extensions",
+    "Same stored position/name is a diagnostic association, not authority to inherit a road",
+    "No nearest-road matching or implicit previous-record reference inheritance"
+  ],
+  "members": [
+    {"member": "ED722_AU05_1.xac", "cohort": "discovery"},
+    {"member": "ED722_AU1A_1.xac", "cohort": "discovery"},
+    {"member": "ED722_DE4L_1.xac", "cohort": "discovery"},
+    {"member": "ED722_MO00_1.xac", "cohort": "discovery"},
+    {"member": "ED722_0.poi", "cohort": "discovery"},
+    {"member": "ED722_3.poi", "cohort": "discovery"},
+    {"member": "ED722_FR65_1.xac", "cohort": "reserved"}
+  ],
+  "selection_rule": "Reuse all four local 0.34 members and both global 0.35 discovery members. Reserve FR65 by member identity before this study's record inspection; it has known geometry history but no v34/v35 POI reference trial. Do not substitute if it lacks informative cases.",
+  "prior_use": "Source members have prior geometry/text/reader use. Reservation is interpretation of zero references and extra bytes in this study, not historically untouched source bytes.",
+  "deliverable": "One source-supported extra/zero relationship with independent verification, or a documented stop retaining counterexamples. Expose opaque fields if the readers currently discard the evidence.",
+  "stop": "Freeze after reused discovery, then one reserved trial. No cohort enlargement or tuning from reserved results. Do not infer device fallback behavior from statistical association."
+}

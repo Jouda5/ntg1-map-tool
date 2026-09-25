@@ -167,8 +167,9 @@ class PoiDecoder:
     #   link bit 1            a 2-byte field follows the city (GLOBAL POIS only; meaning unknown)
     #   LOCAL link bit 4     offset width minus 1; block is always one byte.
     #                         Short references are block:u8 + offset:u8, not a bare u16.
-    #   GLOBAL references    retain the legacy field split pending a separate study;
-    #                         their higher-level targets are not resolved.
+    #   GLOBAL bits 3:2      global vector-block ID width minus 1 (big-endian).
+    #   GLOBAL bit 4         offset width minus 1, as for local references.
+    #                         Offset is relative to the vector section start.
     #   link bit 7            extension follows: u16 total size, u16 count, extra link refs
     @staticmethod
     def _records(b: bytes, h: dict, *, global_references: bool = False) -> list[dict]:
@@ -196,12 +197,17 @@ class PoiDecoder:
                 dx = signed(p, wx)
                 dy = signed(p + wx, wy)
                 z = int.from_bytes(b[p + wx + wy:p + wx + wy + wz], "big")
-                p += wx + wy + wz + (flags >> 7 & 1)
+                p += wx + wy + wz
+                record_extra = None
+                if flags & 0x80:
+                    demand(p < end, "POI extra byte past block")
+                    record_extra = b[p]
+                    p += 1
                 wc = 2 if link_flags & 1 else 1
                 city = int.from_bytes(b[p:p + wc], "big")
                 p += wc + (2 if link_flags & 2 else 0)
                 if global_references:
-                    pw, ow = (link_flags >> 2 & 3) + (link_flags >> 4 & 1), 2
+                    pw, ow = 1 + (link_flags >> 2 & 3), 1 + (link_flags >> 4 & 1)
                 else:
                     demand(link_flags & 0x0E == 0, "Unsupported local POI reference flags")
                     pw, ow = 1, 1 + (link_flags >> 4 & 1)
@@ -209,7 +215,7 @@ class PoiDecoder:
                 link_prefix = int.from_bytes(b[p:p + pw], "big") if pw else None
                 link_offset = uint(b, p + pw, ow, big=True)
                 p += pw + ow
-                link_block = link_prefix if pw == 1 else None
+                link_block = link_prefix if not global_references else None
                 extension = 0
                 if link_flags & 0x80:
                     extension = uint(b, p, 2, big=True)
@@ -219,7 +225,7 @@ class PoiDecoder:
                 ref = refs[flags >> 5 & 3]
                 out.append({"category": categories[j], "categoryName": CATEGORY_NAMES.get(categories[j]),
                             "x": ref["x"] + dx, "y": ref["y"] + dy,
-                            "reference": flags >> 5 & 3, "z": z, "cityNameID": city,
+                            "reference": flags >> 5 & 3, "z": z, "recordExtra": record_extra, "cityNameID": city,
                             "linkBlock": link_block, "linkPrefix": link_prefix, "linkPrefixBytes": pw,
                             "linkOffset": link_offset,
                             "extensionBytes": extension, "flags": flags, "linkFlags": link_flags})
@@ -236,8 +242,8 @@ class PoiDecoder:
 
     # Country-level POIs (motorway exits/junctions/services, border crossings, airports)
     # live in ED722_<n>.poi members, each holding one GLOBAL POIS section in the same
-    # format. Their link references use 2-3 byte prefixes into the higher-level road
-    # network, which are not resolved here.
+    # format. Their linkPrefix is a global vector-block ID (section header +52),
+    # not a member-local block ordinal. Cross-member navigation is not resolved here.
     @staticmethod
     def decode_global(disc) -> list[dict]:
         out = []

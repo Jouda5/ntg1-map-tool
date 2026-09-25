@@ -207,6 +207,7 @@ struct MapPOI:Codable {
     let y:Int
     let reference:Int
     let z:Int
+    let recordExtra:Int?
     let cityNameID:Int
     let linkBlock:Int?
     let linkPrefix:Int?
@@ -284,14 +285,14 @@ enum POIDecoder {
             for j in 0..<n {
                 let flags=try take(1),linkFlags=try take(1)
                 let dx=try take(1+(flags&3),signed:true),dy=try take(1+((flags>>2)&3),signed:true),z=try take(1+((flags>>4)&1))
-                if flags&128 != 0 {_ = try take(1)}
+                let recordExtra=flags&128 != 0 ? try take(1):nil
                 let city=try take(linkFlags&1 != 0 ? 2:1)
                 if linkFlags&2 != 0 {_ = try take(2)}
                 // Local bit 4 selects offset width, not presence of a block.
-                // Global field splitting remains scoped to the legacy reader.
+                // Global bits 3:2 select global vector-ID width minus one.
                 if !globalReferences {try demand(linkFlags&0x0e==0,"Unsupported local POI reference flags")}
-                let width=globalReferences ? ((linkFlags>>2)&3)+((linkFlags>>4)&1):1
-                let offsetWidth=globalReferences ? 2:1+((linkFlags>>4)&1)
+                let width=globalReferences ? 1+((linkFlags>>2)&3):1
+                let offsetWidth=1+((linkFlags>>4)&1)
                 let prefix=width>0 ? try take(width):nil,link=try take(offsetWidth)
                 var extensionSize=0
                 if linkFlags&128 != 0 {
@@ -302,7 +303,7 @@ enum POIDecoder {
                 let ref=(flags>>5)&3,referenceOffset=76+10*ref
                 func signed32(_ at:Int)->Int {Int(Int32(bitPattern:UInt32(uint(b,at,big:true))))}
                 let id=16*block+j,category=Int(categoryBytes[j]),fields=names[id].1
-                result.append(MapPOI(poiID:id,name:names[id].0,fields:fields,category:category,categoryName:categories[category],x:signed32(referenceOffset)+dx,y:signed32(referenceOffset+4)+dy,reference:ref,z:z,cityNameID:city,linkBlock:width==1 ? prefix:nil,linkPrefix:prefix,linkPrefixBytes:width,linkOffset:link,extensionBytes:extensionSize,flags:flags,linkFlags:linkFlags,subcategory:subcategory(category:category,extra:fields["extra"])))
+                result.append(MapPOI(poiID:id,name:names[id].0,fields:fields,category:category,categoryName:categories[category],x:signed32(referenceOffset)+dx,y:signed32(referenceOffset+4)+dy,reference:ref,z:z,recordExtra:recordExtra,cityNameID:city,linkBlock:globalReferences ? nil:prefix,linkPrefix:prefix,linkPrefixBytes:width,linkOffset:link,extensionBytes:extensionSize,flags:flags,linkFlags:linkFlags,subcategory:subcategory(category:category,extra:fields["extra"])))
             }
             try demand(p==end,"POI block not consumed exactly")
         }

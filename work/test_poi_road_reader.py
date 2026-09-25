@@ -20,10 +20,22 @@ class POIRoadReaderTests(unittest.TestCase):
             p = self.decode(bytes([0, flags, 1, 2, 3, 4]+link))
             self.assertEqual((p['linkBlock'], p['linkPrefixBytes'], p['linkOffset']), (19, 1, 104))
 
-    def test_global_split_is_explicit_and_preserved(self):
+    def test_global_id_is_not_a_local_block(self):
         raw = bytes([0, 0, 1, 2, 3, 4, 19, 104])
         p = self.decode(raw, global_references=True)
-        self.assertEqual((p['linkBlock'], p['linkPrefixBytes'], p['linkOffset']), (None, 0, 4968))
+        self.assertEqual((p['linkBlock'], p['linkPrefix'], p['linkPrefixBytes'], p['linkOffset']), (None, 19, 1, 104))
+
+    def test_global_widths_preserve_leading_zeros(self):
+        for flags, link, width, offset in [(4, '60df64', 2, 100),
+                                            (20, '60df0064', 2, 100),
+                                            (24, '0060df0064', 3, 100)]:
+            p = self.decode(bytes([0, flags, 1, 2, 3, 4])+bytes.fromhex(link), global_references=True)
+            self.assertEqual((p['linkBlock'], p['linkPrefix'], p['linkPrefixBytes'], p['linkOffset']),
+                             (None, 0x60df, width, offset))
+
+    def test_global_reference_truncation_rejected(self):
+        with self.assertRaises(InvalidError):
+            self.decode(bytes.fromhex('0018010203040060df64'), global_references=True)
 
     def test_zero_fields_are_not_inherited(self):
         p = self.decode(bytes([128, 0, 1, 2, 3, 6, 4, 0, 0]))

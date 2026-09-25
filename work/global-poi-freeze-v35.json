@@ -1,0 +1,20 @@
+{
+  "analysis": "0.35",
+  "candidate": "Global prefix width = 1 + bits 3:2; offset width = 1 + bit 4. Big-endian prefix equals vector header global ID at section +52. Offset is relative to section start and must match a parsed forward link descriptor. Preserve leading zero widths and duplicate copies; zero/zero stays unresolved.",
+  "date": "2026-09-24",
+  "discovery": "2223 exact descriptors, four zero pairs; legacy split fails seven nonzero short-offset references.",
+  "hashes": {
+    "outputs/global-poi-discovery-v35.json": "386328de2e45a2a993068b535b2379c73238869913de0529bd96e1ebd7ebbf2c",
+    "outputs/global-poi-fixtures-v35/ED722_0.poi.bin": "e364d8702fdb6b2765ed5db2c9f14b7342a22df7742195b132232f7c9d4618f0",
+    "outputs/global-poi-fixtures-v35/ED722_11.poi.bin": "50cfe9a63065500c74773fbd2dbd28632fc7fde1a88f0d558a9221c4bb05be98",
+    "outputs/global-poi-fixtures-v35/ED722_14.poi.bin": "490abca1b3c55e62512e69a7fa4aef2f4c8802ae1edd42fa770c6aee3b6cb1d1",
+    "outputs/global-poi-fixtures-v35/ED722_3.poi.bin": "6522ebd63aa1033b6d7ea569a15a854ad1ecf0fbe1e02d5b9972dc45c98dd02c",
+    "outputs/global-poi-fixtures-v35/manifest.json": "017c42a6409ed5f167ae949bf27293ef800884494caec289ee18da346d7f4bd6",
+    "outputs/global-poi-fixtures-v35/vectors.json": "bd06d7dd9839525c95c5be387252665df7127749c27e3348bd509f7d8c24fe1d",
+    "work/export_global_poi.py": "7cd9eef30b32eea61a0416baa425dadc0866d6eac8ef4c855c3a0f18c3dfd063",
+    "work/global-poi-selection-v35.json": "a525056805b11ff8f500be30ead32b1da4c66adf8a2829e6530bed2a53bbab13",
+    "work/global_poi_probe.py": "8493896bee9671313351b319efd9c3b7bccacb5eaefa884104b7c3a9eb1149d3",
+    "work/test_global_poi_probe.py": "4d50f068f1686400bbf9f5e1e150606a3425c3e5321de285f9f63f6810d54650"
+  },
+  "reservation": "Germany and UK/Ireland POI records uninspected in this study before this freeze. Prior reader-parity use disclosed in selection. One fixed trial, no tuning."
+}

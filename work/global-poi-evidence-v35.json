@@ -1,0 +1,2030 @@
+{
+  "analysis": "0.35",
+  "cohorts": {
+    "discovery": {
+      "candidate": {
+        "exact_descriptor": 2223,
+        "zero_reference": 4
+      },
+      "legacy": {
+        "exact_descriptor": 2216,
+        "missing_prefix": 4,
+        "not_forward_descriptor": 7
+      },
+      "records": 2227,
+      "reference_bytes": 8969,
+      "widths": {
+        "1+1": 4,
+        "1+2": 3,
+        "2+1": 7,
+        "2+2": 2134,
+        "3+2": 79
+      }
+    },
+    "reserved": {
+      "candidate": {
+        "exact_descriptor": 4018
+      },
+      "legacy": {
+        "exact_descriptor": 4003,
+        "not_forward_descriptor": 15
+      },
+      "records": 4018,
+      "reference_bytes": 16361,
+      "widths": {
+        "2+1": 13,
+        "2+2": 3701,
+        "3+1": 2,
+        "3+2": 302
+      }
+    }
+  },
+  "controls": {
+    "counts": {
+      "outside_local_ordinals": 6241,
+      "tile_id_different": 6241
+    },
+    "examples": [
+      {
+        "global_id": 26553,
+        "member": "ED722_0.poi",
+        "ordinal": 0,
+        "target_member": "ED722_FRAE_1.xac",
+        "tile_id": 1197,
+        "tile_id_iso_offset": 3140610124,
+        "vector_count": 24
+      },
+      {
+        "global_id": 19400,
+        "member": "ED722_0.poi",
+        "ordinal": 1,
+        "target_member": "ED722_FR1Y_1.xac",
+        "tile_id": 893,
+        "tile_id_iso_offset": 2877014092,
+        "vector_count": 24
+      }
+    ],
+    "scope": "Fixed four-country nonzero targets; comparison with target member tile ID and local block ordinals."
+  },
+  "coverage": "All 22 nonzero short offsets and four zero pairs, plus first-record and prefix-width controls. Complete reports retain every record.",
+  "date": "2026-09-24",
+  "examples": [
+    {
+      "candidate": {
+        "copies": [
+          {
+            "iso_offset": 3140623032,
+            "member": "ED722_FRAE_1.xac",
+            "member_iso_offset": 3140610048,
+            "section_offset": 12984,
+            "size": 31468,
+            "target_iso_offset": 3140629588,
+            "target_member_offset": 19540
+          }
+        ],
+        "descriptor": {
+          "offset": 6556,
+          "owner_node_index": 3276,
+          "owner_xy": [
+            134928,
+            5566706
+          ],
+          "word": 52650
+        },
+        "status": "exact_descriptor"
+      },
+      "category": 1,
+      "city": 3,
+      "city_extra": 65535,
+      "cohort": "discovery",
+      "end": 59788,
+      "extension_hex": "00b800285567b91a8867b91b1a5567b91b4267b91b585567b91b7067b91b7e5567b91b9467b91ba05567b91bc667b91bca5567b91bea67b91bf65567b91c0267b91c125567b91c2267b91c305567b91c5667b91c605567b91c6c67b91c785567b91c8467b91c905567b91c9c67b91ca85567b91cb667b91cc05567b9251c67b925385567b9255a67b925785567b9258c67b925be5567b925d467b925e05567bd302a67bd30425567bd305267bd30685567bd308067bd308c",
+      "extra": null,
+      "flags": 121,
+      "global_block_id": 26553,
+      "legacy": {
+        "copies": [
+          {
+            "iso_offset": 3140623032,
+            "member": "ED722_FRAE_1.xac",
+            "member_iso_offset": 3140610048,
+            "section_offset": 12984,
+            "size": 31468,
+            "target_iso_offset": 3140629588,
+            "target_member_offset": 19540
+          }
+        ],
+        "descriptor": {
+          "offset": 6556,
+          "owner_node_index": 3276,
+          "owner_xy": [
+            134928,
+            5566706
+          ],
+          "word": 52650
+        },
+        "status": "exact_descriptor"
+      },
+      "legacy_offset": 6556,
+      "legacy_prefix": 26553,
+      "link_flags": 150,
+      "link_hex": "67b9199c",
+      "link_iso_offset": 2120339684,
+      "link_start": 59600,
+      "member": "ED722_0.poi",
+      "offset": 6556,
+      "offset_width": 2,
+      "ordinal": 0,
+      "prefix_width": 2,
+      "raw_hex": "7996dbd20a4cfcf0e903ffff67b9199c00b800285567b91a8867b91b1a5567b91b4267b91b585567b91b7067b91b7e5567b91b9467b91ba05567b91bc667b91bca5567b91bea67b91bf65567b91c0267b91c125567b91c2267b91c305567b91c5667b91c605567b91c6c67b91c785567b91c8467b91c905567b91c9c67b91ca85567b91cb667b91cc05567b9251c67b925385567b9255a67b925785567b9258c67b925be5567b925d467b925e05567bd302a67bd30425567bd305267bd30685567bd308067bd308c",
+      "source_iso_offset": 2120339672,
+      "start": 59588,
+      "x": 134855,
+      "y": 5567042,
+      "z": 61673
+    },
+    {
+      "candidate": {
+        "copies": [
+          {
+            "iso_offset": 3073055912,
+            "member": "ED722_FR8A_1.xac",
+            "member_iso_offset": 3073048576,
+            "section_offset": 7336,
+            "size": 7900,
+            "target_iso_offset": 3073056012,
+            "target_member_offset": 7436
+          }
+        ],
+        "descriptor": {
+          "offset": 100,
+          "owner_node_index": 48,
+          "owner_xy": [
+            114683,
+            5445757
+          ],
+          "word": 49940
+        },
+        "status": "exact_descriptor"
+      },
+      "category": 1,
+      "city": 3,
+      "city_extra": 65535,
+      "cohort": "discovery",
+      "end": 85892,
+      "extension_hex": "009400205560df00ec60df061e5560df062c60e03a365560e03a5060e03a5e5560e03a8060e03a985560e03aa460e03ab25560e03abe60e03ac85560e03ad460e03ae05560e03aec60e03af85560e03b0460e03b105560e03b1c60e03b2a5560e03b4060e03b4e5560e03b5860e03b645560e03b7060e03b7c5560e03b8a60e03b945560e03ba060e03bb85560e03bc460e03c28",
+      "extra": null,
+      "flags": 38,
+      "global_block_id": 24799,
+      "legacy": {
+        "status": "not_forward_descriptor"
+      },
+      "legacy_offset": 57188,
+      "legacy_prefix": 96,
+      "link_flags": 134,
+      "link_hex": "60df64",
+      "link_iso_offset": 2120365825,
+      "link_start": 85741,
+      "member": "ED722_0.poi",
+      "offset": 100,
+      "offset_width": 1,
+      "ordinal": 147,
+      "prefix_width": 2,
+      "raw_hex": "2686fea5961a530003ffff60df64009400205560df00ec60df061e5560df062c60e03a365560e03a5060e03a5e5560e03a8060e03a985560e03aa460e03ab25560e03abe60e03ac85560e03ad460e03ae05560e03aec60e03af85560e03b0460e03b105560e03b1c60e03b2a5560e03b4060e03b4e5560e03b5860e03b645560e03b7060e03b7c5560e03b8a60e03b945560e03ba060e03bb85560e03bc460e03c28",
+      "source_iso_offset": 2120365814,
+      "start": 85730,
+      "x": 114306,
+      "y": 5446210,
+      "z": 0
+    },
+    {
+      "candidate": {
+        "copies": [
+          {
+            "iso_offset": 3012289020,
+            "member": "ED722_FR6F_1.xac",
+            "member_iso_offset": 3012282368,
+            "section_offset": 6652,
+            "size": 5448,
+            "target_iso_offset": 3012289130,
+            "target_member_offset": 6762
+          }
+        ],
+        "descriptor": {
+          "offset": 110,
+          "owner_node_index": 53,
+          "owner_xy": [
+            -234858,
+            5396832
+          ],
+          "word": 49510
+        },
+        "status": "exact_descriptor"
+      },
+      "category": 1,
+      "city": 3,
+      "city_extra": 65535,
+      "cohort": "discovery",
+      "end": 138670,
+      "extension_hex": "00240007555a9900e65a9902d0555a9902de5a9c3b76555a9c3b985a9c3ba4055a9c3bd8",
+      "extra": null,
+      "flags": 26,
+      "global_block_id": 23193,
+      "legacy": {
+        "status": "not_forward_descriptor"
+      },
+      "legacy_offset": 39278,
+      "legacy_prefix": 90,
+      "link_flags": 134,
+      "link_hex": "5a996e",
+      "link_iso_offset": 2120418715,
+      "link_start": 138631,
+      "member": "ED722_0.poi",
+      "offset": 110,
+      "offset_width": 1,
+      "ordinal": 490,
+      "prefix_width": 2,
+      "raw_hex": "1a86f9640e02ce01fbe803ffff5a996e00240007555a9900e65a9902d0555a9902de5a9c3b76555a9c3b985a9c3ba4055a9c3bd8",
+      "source_iso_offset": 2120418702,
+      "start": 138618,
+      "x": -234698,
+      "y": 5396806,
+      "z": 64488
+    },
+    {
+      "candidate": {
+        "copies": [
+          {
+            "iso_offset": 2873029260,
+            "member": "ED722_FR1U_1.xac",
+            "member_iso_offset": 2873020416,
+            "section_offset": 8844,
+            "size": 26408,
+            "target_iso_offset": 2873029386,
+            "target_member_offset": 8970
+          }
+        ],
+        "descriptor": {
+          "offset": 126,
+          "owner_node_index": 61,
+          "owner_xy": [
+            531495,
+            5418829
+          ],
+          "word": 49843
+        },
+        "status": "exact_descriptor"
+      },
+      "category": 1,
+      "city": 3,
+      "city_extra": 65535,
+      "cohort": "discovery",
+      "end": 206299,
+      "extension_hex": "00d3002e554b60037c4b600392554b6003a04b6003aa554b6003c04b6003d2554b6003ec4b60040e554b6004344b600442554b6004584b60046e554b60047a4b600486554b6004924b6004a0554b6004ae4b6004be554b6004ce4b6004f0554b6004fc4b600508554b60051e4b60052c554b6005464b60056a554b6005764b600582554b60058e4b600668554b6009fc4b600a12554b6032824b60329a554b6032ae4b6032ba554b6032c64b6032d2554b6032de4b6032f4554b60330c4b651902554b6519284b65194c554b65195a4b651964",
+      "extra": null,
+      "flags": 54,
+      "global_block_id": 19296,
+      "legacy": {
+        "status": "not_forward_descriptor"
+      },
+      "legacy_offset": 24702,
+      "legacy_prefix": 75,
+      "link_flags": 134,
+      "link_hex": "4b607e",
+      "link_iso_offset": 2120486169,
+      "link_start": 206085,
+      "member": "ED722_0.poi",
+      "offset": 126,
+      "offset_width": 1,
+      "ordinal": 910,
+      "prefix_width": 2,
+      "raw_hex": "368605031baf3b00a403ffff4b607e00d3002e554b60037c4b600392554b6003a04b6003aa554b6003c04b6003d2554b6003ec4b60040e554b6004344b600442554b6004584b60046e554b60047a4b600486554b6004924b6004a0554b6004ae4b6004be554b6004ce4b6004f0554b6004fc4b600508554b60051e4b60052c554b6005464b60056a554b6005764b600582554b60058e4b600668554b6009fc4b600a12554b6032824b60329a554b6032ae4b6032ba554b6032c64b6032d2554b6032de4b6032f4554b60330c4b651902554b6519284b65194c554b65195a4b651964",
+      "source_iso_offset": 2120486157,
+      "start": 206073,
+      "x": 531463,
+      "y": 5418794,
+      "z": 164
+    },
+    {
+      "candidate": {
+        "copies": [
+          {
+            "iso_offset": 3137919120,
+            "member": "ED722_FRAA_1.xac",
+            "member_iso_offset": 3137914880,
+            "section_offset": 4240,
+            "size": 5340,
+            "target_iso_offset": 3137919220,
+            "target_member_offset": 4340
+          }
+        ],
+        "descriptor": {
+          "offset": 100,
+          "owner_node_index": 48,
+          "owner_xy": [
+            194517,
+            5488954
+          ],
+          "word": 49306
+        },
+        "status": "exact_descriptor"
+      },
+      "category": 2,
+      "city": 3,
+      "city_extra": 65535,
+      "cohort": "discovery",
+      "end": 245863,
+      "extension_hex": "0132004355677000ee67700104556770013867700bc85567700c1267700ca05567700db267700dd25567700df467700e165567700e3067700e405567700e5467700e6a5567700e8067700e8c5567700ec067700f2a5567700f5867700f665567700f7067700f8655677011cc677011e6556770120067701210556770121e6770122e556770125a6770126e556770128667710f4e5567710f7067710f7c5567710f8a67710fa65567710fb667710fc45567710fd067710fe65567710ff267710ffe556771101467711020556771102c6771104455677110526771106255677110746771108c55677112e4677112ee556771131c677113645567711376677113845567711396677113c655677113d4677113ea55677114026771140e556771141a67711430556771144667711452056771146e",
+      "extra": null,
+      "flags": 25,
+      "global_block_id": 26480,
+      "legacy": {
+        "status": "not_forward_descriptor"
+      },
+      "legacy_offset": 28772,
+      "legacy_prefix": 103,
+      "link_flags": 134,
+      "link_hex": "677064",
+      "link_iso_offset": 2120525638,
+      "link_start": 245554,
+      "member": "ED722_0.poi",
+      "offset": 100,
+      "offset_width": 1,
+      "ordinal": 1123,
+      "prefix_width": 2,
+      "raw_hex": "1986ef9d04343cf9c303ffff6770640132004355677000ee67700104556770013867700bc85567700c1267700ca05567700db267700dd25567700df467700e165567700e3067700e405567700e5467700e6a5567700e8067700e8c5567700ec067700f2a5567700f5867700f665567700f7067700f8655677011cc677011e6556770120067701210556770121e6770122e556770125a6770126e556770128667710f4e5567710f7067710f7c5567710f8a67710fa65567710fb667710fc45567710fd067710fe65567710ff267710ffe556771101467711020556771102c6771104455677110526771106255677110746771108c55677112e4677112ee556771131c677113645567711376677113845567711396677113c655677113d4677113ea55677114026771140e556771141a67711430556771144667711452056771146e",
+      "source_iso_offset": 2120525626,
+      "start": 245542,
+      "x": 194245,
+      "y": 5488513,
+      "z": 63939
+    },
+    {
+      "candidate": {
+        "status": "zero_reference"
+      },
+      "category": 18,
+      "city": 3,
+      "city_extra": 65535,
+      "cohort": "discovery",
+      "end": 276250,
+      "extension_hex": "",
+      "extra": 6,
+      "flags": 154,
+      "global_block_id": 0,
+      "legacy": {
+        "status": "missing_prefix"
+      },
+      "legacy_offset": 0,
+      "legacy_prefix": null,
+      "link_flags": 2,
+      "link_hex": "0000",
+      "link_iso_offset": 2120556332,
+      "link_start": 276248,
+      "member": "ED722_0.poi",
+      "offset": 0,
+      "offset_width": 1,
+      "ordinal": 1287,
+      "prefix_width": 1,
+      "raw_hex": "9a020547cc011d7bfe770603ffff0000",
+      "source_iso_offset": 2120556318,
+      "start": 276234,
+      "x": 544500,
+      "y": 5286080,
+      "z": 65143
+    },
+    {
+      "candidate": {
+        "copies": [
+          {
+            "iso_offset": 3170776604,
+            "member": "ED722_FRBE_1.xac",
+            "member_iso_offset": 3170541568,
+            "section_offset": 235036,
+            "size": 2244,
+            "target_iso_offset": 3170776710,
+            "target_member_offset": 235142
+          }
+        ],
+        "descriptor": {
+          "offset": 106,
+          "owner_node_index": 48,
+          "owner_xy": [
+            -86116,
+            5130594
+          ],
+          "word": 49534
+        },
+        "status": "exact_descriptor"
+      },
+      "category": 18,
+      "city": 3,
+      "city_extra": 65535,
+      "cohort": "discovery",
+      "end": 276349,
+      "extension_hex": "",
+      "extra": 2,
+      "flags": 198,
+      "global_block_id": 27348,
+      "legacy": {
+        "status": "not_forward_descriptor"
+      },
+      "legacy_offset": 54378,
+      "legacy_prefix": 106,
+      "link_flags": 6,
+      "link_hex": "6ad46a",
+      "link_iso_offset": 2120556430,
+      "link_start": 276346,
+      "member": "ED722_0.poi",
+      "offset": 106,
+      "offset_width": 1,
+      "ordinal": 1293,
+      "prefix_width": 2,
+      "raw_hex": "c606f7aa964a52af0203ffff6ad46a",
+      "source_iso_offset": 2120556418,
+      "start": 276334,
+      "x": -86097,
+      "y": 5130603,
+      "z": 175
+    },
+    {
+      "candidate": {
+        "copies": [
+          {
+            "iso_offset": 2817131836,
+            "member": "ED722_FR04_1.xac",
+            "member_iso_offset": 2817126400,
+            "section_offset": 5436,
+            "size": 31056,
+            "target_iso_offset": 2817131962,
+            "target_member_offset": 5562
+          }
+        ],
+        "descriptor": {
+          "offset": 126,
+          "owner_node_index": 61,
+          "owner_xy": [
+            198611,
+            5640702
+          ],
+          "word": 49207
+        },
+        "status": "exact_descriptor"
+      },
+      "category": 72,
+      "city": 3,
+      "city_extra": 65535,
+      "cohort": "discovery",
+      "end": 277963,
+      "extension_hex": "",
+      "extra": 2,
+      "flags": 153,
+      "global_block_id": 17825,
+      "legacy": {
+        "status": "not_forward_descriptor"
+      },
+      "legacy_offset": 41342,
+      "legacy_prefix": 69,
+      "link_flags": 6,
+      "link_hex": "45a17e",
+      "link_iso_offset": 2120558044,
+      "link_start": 277960,
+      "member": "ED722_0.poi",
+      "offset": 126,
+      "offset_width": 1,
+      "ordinal": 1380,
+      "prefix_width": 2,
+      "raw_hex": "99060120068793f6220203ffff45a17e",
+      "source_iso_offset": 2120558031,
+      "start": 277947,
+      "x": 198728,
+      "y": 5640920,
+      "z": 63010
+    },
+    {
+      "candidate": {
+        "copies": [
+          {
+            "iso_offset": 2816207584,
+            "member": "ED722_FR03_1.xac",
+            "member_iso_offset": 2816198656,
+            "section_offset": 8928,
+            "size": 30984,
+            "target_iso_offset": 2816207684,
+            "target_member_offset": 9028
+          }
+        ],
+        "descriptor": {
+          "offset": 100,
+          "owner_node_index": 48,
+          "owner_xy": [
+            228088,
+            5640488
+          ],
+          "word": 49277
+        },
+        "status": "exact_descriptor"
+      },
+      "category": 72,
+      "city": 3,
+      "city_extra": 65535,
+      "cohort": "discovery",
+      "end": 281303,
+      "extension_hex": "",
+      "extra": 2,
+      "flags": 153,
+      "global_block_id": 17802,
+      "legacy": {
+        "status": "not_forward_descriptor"
+      },
+      "legacy_offset": 35428,
+      "legacy_prefix": 69,
+      "link_flags": 6,
+      "link_hex": "458a64",
+      "link_iso_offset": 2120561384,
+      "link_start": 281300,
+      "member": "ED722_0.poi",
+      "offset": 100,
+      "offset_width": 1,
+      "ordinal": 1562,
+      "prefix_width": 2,
+      "raw_hex": "990673e80685ecf6250203ffff458a64",
+      "source_iso_offset": 2120561371,
+      "start": 281287,
+      "x": 228112,
+      "y": 5640497,
+      "z": 63013
+    },
+    {
+      "candidate": {
+        "status": "zero_reference"
+      },
+      "category": 73,
+      "city": 3,
+      "city_extra": 65535,
+      "cohort": "discovery",
+      "end": 287421,
+      "extension_hex": "",
+      "extra": 6,
+      "flags": 154,
+      "global_block_id": 0,
+      "legacy": {
+        "status": "missing_prefix"
+      },
+      "legacy_offset": 0,
+      "legacy_prefix": null,
+      "link_flags": 2,
+      "link_hex": "0000",
+      "link_iso_offset": 2120567503,
+      "link_start": 287419,
+      "member": "ED722_0.poi",
+      "offset": 0,
+      "offset_width": 1,
+      "ordinal": 1887,
+      "prefix_width": 1,
+      "raw_hex": "9a02018989fde8fb03330603ffff0000",
+      "source_iso_offset": 2120567489,
+      "start": 287405,
+      "x": 299185,
+      "y": 5076032,
+      "z": 819
+    },
+    {
+      "candidate": {
+        "status": "zero_reference"
+      },
+      "category": 73,
+      "city": 3,
+      "city_extra": 65535,
+      "cohort": "discovery",
+      "end": 290960,
+      "extension_hex": "",
+      "extra": 6,
+      "flags": 154,
+      "global_block_id": 0,
+      "legacy": {
+        "status": "missing_prefix"
+      },
+      "legacy_offset": 0,
+      "legacy_prefix": null,
+      "link_flags": 2,
+      "link_hex": "0000",
+      "link_iso_offset": 2120571042,
+      "link_start": 290958,
+      "member": "ED722_0.poi",
+      "offset": 0,
+      "offset_width": 1,
+      "ordinal": 2067,
+      "prefix_width": 1,
+      "raw_hex": "9a020225e1fdb788037b0603ffff0000",
+      "source_iso_offset": 2120571028,
+      "start": 290944,
+      "x": 339209,
+      "y": 5063373,
+      "z": 891
+    },
+    {
+      "candidate": {
+        "status": "zero_reference"
+      },
+      "category": 73,
+      "city": 3,
+      "city_extra": 65535,
+      "cohort": "discovery",
+      "end": 292331,
+      "extension_hex": "",
+      "extra": 6,
+      "flags": 165,
+      "global_block_id": 0,
+      "legacy": {
+        "status": "missing_prefix"
+      },
+      "legacy_offset": 0,
+      "legacy_prefix": null,
+      "link_flags": 2,
+      "link_hex": "0000",
+      "link_iso_offset": 2120572413,
+      "link_start": 292329,
+      "member": "ED722_0.poi",
+      "offset": 0,
+      "offset_width": 1,
+      "ordinal": 2139,
+      "prefix_width": 1,
+      "raw_hex": "a502ce61ea6c490603ffff0000",
+      "source_iso_offset": 2120572402,
+      "start": 292318,
+      "x": 190285,
+      "y": 5433947,
+      "z": 73
+    },
+    {
+      "candidate": {
+        "copies": [
+          {
+            "iso_offset": 2153321604,
+            "member": "ED722_AN00_1.xac",
+            "member_iso_offset": 2153320448,
+            "section_offset": 1156,
+            "size": 24336,
+            "target_iso_offset": 2153321732,
+            "target_member_offset": 1284
+          }
+        ],
+        "descriptor": {
+          "offset": 128,
+          "owner_node_index": 62,
+          "owner_xy": [
+            124878,
+            4727536
+          ],
+          "word": 49229
+        },
+        "status": "exact_descriptor"
+      },
+      "category": 72,
+      "city": 3,
+      "city_extra": 65535,
+      "cohort": "discovery",
+      "end": 279061,
+      "example": "small_global_id",
+      "extension_hex": "",
+      "extra": 2,
+      "flags": 249,
+      "global_block_id": 77,
+      "legacy": {
+        "copies": [
+          {
+            "iso_offset": 2153321604,
+            "member": "ED722_AN00_1.xac",
+            "member_iso_offset": 2153320448,
+            "section_offset": 1156,
+            "size": 24336,
+            "target_iso_offset": 2153321732,
+            "target_member_offset": 1284
+          }
+        ],
+        "descriptor": {
+          "offset": 128,
+          "owner_node_index": 62,
+          "owner_xy": [
+            124878,
+            4727536
+          ],
+          "word": 49229
+        },
+        "status": "exact_descriptor"
+      },
+      "legacy_offset": 128,
+      "legacy_prefix": 77,
+      "link_flags": 18,
+      "link_hex": "4d0080",
+      "link_iso_offset": 2120559142,
+      "link_start": 279058,
+      "member": "ED722_0.poi",
+      "offset": 128,
+      "offset_width": 2,
+      "ordinal": 1440,
+      "prefix_width": 1,
+      "raw_hex": "f912b4dcfd7daa03bd0203ffff4d0080",
+      "source_iso_offset": 2120559129,
+      "start": 279045,
+      "x": 124881,
+      "y": 4727536,
+      "z": 957
+    },
+    {
+      "candidate": {
+        "copies": [
+          {
+            "iso_offset": 1332079304,
+            "member": "ED722_MO00_1.xac",
+            "member_iso_offset": 1332078592,
+            "section_offset": 712,
+            "size": 23120,
+            "target_iso_offset": 1332097760,
+            "target_member_offset": 19168
+          }
+        ],
+        "descriptor": {
+          "offset": 18456,
+          "owner_node_index": 9226,
+          "owner_xy": [
+            533668,
+            4858691
+          ],
+          "word": 58372
+        },
+        "status": "exact_descriptor"
+      },
+      "category": 72,
+      "city": 3,
+      "city_extra": 65535,
+      "cohort": "discovery",
+      "end": 280972,
+      "example": "leading_zero",
+      "extension_hex": "",
+      "extra": 2,
+      "flags": 154,
+      "global_block_id": 40457,
+      "legacy": {
+        "copies": [
+          {
+            "iso_offset": 1332079304,
+            "member": "ED722_MO00_1.xac",
+            "member_iso_offset": 1332078592,
+            "section_offset": 712,
+            "size": 23120,
+            "target_iso_offset": 1332097760,
+            "target_member_offset": 19168
+          }
+        ],
+        "descriptor": {
+          "offset": 18456,
+          "owner_node_index": 9226,
+          "owner_xy": [
+            533668,
+            4858691
+          ],
+          "word": 58372
+        },
+        "status": "exact_descriptor"
+      },
+      "legacy_offset": 18456,
+      "legacy_prefix": 40457,
+      "link_flags": 26,
+      "link_hex": "009e094818",
+      "link_iso_offset": 2120561051,
+      "link_start": 280967,
+      "member": "ED722_0.poi",
+      "offset": 18456,
+      "offset_width": 2,
+      "ordinal": 1544,
+      "prefix_width": 3,
+      "raw_hex": "9a1a051d7efa980507f20203ffff009e094818",
+      "source_iso_offset": 2120561037,
+      "start": 280953,
+      "x": 533670,
+      "y": 4858698,
+      "z": 2034
+    },
+    {
+      "candidate": {
+        "copies": [
+          {
+            "iso_offset": 1323174232,
+            "member": "ED722_LU00_1.xac",
+            "member_iso_offset": 1323108352,
+            "section_offset": 65880,
+            "size": 31112,
+            "target_iso_offset": 1323195262,
+            "target_member_offset": 86910
+          }
+        ],
+        "descriptor": {
+          "offset": 21030,
+          "owner_node_index": 10513,
+          "owner_xy": [
+            449671,
+            5501826
+          ],
+          "word": 59865
+        },
+        "status": "exact_descriptor"
+      },
+      "category": 1,
+      "city": 3,
+      "city_extra": 65535,
+      "cohort": "discovery",
+      "end": 5418,
+      "extension_hex": "00ba002166009ca55262009ca552ec66009ca55314009ca5533e66009ca5534a009ca5535666009ca55362009ca5536e66009ca5537a009ca5538666009ca55392009ca5539e66009ca553aa009ca553b666009ca553d8009ca553e266009ca553fa009ca5540666009ca55412009ca5541e66009ca5542a009ca5580e66009ca5581a009ca5582666009ca55832009ca5585266009ca5585e009ca5586e66009ca55884009ca5589a66009ca558b4009ca558de06009ca558ea",
+      "extra": 4,
+      "flags": 197,
+      "global_block_id": 40101,
+      "legacy": {
+        "copies": [
+          {
+            "iso_offset": 1323174232,
+            "member": "ED722_LU00_1.xac",
+            "member_iso_offset": 1323108352,
+            "section_offset": 65880,
+            "size": 31112,
+            "target_iso_offset": 1323195262,
+            "target_member_offset": 86910
+          }
+        ],
+        "descriptor": {
+          "offset": 21030,
+          "owner_node_index": 10513,
+          "owner_xy": [
+            449671,
+            5501826
+          ],
+          "word": 59865
+        },
+        "status": "exact_descriptor"
+      },
+      "legacy_offset": 21030,
+      "legacy_prefix": 40101,
+      "link_flags": 154,
+      "link_hex": "009ca55226",
+      "link_iso_offset": 2143108223,
+      "link_start": 5227,
+      "member": "ED722_3.poi",
+      "offset": 21030,
+      "offset_width": 2,
+      "ordinal": 0,
+      "prefix_width": 3,
+      "raw_hex": "c59a23d6c756570403ffff009ca5522600ba002166009ca55262009ca552ec66009ca55314009ca5533e66009ca5534a009ca5535666009ca55362009ca5536e66009ca5537a009ca5538666009ca55392009ca5539e66009ca553aa009ca553b666009ca553d8009ca553e266009ca553fa009ca5540666009ca55412009ca5541e66009ca5542a009ca5580e66009ca5581a009ca5582666009ca55832009ca5585266009ca5585e009ca5586e66009ca55884009ca5589a66009ca558b4009ca558de06009ca558ea",
+      "source_iso_offset": 2143108212,
+      "start": 5216,
+      "x": 449655,
+      "y": 5501827,
+      "z": 87
+    },
+    {
+      "candidate": {
+        "copies": [
+          {
+            "iso_offset": 1324490348,
+            "member": "ED722_LU02_1.xac",
+            "member_iso_offset": 1324486656,
+            "section_offset": 3692,
+            "size": 31312,
+            "target_iso_offset": 1324516802,
+            "target_member_offset": 30146
+          }
+        ],
+        "descriptor": {
+          "offset": 26454,
+          "owner_node_index": 13218,
+          "owner_xy": [
+            438247,
+            5509604
+          ],
+          "word": 62659
+        },
+        "status": "exact_descriptor"
+      },
+      "category": 1,
+      "city": 3,
+      "city_extra": 65535,
+      "cohort": "discovery",
+      "end": 6071,
+      "example": "leading_zero",
+      "extension_hex": "027d007366009ccb67f0009ccb68fa66009ccb6946009ccb698e66009ccb699e009ccb69aa66009ccb69c0009ccb69e466009ccb69f0009ccb69fc66009ccb6a0a009ccb6a1e66009ccb6a2a009ccb6a3a66009ccb6a46009ccb6a5266009ccb6a7a009ccb6a8466009ccb6a9a009ccb6aa666009ccb6ac8009ccb6ad466009ccb6ae6009ccb6af466009ccb6b00009ccb6b0c66009ccb6b1a009ccb6b2666009ccb6b3e009ccb6b4a66009ccb6b66009ccb6b7666009ccb6b82009ccb6b8e66009ccb6b9a009ccb6bb466009ccb6bca009ccb6bd866009ccb6be4009ccb6c0e66009ccb6c1e009ccb6c3266009ccb6c54009ccb6c6066009ccb6c6c009ccb6c7866009ccb6c84009ccb6c9066009ccb6c9c009ccb6cba66009ccb6cc6009ccb6cde66009ccb6cea009ccb6cf666009ccb6d0e009ccb6d1c66009ccb6d32009ccb6d3e66009ccb6d4a009ccb6d6266009ccb6e1e009ccb6e3666009ccb6eac009ccb70ea66009ccb70f6009ccb710466009ccb7112009ccb712666009ccb7148009ccb715e66009ccb716a009ccb717866009ccb71aa009ccb71ca66009ccf01ae009ccf01cc66009ccf01e6009ccf01f266009ccf01fe009ccf022a66009ccf0240009ccf024c66009ccf0258009ccf026866009ccf028c009ccf02ae66009ccf02ba009ccf02c666009ccf02d2009ccf02e466009ccf02f2009ccf02fc66009ccf032e009ccf034666009ccf0352009ccf035e66009ccf036a009ccf037666009ccf0382009ccf038e66009ccf03aa009ccf03b666009ccf03d0009ccf03e066009ccf03ec009ccf040466009ccf0410009ccf042266009ccf0434009ccf045866009ccf049a009cd1152866009cd11540009cd1155806009cd1155c",
+      "extra": 4,
+      "flags": 197,
+      "global_block_id": 40139,
+      "legacy": {
+        "copies": [
+          {
+            "iso_offset": 1324490348,
+            "member": "ED722_LU02_1.xac",
+            "member_iso_offset": 1324486656,
+            "section_offset": 3692,
+            "size": 31312,
+            "target_iso_offset": 1324516802,
+            "target_member_offset": 30146
+          }
+        ],
+        "descriptor": {
+          "offset": 26454,
+          "owner_node_index": 13218,
+          "owner_xy": [
+            438247,
+            5509604
+          ],
+          "word": 62659
+        },
+        "status": "exact_descriptor"
+      },
+      "legacy_offset": 26454,
+      "legacy_prefix": 40139,
+      "link_flags": 154,
+      "link_hex": "009ccb6756",
+      "link_iso_offset": 2143108425,
+      "link_start": 5429,
+      "member": "ED722_3.poi",
+      "offset": 26454,
+      "offset_width": 2,
+      "ordinal": 1,
+      "prefix_width": 3,
+      "raw_hex": "c59af769e582280403ffff009ccb6756027d007366009ccb67f0009ccb68fa66009ccb6946009ccb698e66009ccb699e009ccb69aa66009ccb69c0009ccb69e466009ccb69f0009ccb69fc66009ccb6a0a009ccb6a1e66009ccb6a2a009ccb6a3a66009ccb6a46009ccb6a5266009ccb6a7a009ccb6a8466009ccb6a9a009ccb6aa666009ccb6ac8009ccb6ad466009ccb6ae6009ccb6af466009ccb6b00009ccb6b0c66009ccb6b1a009ccb6b2666009ccb6b3e009ccb6b4a66009ccb6b66009ccb6b7666009ccb6b82009ccb6b8e66009ccb6b9a009ccb6bb466009ccb6bca009ccb6bd866009ccb6be4009ccb6c0e66009ccb6c1e009ccb6c3266009ccb6c54009ccb6c6066009ccb6c6c009ccb6c7866009ccb6c84009ccb6c9066009ccb6c9c009ccb6cba66009ccb6cc6009ccb6cde66009ccb6cea009ccb6cf666009ccb6d0e009ccb6d1c66009ccb6d32009ccb6d3e66009ccb6d4a009ccb6d6266009ccb6e1e009ccb6e3666009ccb6eac009ccb70ea66009ccb70f6009ccb710466009ccb7112009ccb712666009ccb7148009ccb715e66009ccb716a009ccb717866009ccb71aa009ccb71ca66009ccf01ae009ccf01cc66009ccf01e6009ccf01f266009ccf01fe009ccf022a66009ccf0240009ccf024c66009ccf0258009ccf026866009ccf028c009ccf02ae66009ccf02ba009ccf02c666009ccf02d2009ccf02e466009ccf02f2009ccf02fc66009ccf032e009ccf034666009ccf0352009ccf035e66009ccf036a009ccf037666009ccf0382009ccf038e66009ccf03aa009ccf03b666009ccf03d0009ccf03e066009ccf03ec009ccf040466009ccf0410009ccf042266009ccf0434009ccf045866009ccf049a009cd1152866009cd11540009cd1155806009cd1155c",
+      "source_iso_offset": 2143108414,
+      "start": 5418,
+      "x": 438282,
+      "y": 5509551,
+      "z": 40
+    },
+    {
+      "candidate": {
+        "copies": [
+          {
+            "iso_offset": 2374274100,
+            "member": "ED722_DE0F_1.xac",
+            "member_iso_offset": 2374266880,
+            "section_offset": 7220,
+            "size": 31348,
+            "target_iso_offset": 2374301234,
+            "target_member_offset": 34354
+          }
+        ],
+        "descriptor": {
+          "offset": 27134,
+          "owner_node_index": 13565,
+          "owner_xy": [
+            442752,
+            5639522
+          ],
+          "word": 62626
+        },
+        "status": "exact_descriptor"
+      },
+      "category": 1,
+      "city": 3,
+      "city_extra": 65535,
+      "cohort": "reserved",
+      "end": 101553,
+      "extension_hex": "0079001a5518676a261867757855186775c81867770a551867773a18677748551867776218677772551867777e186777885518677794186777a055186777b6186777c255186777ce186777ec551867780a1867781855186778221867786c55186778bc186778c855186b089a186b08c055186b08de186b08ec",
+      "extra": null,
+      "flags": 54,
+      "global_block_id": 6247,
+      "legacy": {
+        "copies": [
+          {
+            "iso_offset": 2374274100,
+            "member": "ED722_DE0F_1.xac",
+            "member_iso_offset": 2374266880,
+            "section_offset": 7220,
+            "size": 31348,
+            "target_iso_offset": 2374301234,
+            "target_member_offset": 34354
+          }
+        ],
+        "descriptor": {
+          "offset": 27134,
+          "owner_node_index": 13565,
+          "owner_xy": [
+            442752,
+            5639522
+          ],
+          "word": 62626
+        },
+        "status": "exact_descriptor"
+      },
+      "legacy_offset": 27134,
+      "legacy_prefix": 6247,
+      "link_flags": 150,
+      "link_hex": "186769fe",
+      "link_iso_offset": 2134713416,
+      "link_start": 101428,
+      "member": "ED722_14.poi",
+      "offset": 27134,
+      "offset_width": 2,
+      "ordinal": 0,
+      "prefix_width": 2,
+      "raw_hex": "3696f9f1999de000b803ffff186769fe0079001a5518676a261867757855186775c81867770a551867773a18677748551867776218677772551867777e186777885518677794186777a055186777b6186777c255186777ce186777ec551867780a1867781855186778221867786c55186778bc186778c855186b089a186b08c055186b08de186b08ec",
+      "source_iso_offset": 2134713404,
+      "start": 101416,
+      "x": 442895,
+      "y": 5639471,
+      "z": 184
+    },
+    {
+      "candidate": {
+        "copies": [
+          {
+            "iso_offset": 2586022544,
+            "member": "ED722_DE6F_1.xac",
+            "member_iso_offset": 2586013696,
+            "section_offset": 8848,
+            "size": 9808,
+            "target_iso_offset": 2586022668,
+            "target_member_offset": 8972
+          }
+        ],
+        "descriptor": {
+          "offset": 124,
+          "owner_node_index": 60,
+          "owner_xy": [
+            580073,
+            5713878
+          ],
+          "word": 49259
+        },
+        "status": "exact_descriptor"
+      },
+      "category": 1,
+      "city": 3,
+      "city_extra": 65535,
+      "cohort": "reserved",
+      "end": 110176,
+      "extension_hex": "00af0026552c8f18e62c8f1976552c8f19f02c8f1a7a552c90089c2c9008bc552c9008c82c9008e6552c9008f22c900910552c90091c2c90093a552c9009462c90095c552c90097c2c900980552c90098a2c900998552c9009a42c9009ba552c9009c82c9009e4552c9009f02c900a0e552c900a1a2c900a42552c900a462c900a6c552c900a902c900aae552c900ac42c900b22552c900bce2c900bde552c900c0e2c900c1a552c900c282c900c34",
+      "extra": null,
+      "flags": 102,
+      "global_block_id": 11407,
+      "legacy": {
+        "status": "not_forward_descriptor"
+      },
+      "legacy_offset": 36732,
+      "legacy_prefix": 44,
+      "link_flags": 134,
+      "link_hex": "2c8f7c",
+      "link_iso_offset": 2134721986,
+      "link_start": 109998,
+      "member": "ED722_14.poi",
+      "offset": 124,
+      "offset_width": 1,
+      "ordinal": 64,
+      "prefix_width": 2,
+      "raw_hex": "668600f89c2d52d603ffff2c8f7c00af0026552c8f18e62c8f1976552c8f19f02c8f1a7a552c90089c2c9008bc552c9008c82c9008e6552c9008f22c900910552c90091c2c90093a552c9009462c90095c552c90097c2c900980552c90098a2c900998552c9009a42c9009ba552c9009c82c9009e4552c9009f02c900a0e552c900a1a2c900a42552c900a462c900a6c552c900a902c900aae552c900ac42c900b22552c900bce2c900bde552c900c0e2c900c1a552c900c282c900c34",
+      "source_iso_offset": 2134721975,
+      "start": 109987,
+      "x": 580252,
+      "y": 5713633,
+      "z": 214
+    },
+    {
+      "candidate": {
+        "copies": [
+          {
+            "iso_offset": 2610218628,
+            "member": "ED722_DE73_1.xac",
+            "member_iso_offset": 2610210816,
+            "section_offset": 7812,
+            "size": 6860,
+            "target_iso_offset": 2610218752,
+            "target_member_offset": 7936
+          }
+        ],
+        "descriptor": {
+          "offset": 124,
+          "owner_node_index": 60,
+          "owner_xy": [
+            593801,
+            5786351
+          ],
+          "word": 49272
+        },
+        "status": "exact_descriptor"
+      },
+      "category": 1,
+      "city": 3,
+      "city_extra": 65535,
+      "cohort": "reserved",
+      "end": 141098,
+      "extension_hex": "007d001b552eda008e2eda00a6552eda00cc2eda00e8552eda00f42eda0100552eda010c2eda0122552eda01402eda01ce552eda01e22eda024a552eda02802eda0296552eda02a22eda0332512edb642edb00ac552edd067e2edd06a6552edd06b22edd06c4552edd06e62edd06f4552edd070e2edd072c052edd0752",
+      "extra": null,
+      "flags": 6,
+      "global_block_id": 11994,
+      "legacy": {
+        "status": "not_forward_descriptor"
+      },
+      "legacy_offset": 55932,
+      "legacy_prefix": 46,
+      "link_flags": 134,
+      "link_hex": "2eda7c",
+      "link_iso_offset": 2134752958,
+      "link_start": 140970,
+      "member": "ED722_14.poi",
+      "offset": 124,
+      "offset_width": 1,
+      "ordinal": 260,
+      "prefix_width": 2,
+      "raw_hex": "0686fb9ec730f1e003ffff2eda7c007d001b552eda008e2eda00a6552eda00cc2eda00e8552eda00f42eda0100552eda010c2eda0122552eda01402eda01ce552eda01e22eda024a552eda02802eda0296552eda02a22eda0332512edb642edb00ac552edd067e2edd06a6552edd06b22edd06c4552edd06e62edd06f4552edd070e2edd072c052edd0752",
+      "source_iso_offset": 2134752947,
+      "start": 140959,
+      "x": 593657,
+      "y": 5786466,
+      "z": 224
+    },
+    {
+      "candidate": {
+        "copies": [
+          {
+            "iso_offset": 2498884184,
+            "member": "ED722_DE40_1.xac",
+            "member_iso_offset": 2498863104,
+            "section_offset": 21080,
+            "size": 17172,
+            "target_iso_offset": 2498884308,
+            "target_member_offset": 21204
+          }
+        ],
+        "descriptor": {
+          "offset": 124,
+          "owner_node_index": 60,
+          "owner_xy": [
+            609808,
+            5563280
+          ],
+          "word": 49947
+        },
+        "status": "exact_descriptor"
+      },
+      "category": 1,
+      "city": 3,
+      "city_extra": 65535,
+      "cohort": "reserved",
+      "end": 254723,
+      "extension_hex": "00f6003655247f00d2247f063a55247f0648247f065655247f0680247f06aa55247f0742247f079a55248323b62483242655248324422483244e552483246e248324bc55248324e4248324fe55248325602483256e552483257a248325b255248325c824832610552483262a2483268a55248326b6248326ce55248326da248326e65524832718248327245524835076248350a055248350b82483512a552483513624835164552483516e24835f7e5524835f9224835fbe5524835fee248360065524836066248360a455248363f8248364161524836438248864552488008a2488009855248800a4248800b055248800bc248800da",
+      "extra": null,
+      "flags": 26,
+      "global_block_id": 9343,
+      "legacy": {
+        "status": "not_forward_descriptor"
+      },
+      "legacy_offset": 32636,
+      "legacy_prefix": 36,
+      "link_flags": 134,
+      "link_hex": "247f7c",
+      "link_iso_offset": 2134866462,
+      "link_start": 254474,
+      "member": "ED722_14.poi",
+      "offset": 124,
+      "offset_width": 1,
+      "ordinal": 971,
+      "prefix_width": 2,
+      "raw_hex": "1a86fbdea4fcc9e0054203ffff247f7c00f6003655247f00d2247f063a55247f0648247f065655247f0680247f06aa55247f0742247f079a55248323b62483242655248324422483244e552483246e248324bc55248324e4248324fe55248325602483256e552483257a248325b255248325c824832610552483262a2483268a55248326b6248326ce55248326da248326e65524832718248327245524835076248350a055248350b82483512a552483513624835164552483516e24835f7e5524835f9224835fbe5524835fee248360065524836066248360a455248363f8248364161524836438248864552488008a2488009855248800a4248800b055248800bc248800da",
+      "source_iso_offset": 2134866449,
+      "start": 254461,
+      "x": 610006,
+      "y": 5563473,
+      "z": 1346
+    },
+    {
+      "candidate": {
+        "copies": [
+          {
+            "iso_offset": 2577023432,
+            "member": "ED722_DE66_1.xac",
+            "member_iso_offset": 2577006592,
+            "section_offset": 16840,
+            "size": 6052,
+            "target_iso_offset": 2577023532,
+            "target_member_offset": 16940
+          }
+        ],
+        "descriptor": {
+          "offset": 100,
+          "owner_node_index": 48,
+          "owner_xy": [
+            688328,
+            5699293
+          ],
+          "word": 49794
+        },
+        "status": "exact_descriptor"
+      },
+      "category": 1,
+      "city": 3,
+      "city_extra": 65535,
+      "cohort": "reserved",
+      "end": 287985,
+      "extension_hex": "00ca002c552ba705082ba70516552ba705402ba70574552ba80d982ba80dbc552ba80dd62ba80df0552ba80e162ba80e36552ba80e4e2ba80e58552ba80e702ba80e92552ba80ebc2ba80ec8552ba80ed42ba80f14552ba80f1e2ba80f5a552ba80fa22ba81034552ba8105e2ba8106c552ba810782ba81096552ba810a22ba810b0552ba810d62ba810e2552ba810ee2ba810fa552ba811062ba81122552ba8112e2ba81138552ba811442ba81150552ba8115c2ba8116a552ba811842ba81192552ba8119e2ba811aa",
+      "extra": null,
+      "flags": 102,
+      "global_block_id": 11175,
+      "legacy": {
+        "status": "not_forward_descriptor"
+      },
+      "legacy_offset": 42852,
+      "legacy_prefix": 43,
+      "link_flags": 134,
+      "link_hex": "2ba764",
+      "link_iso_offset": 2134899768,
+      "link_start": 287780,
+      "member": "ED722_14.poi",
+      "offset": 100,
+      "offset_width": 1,
+      "ordinal": 1191,
+      "prefix_width": 2,
+      "raw_hex": "6686029f2cf6072d03ffff2ba76400ca002c552ba705082ba70516552ba705402ba70574552ba80d982ba80dbc552ba80dd62ba80df0552ba80e162ba80e36552ba80e4e2ba80e58552ba80e702ba80e92552ba80ebc2ba80ec8552ba80ed42ba80f14552ba80f1e2ba80f5a552ba80fa22ba81034552ba8105e2ba8106c552ba810782ba81096552ba810a22ba810b0552ba810d62ba810e2552ba810ee2ba810fa552ba811062ba81122552ba8112e2ba81138552ba811442ba81150552ba8115c2ba8116a552ba811842ba81192552ba8119e2ba811aa",
+      "source_iso_offset": 2134899757,
+      "start": 287769,
+      "x": 688428,
+      "y": 5699478,
+      "z": 45
+    },
+    {
+      "candidate": {
+        "copies": [
+          {
+            "iso_offset": 2486705512,
+            "member": "ED722_DE3P_1.xac",
+            "member_iso_offset": 2486683648,
+            "section_offset": 21864,
+            "size": 31620,
+            "target_iso_offset": 2486705638,
+            "target_member_offset": 21990
+          }
+        ],
+        "descriptor": {
+          "offset": 126,
+          "owner_node_index": 61,
+          "owner_xy": [
+            812531,
+            5499953
+          ],
+          "word": 49441
+        },
+        "status": "exact_descriptor"
+      },
+      "category": 1,
+      "city": 3,
+      "city_extra": 65535,
+      "cohort": "reserved",
+      "end": 309975,
+      "extension_hex": "00ab002555236001d423600246552360025823600278552360029623633c625523633c9e23633cbc5523633cd423633ce45523633d0023633d0c5523633d3a23633d685523633d7423633d805523633d9423633dec5523633e1423633e925523633eca23633f525523633f6423633f725523633f7c23633f885523633fa423633fe05523633fec2363405e55236340722363408855236340a6236340b255236340de23634110052363411c",
+      "extra": null,
+      "flags": 57,
+      "global_block_id": 9056,
+      "legacy": {
+        "status": "not_forward_descriptor"
+      },
+      "legacy_offset": 24702,
+      "legacy_prefix": 35,
+      "link_flags": 134,
+      "link_hex": "23607e",
+      "link_iso_offset": 2134921789,
+      "link_start": 309801,
+      "member": "ED722_14.poi",
+      "offset": 126,
+      "offset_width": 1,
+      "ordinal": 1328,
+      "prefix_width": 2,
+      "raw_hex": "3986956cfd7cba040b03ffff23607e00ab002555236001d423600246552360025823600278552360029623633c625523633c9e23633cbc5523633cd423633ce45523633d0023633d0c5523633d3a23633d685523633d7423633d805523633d9423633dec5523633e1423633e925523633eca23633f525523633f6423633f725523633f7c23633f885523633fa423633fe05523633fec2363405e55236340722363408855236340a6236340b255236340de23634110052363411c",
+      "source_iso_offset": 2134921777,
+      "start": 309789,
+      "x": 812514,
+      "y": 5499913,
+      "z": 1035
+    },
+    {
+      "candidate": {
+        "copies": [
+          {
+            "iso_offset": 2494277112,
+            "member": "ED722_DE3W_1.xac",
+            "member_iso_offset": 2494240768,
+            "section_offset": 36344,
+            "size": 32080,
+            "target_iso_offset": 2494277212,
+            "target_member_offset": 36444
+          }
+        ],
+        "descriptor": {
+          "offset": 100,
+          "owner_node_index": 48,
+          "owner_xy": [
+            622754,
+            5577556
+          ],
+          "word": 50226
+        },
+        "status": "exact_descriptor"
+      },
+      "category": 2,
+      "city": 3,
+      "city_extra": 65535,
+      "cohort": "reserved",
+      "end": 495848,
+      "extension_hex": "020000715524140086241400d455241400ec241400f8552414049a241404b455241404d2241404de552414050e2414053455241405882414059455241405c2241405e2552414061c2414062a55241406762414068255241406d0241406f4552414070a24140718552414073424140740552414074e2414079a55241407be241407d855241407fa2414080655241408122414082255241408402414085c5524140868241408745524140884241408d65524140a2c24140a8c5524140aac24140ac25524140ace24140ada5524140ae624140af25524140b2624140b505524140b5c24140b605524140b6a24140b845524140bb224140c205524140c5024140e7a5124166424160082552416008e241600a055241600aa241600c255241600d0241600ec55241600fe2416010c552416011a2416012e552416013e24160160552416016e241601845524160190241601b055241601be241601ca55241601d6241601e255241601f224160210552416021c241602425524160260241602745524160288241602aa55241602b6241602ce55241602e6241602f655241603002416030e552416036e2416038c552416039a241603a655241603e0241603fc552416040c2417070c55241707362417075455241707922417079655241707e82417080e5524170864241708b455241708be241708ca55241708e6241708f40524170900",
+      "extra": null,
+      "flags": 26,
+      "global_block_id": 9236,
+      "legacy": {
+        "status": "not_forward_descriptor"
+      },
+      "legacy_offset": 5220,
+      "legacy_prefix": 36,
+      "link_flags": 134,
+      "link_hex": "241464",
+      "link_iso_offset": 2135107321,
+      "link_start": 495333,
+      "member": "ED722_14.poi",
+      "offset": 100,
+      "offset_width": 1,
+      "ordinal": 2527,
+      "prefix_width": 2,
+      "raw_hex": "1a86fc0f93fd021d04ea03ffff241464020000715524140086241400d455241400ec241400f8552414049a241404b455241404d2241404de552414050e2414053455241405882414059455241405c2241405e2552414061c2414062a55241406762414068255241406d0241406f4552414070a24140718552414073424140740552414074e2414079a55241407be241407d855241407fa2414080655241408122414082255241408402414085c5524140868241408745524140884241408d65524140a2c24140a8c5524140aac24140ac25524140ace24140ada5524140ae624140af25524140b2624140b505524140b5c24140b605524140b6a24140b845524140bb224140c205524140c5024140e7a5124166424160082552416008e241600a055241600aa241600c255241600d0241600ec55241600fe2416010c552416011a2416012e552416013e24160160552416016e241601845524160190241601b055241601be241601ca55241601d6241601e255241601f224160210552416021c241602425524160260241602745524160288241602aa55241602b6241602ce55241602e6241602f655241603002416030e552416036e2416038c552416039a241603a655241603e0241603fc552416040c2417070c55241707362417075455241707922417079655241707e82417080e5524170864241708b455241708be241708ca55241708e6241708f40524170900",
+      "source_iso_offset": 2135107308,
+      "start": 495320,
+      "x": 622533,
+      "y": 5577870,
+      "z": 1258
+    },
+    {
+      "candidate": {
+        "copies": [
+          {
+            "iso_offset": 2567791180,
+            "member": "ED722_DE5X_1.xac",
+            "member_iso_offset": 2567735296,
+            "section_offset": 55884,
+            "size": 15332,
+            "target_iso_offset": 2567791280,
+            "target_member_offset": 55984
+          }
+        ],
+        "descriptor": {
+          "offset": 100,
+          "owner_node_index": 48,
+          "owner_xy": [
+            732132,
+            5951302
+          ],
+          "word": 49218
+        },
+        "status": "exact_descriptor"
+      },
+      "category": 2,
+      "city": 3,
+      "city_extra": 65535,
+      "cohort": "reserved",
+      "end": 525032,
+      "extension_hex": "01a7005d552ace00882ace0094552ace00ea2ace0210552ace02642ace026e552ace02a82ace02b4552ace02cc2ace02e6552ace02fc2ace0308552ace035c2ace0368552ace03a22ace03ae552ace03c62ace03d2552ace03f62ace0402552ace040e2ace042e552ace04782ace04b6552ace05ac2ace05d8552ace06082ace0616552ace063e2ace0662552ace06ec2ace06fa552ace07222ace0754552ace07622ace0770552acf0df02acf665a552acf667e2acf669e552acf66aa2acf66b6552acf66c22acf66ce552acf66f42acf6702552acf67262acf6732552acf67402acf6768552acf67762acf6780552acf67902acf67a0552acf67be2acf67c2552acf67d22acf67dc552acf67e82acf67f4552acf68002acf680e552acf683e2acf684a552acf68622acf686e552acf687a2acf6886552acf68922acf6904552acf69122acf692e552acf695c2acf6986552acf699c2acf69de552acf69ea2acf6a04552acf6a1a2acf6a26552acf6a342acf6a42552acf6a502acf6a5e552acf6a6e2acf6a7a552acf6a862acf6aa2552ad507002ad50726552ad507322ad5073e052ad5074a",
+      "extra": null,
+      "flags": 89,
+      "global_block_id": 10958,
+      "legacy": {
+        "status": "not_forward_descriptor"
+      },
+      "legacy_offset": 52836,
+      "legacy_prefix": 42,
+      "link_flags": 134,
+      "link_hex": "2ace64",
+      "link_iso_offset": 2135136594,
+      "link_start": 524606,
+      "member": "ED722_14.poi",
+      "offset": 100,
+      "offset_width": 1,
+      "ordinal": 2604,
+      "prefix_width": 2,
+      "raw_hex": "59863e8c0881a8f28203ffff2ace6401a7005d552ace00882ace0094552ace00ea2ace0210552ace02642ace026e552ace02a82ace02b4552ace02cc2ace02e6552ace02fc2ace0308552ace035c2ace0368552ace03a22ace03ae552ace03c62ace03d2552ace03f62ace0402552ace040e2ace042e552ace04782ace04b6552ace05ac2ace05d8552ace06082ace0616552ace063e2ace0662552ace06ec2ace06fa552ace07222ace0754552ace07622ace0770552acf0df02acf665a552acf667e2acf669e552acf66aa2acf66b6552acf66c22acf66ce552acf66f42acf6702552acf67262acf6732552acf67402acf6768552acf67762acf6780552acf67902acf67a0552acf67be2acf67c2552acf67d22acf67dc552acf67e82acf67f4552acf68002acf680e552acf683e2acf684a552acf68622acf686e552acf687a2acf6886552acf68922acf6904552acf69122acf692e552acf695c2acf6986552acf699c2acf69de552acf69ea2acf6a04552acf6a1a2acf6a26552acf6a342acf6a42552acf6a502acf6a5e552acf6a6e2acf6a7a552acf6a862acf6aa2552ad507002ad50726552ad507322ad5073e052ad5074a",
+      "source_iso_offset": 2135136582,
+      "start": 524594,
+      "x": 731473,
+      "y": 5951289,
+      "z": 62082
+    },
+    {
+      "candidate": {
+        "copies": [
+          {
+            "iso_offset": 2604225612,
+            "member": "ED722_DE6Y_1.xac",
+            "member_iso_offset": 2604197888,
+            "section_offset": 27724,
+            "size": 18428,
+            "target_iso_offset": 2604225712,
+            "target_member_offset": 27824
+          }
+        ],
+        "descriptor": {
+          "offset": 100,
+          "owner_node_index": 48,
+          "owner_xy": [
+            705645,
+            5838287
+          ],
+          "word": 49466
+        },
+        "status": "exact_descriptor"
+      },
+      "category": 2,
+      "city": 3,
+      "city_extra": 65535,
+      "cohort": "reserved",
+      "end": 528172,
+      "extension_hex": "0090001f552e5200822e5200a0552e52010e2e52011a552e5201282e5201dc552e5201ea2e5201f6552e5202002e520278552e5202842e520290552e520b7c2e520b92552e520b9e2e520baa552e520bb62e520bdc552e520bf22e520bfe552e520c0e2e520c30552e520c3c2e5300ac552e5301062e53011e552e5301602e53016c552e5301782e5301a2052e5301ae",
+      "extra": null,
+      "flags": 89,
+      "global_block_id": 11858,
+      "legacy": {
+        "status": "not_forward_descriptor"
+      },
+      "legacy_offset": 21092,
+      "legacy_prefix": 46,
+      "link_flags": 134,
+      "link_hex": "2e5264",
+      "link_iso_offset": 2135140013,
+      "link_start": 528025,
+      "member": "ED722_14.poi",
+      "offset": 100,
+      "offset_width": 1,
+      "ordinal": 2612,
+      "prefix_width": 2,
+      "raw_hex": "5986d87f06ca1ff54d03ffff2e52640090001f552e5200822e5200a0552e52010e2e52011a552e5201282e5201dc552e5201ea2e5201f6552e5202002e520278552e5202842e520290552e520b7c2e520b92552e520b9e2e520baa552e520bb62e520bdc552e520bf22e520bfe552e520c0e2e520c30552e520c3c2e5300ac552e5301062e53011e552e5301602e53016c552e5301782e5301a2052e5301ae",
+      "source_iso_offset": 2135140001,
+      "start": 528013,
+      "x": 705348,
+      "y": 5838768,
+      "z": 62797
+    },
+    {
+      "candidate": {
+        "copies": [
+          {
+            "iso_offset": 2453618672,
+            "member": "ED722_DE2S_1.xac",
+            "member_iso_offset": 2453598208,
+            "section_offset": 20464,
+            "size": 28616,
+            "target_iso_offset": 2453618772,
+            "target_member_offset": 20564
+          }
+        ],
+        "descriptor": {
+          "offset": 100,
+          "owner_node_index": 48,
+          "owner_xy": [
+            621666,
+            5491511
+          ],
+          "word": 49307
+        },
+        "status": "exact_descriptor"
+      },
+      "category": 2,
+      "city": 3,
+      "city_extra": 65535,
+      "cohort": "reserved",
+      "end": 531091,
+      "extension_hex": "028c009055203300ca203303f8552033042e2033055255203305742033062a552033064820330664552033067c2033069c55203306b2203306ca55203306fc2033071e552033072e2033073e55203307ba203307dc55203307ee2033081c55203308382033084455203308502033087a55203308aa203308c455203308d4203308e455203308f2203308f6552033095a20330970552033098a2033099655203309a2203309be55203309ce203309f25520330a0020330a0c5520330a1820330a3a5520330a3e20330a545520330a6220345a545520345a6e20345a7c5520345a9820345aa65520345ab620345ad25520345ae020345af05520345b0820345b0c5520345b3020345b3c5520345b4820345b565520345b7220345b985520345bb020345bbc5520345bda20345bf25520345c0020345c0a5520345c1620345c585520345c7220345c945520345cb420345cc05520345cda20345ce85520345cf220345d185520345d2820345d425520345d5e20345d6a5520345d7820345d9c5520345da820345db85520345dda20345de85520345dfa2034653a55203465502034657a55203466022034660e55203466302034663c55203466402034665a552034666a2034667a5520346694203466be55203466c8203466f255203467122034671e552034672a2034673655203467422034676a55203467802034679055203467aa203467b455203467d8203467e6552034686a2034689055203468a8203468d055203468dc203468f8552034691e20346938552034693c2034695455203469602034696e55203469782034698455203469902034699c55203469aa203469b655203469cc203469d855203469e4203469f055203469fc20346a385520346a4420346a525520346a5c20346a68",
+      "extra": null,
+      "flags": 26,
+      "global_block_id": 8243,
+      "legacy": {
+        "status": "not_forward_descriptor"
+      },
+      "legacy_offset": 13156,
+      "legacy_prefix": 32,
+      "link_flags": 134,
+      "link_hex": "203364",
+      "link_iso_offset": 2135142424,
+      "link_start": 530436,
+      "member": "ED722_14.poi",
+      "offset": 100,
+      "offset_width": 1,
+      "ordinal": 2619,
+      "prefix_width": 2,
+      "raw_hex": "1a86fc0bf2fbae6e06fa03ffff203364028c009055203300ca203303f8552033042e2033055255203305742033062a552033064820330664552033067c2033069c55203306b2203306ca55203306fc2033071e552033072e2033073e55203307ba203307dc55203307ee2033081c55203308382033084455203308502033087a55203308aa203308c455203308d4203308e455203308f2203308f6552033095a20330970552033098a2033099655203309a2203309be55203309ce203309f25520330a0020330a0c5520330a1820330a3a5520330a3e20330a545520330a6220345a545520345a6e20345a7c5520345a9820345aa65520345ab620345ad25520345ae020345af05520345b0820345b0c5520345b3020345b3c5520345b4820345b565520345b7220345b985520345bb020345bbc5520345bda20345bf25520345c0020345c0a5520345c1620345c585520345c7220345c945520345cb420345cc05520345cda20345ce85520345cf220345d185520345d2820345d425520345d5e20345d6a5520345d7820345d9c5520345da820345db85520345dda20345de85520345dfa2034653a55203465502034657a55203466022034660e55203466302034663c55203466402034665a552034666a2034667a5520346694203466be55203466c8203466f255203467122034671e552034672a2034673655203467422034676a55203467802034679055203467aa203467b455203467d8203467e6552034686a2034689055203468a8203468d055203468dc203468f8552034691e20346938552034693c2034695455203469602034696e55203469782034698455203469902034699c55203469aa203469b655203469cc203469d855203469e4203469f055203469fc20346a385520346a4420346a525520346a5c20346a68",
+      "source_iso_offset": 2135142411,
+      "start": 530423,
+      "x": 621604,
+      "y": 5490911,
+      "z": 1786
+    },
+    {
+      "candidate": {
+        "copies": [
+          {
+            "iso_offset": 2544479136,
+            "member": "ED722_DE59_1.xac",
+            "member_iso_offset": 2544461824,
+            "section_offset": 17312,
+            "size": 18216,
+            "target_iso_offset": 2544479236,
+            "target_member_offset": 17412
+          }
+        ],
+        "descriptor": {
+          "offset": 100,
+          "owner_node_index": 48,
+          "owner_xy": [
+            721501,
+            5931479
+          ],
+          "word": 54018
+        },
+        "status": "exact_descriptor"
+      },
+      "category": 2,
+      "city": 3,
+      "city_extra": 65535,
+      "cohort": "reserved",
+      "end": 534771,
+      "extension_hex": "02e600a45528ba008c28ba009c5528ba00ca28ba00f25528ba010028ba010c5528ba011628ba012e5528ba015028ba015c5528ba017a28ba01865528ba019228ba01b05528ba01bc28ba01c85528ba01d428ba01e05528ba01ec28ba01fa5528ba020428ba021a5528ba022628ba023e5528ba030028ba03185528ba032428ba03305528ba033c28ba03565528ba036428ba03705528ba037c28ba03b05528ba03ba28ba03cc5528ba040628ba041c5528ba04ca28ba05105528ba051c28ba05525528ba055e28ba056c5528ba059628ba05a25528ba05ae28ba05ba5528ba05c628ba05d25528ba05de28ba05ea5528ba05f828ba06025528ba062828ba06425528ba066c28ba06785528ba067c28ba07065528ba071228ba07385528ba076428ba07725528ba077c28ba07885528ba079628ba07b25528ba07be28ba07ca5528ba07d828ba07e25528ba07ee28ba07fa5528ba080628ba08125528ba082228ba08325528ba088e28ba089c5528ba08c028ba08ce5528ba08da28ba08fc5528ba090c28ba1ba05528ba1bee28ba1cbe5528ba1ee628ba1f245528ba1f5828ba1f725528ba1fc228ba1fee5528ba1ffa28ba20065528ba20e628bc15de5528bc15f628bc16025528bc161a28bc16325528bc163e28bc165a5528bc166628bc16725528bc167e28bc168e5528bc169a28bc16aa5528bc16b428bc16c05528bc16cc28bc16ea5528bc16f628bc17025528bc171628bc172a5528bc24a228bc24b85528bc24c628bc24d05528bc24ec28bc25085528bc251428bc25205528bc252c28bc253c5528bc254828bc25545528bc256028bc256c5528bc257828bc25845528bc259c28bc25b25528bc25ce28bc25e25528bc260828bc26165528bc262228bc263a5528bc265228bc26625528bc267628bc26825528bc268e28bc2af25528bc2b0028bc2b0a5528bc2b2028bc2b2c5528bc2c7c28bc2c885528bc2c9428bc2cac5528bc2cbc28bc2cd65528bc2cee28bc2cfc5528bc2d1228bc2d1e5528bc2d2c28bc2d38",
+      "extra": null,
+      "flags": 89,
+      "global_block_id": 10426,
+      "legacy": {
+        "status": "not_forward_descriptor"
+      },
+      "legacy_offset": 47716,
+      "legacy_prefix": 40,
+      "link_flags": 134,
+      "link_hex": "28ba64",
+      "link_iso_offset": 2135146014,
+      "link_start": 534026,
+      "member": "ED722_14.poi",
+      "offset": 100,
+      "offset_width": 1,
+      "ordinal": 2629,
+      "prefix_width": 2,
+      "raw_hex": "5986164c0831ebf30503ffff28ba6402e600a45528ba008c28ba009c5528ba00ca28ba00f25528ba010028ba010c5528ba011628ba012e5528ba015028ba015c5528ba017a28ba01865528ba019228ba01b05528ba01bc28ba01c85528ba01d428ba01e05528ba01ec28ba01fa5528ba020428ba021a5528ba022628ba023e5528ba030028ba03185528ba032428ba03305528ba033c28ba03565528ba036428ba03705528ba037c28ba03b05528ba03ba28ba03cc5528ba040628ba041c5528ba04ca28ba05105528ba051c28ba05525528ba055e28ba056c5528ba059628ba05a25528ba05ae28ba05ba5528ba05c628ba05d25528ba05de28ba05ea5528ba05f828ba06025528ba062828ba06425528ba066c28ba06785528ba067c28ba07065528ba071228ba07385528ba076428ba07725528ba077c28ba07885528ba079628ba07b25528ba07be28ba07ca5528ba07d828ba07e25528ba07ee28ba07fa5528ba080628ba08125528ba082228ba08325528ba088e28ba089c5528ba08c028ba08ce5528ba08da28ba08fc5528ba090c28ba1ba05528ba1bee28ba1cbe5528ba1ee628ba1f245528ba1f5828ba1f725528ba1fc228ba1fee5528ba1ffa28ba20065528ba20e628bc15de5528bc15f628bc16025528bc161a28bc16325528bc163e28bc165a5528bc166628bc16725528bc167e28bc168e5528bc169a28bc16aa5528bc16b428bc16c05528bc16cc28bc16ea5528bc16f628bc17025528bc171628bc172a5528bc24a228bc24b85528bc24c628bc24d05528bc24ec28bc25085528bc251428bc25205528bc252c28bc253c5528bc254828bc25545528bc256028bc256c5528bc257828bc25845528bc259c28bc25b25528bc25ce28bc25e25528bc260828bc26165528bc262228bc263a5528bc265228bc26625528bc267628bc26825528bc268e28bc2af25528bc2b0028bc2b0a5528bc2b2028bc2b2c5528bc2c7c28bc2c885528bc2c9428bc2cac5528bc2cbc28bc2cd65528bc2cee28bc2cfc5528bc2d1228bc2d1e5528bc2d2c28bc2d38",
+      "source_iso_offset": 2135146002,
+      "start": 534014,
+      "x": 721169,
+      "y": 5930876,
+      "z": 62213
+    },
+    {
+      "candidate": {
+        "copies": [
+          {
+            "iso_offset": 2404091972,
+            "member": "ED722_DE1C_1.xac",
+            "member_iso_offset": 2404081664,
+            "section_offset": 10308,
+            "size": 31352,
+            "target_iso_offset": 2404092072,
+            "target_member_offset": 10408
+          }
+        ],
+        "descriptor": {
+          "offset": 100,
+          "owner_node_index": 48,
+          "owner_xy": [
+            464918,
+            5670906
+          ],
+          "word": 49261
+        },
+        "status": "exact_descriptor"
+      },
+      "category": 2,
+      "city": 3,
+      "city_extra": 65535,
+      "cohort": "reserved",
+      "end": 535368,
+      "extension_hex": "01290041551b6500801b65008a551b6500c61b6500d2551b6500e01b650102551b65010e1b65011a551b6501381b650144551b6501501b6501be551b65065e1b6506ae551b6506ba1b6506d6551b6507221b650738551b65074e1b650774551b6507881b650794551b6507b01b6507bc551b6507da1b65080c551b6508181b65082e551b6508521b65089e551b6508aa1b6508ca551b6508e21b65090a551b6509241b65093e551b65094c1b65095a551b6509761b6509a8551b6509b41b6509cc551b6509e21b6509fa551b650a061b650a12551b650a281b650a38551b650a561b650a62551b650a6e1b650a7a551b650a861b650a92551b650a9e1b650aaa551b650ad61b650af8551b650b061b650b20551b650b381b686178551b68619c1b6861aa051b6861b8",
+      "extra": null,
+      "flags": 38,
+      "global_block_id": 7013,
+      "legacy": {
+        "status": "not_forward_descriptor"
+      },
+      "legacy_offset": 25956,
+      "legacy_prefix": 27,
+      "link_flags": 134,
+      "link_hex": "1b6564",
+      "link_iso_offset": 2135147056,
+      "link_start": 535068,
+      "member": "ED722_14.poi",
+      "offset": 100,
+      "offset_width": 1,
+      "ordinal": 2631,
+      "prefix_width": 2,
+      "raw_hex": "2686fa48a917f9f703ffff1b656401290041551b6500801b65008a551b6500c61b6500d2551b6500e01b650102551b65010e1b65011a551b6501381b650144551b6501501b6501be551b65065e1b6506ae551b6506ba1b6506d6551b6507221b650738551b65074e1b650774551b6507881b650794551b6507b01b6507bc551b6507da1b65080c551b6508181b65082e551b6508521b65089e551b6508aa1b6508ca551b6508e21b65090a551b6509241b65093e551b65094c1b65095a551b6509761b6509a8551b6509b41b6509cc551b6509e21b6509fa551b650a061b650a12551b650a281b650a38551b650a561b650a62551b650a6e1b650a7a551b650a861b650a92551b650a9e1b650aaa551b650ad61b650af8551b650b061b650b20551b650b381b686178551b68619c1b6861aa051b6861b8",
+      "source_iso_offset": 2135147045,
+      "start": 535057,
+      "x": 465183,
+      "y": 5670728,
+      "z": 247
+    },
+    {
+      "candidate": {
+        "copies": [
+          {
+            "iso_offset": 2556815756,
+            "member": "ED722_DE5L_1.xac",
+            "member_iso_offset": 2556803072,
+            "section_offset": 12684,
+            "size": 9208,
+            "target_iso_offset": 2556815856,
+            "target_member_offset": 12784
+          }
+        ],
+        "descriptor": {
+          "offset": 100,
+          "owner_node_index": 48,
+          "owner_xy": [
+            596074,
+            5900873
+          ],
+          "word": 56168
+        },
+        "status": "exact_descriptor"
+      },
+      "category": 2,
+      "city": 3,
+      "city_extra": 65535,
+      "cohort": "reserved",
+      "end": 574284,
+      "extension_hex": "026800885529d4010229d4011c5529d4017e29d402825529d402b029d536d85529d536f029d536fe5529d5372029d537405529d5375e29d537785529d5379629d537b45529d537c029d537cc5529d537d829d537f25529d537fe29d5380a5529d5381a29d5381e5529d5384629d538565529d5386229d538845529d538a429d538ba5529d538c629d538f25529d5396229d539a25529d539ac29d539b85529d539c429d539d05529d539dc29d539e85529d53a7229d53a8e5529d53aae29d53ac05529d53ae229d53af25529d53b1a29d53b265529d53b4429d53b505529d53b5c29d53b685529d53b7429d53bd45529d53be229d53bf85529d53c0429d53c245529d53c3029d53c3c5529d53c4829d53c545529d53c6029d53c6c5529d53c8a29d53c965529d53ca229d53cae5529d53ccc29d53cd85529d53ce429d53d085529d53d2a29d53d345529d53d4029d53d685529d53d7629d53d805529d53de429d53df05529d53e0629d53e165529d53e3229d53e385529d53e5629d53e665529d53e7229d53e805529d53e9a29d53eaa5529d53eb629d53ec25529d53ed829d53ee65529d53ef429d53f085529d53f1829d53f285529d53f3429d53f445529d53f6c29d53f825529d53fa429d540265529d5403e29d5404a5529d5405629d540785529d5408e29d540925529d540b229d540be5529d540ca29d540d65529d540e229d541145529d5413829d541505529d5416629d541765529d5418e29d541a65529d541b229d541be5529d541ca29d541d65529d541e429d541f05529d541fc29d5423a5529d542f629d5435a5529d5436c29d732d05529d732f229d732fe5529d7332029d7332e",
+      "extra": null,
+      "flags": 26,
+      "global_block_id": 10708,
+      "legacy": {
+        "status": "not_forward_descriptor"
+      },
+      "legacy_offset": 54372,
+      "legacy_prefix": 41,
+      "link_flags": 134,
+      "link_hex": "29d464",
+      "link_iso_offset": 2135185653,
+      "link_start": 573665,
+      "member": "ED722_14.poi",
+      "offset": 100,
+      "offset_width": 1,
+      "ordinal": 2717,
+      "prefix_width": 2,
+      "raw_hex": "1a86fba54401f34cfd0903ffff29d464026800885529d4010229d4011c5529d4017e29d402825529d402b029d536d85529d536f029d536fe5529d5372029d537405529d5375e29d537785529d5379629d537b45529d537c029d537cc5529d537d829d537f25529d537fe29d5380a5529d5381a29d5381e5529d5384629d538565529d5386229d538845529d538a429d538ba5529d538c629d538f25529d5396229d539a25529d539ac29d539b85529d539c429d539d05529d539dc29d539e85529d53a7229d53a8e5529d53aae29d53ac05529d53ae229d53af25529d53b1a29d53b265529d53b4429d53b505529d53b5c29d53b685529d53b7429d53bd45529d53be229d53bf85529d53c0429d53c245529d53c3029d53c3c5529d53c4829d53c545529d53c6029d53c6c5529d53c8a29d53c965529d53ca229d53cae5529d53ccc29d53cd85529d53ce429d53d085529d53d2a29d53d345529d53d4029d53d685529d53d7629d53d805529d53de429d53df05529d53e0629d53e165529d53e3229d53e385529d53e5629d53e665529d53e7229d53e805529d53e9a29d53eaa5529d53eb629d53ec25529d53ed829d53ee65529d53ef429d53f085529d53f1829d53f285529d53f3429d53f445529d53f6c29d53f825529d53fa429d540265529d5403e29d5404a5529d5405629d540785529d5408e29d540925529d540b229d540be5529d540ca29d540d65529d540e229d541145529d5413829d541505529d5416629d541765529d5418e29d541a65529d541b229d541be5529d541ca29d541d65529d541e429d541f05529d541fc29d5423a5529d542f629d5435a5529d5436c29d732d05529d732f229d732fe5529d7332029d7332e",
+      "source_iso_offset": 2135185640,
+      "start": 573652,
+      "x": 595318,
+      "y": 5901757,
+      "z": 64777
+    },
+    {
+      "candidate": {
+        "copies": [
+          {
+            "iso_offset": 2521544948,
+            "member": "ED722_DE4M_1.xac",
+            "member_iso_offset": 2521458688,
+            "section_offset": 86260,
+            "size": 31468,
+            "target_iso_offset": 2521545056,
+            "target_member_offset": 86368
+          }
+        ],
+        "descriptor": {
+          "offset": 108,
+          "owner_node_index": 48,
+          "owner_xy": [
+            985614,
+            5838201
+          ],
+          "word": 64660
+        },
+        "status": "exact_descriptor"
+      },
+      "category": 73,
+      "city": 3,
+      "city_extra": 65535,
+      "cohort": "reserved",
+      "end": 618972,
+      "extension_hex": "",
+      "extra": 2,
+      "flags": 154,
+      "global_block_id": 9875,
+      "legacy": {
+        "status": "not_forward_descriptor"
+      },
+      "legacy_offset": 37740,
+      "legacy_prefix": 38,
+      "link_flags": 6,
+      "link_hex": "26936c",
+      "link_iso_offset": 2135230957,
+      "link_start": 618969,
+      "member": "ED722_14.poi",
+      "offset": 108,
+      "offset_width": 1,
+      "ordinal": 3632,
+      "prefix_width": 2,
+      "raw_hex": "9a060199c900fb31fe9b0203ffff26936c",
+      "source_iso_offset": 2135230943,
+      "start": 618955,
+      "x": 985595,
+      "y": 5838242,
+      "z": 65179
+    },
+    {
+      "candidate": {
+        "copies": [
+          {
+            "iso_offset": 2071444440,
+            "member": "ED722_UK0O_1.xac",
+            "member_iso_offset": 2071429120,
+            "section_offset": 15320,
+            "size": 25808,
+            "target_iso_offset": 2071444562,
+            "target_member_offset": 15442
+          }
+        ],
+        "descriptor": {
+          "offset": 122,
+          "owner_node_index": 59,
+          "owner_xy": [
+            -216300,
+            5641108
+          ],
+          "word": 49240
+        },
+        "status": "exact_descriptor"
+      },
+      "category": 1,
+      "city": 3,
+      "city_extra": 65535,
+      "cohort": "reserved",
+      "end": 12553,
+      "extension_hex": "002000056600efe100b400efe461366600efe4619200efe461b80600efe46242",
+      "extra": 4,
+      "flags": 217,
+      "global_block_id": 61409,
+      "legacy": {
+        "status": "not_forward_descriptor"
+      },
+      "legacy_offset": 57722,
+      "legacy_prefix": 239,
+      "link_flags": 138,
+      "link_hex": "00efe17a",
+      "link_iso_offset": 2128124153,
+      "link_start": 12517,
+      "member": "ED722_11.poi",
+      "offset": 122,
+      "offset_width": 1,
+      "ordinal": 0,
+      "prefix_width": 3,
+      "raw_hex": "d98a830bfb721e074f0403ffff00efe17a002000056600efe100b400efe461366600efe4619200efe461b80600efe46242",
+      "source_iso_offset": 2128124140,
+      "start": 12504,
+      "x": -216357,
+      "y": 5641163,
+      "z": 1871
+    },
+    {
+      "candidate": {
+        "copies": [
+          {
+            "iso_offset": 128079944,
+            "member": "ED722_UK3V_1.xac",
+            "member_iso_offset": 127842304,
+            "section_offset": 237640,
+            "size": 31212,
+            "target_iso_offset": 128080044,
+            "target_member_offset": 237740
+          }
+        ],
+        "descriptor": {
+          "offset": 100,
+          "owner_node_index": 48,
+          "owner_xy": [
+            -141860,
+            5851533
+          ],
+          "word": 49332
+        },
+        "status": "exact_descriptor"
+      },
+      "category": 73,
+      "city": 3,
+      "city_extra": 65535,
+      "cohort": "reserved",
+      "end": 31835,
+      "extension_hex": "",
+      "extra": null,
+      "flags": 26,
+      "global_block_id": 64263,
+      "legacy": {
+        "status": "not_forward_descriptor"
+      },
+      "legacy_offset": 1892,
+      "legacy_prefix": 251,
+      "link_flags": 10,
+      "link_hex": "00fb0764",
+      "link_iso_offset": 2128143467,
+      "link_start": 31831,
+      "member": "ED722_11.poi",
+      "offset": 100,
+      "offset_width": 1,
+      "ordinal": 275,
+      "prefix_width": 3,
+      "raw_hex": "1a0a0254d0056c56f77003ffff00fb0764",
+      "source_iso_offset": 2128143454,
+      "start": 31818,
+      "x": -141864,
+      "y": 5851580,
+      "z": 63344
+    },
+    {
+      "candidate": {
+        "copies": [
+          {
+            "iso_offset": 109172700,
+            "member": "ED722_UK3C_1.xac",
+            "member_iso_offset": 109144064,
+            "section_offset": 28636,
+            "size": 20488,
+            "target_iso_offset": 109176070,
+            "target_member_offset": 32006
+          }
+        ],
+        "descriptor": {
+          "offset": 3370,
+          "owner_node_index": 1681,
+          "owner_xy": [
+            -73782,
+            5921360
+          ],
+          "word": 51143
+        },
+        "status": "exact_descriptor"
+      },
+      "category": 1,
+      "city": 3,
+      "city_extra": 65535,
+      "cohort": "reserved",
+      "end": 12739,
+      "example": "leading_zero",
+      "extension_hex": "00a9001e6600f9500dea00f9500f926600f9500fa000f9500fae6600f9500fd800f9511bea6600f9511c7400f9511d786600f9511ea400f9511eae6600f9511eba00f9511f046600f951204400f95120866600f95120a000f95120ba6600f95120f600f95121026600f951212000f95121466600f951215200f951215e6600f951216a00f95121766600f951218400f951227c6600f954390e00f95439386600f954394e00f954395c",
+      "extra": 4,
+      "flags": 198,
+      "global_block_id": 63824,
+      "legacy": {
+        "copies": [
+          {
+            "iso_offset": 109172700,
+            "member": "ED722_UK3C_1.xac",
+            "member_iso_offset": 109144064,
+            "section_offset": 28636,
+            "size": 20488,
+            "target_iso_offset": 109176070,
+            "target_member_offset": 32006
+          }
+        ],
+        "descriptor": {
+          "offset": 3370,
+          "owner_node_index": 1681,
+          "owner_xy": [
+            -73782,
+            5921360
+          ],
+          "word": 51143
+        },
+        "status": "exact_descriptor"
+      },
+      "legacy_offset": 3370,
+      "legacy_prefix": 63824,
+      "link_flags": 154,
+      "link_hex": "00f9500d2a",
+      "link_iso_offset": 2128124201,
+      "link_start": 12565,
+      "member": "ED722_11.poi",
+      "offset": 3370,
+      "offset_width": 2,
+      "ordinal": 1,
+      "prefix_width": 3,
+      "raw_hex": "c69a01aea8ba46710403ffff00f9500d2a00a9001e6600f9500dea00f9500f926600f9500fa000f9500fae6600f9500fd800f9511bea6600f9511c7400f9511d786600f9511ea400f9511eae6600f9511eba00f9511f046600f951204400f95120866600f95120a000f95120ba6600f95120f600f95121026600f951212000f95121466600f951215200f951215e6600f951216a00f95121766600f951218400f951227c6600f954390e00f95439386600f954394e00f954395c",
+      "source_iso_offset": 2128124189,
+      "start": 12553,
+      "x": -74120,
+      "y": 5921779,
+      "z": 113
+    }
+  ],
+  "hashes": {
+    "outputs/global-poi-controls-v35.json": "d3eb4f42a5e055baaeada2ffa07a9b165d622ddb4c5f513203ff166f3b9431ef",
+    "outputs/global-poi-discovery-v35.json": "386328de2e45a2a993068b535b2379c73238869913de0529bd96e1ebd7ebbf2c",
+    "outputs/global-poi-fixtures-v35/manifest.json": "017c42a6409ed5f167ae949bf27293ef800884494caec289ee18da346d7f4bd6",
+    "outputs/global-poi-reserved-v35.json": "039072877162e8ca30ffd2b02adbbd3398378826756f2a180d7a42bed47cbbea",
+    "outputs/global-poi-verification-v35.json": "b1a30ba0b56e426d34a2471f0e17b3756e5622e4421ab7e4b57081277c5c3cea",
+    "work/GlobalPOIAudit.swift": "811993ab513e5995457d9ffe658004bbab92a828d9d26a76ae983b4f772e4bb2",
+    "work/export_global_poi.py": "7cd9eef30b32eea61a0416baa425dadc0866d6eac8ef4c855c3a0f18c3dfd063",
+    "work/global-poi-freeze-v35.json": "1dba3f5d951a4b1aa2d158838789ad0416a324a3117d069cdfca1863b9a560f4",
+    "work/global-poi-selection-v35.json": "a525056805b11ff8f500be30ead32b1da4c66adf8a2829e6530bed2a53bbab13",
+    "work/global_poi_controls.py": "c4d32481a51b3231ee94cb994819313480a45dbd94d601c1ac0e08e9bce22c8e",
+    "work/global_poi_probe.py": "8493896bee9671313351b319efd9c3b7bccacb5eaefa884104b7c3a9eb1149d3",
+    "work/test_global_poi_probe.py": "4d50f068f1686400bbf9f5e1e150606a3425c3e5321de285f9f63f6810d54650",
+    "work/verify_global_poi.py": "96a738e6568c4367b7bee253aebf00c44f2fad568b06ae907bad5f2e4fa57503"
+  },
+  "limitations": [
+    "No new-road selection rule or extension semantics.",
+    "Parsed forward descriptor checks do not establish routing direction, complete reciprocal topology or hardware behavior.",
+    "All 1554 successful target blocks in the fixed study are detailed XAC; catalogue includes higher-level copies but this study does not validate POI targeting of them.",
+    "Twelve zero pairs in whole-disc structural decoding, only four in source target study.",
+    "Three-byte IDs have leading zeros in the fixed study; 4-byte prefixes and nonzero upper ID bytes are unvalidated.",
+    "Cross-member viewer navigation remains unimplemented."
+  ],
+  "verification": {
+    "candidate_target_blocks": 1554,
+    "candidate_target_member_kinds": {
+      "xac": 1554
+    },
+    "cohorts": [
+      {
+        "cases": [
+          {
+            "member": "ED722_0.poi",
+            "records": 2154,
+            "reference_bytes": 8604
+          },
+          {
+            "member": "ED722_3.poi",
+            "records": 73,
+            "reference_bytes": 365
+          }
+        ],
+        "cohort": "discovery",
+        "report_sha256": "386328de2e45a2a993068b535b2379c73238869913de0529bd96e1ebd7ebbf2c",
+        "totals": {
+          "candidate": {
+            "exact_descriptor": 2223,
+            "zero_reference": 4
+          },
+          "legacy": {
+            "exact_descriptor": 2216,
+            "missing_prefix": 4,
+            "not_forward_descriptor": 7
+          },
+          "records": 2227,
+          "reference_bytes": 8969,
+          "widths": {
+            "1+1": 4,
+            "1+2": 3,
+            "2+1": 7,
+            "2+2": 2134,
+            "3+2": 79
+          }
+        }
+      },
+      {
+        "cases": [
+          {
+            "member": "ED722_14.poi",
+            "records": 3702,
+            "reference_bytes": 14795
+          },
+          {
+            "member": "ED722_11.poi",
+            "records": 316,
+            "reference_bytes": 1566
+          }
+        ],
+        "cohort": "reserved",
+        "report_sha256": "039072877162e8ca30ffd2b02adbbd3398378826756f2a180d7a42bed47cbbea",
+        "totals": {
+          "candidate": {
+            "exact_descriptor": 4018
+          },
+          "legacy": {
+            "exact_descriptor": 4003,
+            "not_forward_descriptor": 15
+          },
+          "records": 4018,
+          "reference_bytes": 16361,
+          "widths": {
+            "2+1": 13,
+            "2+2": 3701,
+            "3+1": 2,
+            "3+2": 302
+          }
+        }
+      }
+    ],
+    "source_scope": "Four fixed country members; whole-disc parity adds implementation coverage only.",
+    "status": "pass",
+    "structural_check": {
+      "descriptors": 2186208,
+      "global_pois": 15383,
+      "physical_copies": 1575,
+      "target_blocks": 1573,
+      "verified_manifest_files": 9
+    },
+    "swift_descriptors_sha256": "3fcdead2e1b816abd4f916a4882a2cecd8517c95eb54392cded82cc856068395",
+    "swift_pois_sha256": "cbd892fee1e2ea61bf9057bdeeb2d5286298c0aee5a80bdf24ff8056734f87b7"
+  }
+}

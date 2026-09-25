@@ -1,0 +1,36 @@
+{
+  "analysis": "0.36",
+  "date": "2026-09-25",
+  "discovery": {
+    "extra_bytes": 1320,
+    "records": 26816,
+    "same_entity_city_zero_records": 0,
+    "same_name_category_position_zero_records": 50,
+    "zero_pairs": 169
+  },
+  "hashes": {
+    "outputs/poi-zero-discovery-v36.json": "e5fa49b3a422ce876747e95ac304c8e6e0111aca6f0299a9ec7c9a485bd43d4d",
+    "outputs/poi-zero-fixtures-v36/ED722_0.poi.bin": "e364d8702fdb6b2765ed5db2c9f14b7342a22df7742195b132232f7c9d4618f0",
+    "outputs/poi-zero-fixtures-v36/ED722_3.poi.bin": "6522ebd63aa1033b6d7ea569a15a854ad1ecf0fbe1e02d5b9972dc45c98dd02c",
+    "outputs/poi-zero-fixtures-v36/ED722_AU05_1.xac.bin": "1b2166ec51f6759d3c23dfd2834365d762c3962de6a405ffcc57e84ce1237889",
+    "outputs/poi-zero-fixtures-v36/ED722_AU1A_1.xac.bin": "c1c4c9f91324540430b7402a69cf72ffc2497218e9042c85ead190383326faf7",
+    "outputs/poi-zero-fixtures-v36/ED722_DE4L_1.xac.bin": "d4dc54112a9e33678e13cf7b1973a3b08f437eec793bb5e079e388db6a05927f",
+    "outputs/poi-zero-fixtures-v36/ED722_FR65_1.xac.bin": "da459fd181f8ed5cfa64a4ca25ec2a1732bc03646016642be2eb77891acf5c6e",
+    "outputs/poi-zero-fixtures-v36/ED722_MO00_1.xac.bin": "378990246312a511a750d5fd0429e9cc6846b6dc848012f262e7490ffd6d45fc",
+    "outputs/poi-zero-fixtures-v36/manifest.json": "19b6d9bb56496da1a7a9c3724f7d864371c8498609668537513366bc20c9c306",
+    "work/export_poi_zero.py": "34dc52b04b4beaf64feb6c5ca6b3a13f6b4d7f5323c8d6e1f2e901395ba562e5",
+    "work/global_poi_probe.py": "8493896bee9671313351b319efd9c3b7bccacb5eaefa884104b7c3a9eb1149d3",
+    "work/poi-zero-selection-v36.json": "28dc9d6a3e38b6b4a462fd50ea04601a1f1eead5ea86900f0a6688ec686e6d80",
+    "work/poi_road_probe.py": "5569a6423460922d84f1bedcae79661ed9770218b4d007ded067feb936e18dea",
+    "work/poi_zero_probe.py": "cb54befcb927cf1e574716c24134b82638edd63026139a8a48519398c1166ecd",
+    "work/test_poi_zero_probe.py": "d20a611cc415b60c1e9eb559b9f4c1bde61242f85566b13f508275931acb6f99"
+  },
+  "ordering": "FR65 exported but POI records have not been decoded in this study before this freeze.",
+  "prediction": "Test both marker directions and absence of zero-pair extensions on FR65 unchanged; retain any counterexample and stop.",
+  "rules": [
+    "Extra 06 iff main reference is zero/zero in the fixed discovery scope.",
+    "Zero pairs have no inline extension.",
+    "Same-position/name/category controls do not authorize reference inheritance; entity context is retained without choosing a replacement."
+  ],
+  "semantic_limit": "Extra bits, zero-pair fallback and any alternate association are not proven. Do not label unroutable or copy a coincident road."
+}

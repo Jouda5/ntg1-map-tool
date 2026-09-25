@@ -1,0 +1,38 @@
+{
+  "analysis": "0.35",
+  "date": "2026-09-24",
+  "deliverable": "Source-bound width and global-address rule with independent target checks or a documented stop; retain zero/unknown/duplicate cases.",
+  "hypotheses": [
+    "Global prefix width is 1+bits3:2 and offset width is 1+bit4",
+    "Prefix names a stored global vector-block ID, rather than a local block ordinal or tile ID",
+    "Targets may occur in detailed XAC or higher-level containers; use actual directory/header identity"
+  ],
+  "members": [
+    {
+      "cohort": "discovery",
+      "member": "ED722_0.poi"
+    },
+    {
+      "cohort": "discovery",
+      "member": "ED722_3.poi"
+    },
+    {
+      "cohort": "reserved",
+      "member": "ED722_14.poi"
+    },
+    {
+      "cohort": "reserved",
+      "member": "ED722_11.poi"
+    }
+  ],
+  "negative_controls": [
+    "Legacy prefix-width/16-bit-offset split",
+    "Prefix interpreted as tile ID or local ordinal",
+    "A descriptor-like word outside parsed link fields is not a target",
+    "Nearest-road matching must not select targets"
+  ],
+  "observation": "Local bit 4 selects offset width. Global fields still use the legacy split; documented prefixes 0x67b9 and 0x9ca5 also occur as header global vector IDs in detailed XAC members.",
+  "prior_use": "All global POIs were previously decoded for reader parity; reservation concerns reference interpretation in this study only.",
+  "selection_rule": "France and Luxembourg are discovery, from the documented two-/three-byte prefix examples. Germany and UK/Ireland are reserved country members selected by identity before reference inspection. No additional countries after the reserved trial.",
+  "stop": "One fixed four-country study and one reserved trial. Freeze before decoding reserved record contents; do not tune from failures."
+}
