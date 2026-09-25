@@ -1,5 +1,7 @@
 # Reader integration — September 22, 2026
 
+September 25 extension update: [analysis 0.37](POI-EXTENSION-REFERENCES.md) adds raw-preserving `referenceExtension` to both readers. All 29,924 selected POIs agree; 46,729 additional reference targets independently verify and 26,816 reused records retain prior fields after excluding the added field. Swift whole-disc structural coverage parses 37,678 extensions / 629,466 references. Unknown layouts stay opaque with no partial links. The v37 verifier supplies the current compatibility check; older snapshots retain their historical schema.
+
 September 25 update: [analysis 0.36](POI-ZERO-REFERENCES.md) adds raw optional `recordExtra` to both readers. Independent source/Swift/Python checks pass on 27,515 selected records and 1,337 extra bytes. All 26,816 reused records retain previous fields, and integrated local road targets remain unchanged. The v36 verifier compares historical snapshots after excluding only the added field; older full-object snapshot verifiers retain their historical schema.
 
 September 24 update: [analysis 0.35](GLOBAL-POI-REFERENCES.md) corrects global ID/offset widths in both readers. All 15,383 global POIs agree across implementations; 6,241 nonzero targets in four fixed country members resolve independently to exact descriptor fields. Global `linkBlock` is always null; `linkPrefix` carries the global ID. Cross-member viewer navigation and zero/extension semantics remain open. Older results below retain their historical scope.

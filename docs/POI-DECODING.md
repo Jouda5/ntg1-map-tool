@@ -10,6 +10,8 @@ September 23–24 corrections: [analysis 0.34](POI-ROAD-REFERENCES.md) resolves 
 
 September 25: [analysis 0.36](POI-ZERO-REFERENCES.md) independently checks 27,515 records and establishes extra `06` iff zero main reference in that fixed scope, including six reserved cases. Both readers now retain the byte as `recordExtra`. None of the 175 zero records has an inline extension; device fallback and individual bit meanings remain unknown.
 
+September 25 extension update: [analysis 0.37](POI-EXTENSION-REFERENCES.md) decodes the extension reference count and paired width nibbles. Both readers export `referenceExtension` with ordered references and raw bytes. All 46,729 fixed-cohort targets independently resolve; whole-disc structural decoding covers 629,466 references. Access/order semantics and new-POI road selection remain open.
+
 The text layer reuses the street-name compression described in
 [NAME-COMPRESSION.md](NAME-COMPRESSION.md): same 250-token dictionary format,
 same `01`/`02`/`03` codes, same front coding.
@@ -258,7 +260,7 @@ flags  linkflags  dx  dy  z  [extra]  city  link  [extension]
 | `extra` | 0–1 | unknown; present when `flags` bit 7 is set |
 | `city` | 1–2 | ZE-NAMEN **name ID** of the city/area (Belgrade: 141 = NOVI BEOGRAD, 240 = ZVEZDARA, 62 = CUKARICA; Monaco: 160 / 170 split MONACO / MONTE-CARLO exactly) |
 | `link` | local 2–3; global observed 2–5 | local block:u8 or global ID of width `1+bits3:2`, followed by offset:u8/u16be (bit 4 selects offset width); see §5.3 |
-| extension | variable | u16 total size (including itself), u16 count, then more link references (items `04` + one link or `44` + two links). Used for POIs attached to several road segments, e.g. motorway junctions |
+| extension | variable | u16 total size including header, u16 reference count, then one control byte per up to two references. Low nibble first: bits 1:0 = prefix width minus one, bit 2 = offset width minus one. See §5.5; order/access semantics are unproven |
 
 Position:
 
@@ -326,6 +328,14 @@ ref2 = (534371, 4860055), ref3 = (534511, 4861086).
 Wider offsets occur in large, sparse tiles. For example, Austria has `flags = 0x86`:
 a 3-byte `dx` and a 2-byte `dy`.
 
+### 5.5 Extension references (0.37 correction)
+
+The count is the number of references, not the number of controls. Each control byte describes two references in low/high nibble order, except the final odd reference uses only the low nibble. For each active nibble, prefix width is `1+(nibble&3)` and offset width is `1+((nibble>>2)&1)`. A local prefix names a vector ordinal; a global prefix names a global vector ID. Offsets are vector-section-relative, as for main references. Thus `44` describes two 1+2 references, `55` two 2+2, `66` two 3+2, and mixed controls describe different widths within a pair.
+
+Active bit 3 and nonzero unused high nibbles remain outside the supported subset. Readers preserve unknown layouts as opaque raw data without partial links. `referenceExtension` includes `rawHex`, declared `referenceCount`, `status`, ordered `references`, and an opaque `reason` where applicable. Each reference preserves its byte offset, prefix/offset widths and numeric fields; global `linkBlock` remains null. The existing main reference and `extensionBytes` are unchanged.
+
+The source-verified eight-member study reconstructs all 215,641 bytes and resolves all 46,729 targets, including 1,968 reserved references. Whole-disc structural coverage parses all 37,678 extensions with no opaque layouts; this is broader implementation coverage, not additional exact-target validation. See [POI-EXTENSION-REFERENCES.md](POI-EXTENSION-REFERENCES.md) for source provenance, negative controls, API details and writer limits.
+
 ## 6. How it was verified
 
 1. **Text**: every stream on the disc is consumed exactly. Field contents are
@@ -355,7 +365,7 @@ a 3-byte `dx` and a 2-byte `dy`.
 - **The `extra` keyed flags** `$R=1` (golf) and `$2=0/1` (petrol), and how the keys
   (`$R`, `$2`, `64`) encode attribute IDs. Rest-area type names are inferred, not
   read from the disc (§4.2).
-- **Global POI links**: widths and main descriptor addresses are resolved in the 0.35 scope (§5.3); extension semantics, cross-member viewer navigation and the 2-byte field after `city` (`linkflags` bit 1) remain open.
+- **Global POI links**: main and extension descriptor addresses are resolved in the 0.35/0.37 scopes; reference ordering/access semantics, cross-member viewer navigation and the 2-byte field after `city` (`linkflags` bit 1) remain open.
 - **Search anchors / `FBB` tables**: parsed only structurally (the anchors
   decode to POI names; `FBB` looks like the next-letter tables used by the speller).
 
@@ -364,8 +374,7 @@ a 3-byte `dx` and a 2-byte `dy`.
 - `PoiDecoder.decode(payload)` reads local sections and returns, per POI: `poiID`, `name`, `fields`
   (`postcode`, `city`, `street`, `houseNumber`, `phone`, `brand`, `extra`),
   `category`, `categoryName`, `subcategory`, `x`, `y`, `reference`, `z`, `cityNameID`, `linkBlock`, `linkOffset`,
-  `extensionBytes`, `flags`, `linkFlags`, `recordExtra` (null when absent). It raises `InvalidError` on any structural
-  mismatch.
+  `extensionBytes`, `referenceExtension`, `flags`, `linkFlags`, `recordExtra` (optional fields are null when absent). It raises `InvalidError` on invalid outer framing; unsupported inner extension layouts remain opaque.
 - `PoiDecoder.decode_global(disc)` selects `decode(..., global_references=True)` and returns all global POIs, each with `source`
   (the `.poi` member name). Records also carry `linkPrefix` / `linkPrefixBytes`.
 - `/api/global-pois` serves the global POIs (decoded once per opened ISO).

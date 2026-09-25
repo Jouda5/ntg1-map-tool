@@ -158,6 +158,44 @@ class PoiDecoder:
         demand(p == end, "POI text not consumed exactly")
         return out
 
+    @staticmethod
+    def reference_extension(raw: bytes, *, global_references: bool = False) -> dict:
+        """Decode the v37 paired-width subset, preserving all bytes for a writer.
+
+        Unknown controls/layouts are opaque; partial interpretations never escape.
+        Reference order is storage order, not established travel or access order.
+        """
+        demand(len(raw) >= 4 and uint(raw, 0, 2, big=True) == len(raw), "POI extension size")
+        count = uint(raw, 2, 2, big=True)
+        result = {"rawHex": raw.hex(), "referenceCount": count, "status": "decoded", "references": []}
+
+        def opaque(reason: str) -> dict:
+            return {**result, "status": "opaque", "reason": reason, "references": []}
+
+        p = 4
+        for group in range(0, count, 2):
+            if p >= len(raw):
+                return opaque("missing control")
+            control = raw[p]
+            p += 1
+            if group + 1 == count and control & 0xF0:
+                return opaque("unused control nibble")
+            for slot in range(min(2, count - group)):
+                nibble = control >> (4 * slot) & 15
+                if nibble & 8:
+                    return opaque("unknown control bit")
+                pw, ow = 1 + (nibble & 3), 1 + (nibble >> 2 & 1)
+                if p + pw + ow > len(raw):
+                    return opaque("reference bounds")
+                prefix = uint(raw, p, pw, big=True)
+                result["references"].append({"byteOffset": p, "linkBlock": None if global_references else prefix,
+                                             "linkPrefix": prefix, "linkPrefixBytes": pw,
+                                             "linkOffset": uint(raw, p + pw, ow, big=True), "linkOffsetBytes": ow})
+                p += pw + ow
+        if p != len(raw):
+            return opaque("unconsumed bytes")
+        return result
+
     # Record: flags, link flags, dx, dy, z, [extra], cityNameID, link, [extension].
     #   flags bits 1:0 / 3:2  width-1 of the signed dx / dy offset (1-4 bytes)
     #   flags bit 4           z is 2 bytes instead of 1
@@ -170,7 +208,7 @@ class PoiDecoder:
     #   GLOBAL bits 3:2      global vector-block ID width minus 1 (big-endian).
     #   GLOBAL bit 4         offset width minus 1, as for local references.
     #                         Offset is relative to the vector section start.
-    #   link bit 7            extension follows: u16 total size, u16 count, extra link refs
+    #   link bit 7            extension: u16 size, u16 reference count, paired-width controls
     @staticmethod
     def _records(b: bytes, h: dict, *, global_references: bool = False) -> list[dict]:
         refs = PoiDecoder.reference_points(b)
@@ -217,9 +255,12 @@ class PoiDecoder:
                 p += pw + ow
                 link_block = link_prefix if not global_references else None
                 extension = 0
+                reference_extension = None
                 if link_flags & 0x80:
                     extension = uint(b, p, 2, big=True)
                     demand(extension >= 4, "POI extension size")
+                    demand(p + extension <= end, "POI extension past block")
+                    reference_extension = PoiDecoder.reference_extension(b[p:p + extension], global_references=global_references)
                     p += extension
                 demand(p <= end, "POI record past block")
                 ref = refs[flags >> 5 & 3]
@@ -228,7 +269,8 @@ class PoiDecoder:
                             "reference": flags >> 5 & 3, "z": z, "recordExtra": record_extra, "cityNameID": city,
                             "linkBlock": link_block, "linkPrefix": link_prefix, "linkPrefixBytes": pw,
                             "linkOffset": link_offset,
-                            "extensionBytes": extension, "flags": flags, "linkFlags": link_flags})
+                            "extensionBytes": extension, "referenceExtension": reference_extension,
+                            "flags": flags, "linkFlags": link_flags})
             demand(p == end, "POI block not filled exactly")
         return out
 
