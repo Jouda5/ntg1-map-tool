@@ -16,6 +16,12 @@ The text layer reuses the street-name compression described in
 [NAME-COMPRESSION.md](NAME-COMPRESSION.md): same 250-token dictionary format,
 same `01`/`02`/`03` codes, same front coding.
 
+September 26: [analysis 0.38](POI-CITY-REFERENCES.md) checks 2,526 global records, all with city-associated bytes `03 FF FF`; no numeric directory/name-table control establishes an association. Both readers preserve the optional u16 as `cityReferenceExtra`. Global `cityNameID` remains a legacy raw field with unverified meaning; local city-name IDs are unchanged. No sentinel interpretation is promoted.
+
+September 26 FBB update: [analysis 0.39](POI-SEARCH-TREES.md) decodes the FBB envelope and a prefix-tree storage subset, reconstructing all 4,492 selected bytes. Leaves carry numeric search-anchor ordinals. Exact locality-ID equality fits discovery but fails 44 reserved leaves; locality membership and search stopping behavior remain unresolved. The new analysis decoder/inverse does not change production search.
+
+September 26 locality update: [analysis 0.40](POI-LOCALITY-MEMBERSHIP.md) links local POI city IDs through the name-indexed MMI table. Membership through self or one parent resolves all 44 retained FBB failures and eight reserved equality failures, matching all 1,010 selected leaves. Complete hierarchy, root generation, trie construction and search stopping remain open; production search is unchanged.
+
 ## 1. Summary
 
 | Result | Value |
@@ -40,7 +46,7 @@ text stream always starts at payload offset 1160.
 | 8 / 12 | Text stream offset / size | 1160 / 54 | 1160 / 11279 |
 | 16 / 20 | POI word table offset / size (= 2·N) | 1216 / 14 | 12440 / 1158 |
 | 24 / 28 / 32 | Search anchor count / offset / size (12 bytes each, as in ZE-NAMEN) | 1 / 1232 / 12 | 37 / 13600 / 444 |
-| 36 / 40 | Next-letter (`FBB`) tables for on-screen spelling, offset / size | 1244 / 148 | 14044 / 3168 |
+| 36 / 40 | `FBB` prefix-tree region, offset / size; storage subset decoded in 0.39, locality/search behavior incomplete | 1244 / 148 | 14044 / 3168 |
 | 44 / 46 / 50 | Dictionary count (u16, 250) / offset / size (2500) | 250 / 1392 / 2500 | 250 / 17212 / 2500 |
 | 54 | u16, always 8 so far; unknown | 8 | 8 |
 | 56 / 60 | Record area offset / size | 3892 / 94 | 19712 / 7144 |
@@ -248,7 +254,7 @@ into the record area. A block is:
 ### 5.2 Record layout
 
 ```
-flags  linkflags  dx  dy  z  [extra]  city  link  [extension]
+flags  linkflags  dx  dy  z  [extra]  city  [cityExtra]  link  [extension]
 ```
 
 | Field | Size | Meaning |
@@ -258,7 +264,8 @@ flags  linkflags  dx  dy  z  [extra]  city  link  [extension]
 | `dx`, `dy` | 1–4 each | **signed** big-endian offsets from the reference point |
 | `z` | 1–2 | unknown (small values; see §7) |
 | `extra` | 0–1 | unknown; present when `flags` bit 7 is set |
-| `city` | 1–2 | ZE-NAMEN **name ID** of the city/area (Belgrade: 141 = NOVI BEOGRAD, 240 = ZVEZDARA, 62 = CUKARICA; Monaco: 160 / 170 split MONACO / MONTE-CARLO exactly) |
+| `city` | 1–2 | Local: ZE-NAMEN **name ID** of the city/area (Belgrade: 141 = NOVI BEOGRAD, 240 = ZVEZDARA, 62 = CUKARICA; Monaco: 160 / 170 split MONACO / MONTE-CARLO exactly). Global: legacy raw `cityNameID`, meaning unverified |
+| `cityExtra` | 0 or 2 | When `linkflags` bit 1 is set, raw big-endian u16 exported as `cityReferenceExtra`. All 0.38 selected global records store first value 3 plus extra 65535; no association/sentinel semantics established |
 | `link` | local 2–3; global observed 2–5 | local block:u8 or global ID of width `1+bits3:2`, followed by offset:u8/u16be (bit 4 selects offset width); see §5.3 |
 | extension | variable | u16 total size including header, u16 reference count, then one control byte per up to two references. Low nibble first: bits 1:0 = prefix width minus one, bit 2 = offset width minus one. See §5.5; order/access semantics are unproven |
 
@@ -365,15 +372,14 @@ The source-verified eight-member study reconstructs all 215,641 bytes and resolv
 - **The `extra` keyed flags** `$R=1` (golf) and `$2=0/1` (petrol), and how the keys
   (`$R`, `$2`, `64`) encode attribute IDs. Rest-area type names are inferred, not
   read from the disc (§4.2).
-- **Global POI links**: main and extension descriptor addresses are resolved in the 0.35/0.37 scopes; reference ordering/access semantics, cross-member viewer navigation and the 2-byte field after `city` (`linkflags` bit 1) remain open.
-- **Search anchors / `FBB` tables**: parsed only structurally (the anchors
-  decode to POI names; `FBB` looks like the next-letter tables used by the speller).
+- **Global POI links**: main and extension descriptor addresses are resolved in the 0.35/0.37 scopes; reference ordering/access semantics, cross-member viewer navigation and global city-field semantics remain open. Analysis 0.38 preserves the 2-byte field after `city` (`linkflags` bit 1), but explicit source controls do not establish a name association.
+- **Search anchors / `FBB` tables**: analysis 0.39 decodes envelope markers and prefix-tree nodes/relative pointers, with numeric anchor leaves. All 4,492 selected bytes reconstruct, but exact city-ID filtering fails 44 reserved leaves. Analysis 0.40 resolves those failures through explicit direct-parent membership and validates all 1,010 scoped leaves. Root selection, broader ancestry, search stopping and trie construction remain open; see [POI-SEARCH-TREES.md](POI-SEARCH-TREES.md) and [POI-LOCALITY-MEMBERSHIP.md](POI-LOCALITY-MEMBERSHIP.md).
 
 ## 8. Using it
 
 - `PoiDecoder.decode(payload)` reads local sections and returns, per POI: `poiID`, `name`, `fields`
   (`postcode`, `city`, `street`, `houseNumber`, `phone`, `brand`, `extra`),
-  `category`, `categoryName`, `subcategory`, `x`, `y`, `reference`, `z`, `cityNameID`, `linkBlock`, `linkOffset`,
+  `category`, `categoryName`, `subcategory`, `x`, `y`, `reference`, `z`, `cityNameID`, `cityReferenceExtra`, `linkBlock`, `linkOffset`,
   `extensionBytes`, `referenceExtension`, `flags`, `linkFlags`, `recordExtra` (optional fields are null when absent). It raises `InvalidError` on invalid outer framing; unsupported inner extension layouts remain opaque.
 - `PoiDecoder.decode_global(disc)` selects `decode(..., global_references=True)` and returns all global POIs, each with `source`
   (the `.poi` member name). Records also carry `linkPrefix` / `linkPrefixBytes`.

@@ -201,8 +201,9 @@ class PoiDecoder:
     #   flags bit 4           z is 2 bytes instead of 1
     #   flags bits 6:5        reference point (header offset 76, 4 x 10 bytes)
     #   flags bit 7           one extra byte after z (meaning unknown)
-    #   link bit 0            city name ID is 2 bytes instead of 1
-    #   link bit 1            a 2-byte field follows the city (GLOBAL POIS only; meaning unknown)
+    #   link bit 0            first city-associated value is 2 bytes instead of 1.
+    #                         A name ID locally; global meaning remains unverified.
+    #   link bit 1            raw cityReferenceExtra u16 follows (GLOBAL POIS; unknown meaning)
     #   LOCAL link bit 4     offset width minus 1; block is always one byte.
     #                         Short references are block:u8 + offset:u8, not a bare u16.
     #   GLOBAL bits 3:2      global vector-block ID width minus 1 (big-endian).
@@ -243,7 +244,12 @@ class PoiDecoder:
                     p += 1
                 wc = 2 if link_flags & 1 else 1
                 city = int.from_bytes(b[p:p + wc], "big")
-                p += wc + (2 if link_flags & 2 else 0)
+                p += wc
+                city_reference_extra = None
+                if link_flags & 2:
+                    demand(p + 2 <= end, "POI city extra past block")
+                    city_reference_extra = uint(b, p, 2, big=True)
+                    p += 2
                 if global_references:
                     pw, ow = 1 + (link_flags >> 2 & 3), 1 + (link_flags >> 4 & 1)
                 else:
@@ -267,6 +273,7 @@ class PoiDecoder:
                 out.append({"category": categories[j], "categoryName": CATEGORY_NAMES.get(categories[j]),
                             "x": ref["x"] + dx, "y": ref["y"] + dy,
                             "reference": flags >> 5 & 3, "z": z, "recordExtra": record_extra, "cityNameID": city,
+                            "cityReferenceExtra": city_reference_extra,
                             "linkBlock": link_block, "linkPrefix": link_prefix, "linkPrefixBytes": pw,
                             "linkOffset": link_offset,
                             "extensionBytes": extension, "referenceExtension": reference_extension,
