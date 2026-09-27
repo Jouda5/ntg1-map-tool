@@ -1,0 +1,25 @@
+{
+  "analysis": "0.38",
+  "date": "2026-09-26",
+  "observation": "Global POI readers expose the first city-associated integer as cityNameID but discard the optional following u16. Local cityNameID indexes ZE-NAMEN; the global address space is unresolved.",
+  "members": [
+    {"member": "ED722_0.poi", "cohort": "discovery"},
+    {"member": "ED722_3.poi", "cohort": "discovery"},
+    {"member": "ED722_13.poi", "cohort": "reserved"}
+  ],
+  "selection_rule": "Reuse France and Luxembourg discovery records from v35. Reserve Portugal by member identity before this study's field interpretation. Do not substitute or add countries after the frozen trial.",
+  "prior_use": "All global members have earlier structural/reader coverage. Reservation concerns city/area address interpretation in this study, not historically untouched bytes.",
+  "hypotheses": [
+    "The first integer identifies a source member/table and the following u16 is a name ID",
+    "The first integer is a name ID and the following u16 identifies its source member/table",
+    "Both fields remain unresolved unless explicit directory/header relationships and exact name-table positions support an association"
+  ],
+  "negative_controls": [
+    "Swapping the two fields",
+    "Using the main road target member as an implicit city-name table",
+    "Treating a raw integer as a vector ID rather than a tile/table ID",
+    "Text equality or geographic proximity cannot select a member or record"
+  ],
+  "deliverable": "A source-defined city/area address rule with independent verification, or a documented ambiguity retaining raw fields and counterexamples.",
+  "stop": "One fixed three-country study and one reserved trial. Freeze before reserved interpretation; do not tune from its failures. Preserve encoding limits and unresolved values."
+}

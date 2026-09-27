@@ -4,7 +4,35 @@ Reviewed September 17, 2026. The [implementation plan](../docs/IMPLEMENTATION-PL
 
 ## Active boundary
 
-September 25, through [0.37](../docs/POI-EXTENSION-REFERENCES.md): both readers decode main and extension POI addresses and preserve raw extra/extension bytes. The extension count is references; paired nibbles encode widths. All 46,729 fixed-cohort targets resolve, including 1,968 reserved references. Global city/area fields are next. Frozen 0.29–0.36 algorithms/evidence remain unchanged. Zero-pair fallback, access/order semantics, general collation and opaque metadata stay open; prefix expansion and geometry/rounding sweeps remain parked. The restricted repacker is independent work. `explorer/build.sh` includes raw `CostTables` storage but not experimental cost-generation kernels.
+September 26, through [0.40](../docs/POI-LOCALITY-MEMBERSHIP.md): explicit name-indexed MMI parent links resolve scoped FBB locality membership. Self/direct-parent inclusion predicts all 1,010 leaves, including 173 reserved; 2,901 MMI bytes reconstruct independently. FBB prefix selection and sibling ordering are next. One-hop/ancestry and 16/17/18-bit target splits remain equivalent; root selection, metadata, global city semantics and full search behavior stay open. Frozen 0.29–0.39 algorithms/evidence remain unchanged. Production search is unchanged; prefix collation and cost/geometry sweeps remain parked. The restricted repacker is independent work.
+
+## FBB locality membership (0.40)
+
+- [poi-locality-selection-v40.json](poi-locality-selection-v40.json), [poi-locality-freeze-v40.json](poi-locality-freeze-v40.json), [poi-locality-evidence-v40.json](poi-locality-evidence-v40.json): AU0N discovery, Vatican/Monaco regression, IT6X header-based reservation; all eleven source edges and 52 equality-failing leaf resolutions.
+- [poi_locality_probe.py](poi_locality_probe.py): name-indexed MMI decoder/inverse; direct-parent membership and six alternative models. Reuses frozen v39 FBB storage rather than changing its retained failure report.
+- [POILocalityAudit.swift](POILocalityAudit.swift), [verify_poi_localities.py](verify_poi_localities.py): independent source names/MMI rows, exact byte reconstruction and all model predictions. Reuses [POIFBBAudit.swift](POIFBBAudit.swift) for separate physical FBB/source POI checks.
+- [test_poi_locality_probe.py](test_poi_locality_probe.py): nine new tests; all 217 Python tests and both independent Swift source audits pass.
+
+All 44 historical AU0N failures and eight reserved equality failures resolve with self or one explicit parent edge. All 204 trees pass coverage/group checks within supplied root IDs. Broader ancestry, full packed-field width, root generation, metadata and complete search behavior remain unproven. Production readers/viewers are unchanged by 0.40.
+
+## POI FBB search-tree storage (0.39)
+
+- [poi-fbb-selection-v39.json](poi-fbb-selection-v39.json), [poi-fbb-freeze-v39.json](poi-fbb-freeze-v39.json), [poi-fbb-evidence-v39.json](poi-fbb-evidence-v39.json): Vatican/Monaco discovery, AU0N header-based reservation, frozen rule, all 44 failed leaves and source examples. Reuses [export_poi_zero.py](export_poi_zero.py) for verified fixture export.
+- [poi_fbb_probe.py](poi_fbb_probe.py): strict FBB envelope and prefix-tree decoder/inverse, category/locality grouping hypothesis, relative-base/length/anchor controls. Bit 5 and longer integer forms remain unsupported.
+- [POIFBBAudit.swift](POIFBBAudit.swift), [verify_poi_fbb.py](verify_poi_fbb.py): independent physical node scan, graph traversal, raw source reconstruction, exact text starts and calculation of every retained semantic failure.
+- [test_poi_fbb_probe.py](test_poi_fbb_probe.py): ten focused tests; all 208 Python tests and the independent Swift source audit pass.
+
+All 134 trees / 1,329 nodes consume exactly, but exact city-ID equality is not a general membership rule: 632 discovery leaves and 161 reserved leaves match, 44 reserved leaves do not. Eight extra category/locality combinations remain unresolved. All 837 numeric anchor targets are in range; no complete search-result/stop rule or trie-generation algorithm is promoted. Production readers are unchanged by 0.39.
+
+## Global POI city fields (0.38)
+
+- [poi-city-selection-v38.json](poi-city-selection-v38.json), [poi-city-freeze-v38.json](poi-city-freeze-v38.json), [poi-city-evidence-v38.json](poi-city-evidence-v38.json): France/Luxembourg discovery, Portugal reservation, frozen candidate, raw examples and source hashes. Reuses the verified [export_poi_zero.py](export_poi_zero.py) exporter.
+- [export_poi_city_directory.py](export_poi_city_directory.py): explicit tile directory and 5,810 XAC/name headers without global POI record interpretation.
+- [poi_city_probe.py](poi_city_probe.py): raw city spans, distinct tile/vector controls and fixed name diagnostics. No text-selected association or sentinel conversion.
+- [POICityAudit.swift](POICityAudit.swift), [verify_poi_cities.py](verify_poi_cities.py): independent directory/source checks, 7,578 reconstructed bytes, full selected reader parity and 24,589 unchanged local POIs.
+- [test_poi_city_probe.py](test_poi_city_probe.py), [test_poi_city_reader.py](test_poi_city_reader.py): nine new tests; all 198 Python tests, both Swift suites and native build pass.
+
+Both readers export optional raw `cityReferenceExtra`. The legacy global `cityNameID` meaning remains unverified; local name-ID semantics are unchanged. All 299 reserved records retain the discovery pattern; the study stops at documented ambiguity. Current compatibility checks exclude the added field from prior snapshots; older full-object verifiers retain historical schemas.
 
 ## POI extension framing and references (0.37)
 

@@ -1,0 +1,2604 @@
+{
+  "analysis": "0.40",
+  "date": "2026-09-26",
+  "hashes": {
+    "outputs/poi-locality-discovery-v40.json": "ac4e804ed3b3399a92461afa3e2f9b00b2f111ad40259629814379e2e661def3",
+    "outputs/poi-locality-fbb-swift-v40/ED722_AU0N_1.xac.fbb.json": "dc4b2bebd202ab8b14d55d72170f330cbb569fb217dd655cd1352672668799c2",
+    "outputs/poi-locality-fbb-swift-v40/ED722_AU0N_1.xac.pois.json": "5d567435e8b6d09bcb7eb32374e5ccb0b6009d052e2706f2df49ff2f877d66b4",
+    "outputs/poi-locality-fbb-swift-v40/ED722_IT6X_1.xac.fbb.json": "5956cb5b1edb56f5719c63f3a16656b7d33f4bf693b595ae460e8f2bec47f8d6",
+    "outputs/poi-locality-fbb-swift-v40/ED722_IT6X_1.xac.pois.json": "2d4831880e38d0d7e83eac5c06fc2420c5cd109e2073968b2cfc299c1e9fad7b",
+    "outputs/poi-locality-fbb-swift-v40/ED722_MO00_1.xac.fbb.json": "93ca8600ab72bce537bd3a46da8f173d7758cec064d3147b99dba71acba5ef9c",
+    "outputs/poi-locality-fbb-swift-v40/ED722_MO00_1.xac.pois.json": "f403756ac9b4ae047e68e821b7da21c9cfadfdf4d818196a6d4141e357c18c73",
+    "outputs/poi-locality-fbb-swift-v40/ED722_VA01_1.xac.fbb.json": "d10fe5c83e4dfef4e0894f5e9c4c7d7c23b1eabfc2d0d3a81ddebea8b024e6e1",
+    "outputs/poi-locality-fbb-swift-v40/ED722_VA01_1.xac.pois.json": "9e210398d2599f21ccad6047ee812a483c1b091f57c266dfa443fdfdcfe8e416",
+    "outputs/poi-locality-fbb-swift-v40/summary.json": "e735c5d95227d50ecbef3264d3491e62b4fb973c877b1aff9480b7060ee1b20d",
+    "outputs/poi-locality-regression-v40.json": "54a353400a90c961db2530b69716abb3e61bb4aa951641635082932af92cf26b",
+    "outputs/poi-locality-reserved-v40.json": "9d556134981f9f85d2d58d56d0b9f8fd3783d736162888717b6091f2f1f68d4b",
+    "outputs/poi-locality-swift-v40/ED722_AU0N_1.xac.mmi.json": "c7db7c9e4ba63de53e2452eabbd0c5b714af9f7bb4e321a8d43ef1713383ae38",
+    "outputs/poi-locality-swift-v40/ED722_AU0N_1.xac.names.json": "c49daf0d96afea358729d726e2d1ef7b6257bb606e12ca1b9a1ab4f6bff794b1",
+    "outputs/poi-locality-swift-v40/ED722_IT6X_1.xac.mmi.json": "16b29dc61937e9b817b6073bccfedca5a1ba8a33c8d708141afcee2e95f17ed4",
+    "outputs/poi-locality-swift-v40/ED722_IT6X_1.xac.names.json": "2f12dbc7b703f7b17147647bf867efcd4c60103039e40b56f1946dd43fae5c10",
+    "outputs/poi-locality-swift-v40/ED722_MO00_1.xac.mmi.json": "742f3d07d1b36959616872672595b81269ef21e97ae48a4a1d76bbf266f161e1",
+    "outputs/poi-locality-swift-v40/ED722_MO00_1.xac.names.json": "daa6f74eac4e42640d40b9e2f4e4366659057c7dc6edaf5a4a634fe0b3ae9492",
+    "outputs/poi-locality-swift-v40/ED722_VA01_1.xac.mmi.json": "f4781cef88eacefca8135be5bd77b3ee0fb46b22a5692cf84d5f9781f48f860f",
+    "outputs/poi-locality-swift-v40/ED722_VA01_1.xac.names.json": "f7036de113f914e6ce02f4d3a82adccfef5e0dba5b4111604873a2660eaca53a",
+    "outputs/poi-locality-swift-v40/summary.json": "9149259450f3fcb502041a6e28dca4d6cfb0d819e43ff73f54ed51c935f39752",
+    "outputs/poi-locality-verification-v40.json": "524ca25072e2033bfee6d2b9bc060ec315fe924b7c2f8341990b8292c62a824c",
+    "work/POIFBBAudit.swift": "402b9f5fb732cee94a09c777ab18390a36c85ed94e4c989e1fb4c4bb0ebed34d",
+    "work/POILocalityAudit.swift": "9d12025feace873468cc1e97b4c9951f9f98096cbe827366635b3a6ebfd7a83f",
+    "work/poi-locality-freeze-v40.json": "d03c7e2a5662045ab9a15bddd7dddc9e8ba81c34d31f1f082103cc79bbedd87c",
+    "work/poi-locality-selection-v40.json": "27294b85d68bb8be389f30aa1668f4a92bba72dd9ae040c79baed7d201de7990",
+    "work/poi_locality_probe.py": "ca6003c3ebf7af1ccfc598d8e0332cb2d7c9a26c77290c94ef8e5296e14e0864",
+    "work/test_poi_locality_probe.py": "1d2d9b1d0bf686b4858fc8955380d01fb33bd5ba7e8afcf35248360bc747f7b4",
+    "work/verify_poi_localities.py": "54e2493f47f0f5a136af3fb4075842c7d04cb91dba59b441265ba4970d1b636e"
+  },
+  "outcome": "Scoped FBB locality membership accepts own city or one explicit indexed MMI parent link. All 44 retained AU0N failures and eight reserved equality failures resolve without trial tuning.",
+  "resolved_leaf_source_examples": [
+    {
+      "anchor_index": 1,
+      "category": null,
+      "exact": true,
+      "match_ordinals": [
+        18,
+        19
+      ],
+      "matched_city_ids": [
+        90
+      ],
+      "member": "ED722_AU0N_1.xac",
+      "node_iso_offset": 2177883269,
+      "node_offset": 5,
+      "node_raw_hex": "4641",
+      "prefix_hex": "46",
+      "root_id": 154,
+      "tree_offset": 120
+    },
+    {
+      "anchor_index": 1,
+      "category": null,
+      "exact": true,
+      "match_ordinals": [
+        21,
+        66
+      ],
+      "matched_city_ids": [
+        90
+      ],
+      "member": "ED722_AU0N_1.xac",
+      "node_iso_offset": 2177883271,
+      "node_offset": 7,
+      "node_raw_hex": "4841",
+      "prefix_hex": "48",
+      "root_id": 154,
+      "tree_offset": 120
+    },
+    {
+      "anchor_index": 1,
+      "category": null,
+      "exact": true,
+      "match_ordinals": [
+        26,
+        27,
+        46,
+        67
+      ],
+      "matched_city_ids": [
+        90,
+        151
+      ],
+      "member": "ED722_AU0N_1.xac",
+      "node_iso_offset": 2177883273,
+      "node_offset": 9,
+      "node_raw_hex": "4b41",
+      "prefix_hex": "4b",
+      "root_id": 154,
+      "tree_offset": 120
+    },
+    {
+      "anchor_index": 1,
+      "category": null,
+      "exact": true,
+      "match_ordinals": [
+        28,
+        29
+      ],
+      "matched_city_ids": [
+        90
+      ],
+      "member": "ED722_AU0N_1.xac",
+      "node_iso_offset": 2177883275,
+      "node_offset": 11,
+      "node_raw_hex": "4c41",
+      "prefix_hex": "4c",
+      "root_id": 154,
+      "tree_offset": 120
+    },
+    {
+      "anchor_index": 2,
+      "category": null,
+      "exact": true,
+      "match_ordinals": [
+        43
+      ],
+      "matched_city_ids": [
+        184
+      ],
+      "member": "ED722_AU0N_1.xac",
+      "node_iso_offset": 2177883277,
+      "node_offset": 13,
+      "node_raw_hex": "4442",
+      "prefix_hex": "44",
+      "root_id": 154,
+      "tree_offset": 120
+    },
+    {
+      "anchor_index": 3,
+      "category": null,
+      "exact": true,
+      "match_ordinals": [
+        51
+      ],
+      "matched_city_ids": [
+        90
+      ],
+      "member": "ED722_AU0N_1.xac",
+      "node_iso_offset": 2177883279,
+      "node_offset": 15,
+      "node_raw_hex": "5443",
+      "prefix_hex": "54",
+      "root_id": 154,
+      "tree_offset": 120
+    },
+    {
+      "anchor_index": 3,
+      "category": null,
+      "exact": true,
+      "match_ordinals": [
+        60,
+        61
+      ],
+      "matched_city_ids": [
+        58,
+        151
+      ],
+      "member": "ED722_AU0N_1.xac",
+      "node_iso_offset": 2177883281,
+      "node_offset": 17,
+      "node_raw_hex": "4343",
+      "prefix_hex": "43",
+      "root_id": 154,
+      "tree_offset": 120
+    },
+    {
+      "anchor_index": 3,
+      "category": null,
+      "exact": true,
+      "match_ordinals": [
+        63
+      ],
+      "matched_city_ids": [
+        184
+      ],
+      "member": "ED722_AU0N_1.xac",
+      "node_iso_offset": 2177883283,
+      "node_offset": 19,
+      "node_raw_hex": "4743",
+      "prefix_hex": "47",
+      "root_id": 154,
+      "tree_offset": 120
+    },
+    {
+      "anchor_index": 4,
+      "category": null,
+      "exact": true,
+      "match_ordinals": [
+        77
+      ],
+      "matched_city_ids": [
+        151
+      ],
+      "member": "ED722_AU0N_1.xac",
+      "node_iso_offset": 2177883285,
+      "node_offset": 21,
+      "node_raw_hex": "5344",
+      "prefix_hex": "53",
+      "root_id": 154,
+      "tree_offset": 120
+    },
+    {
+      "anchor_index": 5,
+      "category": null,
+      "exact": true,
+      "match_ordinals": [
+        87
+      ],
+      "matched_city_ids": [
+        151
+      ],
+      "member": "ED722_AU0N_1.xac",
+      "node_iso_offset": 2177883287,
+      "node_offset": 23,
+      "node_raw_hex": "4dc5",
+      "prefix_hex": "4d",
+      "root_id": 154,
+      "tree_offset": 120
+    },
+    {
+      "anchor_index": 1,
+      "category": null,
+      "exact": true,
+      "match_ordinals": [
+        31
+      ],
+      "matched_city_ids": [
+        118
+      ],
+      "member": "ED722_AU0N_1.xac",
+      "node_iso_offset": 2177883291,
+      "node_offset": 27,
+      "node_raw_hex": "4541",
+      "prefix_hex": "5045",
+      "root_id": 154,
+      "tree_offset": 120
+    },
+    {
+      "anchor_index": 3,
+      "category": null,
+      "exact": true,
+      "match_ordinals": [
+        48
+      ],
+      "matched_city_ids": [
+        90
+      ],
+      "member": "ED722_AU0N_1.xac",
+      "node_iso_offset": 2177883293,
+      "node_offset": 29,
+      "node_raw_hex": "3143",
+      "prefix_hex": "5031",
+      "root_id": 154,
+      "tree_offset": 120
+    },
+    {
+      "anchor_index": 4,
+      "category": null,
+      "exact": true,
+      "match_ordinals": [
+        71
+      ],
+      "matched_city_ids": [
+        184
+      ],
+      "member": "ED722_AU0N_1.xac",
+      "node_iso_offset": 2177883297,
+      "node_offset": 33,
+      "node_raw_hex": "49c4",
+      "prefix_hex": "5049",
+      "root_id": 154,
+      "tree_offset": 120
+    },
+    {
+      "anchor_index": 0,
+      "category": null,
+      "exact": true,
+      "match_ordinals": [
+        6,
+        32,
+        72
+      ],
+      "matched_city_ids": [
+        151
+      ],
+      "member": "ED722_AU0N_1.xac",
+      "node_iso_offset": 2177883299,
+      "node_offset": 35,
+      "node_raw_hex": "5340",
+      "prefix_hex": "504f53",
+      "root_id": 154,
+      "tree_offset": 120
+    },
+    {
+      "anchor_index": 3,
+      "category": null,
+      "exact": true,
+      "match_ordinals": [
+        55
+      ],
+      "matched_city_ids": [
+        151
+      ],
+      "member": "ED722_AU0N_1.xac",
+      "node_iso_offset": 2177883313,
+      "node_offset": 49,
+      "node_raw_hex": "52c3",
+      "prefix_hex": "504f4c495a45492052",
+      "root_id": 154,
+      "tree_offset": 120
+    },
+    {
+      "anchor_index": 2,
+      "category": null,
+      "exact": true,
+      "match_ordinals": [
+        33,
+        73
+      ],
+      "matched_city_ids": [
+        135
+      ],
+      "member": "ED722_AU0N_1.xac",
+      "node_iso_offset": 2177883403,
+      "node_offset": 60,
+      "node_raw_hex": "43c2",
+      "prefix_hex": "5343484c4943",
+      "root_id": 178,
+      "tree_offset": 199
+    },
+    {
+      "anchor_index": 1,
+      "category": null,
+      "exact": true,
+      "match_ordinals": [
+        30,
+        69
+      ],
+      "matched_city_ids": [
+        172
+      ],
+      "member": "ED722_AU0N_1.xac",
+      "node_iso_offset": 2177883455,
+      "node_offset": 112,
+      "node_raw_hex": "5441",
+      "prefix_hex": "4d4554",
+      "root_id": 178,
+      "tree_offset": 199
+    },
+    {
+      "anchor_index": 4,
+      "category": null,
+      "exact": true,
+      "match_ordinals": [
+        68
+      ],
+      "matched_city_ids": [
+        172
+      ],
+      "member": "ED722_AU0N_1.xac",
+      "node_iso_offset": 2177883457,
+      "node_offset": 114,
+      "node_raw_hex": "4ec4",
+      "prefix_hex": "4d454e",
+      "root_id": 178,
+      "tree_offset": 199
+    },
+    {
+      "anchor_index": 0,
+      "category": 10,
+      "exact": true,
+      "match_ordinals": [
+        6
+      ],
+      "matched_city_ids": [
+        151
+      ],
+      "member": "ED722_AU0N_1.xac",
+      "node_iso_offset": 2177883573,
+      "node_offset": 0,
+      "node_raw_hex": "50c0",
+      "prefix_hex": "50",
+      "root_id": 154,
+      "tree_offset": 429
+    },
+    {
+      "anchor_index": 0,
+      "category": 22,
+      "exact": true,
+      "match_ordinals": [
+        8,
+        10
+      ],
+      "matched_city_ids": [
+        90,
+        151
+      ],
+      "member": "ED722_AU0N_1.xac",
+      "node_iso_offset": 2177883639,
+      "node_offset": 0,
+      "node_raw_hex": "52c0",
+      "prefix_hex": "52",
+      "root_id": 154,
+      "tree_offset": 495
+    },
+    {
+      "anchor_index": 1,
+      "category": 29,
+      "exact": true,
+      "match_ordinals": [
+        18,
+        19
+      ],
+      "matched_city_ids": [
+        90
+      ],
+      "member": "ED722_AU0N_1.xac",
+      "node_iso_offset": 2177883751,
+      "node_offset": 0,
+      "node_raw_hex": "4641",
+      "prefix_hex": "46",
+      "root_id": 154,
+      "tree_offset": 607
+    },
+    {
+      "anchor_index": 1,
+      "category": 29,
+      "exact": true,
+      "match_ordinals": [
+        21
+      ],
+      "matched_city_ids": [
+        90
+      ],
+      "member": "ED722_AU0N_1.xac",
+      "node_iso_offset": 2177883753,
+      "node_offset": 2,
+      "node_raw_hex": "4841",
+      "prefix_hex": "48",
+      "root_id": 154,
+      "tree_offset": 607
+    },
+    {
+      "anchor_index": 1,
+      "category": 29,
+      "exact": true,
+      "match_ordinals": [
+        26,
+        27
+      ],
+      "matched_city_ids": [
+        90,
+        151
+      ],
+      "member": "ED722_AU0N_1.xac",
+      "node_iso_offset": 2177883755,
+      "node_offset": 4,
+      "node_raw_hex": "4b41",
+      "prefix_hex": "4b",
+      "root_id": 154,
+      "tree_offset": 607
+    },
+    {
+      "anchor_index": 1,
+      "category": 29,
+      "exact": true,
+      "match_ordinals": [
+        28,
+        29
+      ],
+      "matched_city_ids": [
+        90
+      ],
+      "member": "ED722_AU0N_1.xac",
+      "node_iso_offset": 2177883757,
+      "node_offset": 6,
+      "node_raw_hex": "4c41",
+      "prefix_hex": "4c",
+      "root_id": 154,
+      "tree_offset": 607
+    },
+    {
+      "anchor_index": 1,
+      "category": 29,
+      "exact": true,
+      "match_ordinals": [
+        31,
+        32
+      ],
+      "matched_city_ids": [
+        118,
+        151
+      ],
+      "member": "ED722_AU0N_1.xac",
+      "node_iso_offset": 2177883759,
+      "node_offset": 8,
+      "node_raw_hex": "50c1",
+      "prefix_hex": "50",
+      "root_id": 154,
+      "tree_offset": 607
+    },
+    {
+      "anchor_index": 1,
+      "category": 29,
+      "exact": true,
+      "match_ordinals": [
+        30
+      ],
+      "matched_city_ids": [
+        172
+      ],
+      "member": "ED722_AU0N_1.xac",
+      "node_iso_offset": 2177883791,
+      "node_offset": 12,
+      "node_raw_hex": "4d41",
+      "prefix_hex": "4d",
+      "root_id": 178,
+      "tree_offset": 635
+    },
+    {
+      "anchor_index": 2,
+      "category": 29,
+      "exact": true,
+      "match_ordinals": [
+        33
+      ],
+      "matched_city_ids": [
+        135
+      ],
+      "member": "ED722_AU0N_1.xac",
+      "node_iso_offset": 2177883793,
+      "node_offset": 14,
+      "node_raw_hex": "53c2",
+      "prefix_hex": "53",
+      "root_id": 178,
+      "tree_offset": 635
+    },
+    {
+      "anchor_index": 2,
+      "category": 34,
+      "exact": true,
+      "match_ordinals": [
+        43
+      ],
+      "matched_city_ids": [
+        184
+      ],
+      "member": "ED722_AU0N_1.xac",
+      "node_iso_offset": 2177883851,
+      "node_offset": 0,
+      "node_raw_hex": "44c2",
+      "prefix_hex": "44",
+      "root_id": 154,
+      "tree_offset": 707
+    },
+    {
+      "anchor_index": 2,
+      "category": 40,
+      "exact": true,
+      "match_ordinals": [
+        46
+      ],
+      "matched_city_ids": [
+        90
+      ],
+      "member": "ED722_AU0N_1.xac",
+      "node_iso_offset": 2177883903,
+      "node_offset": 0,
+      "node_raw_hex": "4b42",
+      "prefix_hex": "4b",
+      "root_id": 154,
+      "tree_offset": 759
+    },
+    {
+      "anchor_index": 3,
+      "category": 40,
+      "exact": true,
+      "match_ordinals": [
+        48
+      ],
+      "matched_city_ids": [
+        90
+      ],
+      "member": "ED722_AU0N_1.xac",
+      "node_iso_offset": 2177883905,
+      "node_offset": 2,
+      "node_raw_hex": "5043",
+      "prefix_hex": "50",
+      "root_id": 154,
+      "tree_offset": 759
+    },
+    {
+      "anchor_index": 3,
+      "category": 40,
+      "exact": true,
+      "match_ordinals": [
+        51
+      ],
+      "matched_city_ids": [
+        90
+      ],
+      "member": "ED722_AU0N_1.xac",
+      "node_iso_offset": 2177883907,
+      "node_offset": 4,
+      "node_raw_hex": "54c3",
+      "prefix_hex": "54",
+      "root_id": 154,
+      "tree_offset": 759
+    },
+    {
+      "anchor_index": 2,
+      "category": 40,
+      "exact": true,
+      "match_ordinals": [
+        45
+      ],
+      "matched_city_ids": [
+        78
+      ],
+      "member": "ED722_AU0N_1.xac",
+      "node_iso_offset": 2177883929,
+      "node_offset": 2,
+      "node_raw_hex": "4b42",
+      "prefix_hex": "4b",
+      "root_id": 178,
+      "tree_offset": 783
+    },
+    {
+      "anchor_index": 3,
+      "category": 40,
+      "exact": true,
+      "match_ordinals": [
+        49
+      ],
+      "matched_city_ids": [
+        78
+      ],
+      "member": "ED722_AU0N_1.xac",
+      "node_iso_offset": 2177883933,
+      "node_offset": 6,
+      "node_raw_hex": "5043",
+      "prefix_hex": "50",
+      "root_id": 178,
+      "tree_offset": 783
+    },
+    {
+      "anchor_index": 3,
+      "category": 40,
+      "exact": true,
+      "match_ordinals": [
+        50
+      ],
+      "matched_city_ids": [
+        172
+      ],
+      "member": "ED722_AU0N_1.xac",
+      "node_iso_offset": 2177883937,
+      "node_offset": 10,
+      "node_raw_hex": "41c3",
+      "prefix_hex": "5341",
+      "root_id": 178,
+      "tree_offset": 783
+    },
+    {
+      "anchor_index": 3,
+      "category": 45,
+      "exact": true,
+      "match_ordinals": [
+        55
+      ],
+      "matched_city_ids": [
+        151
+      ],
+      "member": "ED722_AU0N_1.xac",
+      "node_iso_offset": 2177883979,
+      "node_offset": 0,
+      "node_raw_hex": "50c3",
+      "prefix_hex": "50",
+      "root_id": 154,
+      "tree_offset": 835
+    },
+    {
+      "anchor_index": 3,
+      "category": 46,
+      "exact": true,
+      "match_ordinals": [
+        60,
+        61
+      ],
+      "matched_city_ids": [
+        58,
+        151
+      ],
+      "member": "ED722_AU0N_1.xac",
+      "node_iso_offset": 2177884053,
+      "node_offset": 0,
+      "node_raw_hex": "4343",
+      "prefix_hex": "43",
+      "root_id": 154,
+      "tree_offset": 909
+    },
+    {
+      "anchor_index": 3,
+      "category": 46,
+      "exact": true,
+      "match_ordinals": [
+        63
+      ],
+      "matched_city_ids": [
+        184
+      ],
+      "member": "ED722_AU0N_1.xac",
+      "node_iso_offset": 2177884055,
+      "node_offset": 2,
+      "node_raw_hex": "4743",
+      "prefix_hex": "47",
+      "root_id": 154,
+      "tree_offset": 909
+    },
+    {
+      "anchor_index": 4,
+      "category": 46,
+      "exact": true,
+      "match_ordinals": [
+        66
+      ],
+      "matched_city_ids": [
+        90
+      ],
+      "member": "ED722_AU0N_1.xac",
+      "node_iso_offset": 2177884057,
+      "node_offset": 4,
+      "node_raw_hex": "4844",
+      "prefix_hex": "48",
+      "root_id": 154,
+      "tree_offset": 909
+    },
+    {
+      "anchor_index": 4,
+      "category": 46,
+      "exact": true,
+      "match_ordinals": [
+        67
+      ],
+      "matched_city_ids": [
+        90
+      ],
+      "member": "ED722_AU0N_1.xac",
+      "node_iso_offset": 2177884059,
+      "node_offset": 6,
+      "node_raw_hex": "4b44",
+      "prefix_hex": "4b",
+      "root_id": 154,
+      "tree_offset": 909
+    },
+    {
+      "anchor_index": 4,
+      "category": 46,
+      "exact": true,
+      "match_ordinals": [
+        71,
+        72
+      ],
+      "matched_city_ids": [
+        151,
+        184
+      ],
+      "member": "ED722_AU0N_1.xac",
+      "node_iso_offset": 2177884061,
+      "node_offset": 8,
+      "node_raw_hex": "5044",
+      "prefix_hex": "50",
+      "root_id": 154,
+      "tree_offset": 909
+    },
+    {
+      "anchor_index": 4,
+      "category": 46,
+      "exact": true,
+      "match_ordinals": [
+        77
+      ],
+      "matched_city_ids": [
+        151
+      ],
+      "member": "ED722_AU0N_1.xac",
+      "node_iso_offset": 2177884063,
+      "node_offset": 10,
+      "node_raw_hex": "53c4",
+      "prefix_hex": "53",
+      "root_id": 154,
+      "tree_offset": 909
+    },
+    {
+      "anchor_index": 4,
+      "category": 46,
+      "exact": true,
+      "match_ordinals": [
+        68,
+        69
+      ],
+      "matched_city_ids": [
+        172
+      ],
+      "member": "ED722_AU0N_1.xac",
+      "node_iso_offset": 2177884093,
+      "node_offset": 10,
+      "node_raw_hex": "4d44",
+      "prefix_hex": "4d",
+      "root_id": 178,
+      "tree_offset": 939
+    },
+    {
+      "anchor_index": 5,
+      "category": 50,
+      "exact": true,
+      "match_ordinals": [
+        84
+      ],
+      "matched_city_ids": [
+        78
+      ],
+      "member": "ED722_AU0N_1.xac",
+      "node_iso_offset": 2177884195,
+      "node_offset": 0,
+      "node_raw_hex": "4b45",
+      "prefix_hex": "4b",
+      "root_id": 178,
+      "tree_offset": 1051
+    },
+    {
+      "anchor_index": 5,
+      "category": 55,
+      "exact": true,
+      "match_ordinals": [
+        87
+      ],
+      "matched_city_ids": [
+        151
+      ],
+      "member": "ED722_AU0N_1.xac",
+      "node_iso_offset": 2177884233,
+      "node_offset": 0,
+      "node_raw_hex": "4dc5",
+      "prefix_hex": "4d",
+      "root_id": 154,
+      "tree_offset": 1089
+    },
+    {
+      "anchor_index": 1,
+      "category": null,
+      "exact": true,
+      "match_ordinals": [
+        21,
+        84
+      ],
+      "matched_city_ids": [
+        319
+      ],
+      "member": "ED722_IT6X_1.xac",
+      "node_iso_offset": 1297583860,
+      "node_offset": 2,
+      "node_raw_hex": "4e41",
+      "prefix_hex": "4e",
+      "root_id": 285,
+      "tree_offset": 286
+    },
+    {
+      "anchor_index": 4,
+      "category": null,
+      "exact": true,
+      "match_ordinals": [
+        75
+      ],
+      "matched_city_ids": [
+        281
+      ],
+      "member": "ED722_IT6X_1.xac",
+      "node_iso_offset": 1297583862,
+      "node_offset": 4,
+      "node_raw_hex": "47c4",
+      "prefix_hex": "47",
+      "root_id": 285,
+      "tree_offset": 286
+    },
+    {
+      "anchor_index": 1,
+      "category": null,
+      "exact": true,
+      "match_ordinals": [
+        16
+      ],
+      "matched_city_ids": [
+        281
+      ],
+      "member": "ED722_IT6X_1.xac",
+      "node_iso_offset": 1297583882,
+      "node_offset": 24,
+      "node_raw_hex": "0041",
+      "prefix_hex": "4c414944412057454700",
+      "root_id": 285,
+      "tree_offset": 286
+    },
+    {
+      "anchor_index": 0,
+      "category": null,
+      "exact": true,
+      "match_ordinals": [
+        3
+      ],
+      "matched_city_ids": [
+        96
+      ],
+      "member": "ED722_IT6X_1.xac",
+      "node_iso_offset": 1297583978,
+      "node_offset": 28,
+      "node_raw_hex": "4740",
+      "prefix_hex": "4147",
+      "root_id": 343,
+      "tree_offset": 378
+    },
+    {
+      "anchor_index": 1,
+      "category": 29,
+      "exact": true,
+      "match_ordinals": [
+        16
+      ],
+      "matched_city_ids": [
+        281
+      ],
+      "member": "ED722_IT6X_1.xac",
+      "node_iso_offset": 1297584186,
+      "node_offset": 0,
+      "node_raw_hex": "4c41",
+      "prefix_hex": "4c",
+      "root_id": 285,
+      "tree_offset": 614
+    },
+    {
+      "anchor_index": 1,
+      "category": 29,
+      "exact": true,
+      "match_ordinals": [
+        21
+      ],
+      "matched_city_ids": [
+        319
+      ],
+      "member": "ED722_IT6X_1.xac",
+      "node_iso_offset": 1297584188,
+      "node_offset": 2,
+      "node_raw_hex": "4ec1",
+      "prefix_hex": "4e",
+      "root_id": 285,
+      "tree_offset": 614
+    },
+    {
+      "anchor_index": 4,
+      "category": 46,
+      "exact": true,
+      "match_ordinals": [
+        75
+      ],
+      "matched_city_ids": [
+        281
+      ],
+      "member": "ED722_IT6X_1.xac",
+      "node_iso_offset": 1297584486,
+      "node_offset": 0,
+      "node_raw_hex": "4744",
+      "prefix_hex": "47",
+      "root_id": 285,
+      "tree_offset": 914
+    },
+    {
+      "anchor_index": 5,
+      "category": 46,
+      "exact": true,
+      "match_ordinals": [
+        84
+      ],
+      "matched_city_ids": [
+        319
+      ],
+      "member": "ED722_IT6X_1.xac",
+      "node_iso_offset": 1297584490,
+      "node_offset": 4,
+      "node_raw_hex": "4ec5",
+      "prefix_hex": "4e",
+      "root_id": 285,
+      "tree_offset": 914
+    }
+  ],
+  "validation": {
+    "production_changes_in_v40": false,
+    "python_tests": 217,
+    "swift_fbb_source_audit": "pass",
+    "swift_name_mmi_source_audit": "pass"
+  },
+  "verification": {
+    "cohorts": [
+      {
+        "cases": [
+          {
+            "member": "ED722_AU0N_1.xac",
+            "totals": {
+              "fbb_bytes": 1216,
+              "leaves": 205,
+              "mmi_bytes": 708,
+              "name_rows": 236,
+              "new_exact_links": 205,
+              "new_failures": 0,
+              "previously_failed_leaves": 44,
+              "records": 100,
+              "trees": 74
+            },
+            "used_parent_edges": [
+              [
+                58,
+                154
+              ],
+              [
+                78,
+                178
+              ],
+              [
+                90,
+                154
+              ],
+              [
+                118,
+                154
+              ],
+              [
+                135,
+                178
+              ],
+              [
+                151,
+                154
+              ],
+              [
+                172,
+                178
+              ],
+              [
+                184,
+                154
+              ]
+            ],
+            "width_controls": {
+              "16": {
+                "in_range": 235,
+                "out_of_range": 0,
+                "same_links_as_18": true,
+                "terminal": 1
+              },
+              "17": {
+                "in_range": 235,
+                "out_of_range": 0,
+                "same_links_as_18": true,
+                "terminal": 1
+              },
+              "18": {
+                "in_range": 235,
+                "out_of_range": 0,
+                "same_links_as_18": true,
+                "terminal": 1
+              },
+              "19": {
+                "in_range": 206,
+                "out_of_range": 29,
+                "same_links_as_18": false,
+                "terminal": 1
+              }
+            }
+          }
+        ],
+        "cohort": "discovery",
+        "model_scores": {
+          "adjacent_id": {
+            "covered_trees": 74,
+            "exact_links": 161,
+            "failed_links": 44,
+            "leaves": 205,
+            "trees": 74
+          },
+          "ancestors": {
+            "covered_trees": 74,
+            "exact_links": 205,
+            "leaves": 205,
+            "trees": 74
+          },
+          "equality": {
+            "covered_trees": 74,
+            "exact_links": 161,
+            "failed_links": 44,
+            "leaves": 205,
+            "trees": 74
+          },
+          "next_row_parent": {
+            "covered_trees": 63,
+            "exact_links": 185,
+            "failed_links": 20,
+            "leaves": 205,
+            "trees": 74
+          },
+          "reverse_parent": {
+            "covered_trees": 58,
+            "exact_links": 156,
+            "failed_links": 49,
+            "leaves": 205,
+            "trees": 74
+          },
+          "self_or_parent": {
+            "covered_trees": 74,
+            "exact_links": 205,
+            "leaves": 205,
+            "trees": 74
+          },
+          "shared_area": {
+            "covered_trees": 28,
+            "exact_links": 154,
+            "failed_links": 51,
+            "leaves": 205,
+            "trees": 74
+          }
+        },
+        "report_sha256": "ac4e804ed3b3399a92461afa3e2f9b00b2f111ad40259629814379e2e661def3",
+        "totals": {
+          "fbb_bytes": 1216,
+          "leaves": 205,
+          "mmi_bytes": 708,
+          "name_rows": 236,
+          "new_exact_links": 205,
+          "new_failures": 0,
+          "previously_failed_leaves": 44,
+          "records": 100,
+          "trees": 74
+        }
+      },
+      {
+        "cases": [
+          {
+            "member": "ED722_VA01_1.xac",
+            "totals": {
+              "fbb_bytes": 108,
+              "leaves": 13,
+              "mmi_bytes": 144,
+              "name_rows": 48,
+              "new_exact_links": 13,
+              "new_failures": 0,
+              "previously_failed_leaves": 0,
+              "records": 7,
+              "trees": 6
+            },
+            "used_parent_edges": [],
+            "width_controls": {
+              "16": {
+                "in_range": 47,
+                "out_of_range": 0,
+                "same_links_as_18": true,
+                "terminal": 1
+              },
+              "17": {
+                "in_range": 47,
+                "out_of_range": 0,
+                "same_links_as_18": true,
+                "terminal": 1
+              },
+              "18": {
+                "in_range": 47,
+                "out_of_range": 0,
+                "same_links_as_18": true,
+                "terminal": 1
+              },
+              "19": {
+                "in_range": 47,
+                "out_of_range": 1,
+                "same_links_as_18": false,
+                "terminal": 0
+              }
+            }
+          },
+          {
+            "member": "ED722_MO00_1.xac",
+            "totals": {
+              "fbb_bytes": 3168,
+              "leaves": 619,
+              "mmi_bytes": 858,
+              "name_rows": 286,
+              "new_exact_links": 619,
+              "new_failures": 0,
+              "previously_failed_leaves": 0,
+              "records": 579,
+              "trees": 54
+            },
+            "used_parent_edges": [],
+            "width_controls": {
+              "16": {
+                "in_range": 285,
+                "out_of_range": 0,
+                "same_links_as_18": true,
+                "terminal": 1
+              },
+              "17": {
+                "in_range": 285,
+                "out_of_range": 0,
+                "same_links_as_18": true,
+                "terminal": 1
+              },
+              "18": {
+                "in_range": 285,
+                "out_of_range": 0,
+                "same_links_as_18": true,
+                "terminal": 1
+              },
+              "19": {
+                "in_range": 285,
+                "out_of_range": 1,
+                "same_links_as_18": false,
+                "terminal": 0
+              }
+            }
+          }
+        ],
+        "cohort": "regression",
+        "model_scores": {
+          "adjacent_id": {
+            "covered_trees": 60,
+            "exact_links": 632,
+            "leaves": 632,
+            "trees": 60
+          },
+          "ancestors": {
+            "covered_trees": 60,
+            "exact_links": 632,
+            "leaves": 632,
+            "trees": 60
+          },
+          "equality": {
+            "covered_trees": 60,
+            "exact_links": 632,
+            "leaves": 632,
+            "trees": 60
+          },
+          "next_row_parent": {
+            "covered_trees": 60,
+            "exact_links": 632,
+            "leaves": 632,
+            "trees": 60
+          },
+          "reverse_parent": {
+            "covered_trees": 60,
+            "exact_links": 632,
+            "leaves": 632,
+            "trees": 60
+          },
+          "self_or_parent": {
+            "covered_trees": 60,
+            "exact_links": 632,
+            "leaves": 632,
+            "trees": 60
+          },
+          "shared_area": {
+            "covered_trees": 30,
+            "exact_links": 594,
+            "failed_links": 38,
+            "leaves": 632,
+            "trees": 60
+          }
+        },
+        "report_sha256": "54a353400a90c961db2530b69716abb3e61bb4aa951641635082932af92cf26b",
+        "totals": {
+          "fbb_bytes": 3276,
+          "leaves": 632,
+          "mmi_bytes": 1002,
+          "name_rows": 334,
+          "new_exact_links": 632,
+          "new_failures": 0,
+          "previously_failed_leaves": 0,
+          "records": 586,
+          "trees": 60
+        }
+      },
+      {
+        "cases": [
+          {
+            "member": "ED722_IT6X_1.xac",
+            "totals": {
+              "fbb_bytes": 1108,
+              "leaves": 173,
+              "mmi_bytes": 1191,
+              "name_rows": 397,
+              "new_exact_links": 173,
+              "new_failures": 0,
+              "previously_failed_leaves": 8,
+              "records": 101,
+              "trees": 70
+            },
+            "used_parent_edges": [
+              [
+                96,
+                343
+              ],
+              [
+                281,
+                285
+              ],
+              [
+                319,
+                285
+              ]
+            ],
+            "width_controls": {
+              "16": {
+                "in_range": 396,
+                "out_of_range": 0,
+                "same_links_as_18": true,
+                "terminal": 1
+              },
+              "17": {
+                "in_range": 396,
+                "out_of_range": 0,
+                "same_links_as_18": true,
+                "terminal": 1
+              },
+              "18": {
+                "in_range": 396,
+                "out_of_range": 0,
+                "same_links_as_18": true,
+                "terminal": 1
+              },
+              "19": {
+                "in_range": 359,
+                "out_of_range": 37,
+                "same_links_as_18": false,
+                "terminal": 1
+              }
+            }
+          }
+        ],
+        "cohort": "reserved",
+        "model_scores": {
+          "adjacent_id": {
+            "covered_trees": 70,
+            "exact_links": 165,
+            "failed_links": 8,
+            "leaves": 173,
+            "trees": 70
+          },
+          "ancestors": {
+            "covered_trees": 70,
+            "exact_links": 173,
+            "leaves": 173,
+            "trees": 70
+          },
+          "equality": {
+            "covered_trees": 70,
+            "exact_links": 165,
+            "failed_links": 8,
+            "leaves": 173,
+            "trees": 70
+          },
+          "next_row_parent": {
+            "covered_trees": 50,
+            "exact_links": 161,
+            "failed_links": 12,
+            "leaves": 173,
+            "trees": 70
+          },
+          "reverse_parent": {
+            "covered_trees": 65,
+            "exact_links": 165,
+            "failed_links": 8,
+            "leaves": 173,
+            "trees": 70
+          },
+          "self_or_parent": {
+            "covered_trees": 70,
+            "exact_links": 173,
+            "leaves": 173,
+            "trees": 70
+          },
+          "shared_area": {
+            "covered_trees": 5,
+            "exact_links": 129,
+            "failed_links": 44,
+            "leaves": 173,
+            "trees": 70
+          }
+        },
+        "report_sha256": "9d556134981f9f85d2d58d56d0b9f8fd3783d736162888717b6091f2f1f68d4b",
+        "totals": {
+          "fbb_bytes": 1108,
+          "leaves": 173,
+          "mmi_bytes": 1191,
+          "name_rows": 397,
+          "new_exact_links": 173,
+          "new_failures": 0,
+          "previously_failed_leaves": 8,
+          "records": 101,
+          "trees": 70
+        }
+      }
+    ],
+    "limits": "One-hop and ancestry agree in this scope. 16/17/18-bit link splits remain equivalent. Root selection, complete hierarchy/metadata and writer behavior are not resolved.",
+    "resolved_equality_failures": [
+      {
+        "anchor_index": 1,
+        "category": null,
+        "exact": true,
+        "match_ordinals": [
+          18,
+          19
+        ],
+        "matched_city_ids": [
+          90
+        ],
+        "member": "ED722_AU0N_1.xac",
+        "node_offset": 5,
+        "prefix_hex": "46",
+        "root_id": 154,
+        "tree_offset": 120
+      },
+      {
+        "anchor_index": 1,
+        "category": null,
+        "exact": true,
+        "match_ordinals": [
+          21,
+          66
+        ],
+        "matched_city_ids": [
+          90
+        ],
+        "member": "ED722_AU0N_1.xac",
+        "node_offset": 7,
+        "prefix_hex": "48",
+        "root_id": 154,
+        "tree_offset": 120
+      },
+      {
+        "anchor_index": 1,
+        "category": null,
+        "exact": true,
+        "match_ordinals": [
+          26,
+          27,
+          46,
+          67
+        ],
+        "matched_city_ids": [
+          90,
+          151
+        ],
+        "member": "ED722_AU0N_1.xac",
+        "node_offset": 9,
+        "prefix_hex": "4b",
+        "root_id": 154,
+        "tree_offset": 120
+      },
+      {
+        "anchor_index": 1,
+        "category": null,
+        "exact": true,
+        "match_ordinals": [
+          28,
+          29
+        ],
+        "matched_city_ids": [
+          90
+        ],
+        "member": "ED722_AU0N_1.xac",
+        "node_offset": 11,
+        "prefix_hex": "4c",
+        "root_id": 154,
+        "tree_offset": 120
+      },
+      {
+        "anchor_index": 2,
+        "category": null,
+        "exact": true,
+        "match_ordinals": [
+          43
+        ],
+        "matched_city_ids": [
+          184
+        ],
+        "member": "ED722_AU0N_1.xac",
+        "node_offset": 13,
+        "prefix_hex": "44",
+        "root_id": 154,
+        "tree_offset": 120
+      },
+      {
+        "anchor_index": 3,
+        "category": null,
+        "exact": true,
+        "match_ordinals": [
+          51
+        ],
+        "matched_city_ids": [
+          90
+        ],
+        "member": "ED722_AU0N_1.xac",
+        "node_offset": 15,
+        "prefix_hex": "54",
+        "root_id": 154,
+        "tree_offset": 120
+      },
+      {
+        "anchor_index": 3,
+        "category": null,
+        "exact": true,
+        "match_ordinals": [
+          60,
+          61
+        ],
+        "matched_city_ids": [
+          58,
+          151
+        ],
+        "member": "ED722_AU0N_1.xac",
+        "node_offset": 17,
+        "prefix_hex": "43",
+        "root_id": 154,
+        "tree_offset": 120
+      },
+      {
+        "anchor_index": 3,
+        "category": null,
+        "exact": true,
+        "match_ordinals": [
+          63
+        ],
+        "matched_city_ids": [
+          184
+        ],
+        "member": "ED722_AU0N_1.xac",
+        "node_offset": 19,
+        "prefix_hex": "47",
+        "root_id": 154,
+        "tree_offset": 120
+      },
+      {
+        "anchor_index": 4,
+        "category": null,
+        "exact": true,
+        "match_ordinals": [
+          77
+        ],
+        "matched_city_ids": [
+          151
+        ],
+        "member": "ED722_AU0N_1.xac",
+        "node_offset": 21,
+        "prefix_hex": "53",
+        "root_id": 154,
+        "tree_offset": 120
+      },
+      {
+        "anchor_index": 5,
+        "category": null,
+        "exact": true,
+        "match_ordinals": [
+          87
+        ],
+        "matched_city_ids": [
+          151
+        ],
+        "member": "ED722_AU0N_1.xac",
+        "node_offset": 23,
+        "prefix_hex": "4d",
+        "root_id": 154,
+        "tree_offset": 120
+      },
+      {
+        "anchor_index": 1,
+        "category": null,
+        "exact": true,
+        "match_ordinals": [
+          31
+        ],
+        "matched_city_ids": [
+          118
+        ],
+        "member": "ED722_AU0N_1.xac",
+        "node_offset": 27,
+        "prefix_hex": "5045",
+        "root_id": 154,
+        "tree_offset": 120
+      },
+      {
+        "anchor_index": 3,
+        "category": null,
+        "exact": true,
+        "match_ordinals": [
+          48
+        ],
+        "matched_city_ids": [
+          90
+        ],
+        "member": "ED722_AU0N_1.xac",
+        "node_offset": 29,
+        "prefix_hex": "5031",
+        "root_id": 154,
+        "tree_offset": 120
+      },
+      {
+        "anchor_index": 4,
+        "category": null,
+        "exact": true,
+        "match_ordinals": [
+          71
+        ],
+        "matched_city_ids": [
+          184
+        ],
+        "member": "ED722_AU0N_1.xac",
+        "node_offset": 33,
+        "prefix_hex": "5049",
+        "root_id": 154,
+        "tree_offset": 120
+      },
+      {
+        "anchor_index": 0,
+        "category": null,
+        "exact": true,
+        "match_ordinals": [
+          6,
+          32,
+          72
+        ],
+        "matched_city_ids": [
+          151
+        ],
+        "member": "ED722_AU0N_1.xac",
+        "node_offset": 35,
+        "prefix_hex": "504f53",
+        "root_id": 154,
+        "tree_offset": 120
+      },
+      {
+        "anchor_index": 3,
+        "category": null,
+        "exact": true,
+        "match_ordinals": [
+          55
+        ],
+        "matched_city_ids": [
+          151
+        ],
+        "member": "ED722_AU0N_1.xac",
+        "node_offset": 49,
+        "prefix_hex": "504f4c495a45492052",
+        "root_id": 154,
+        "tree_offset": 120
+      },
+      {
+        "anchor_index": 2,
+        "category": null,
+        "exact": true,
+        "match_ordinals": [
+          33,
+          73
+        ],
+        "matched_city_ids": [
+          135
+        ],
+        "member": "ED722_AU0N_1.xac",
+        "node_offset": 60,
+        "prefix_hex": "5343484c4943",
+        "root_id": 178,
+        "tree_offset": 199
+      },
+      {
+        "anchor_index": 1,
+        "category": null,
+        "exact": true,
+        "match_ordinals": [
+          30,
+          69
+        ],
+        "matched_city_ids": [
+          172
+        ],
+        "member": "ED722_AU0N_1.xac",
+        "node_offset": 112,
+        "prefix_hex": "4d4554",
+        "root_id": 178,
+        "tree_offset": 199
+      },
+      {
+        "anchor_index": 4,
+        "category": null,
+        "exact": true,
+        "match_ordinals": [
+          68
+        ],
+        "matched_city_ids": [
+          172
+        ],
+        "member": "ED722_AU0N_1.xac",
+        "node_offset": 114,
+        "prefix_hex": "4d454e",
+        "root_id": 178,
+        "tree_offset": 199
+      },
+      {
+        "anchor_index": 0,
+        "category": 10,
+        "exact": true,
+        "match_ordinals": [
+          6
+        ],
+        "matched_city_ids": [
+          151
+        ],
+        "member": "ED722_AU0N_1.xac",
+        "node_offset": 0,
+        "prefix_hex": "50",
+        "root_id": 154,
+        "tree_offset": 429
+      },
+      {
+        "anchor_index": 0,
+        "category": 22,
+        "exact": true,
+        "match_ordinals": [
+          8,
+          10
+        ],
+        "matched_city_ids": [
+          90,
+          151
+        ],
+        "member": "ED722_AU0N_1.xac",
+        "node_offset": 0,
+        "prefix_hex": "52",
+        "root_id": 154,
+        "tree_offset": 495
+      },
+      {
+        "anchor_index": 1,
+        "category": 29,
+        "exact": true,
+        "match_ordinals": [
+          18,
+          19
+        ],
+        "matched_city_ids": [
+          90
+        ],
+        "member": "ED722_AU0N_1.xac",
+        "node_offset": 0,
+        "prefix_hex": "46",
+        "root_id": 154,
+        "tree_offset": 607
+      },
+      {
+        "anchor_index": 1,
+        "category": 29,
+        "exact": true,
+        "match_ordinals": [
+          21
+        ],
+        "matched_city_ids": [
+          90
+        ],
+        "member": "ED722_AU0N_1.xac",
+        "node_offset": 2,
+        "prefix_hex": "48",
+        "root_id": 154,
+        "tree_offset": 607
+      },
+      {
+        "anchor_index": 1,
+        "category": 29,
+        "exact": true,
+        "match_ordinals": [
+          26,
+          27
+        ],
+        "matched_city_ids": [
+          90,
+          151
+        ],
+        "member": "ED722_AU0N_1.xac",
+        "node_offset": 4,
+        "prefix_hex": "4b",
+        "root_id": 154,
+        "tree_offset": 607
+      },
+      {
+        "anchor_index": 1,
+        "category": 29,
+        "exact": true,
+        "match_ordinals": [
+          28,
+          29
+        ],
+        "matched_city_ids": [
+          90
+        ],
+        "member": "ED722_AU0N_1.xac",
+        "node_offset": 6,
+        "prefix_hex": "4c",
+        "root_id": 154,
+        "tree_offset": 607
+      },
+      {
+        "anchor_index": 1,
+        "category": 29,
+        "exact": true,
+        "match_ordinals": [
+          31,
+          32
+        ],
+        "matched_city_ids": [
+          118,
+          151
+        ],
+        "member": "ED722_AU0N_1.xac",
+        "node_offset": 8,
+        "prefix_hex": "50",
+        "root_id": 154,
+        "tree_offset": 607
+      },
+      {
+        "anchor_index": 1,
+        "category": 29,
+        "exact": true,
+        "match_ordinals": [
+          30
+        ],
+        "matched_city_ids": [
+          172
+        ],
+        "member": "ED722_AU0N_1.xac",
+        "node_offset": 12,
+        "prefix_hex": "4d",
+        "root_id": 178,
+        "tree_offset": 635
+      },
+      {
+        "anchor_index": 2,
+        "category": 29,
+        "exact": true,
+        "match_ordinals": [
+          33
+        ],
+        "matched_city_ids": [
+          135
+        ],
+        "member": "ED722_AU0N_1.xac",
+        "node_offset": 14,
+        "prefix_hex": "53",
+        "root_id": 178,
+        "tree_offset": 635
+      },
+      {
+        "anchor_index": 2,
+        "category": 34,
+        "exact": true,
+        "match_ordinals": [
+          43
+        ],
+        "matched_city_ids": [
+          184
+        ],
+        "member": "ED722_AU0N_1.xac",
+        "node_offset": 0,
+        "prefix_hex": "44",
+        "root_id": 154,
+        "tree_offset": 707
+      },
+      {
+        "anchor_index": 2,
+        "category": 40,
+        "exact": true,
+        "match_ordinals": [
+          46
+        ],
+        "matched_city_ids": [
+          90
+        ],
+        "member": "ED722_AU0N_1.xac",
+        "node_offset": 0,
+        "prefix_hex": "4b",
+        "root_id": 154,
+        "tree_offset": 759
+      },
+      {
+        "anchor_index": 3,
+        "category": 40,
+        "exact": true,
+        "match_ordinals": [
+          48
+        ],
+        "matched_city_ids": [
+          90
+        ],
+        "member": "ED722_AU0N_1.xac",
+        "node_offset": 2,
+        "prefix_hex": "50",
+        "root_id": 154,
+        "tree_offset": 759
+      },
+      {
+        "anchor_index": 3,
+        "category": 40,
+        "exact": true,
+        "match_ordinals": [
+          51
+        ],
+        "matched_city_ids": [
+          90
+        ],
+        "member": "ED722_AU0N_1.xac",
+        "node_offset": 4,
+        "prefix_hex": "54",
+        "root_id": 154,
+        "tree_offset": 759
+      },
+      {
+        "anchor_index": 2,
+        "category": 40,
+        "exact": true,
+        "match_ordinals": [
+          45
+        ],
+        "matched_city_ids": [
+          78
+        ],
+        "member": "ED722_AU0N_1.xac",
+        "node_offset": 2,
+        "prefix_hex": "4b",
+        "root_id": 178,
+        "tree_offset": 783
+      },
+      {
+        "anchor_index": 3,
+        "category": 40,
+        "exact": true,
+        "match_ordinals": [
+          49
+        ],
+        "matched_city_ids": [
+          78
+        ],
+        "member": "ED722_AU0N_1.xac",
+        "node_offset": 6,
+        "prefix_hex": "50",
+        "root_id": 178,
+        "tree_offset": 783
+      },
+      {
+        "anchor_index": 3,
+        "category": 40,
+        "exact": true,
+        "match_ordinals": [
+          50
+        ],
+        "matched_city_ids": [
+          172
+        ],
+        "member": "ED722_AU0N_1.xac",
+        "node_offset": 10,
+        "prefix_hex": "5341",
+        "root_id": 178,
+        "tree_offset": 783
+      },
+      {
+        "anchor_index": 3,
+        "category": 45,
+        "exact": true,
+        "match_ordinals": [
+          55
+        ],
+        "matched_city_ids": [
+          151
+        ],
+        "member": "ED722_AU0N_1.xac",
+        "node_offset": 0,
+        "prefix_hex": "50",
+        "root_id": 154,
+        "tree_offset": 835
+      },
+      {
+        "anchor_index": 3,
+        "category": 46,
+        "exact": true,
+        "match_ordinals": [
+          60,
+          61
+        ],
+        "matched_city_ids": [
+          58,
+          151
+        ],
+        "member": "ED722_AU0N_1.xac",
+        "node_offset": 0,
+        "prefix_hex": "43",
+        "root_id": 154,
+        "tree_offset": 909
+      },
+      {
+        "anchor_index": 3,
+        "category": 46,
+        "exact": true,
+        "match_ordinals": [
+          63
+        ],
+        "matched_city_ids": [
+          184
+        ],
+        "member": "ED722_AU0N_1.xac",
+        "node_offset": 2,
+        "prefix_hex": "47",
+        "root_id": 154,
+        "tree_offset": 909
+      },
+      {
+        "anchor_index": 4,
+        "category": 46,
+        "exact": true,
+        "match_ordinals": [
+          66
+        ],
+        "matched_city_ids": [
+          90
+        ],
+        "member": "ED722_AU0N_1.xac",
+        "node_offset": 4,
+        "prefix_hex": "48",
+        "root_id": 154,
+        "tree_offset": 909
+      },
+      {
+        "anchor_index": 4,
+        "category": 46,
+        "exact": true,
+        "match_ordinals": [
+          67
+        ],
+        "matched_city_ids": [
+          90
+        ],
+        "member": "ED722_AU0N_1.xac",
+        "node_offset": 6,
+        "prefix_hex": "4b",
+        "root_id": 154,
+        "tree_offset": 909
+      },
+      {
+        "anchor_index": 4,
+        "category": 46,
+        "exact": true,
+        "match_ordinals": [
+          71,
+          72
+        ],
+        "matched_city_ids": [
+          151,
+          184
+        ],
+        "member": "ED722_AU0N_1.xac",
+        "node_offset": 8,
+        "prefix_hex": "50",
+        "root_id": 154,
+        "tree_offset": 909
+      },
+      {
+        "anchor_index": 4,
+        "category": 46,
+        "exact": true,
+        "match_ordinals": [
+          77
+        ],
+        "matched_city_ids": [
+          151
+        ],
+        "member": "ED722_AU0N_1.xac",
+        "node_offset": 10,
+        "prefix_hex": "53",
+        "root_id": 154,
+        "tree_offset": 909
+      },
+      {
+        "anchor_index": 4,
+        "category": 46,
+        "exact": true,
+        "match_ordinals": [
+          68,
+          69
+        ],
+        "matched_city_ids": [
+          172
+        ],
+        "member": "ED722_AU0N_1.xac",
+        "node_offset": 10,
+        "prefix_hex": "4d",
+        "root_id": 178,
+        "tree_offset": 939
+      },
+      {
+        "anchor_index": 5,
+        "category": 50,
+        "exact": true,
+        "match_ordinals": [
+          84
+        ],
+        "matched_city_ids": [
+          78
+        ],
+        "member": "ED722_AU0N_1.xac",
+        "node_offset": 0,
+        "prefix_hex": "4b",
+        "root_id": 178,
+        "tree_offset": 1051
+      },
+      {
+        "anchor_index": 5,
+        "category": 55,
+        "exact": true,
+        "match_ordinals": [
+          87
+        ],
+        "matched_city_ids": [
+          151
+        ],
+        "member": "ED722_AU0N_1.xac",
+        "node_offset": 0,
+        "prefix_hex": "4d",
+        "root_id": 154,
+        "tree_offset": 1089
+      },
+      {
+        "anchor_index": 1,
+        "category": null,
+        "exact": true,
+        "match_ordinals": [
+          21,
+          84
+        ],
+        "matched_city_ids": [
+          319
+        ],
+        "member": "ED722_IT6X_1.xac",
+        "node_offset": 2,
+        "prefix_hex": "4e",
+        "root_id": 285,
+        "tree_offset": 286
+      },
+      {
+        "anchor_index": 4,
+        "category": null,
+        "exact": true,
+        "match_ordinals": [
+          75
+        ],
+        "matched_city_ids": [
+          281
+        ],
+        "member": "ED722_IT6X_1.xac",
+        "node_offset": 4,
+        "prefix_hex": "47",
+        "root_id": 285,
+        "tree_offset": 286
+      },
+      {
+        "anchor_index": 1,
+        "category": null,
+        "exact": true,
+        "match_ordinals": [
+          16
+        ],
+        "matched_city_ids": [
+          281
+        ],
+        "member": "ED722_IT6X_1.xac",
+        "node_offset": 24,
+        "prefix_hex": "4c414944412057454700",
+        "root_id": 285,
+        "tree_offset": 286
+      },
+      {
+        "anchor_index": 0,
+        "category": null,
+        "exact": true,
+        "match_ordinals": [
+          3
+        ],
+        "matched_city_ids": [
+          96
+        ],
+        "member": "ED722_IT6X_1.xac",
+        "node_offset": 28,
+        "prefix_hex": "4147",
+        "root_id": 343,
+        "tree_offset": 378
+      },
+      {
+        "anchor_index": 1,
+        "category": 29,
+        "exact": true,
+        "match_ordinals": [
+          16
+        ],
+        "matched_city_ids": [
+          281
+        ],
+        "member": "ED722_IT6X_1.xac",
+        "node_offset": 0,
+        "prefix_hex": "4c",
+        "root_id": 285,
+        "tree_offset": 614
+      },
+      {
+        "anchor_index": 1,
+        "category": 29,
+        "exact": true,
+        "match_ordinals": [
+          21
+        ],
+        "matched_city_ids": [
+          319
+        ],
+        "member": "ED722_IT6X_1.xac",
+        "node_offset": 2,
+        "prefix_hex": "4e",
+        "root_id": 285,
+        "tree_offset": 614
+      },
+      {
+        "anchor_index": 4,
+        "category": 46,
+        "exact": true,
+        "match_ordinals": [
+          75
+        ],
+        "matched_city_ids": [
+          281
+        ],
+        "member": "ED722_IT6X_1.xac",
+        "node_offset": 0,
+        "prefix_hex": "47",
+        "root_id": 285,
+        "tree_offset": 914
+      },
+      {
+        "anchor_index": 5,
+        "category": 46,
+        "exact": true,
+        "match_ordinals": [
+          84
+        ],
+        "matched_city_ids": [
+          319
+        ],
+        "member": "ED722_IT6X_1.xac",
+        "node_offset": 4,
+        "prefix_hex": "4e",
+        "root_id": 285,
+        "tree_offset": 914
+      }
+    ],
+    "status": "pass",
+    "totals": {
+      "fbb_bytes": 5600,
+      "leaves": 1010,
+      "mmi_bytes": 2901,
+      "name_rows": 967,
+      "new_exact_links": 1010,
+      "new_failures": 0,
+      "previously_failed_leaves": 52,
+      "records": 787,
+      "trees": 204
+    },
+    "used_source_edges": [
+      {
+        "child_name": {
+          "area": 2,
+          "byteStart": 202,
+          "nameID": 58,
+          "reliable": true,
+          "reuse": 15,
+          "text": "GRIES-OBERDORF"
+        },
+        "member": "ED722_AU0N_1.xac",
+        "parent_name": {
+          "area": 13,
+          "byteStart": 538,
+          "nameID": 154,
+          "reliable": true,
+          "reuse": 22,
+          "tag": 152,
+          "text": "RENNWEG AM KATSCHBERG"
+        },
+        "row": {
+          "iso_offset": 2177871006,
+          "metadata": 21,
+          "name_id": 58,
+          "offset": 214,
+          "parent_id": 154,
+          "parent_value": 154,
+          "raw_hex": "54009a"
+        }
+      },
+      {
+        "child_name": {
+          "area": 2,
+          "byteStart": 291,
+          "nameID": 78,
+          "reliable": true,
+          "reuse": 11,
+          "text": "KATSCHBERG"
+        },
+        "member": "ED722_AU0N_1.xac",
+        "parent_name": {
+          "area": 13,
+          "byteStart": 644,
+          "nameID": 178,
+          "reliable": true,
+          "reuse": 24,
+          "text": "SANKT MICHAEL IM LUNGAU"
+        },
+        "row": {
+          "iso_offset": 2177871066,
+          "metadata": 25,
+          "name_id": 78,
+          "offset": 274,
+          "parent_id": 178,
+          "parent_value": 178,
+          "raw_hex": "6400b2"
+        }
+      },
+      {
+        "child_name": {
+          "area": 2,
+          "byteStart": 325,
+          "nameID": 90,
+          "reliable": true,
+          "reuse": 15,
+          "text": "KATSCHBERGH\u00d6HE"
+        },
+        "member": "ED722_AU0N_1.xac",
+        "parent_name": {
+          "area": 13,
+          "byteStart": 538,
+          "nameID": 154,
+          "reliable": true,
+          "reuse": 22,
+          "tag": 152,
+          "text": "RENNWEG AM KATSCHBERG"
+        },
+        "row": {
+          "iso_offset": 2177871102,
+          "metadata": 25,
+          "name_id": 90,
+          "offset": 310,
+          "parent_id": 154,
+          "parent_value": 154,
+          "raw_hex": "64009a"
+        }
+      },
+      {
+        "child_name": {
+          "area": 2,
+          "byteStart": 419,
+          "nameID": 118,
+          "reliable": true,
+          "reuse": 9,
+          "text": "M\u00dcHLBACH"
+        },
+        "member": "ED722_AU0N_1.xac",
+        "parent_name": {
+          "area": 13,
+          "byteStart": 538,
+          "nameID": 154,
+          "reliable": true,
+          "reuse": 22,
+          "tag": 152,
+          "text": "RENNWEG AM KATSCHBERG"
+        },
+        "row": {
+          "iso_offset": 2177871186,
+          "metadata": 25,
+          "name_id": 118,
+          "offset": 394,
+          "parent_id": 154,
+          "parent_value": 154,
+          "raw_hex": "64009a"
+        }
+      },
+      {
+        "child_name": {
+          "area": 2,
+          "byteStart": 469,
+          "nameID": 135,
+          "reliable": true,
+          "reuse": 14,
+          "text": "OBERWEISSBURG"
+        },
+        "member": "ED722_AU0N_1.xac",
+        "parent_name": {
+          "area": 13,
+          "byteStart": 644,
+          "nameID": 178,
+          "reliable": true,
+          "reuse": 24,
+          "text": "SANKT MICHAEL IM LUNGAU"
+        },
+        "row": {
+          "iso_offset": 2177871237,
+          "metadata": 25,
+          "name_id": 135,
+          "offset": 445,
+          "parent_id": 178,
+          "parent_value": 178,
+          "raw_hex": "6400b2"
+        }
+      },
+      {
+        "child_name": {
+          "area": 2,
+          "byteStart": 534,
+          "nameID": 151,
+          "reliable": true,
+          "reuse": 8,
+          "text": "RENNWEG"
+        },
+        "member": "ED722_AU0N_1.xac",
+        "parent_name": {
+          "area": 13,
+          "byteStart": 538,
+          "nameID": 154,
+          "reliable": true,
+          "reuse": 22,
+          "tag": 152,
+          "text": "RENNWEG AM KATSCHBERG"
+        },
+        "row": {
+          "iso_offset": 2177871285,
+          "metadata": 26,
+          "name_id": 151,
+          "offset": 493,
+          "parent_id": 154,
+          "parent_value": 154,
+          "raw_hex": "68009a"
+        }
+      },
+      {
+        "child_name": {
+          "area": 2,
+          "byteStart": 598,
+          "nameID": 172,
+          "reliable": true,
+          "reuse": 13,
+          "text": "SANKT MARTIN"
+        },
+        "member": "ED722_AU0N_1.xac",
+        "parent_name": {
+          "area": 13,
+          "byteStart": 644,
+          "nameID": 178,
+          "reliable": true,
+          "reuse": 24,
+          "text": "SANKT MICHAEL IM LUNGAU"
+        },
+        "row": {
+          "iso_offset": 2177871348,
+          "metadata": 29,
+          "name_id": 172,
+          "offset": 556,
+          "parent_id": 178,
+          "parent_value": 178,
+          "raw_hex": "7400b2"
+        }
+      },
+      {
+        "child_name": {
+          "area": 2,
+          "byteStart": 654,
+          "nameID": 184,
+          "reliable": true,
+          "reuse": 12,
+          "text": "SANKT PETER"
+        },
+        "member": "ED722_AU0N_1.xac",
+        "parent_name": {
+          "area": 13,
+          "byteStart": 538,
+          "nameID": 154,
+          "reliable": true,
+          "reuse": 22,
+          "tag": 152,
+          "text": "RENNWEG AM KATSCHBERG"
+        },
+        "row": {
+          "iso_offset": 2177871384,
+          "metadata": 25,
+          "name_id": 184,
+          "offset": 592,
+          "parent_id": 154,
+          "parent_value": 154,
+          "raw_hex": "64009a"
+        }
+      },
+      {
+        "child_name": {
+          "area": 3,
+          "byteStart": 476,
+          "nameID": 96,
+          "reliable": true,
+          "reuse": 0,
+          "text": "CHIOSO"
+        },
+        "member": "ED722_IT6X_1.xac",
+        "parent_name": {
+          "area": 2,
+          "byteStart": 1735,
+          "nameID": 343,
+          "reliable": true,
+          "reuse": 9,
+          "text": "SCOPELLO"
+        },
+        "row": {
+          "iso_offset": 1297573556,
+          "metadata": 21,
+          "name_id": 96,
+          "offset": 328,
+          "parent_id": 343,
+          "parent_value": 343,
+          "raw_hex": "540157"
+        }
+      },
+      {
+        "child_name": {
+          "area": 3,
+          "byteStart": 1508,
+          "nameID": 281,
+          "reliable": true,
+          "reuse": 5,
+          "text": "RIMA"
+        },
+        "member": "ED722_IT6X_1.xac",
+        "parent_name": {
+          "area": 2,
+          "byteStart": 1517,
+          "nameID": 285,
+          "reliable": true,
+          "reuse": 18,
+          "text": "RIMA SAN GIUSEPPE"
+        },
+        "row": {
+          "iso_offset": 1297574111,
+          "metadata": 21,
+          "name_id": 281,
+          "offset": 883,
+          "parent_id": 285,
+          "parent_value": 285,
+          "raw_hex": "54011d"
+        }
+      },
+      {
+        "child_name": {
+          "area": 3,
+          "byteStart": 1636,
+          "nameID": 319,
+          "reliable": true,
+          "reuse": 13,
+          "text": "SAN GIUSEPPE"
+        },
+        "member": "ED722_IT6X_1.xac",
+        "parent_name": {
+          "area": 2,
+          "byteStart": 1517,
+          "nameID": 285,
+          "reliable": true,
+          "reuse": 18,
+          "text": "RIMA SAN GIUSEPPE"
+        },
+        "row": {
+          "iso_offset": 1297574225,
+          "metadata": 22,
+          "name_id": 319,
+          "offset": 997,
+          "parent_id": 285,
+          "parent_value": 285,
+          "raw_hex": "58011d"
+        }
+      }
+    ]
+  }
+}

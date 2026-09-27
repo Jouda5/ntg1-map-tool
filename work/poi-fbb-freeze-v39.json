@@ -1,0 +1,52 @@
+{
+  "analysis": "0.39",
+  "controls": {
+    "body_start:rejected": 15,
+    "body_start:structurally_valid": 45,
+    "encoded_end:rejected": 5,
+    "encoded_end:structurally_valid": 55,
+    "entry_start:rejected": 15,
+    "entry_start:structurally_valid": 45,
+    "leaf_as_poi_ordinal:exact": 4,
+    "leaf_as_poi_ordinal:rejected": 628,
+    "leaf_as_text_offset:exact": 36,
+    "leaf_as_text_offset:rejected": 596,
+    "length_includes_header:rejected": 60
+  },
+  "date": "2026-09-26",
+  "discovery_totals": {
+    "anchors": 38,
+    "branches": 450,
+    "categories": 36,
+    "exact_links": 632,
+    "extended_nodes": 405,
+    "fbb_bytes": 3276,
+    "leaves": 632,
+    "multi_block_leaves": 126,
+    "nodes": 1082,
+    "records": 586,
+    "trees": 60
+  },
+  "failure_count": 0,
+  "hashes": {
+    "outputs/name-reservation-v30/inventory.json": "f64a5a6eabb05b8c672098793ee71cf0ea7fdb9964220a1cf83920d6233b3ea8",
+    "outputs/poi-fbb-discovery-v39.json": "dd85acc297d10535c99c6a509cf4d4b11da217f07c48eb7eb88dd763d81cdc49",
+    "outputs/poi-fbb-fixtures-v39/ED722_AU0N_1.xac.bin": "82577f4053513783143038f59a837f4804194190036aa479b6af846c23164057",
+    "outputs/poi-fbb-fixtures-v39/ED722_MO00_1.xac.bin": "378990246312a511a750d5fd0429e9cc6846b6dc848012f262e7490ffd6d45fc",
+    "outputs/poi-fbb-fixtures-v39/ED722_VA01_1.xac.bin": "52f716d40a4295ebe202f16ed432d4adc5c1d50ffffe8c4641c6e4880b38d569",
+    "outputs/poi-fbb-fixtures-v39/manifest.json": "aa6691dc8c37367c0bb754d0a9bf9cd7764eb301665391ddcb2817feef431a76",
+    "webapp/ntg/names.py": "ee66c93a1963748238f5b3ba6097a41d5521b2226758b00f82f501ffd356afe0",
+    "webapp/ntg/pois.py": "4e43485c24c43da1c284740729274060c468cd16bffaa1be6b3964f692bba313",
+    "work/export_poi_zero.py": "34dc52b04b4beaf64feb6c5ca6b3a13f6b4d7f5323c8d6e1f2e901395ba562e5",
+    "work/poi-fbb-selection-v39.json": "9c472d6a9991b9825a09e525e2411dc1afa6e7902d11b910c5d94babcc454350",
+    "work/poi_fbb_probe.py": "566d1a060a78ef0f7f3064bbbd25b6351ddb52444337723f81026189c1ebf516",
+    "work/test_poi_fbb_probe.py": "4df82b501f169571586908523fd74023226ca0e83fe3106d1c34f5d5bce40d3c"
+  },
+  "reservation": "AU0N FBB bytes uninspected in this study before freeze; historical text/reader use disclosed. One unchanged trial, no further cohort expansion.",
+  "rule": {
+    "association": "Tree city/category equals local POI fields; raw prefix bytes plus zero end marker match names. Leaf value equals floor(first matching POI ordinal/16), exact source anchor points to text start of POI 16*value. All source groups/POIs covered.",
+    "envelope": "FBB1 + city:u16 + bodyBytes:u16 + body; FBBT + category:u16; FBBx + zero padding to four-byte region alignment. Initial trees have no category filter.",
+    "limits": "Multiple result blocks per leaf; no stop-bound rule. Longer integer forms, Unicode/collation, trie construction/ordering/minimality, global FBB and whole-disc applicability remain unproven.",
+    "node": "Byte symbol, control. Bit7 ends siblings, bit6 is leaf, bit5 unsupported. Low4 integer; bit4 adds exactly one seven-bit byte in supported subset. Branch child = nodeStart+2+integer. Leaf = anchor ordinal."
+  }
+}

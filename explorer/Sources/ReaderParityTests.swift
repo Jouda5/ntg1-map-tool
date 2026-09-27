@@ -61,6 +61,14 @@ import Foundation
         try demand(pois[0].linkBlock==0 && pois[0].linkOffset==20 && pois[1].linkBlock==19 && pois[1].linkOffset==104 && pois[1].linkPrefixBytes==1,"Full and short local references")
         let globals=try POIDecoder.decode(poiFixture(global:true),globalReferences:true)
         try demand(globals[0].linkPrefix==258 && globals[0].linkPrefixBytes==3 && globals[0].linkOffset==20 && globals[0].linkBlock==nil,"Global leading-zero prefix and optional city field")
+        try demand(globals[0].cityReferenceExtra==99 && globals[1].cityReferenceExtra==nil && pois[0].cityReferenceExtra==nil,"Raw global city extra and absent local/global field")
+        for value in [0,65535] {
+            var withCity=poiFixture(global:true)
+            let first=uint(withCity,56,big:true)-20+2
+            put(&withCity,first+6,value,2)
+            let decoded=try POIDecoder.decode(withCity,globalReferences:true)[0]
+            try demand(decoded.cityReferenceExtra==value && decoded.cityNameID==4 && decoded.linkOffset==20,"Preserve zero/FFFF without semantic conversion")
+        }
         try demand(globals[1].linkPrefix==19 && globals[1].linkPrefixBytes==1 && globals[1].linkOffset==104 && globals[1].linkBlock==nil,"Global short offset and separate address space")
         try demand(pois[0].recordExtra==nil && globals[0].recordExtra==nil,"Absent raw POI extra")
         for extra:UInt8 in [0,2,4,6,173] {

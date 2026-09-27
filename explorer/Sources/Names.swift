@@ -224,6 +224,7 @@ struct MapPOI:Codable {
     let z:Int
     let recordExtra:Int?
     let cityNameID:Int
+    let cityReferenceExtra:Int?
     let linkBlock:Int?
     let linkPrefix:Int?
     let linkPrefixBytes:Int
@@ -330,7 +331,8 @@ enum POIDecoder {
                 let dx=try take(1+(flags&3),signed:true),dy=try take(1+((flags>>2)&3),signed:true),z=try take(1+((flags>>4)&1))
                 let recordExtra=flags&128 != 0 ? try take(1):nil
                 let city=try take(linkFlags&1 != 0 ? 2:1)
-                if linkFlags&2 != 0 {_ = try take(2)}
+                // Local cityNameID is established; global first-value/extra semantics remain open.
+                let cityReferenceExtra=linkFlags&2 != 0 ? try take(2):nil
                 // Local bit 4 selects offset width, not presence of a block.
                 // Global bits 3:2 select global vector-ID width minus one.
                 if !globalReferences {try demand(linkFlags&0x0e==0,"Unsupported local POI reference flags")}
@@ -348,7 +350,7 @@ enum POIDecoder {
                 let ref=(flags>>5)&3,referenceOffset=76+10*ref
                 func signed32(_ at:Int)->Int {Int(Int32(bitPattern:UInt32(uint(b,at,big:true))))}
                 let id=16*block+j,category=Int(categoryBytes[j]),fields=names[id].1
-                result.append(MapPOI(poiID:id,name:names[id].0,fields:fields,category:category,categoryName:categories[category],x:signed32(referenceOffset)+dx,y:signed32(referenceOffset+4)+dy,reference:ref,z:z,recordExtra:recordExtra,cityNameID:city,linkBlock:globalReferences ? nil:prefix,linkPrefix:prefix,linkPrefixBytes:width,linkOffset:link,extensionBytes:extensionSize,referenceExtension:referenceExtension,flags:flags,linkFlags:linkFlags,subcategory:subcategory(category:category,extra:fields["extra"])))
+                result.append(MapPOI(poiID:id,name:names[id].0,fields:fields,category:category,categoryName:categories[category],x:signed32(referenceOffset)+dx,y:signed32(referenceOffset+4)+dy,reference:ref,z:z,recordExtra:recordExtra,cityNameID:city,cityReferenceExtra:cityReferenceExtra,linkBlock:globalReferences ? nil:prefix,linkPrefix:prefix,linkPrefixBytes:width,linkOffset:link,extensionBytes:extensionSize,referenceExtension:referenceExtension,flags:flags,linkFlags:linkFlags,subcategory:subcategory(category:category,extra:fields["extra"])))
             }
             try demand(p==end,"POI block not consumed exactly")
         }

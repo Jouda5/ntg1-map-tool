@@ -1,0 +1,33 @@
+{
+  "ambiguity": "03ffff may be a combined unavailable-name marker, a prefix plus FFFF, or other metadata. These alternatives are indistinguishable here; none is promoted into a semantic rule.",
+  "analysis": "0.38",
+  "controls": "First value as tile/vector ID plus following name ID is out of range; reversed ID spaces absent; implicit main-road table index 3 is in range but fixed first-two-record names differ from textual city. Do not select by text.",
+  "date": "2026-09-26",
+  "discovery": {
+    "city_field_bytes": 6681,
+    "distinct_city_texts": 1531,
+    "fixed_name_witness_mismatches": 4,
+    "records": 2227,
+    "road_table_first_value_in_range": 2223,
+    "road_table_following_and_combined_values_out_of_range": 2223,
+    "tile_3_names": 126
+  },
+  "hashes": {
+    "outputs/global-poi-fixtures-v35/manifest.json": "017c42a6409ed5f167ae949bf27293ef800884494caec289ee18da346d7f4bd6",
+    "outputs/global-poi-fixtures-v35/vectors.json": "bd06d7dd9839525c95c5be387252665df7127749c27e3348bd509f7d8c24fe1d",
+    "outputs/poi-city-directory-v38.json": "4e086237438eb76994fb27761e13f80264d6a01d3efd945e51b5a4d68f29a6e5",
+    "outputs/poi-city-discovery-v38.json": "56f0156e34f80e47318c40ed5f01c63a59f3850a1e92c0bf3cddb7ffd00eaf14",
+    "outputs/poi-city-fixtures-v38/ED722_0.poi.bin": "e364d8702fdb6b2765ed5db2c9f14b7342a22df7742195b132232f7c9d4618f0",
+    "outputs/poi-city-fixtures-v38/ED722_13.poi.bin": "ecc574e26eb4825325c976ba9718cf7f7f66bea9d3d3680198ab2510c4715ec2",
+    "outputs/poi-city-fixtures-v38/ED722_3.poi.bin": "6522ebd63aa1033b6d7ea569a15a854ad1ecf0fbe1e02d5b9972dc45c98dd02c",
+    "outputs/poi-city-fixtures-v38/manifest.json": "2150f5ce110382e1dcdf890c7f6b78ca33554b28c800e6133e0c10ceef60ae61",
+    "work/export_poi_city_directory.py": "6332079b983980c636ad4ba9f81ea4215d7f644620078b40c0bc1dd2ed0cb60a",
+    "work/export_poi_zero.py": "34dc52b04b4beaf64feb6c5ca6b3a13f6b4d7f5323c8d6e1f2e901395ba562e5",
+    "work/global_poi_probe.py": "8493896bee9671313351b319efd9c3b7bccacb5eaefa884104b7c3a9eb1149d3",
+    "work/poi-city-selection-v38.json": "4534f9736616c67e66b23304cb162f50cc93692b4d924937bc9cd7e175ea174f",
+    "work/poi_city_probe.py": "18e0d85b00aa57547a991eb180336e4676618c02e87c04d58371755880569d88",
+    "work/test_poi_city_probe.py": "17514bd659fd914791f216fc12a3acb87f535bd6bedd2bd1158594120de7b2cf"
+  },
+  "reservation": "Portugal selected/exported but its city-associated fields remain uninspected in this study before this freeze. One fixed reserved trial; preserve any counterexample.",
+  "result_to_test": "Global city-associated bytes remain raw 03ffff across the selected records. No supported numeric city-name association has been found."
+}

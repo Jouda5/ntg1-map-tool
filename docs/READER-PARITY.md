@@ -1,5 +1,11 @@
 # Reader integration — September 22, 2026
 
+September 26 locality analysis: [0.40](POI-LOCALITY-MEMBERSHIP.md) independently checks 967 MMI/name rows and 2,901 reconstructed bytes, then recomputes all 1,010 FBB leaf links using self/direct-parent membership. All 44 retained and eight reserved equality failures resolve. Both Swift source audits pass; this is analysis tooling, with no production reader/search change.
+
+September 26 FBB analysis: [0.39](POI-SEARCH-TREES.md) adds independent analysis decoders, with no production reader/search change. Python traversal and Swift physical scanning agree on 4,492 FBB bytes, 1,329 nodes and 45 exact anchor text starts across 686 POIs. The source verifier reproduces 44 reserved locality-filter failures; parity does not resolve them.
+
+September 26 city-field update: [analysis 0.38](POI-CITY-REFERENCES.md) adds optional raw `cityReferenceExtra` in both readers. All 2,526 selected global POIs agree; 7,578 city-field bytes reconstruct independently. Global `cityNameID` semantics remain unverified and no city link/sentinel conversion is added. All 24,589 local regression POIs retain complete v37 output after excluding the new field; selected global records retain their prior snapshot fields. The v38 verifier is the current compatibility check; older full-object verifiers retain historical schemas.
+
 September 25 extension update: [analysis 0.37](POI-EXTENSION-REFERENCES.md) adds raw-preserving `referenceExtension` to both readers. All 29,924 selected POIs agree; 46,729 additional reference targets independently verify and 26,816 reused records retain prior fields after excluding the added field. Swift whole-disc structural coverage parses 37,678 extensions / 629,466 references. Unknown layouts stay opaque with no partial links. The v37 verifier supplies the current compatibility check; older snapshots retain their historical schema.
 
 September 25 update: [analysis 0.36](POI-ZERO-REFERENCES.md) adds raw optional `recordExtra` to both readers. Independent source/Swift/Python checks pass on 27,515 selected records and 1,337 extra bytes. All 26,816 reused records retain previous fields, and integrated local road targets remain unchanged. The v36 verifier compares historical snapshots after excluding only the added field; older full-object snapshot verifiers retain their historical schema.

@@ -1,0 +1,99 @@
+{
+  "analysis": "0.40",
+  "candidate": {
+    "limits": "Only one-hop inclusion promoted for this scope. Ancestry and one-hop are indistinguishable on discovery/regression. 16/17/18-bit masks give identical link/terminal results; field split unproven beyond observed rows. Root-tree selection, complete hierarchy semantics, MMI metadata flags and writer generation remain unknown.",
+    "membership": "POI belongs to an existing FBB locality tree if record city ID equals tree locality value or its indexed MMI row points directly to that value. Category filtering and first-match anchor prediction remain v39.",
+    "table": "ZE-NAMEN-MMI version2 header +4 name count, +8 offset+20, +12 size=3*count. One u24 per ZE-NAMEN ordinal. Low18 candidate target, all-ones terminal; upper6 preserved metadata."
+  },
+  "date": "2026-09-26",
+  "discovery_controls": {
+    "adjacent_id": {
+      "covered_trees": 74,
+      "exact_links": 161,
+      "failed_links": 44,
+      "leaves": 205,
+      "trees": 74
+    },
+    "ancestors": {
+      "covered_trees": 74,
+      "exact_links": 205,
+      "leaves": 205,
+      "trees": 74
+    },
+    "equality": {
+      "covered_trees": 74,
+      "exact_links": 161,
+      "failed_links": 44,
+      "leaves": 205,
+      "trees": 74
+    },
+    "next_row_parent": {
+      "covered_trees": 63,
+      "exact_links": 185,
+      "failed_links": 20,
+      "leaves": 205,
+      "trees": 74
+    },
+    "reverse_parent": {
+      "covered_trees": 58,
+      "exact_links": 156,
+      "failed_links": 49,
+      "leaves": 205,
+      "trees": 74
+    },
+    "self_or_parent": {
+      "covered_trees": 74,
+      "exact_links": 205,
+      "leaves": 205,
+      "trees": 74
+    },
+    "shared_area": {
+      "covered_trees": 28,
+      "exact_links": 154,
+      "failed_links": 51,
+      "leaves": 205,
+      "trees": 74
+    }
+  },
+  "discovery_totals": {
+    "fbb_bytes": 1216,
+    "leaves": 205,
+    "mmi_bytes": 708,
+    "name_rows": 236,
+    "new_exact_links": 205,
+    "new_failures": 0,
+    "previously_failed_leaves": 44,
+    "records": 100,
+    "trees": 74
+  },
+  "hashes": {
+    "outputs/name-reservation-v30/inventory.json": "f64a5a6eabb05b8c672098793ee71cf0ea7fdb9964220a1cf83920d6233b3ea8",
+    "outputs/poi-fbb-reserved-v39.json": "8db25a0058df0e7f0b3ac0367f70325f715aeac840b456e64c14cd34ca8d8737",
+    "outputs/poi-locality-discovery-v40.json": "ac4e804ed3b3399a92461afa3e2f9b00b2f111ad40259629814379e2e661def3",
+    "outputs/poi-locality-fixtures-v40/ED722_AU0N_1.xac.bin": "82577f4053513783143038f59a837f4804194190036aa479b6af846c23164057",
+    "outputs/poi-locality-fixtures-v40/ED722_IT6X_1.xac.bin": "523cd15460a873c00c3456236f0a09ae9859eba36445818c38fdf7c93f6c1fff",
+    "outputs/poi-locality-fixtures-v40/ED722_MO00_1.xac.bin": "378990246312a511a750d5fd0429e9cc6846b6dc848012f262e7490ffd6d45fc",
+    "outputs/poi-locality-fixtures-v40/ED722_VA01_1.xac.bin": "52f716d40a4295ebe202f16ed432d4adc5c1d50ffffe8c4641c6e4880b38d569",
+    "outputs/poi-locality-fixtures-v40/manifest.json": "d0093729c1f112d711f19e1d50832543986c858914e358ed8f79eb7d1b8c2786",
+    "outputs/poi-locality-regression-v40.json": "54a353400a90c961db2530b69716abb3e61bb4aa951641635082932af92cf26b",
+    "webapp/ntg/names.py": "ee66c93a1963748238f5b3ba6097a41d5521b2226758b00f82f501ffd356afe0",
+    "webapp/ntg/pois.py": "4e43485c24c43da1c284740729274060c468cd16bffaa1be6b3964f692bba313",
+    "work/export_poi_zero.py": "34dc52b04b4beaf64feb6c5ca6b3a13f6b4d7f5323c8d6e1f2e901395ba562e5",
+    "work/poi-locality-selection-v40.json": "27294b85d68bb8be389f30aa1668f4a92bba72dd9ae040c79baed7d201de7990",
+    "work/poi_fbb_probe.py": "566d1a060a78ef0f7f3064bbbd25b6351ddb52444337723f81026189c1ebf516",
+    "work/poi_locality_probe.py": "ca6003c3ebf7af1ccfc598d8e0332cb2d7c9a26c77290c94ef8e5296e14e0864",
+    "work/test_poi_locality_probe.py": "1d2d9b1d0bf686b4858fc8955380d01fb33bd5ba7e8afcf35248360bc747f7b4"
+  },
+  "regression_totals": {
+    "fbb_bytes": 3276,
+    "leaves": 632,
+    "mmi_bytes": 1002,
+    "name_rows": 334,
+    "new_exact_links": 632,
+    "new_failures": 0,
+    "previously_failed_leaves": 0,
+    "records": 586,
+    "trees": 60
+  },
+  "reservation": "IT6X FBB/locality relationships remain uninspected in this study until this freeze. One fixed reserved trial; no tuning or cohort expansion."
+}

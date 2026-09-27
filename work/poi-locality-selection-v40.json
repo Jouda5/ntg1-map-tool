@@ -1,0 +1,43 @@
+{
+  "analysis": "0.40",
+  "date": "2026-09-26",
+  "observation": "AU0N has 44 FBB leaves with no exact city-ID match and eight extra category/locality groups under that rule.",
+  "members": [
+    {
+      "member": "ED722_AU0N_1.xac",
+      "cohort": "discovery"
+    },
+    {
+      "member": "ED722_VA01_1.xac",
+      "cohort": "regression"
+    },
+    {
+      "member": "ED722_MO00_1.xac",
+      "cohort": "regression"
+    },
+    {
+      "member": "ED722_IT6X_1.xac",
+      "cohort": "reserved"
+    }
+  ],
+  "selection_rule": "Reserve minimum (declared POI count, member name) with count >100 excluding known Monaco, from the v30 header inventory. Reuse AU0N failures for discovery and Vatican/Monaco for regression.",
+  "header_inventory_sha256": "f64a5a6eabb05b8c672098793ee71cf0ea7fdb9964220a1cf83920d6233b3ea8",
+  "reserved_header": {
+    "declared_names": 101,
+    "encoded_size": 1848,
+    "member": "ED722_IT6X_1.xac",
+    "section_iso_offset": 1297580248
+  },
+  "prior_use": "Selected members have historical structural/text coverage. Reservation concerns locality relationship interpretation in this study, not untouched source bytes.",
+  "hypotheses": [
+    "FBB localities admit POI city IDs through an explicit local name/area or parent/alias relationship",
+    "Equality remains a partial control; unresolved relationships stay unresolved"
+  ],
+  "controls": [
+    "Exact city-ID equality",
+    "Numeric adjacent IDs without an explicit relationship",
+    "Shared name/area metadata alone must be checked against explicit source records; text/geographic proximity cannot select targets"
+  ],
+  "stop": "One fixed cohort, frozen source-associated candidate before one reserved trial; no tuning or cohort expansion after validation.",
+  "deliverable": "Supported local FBB locality membership relationship or a documented ambiguity retaining all failures."
+}

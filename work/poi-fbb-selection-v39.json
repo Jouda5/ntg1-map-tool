@@ -1,0 +1,40 @@
+{
+  "analysis": "0.39",
+  "date": "2026-09-26",
+  "observation": "POI header +36/+40 declares an unparsed FBB region beside 12-byte search anchors.",
+  "members": [
+    {
+      "member": "ED722_VA01_1.xac",
+      "cohort": "discovery"
+    },
+    {
+      "member": "ED722_MO00_1.xac",
+      "cohort": "discovery"
+    },
+    {
+      "member": "ED722_AU0N_1.xac",
+      "cohort": "reserved"
+    }
+  ],
+  "selection_rule": "Reuse the seven-record Vatican and 579-record Monaco tables. Reserve minimum (declared count, member name) among other level-1 tables with at least 100 records, from the v30 header inventory.",
+  "header_inventory_sha256": "f64a5a6eabb05b8c672098793ee71cf0ea7fdb9964220a1cf83920d6233b3ea8",
+  "reserved_header": {
+    "declared_names": 100,
+    "encoded_size": 2141,
+    "member": "ED722_AU0N_1.xac",
+    "section_iso_offset": 2177879528
+  },
+  "prior_use": "All selected tables have prior text and reader coverage. Reservation concerns FBB entry interpretation in this study; no claim of historically untouched bytes.",
+  "hypotheses": [
+    "Declared region frames records with explicit counts/lengths",
+    "Numeric fields address search anchors, POI ordinals or text starts using a source-defined base",
+    "Next-letter/speller semantics remain unproven unless explicit relationships distinguish them"
+  ],
+  "negative_controls": [
+    "Different record/count widths and address bases must not silently fit",
+    "Distinguish anchor ordinals, POI ordinals and byte offsets",
+    "No text-selected target or whole-disc extension of the cohort"
+  ],
+  "deliverable": "Supported FBB storage rule and exact source links, or documented ambiguity with every unparsed span retained.",
+  "stop": "Freeze discovery candidate and controls before one AU0N trial; do not tune from reserved failures or expand the cohort."
+}

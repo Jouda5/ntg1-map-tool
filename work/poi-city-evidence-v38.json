@@ -1,0 +1,641 @@
+{
+  "analysis": "0.38",
+  "counterexamples": {
+    "discovery": [],
+    "reserved": []
+  },
+  "date": "2026-09-26",
+  "directory_controls": {
+    "ED722_AB00_1.xac": {
+      "member_header_hex": "58414320484541444552202020202020000000b0000900004142303045443732325f414230305f3100000000323031373132303230353432353100003230313731323032303933343330000000000006005b000100155ff6004487e20015d21a004516c8",
+      "member_iso_offset": 2152898560,
+      "member_size": 21628,
+      "name_tables": [
+        {
+          "declared_names": 50,
+          "header_hex": "00020000000000040000006400000030000000320000009400000064000000fa000000f8000009c40000003200000abc000000a40000001c000000c400000b60000001ec",
+          "header_iso_offset": 2152915944,
+          "section_offset": 17364,
+          "section_size": 3464
+        }
+      ],
+      "tile_id": 0
+    },
+    "ED722_AB03_1.xac": {
+      "member_header_hex": "58414320484541444552202020202020000000b0000900004142303345443732325f414230335f3100000000323031373132303230353432343700003230313731323032303933343330000000030006005b0001001675c2004403cb0016d5f70045ae41",
+      "member_iso_offset": 2152976384,
+      "member_size": 71980,
+      "name_tables": [
+        {
+          "declared_names": 126,
+          "header_hex": "000200000000000800000064000000600000007e000000c4000000fc000000fa000001c0000009c40000007e00000b84000001a0000000490000014500000d2400000350",
+          "header_iso_offset": 2153038652,
+          "section_offset": 62248,
+          "section_size": 4284
+        }
+      ],
+      "tile_id": 3
+    },
+    "ED722_AB03_2.xac": {
+      "member_header_hex": "58414320484541444552202020202020000000b0000900004142303345443732325f414230335f3200000000323031373132303230353432353400003230313731323032303933343330000000030006005b0002001675c200441e5a0016d33c0045ae41",
+      "member_iso_offset": 2153050112,
+      "member_size": 2172,
+      "name_tables": [],
+      "tile_id": 3
+    }
+  },
+  "hashes": {
+    "explorer/Sources/Names.swift": "c2f8109e967e643de9b48f41e35ce132dcbea8e583553e2195183224beb23ac0",
+    "explorer/Sources/ReaderParityTests.swift": "090b017b13be719f7be4d503d8f8e4d5688dc61832eea18993b53d75c7a69bed",
+    "outputs/poi-city-directory-v38.json": "4e086237438eb76994fb27761e13f80264d6a01d3efd945e51b5a4d68f29a6e5",
+    "outputs/poi-city-discovery-v38.json": "56f0156e34f80e47318c40ed5f01c63a59f3850a1e92c0bf3cddb7ffd00eaf14",
+    "outputs/poi-city-reserved-v38.json": "b31e0b9c69ccad99a66c6adfecba0350ba95a900ec968fd4a2c48542fa720e16",
+    "outputs/poi-city-swift-v38/ED722_0.poi.json": "fba05d304ee38520c02561e6b0074a800515d89c60d938a5ab13f2c218f3dc5e",
+    "outputs/poi-city-swift-v38/ED722_13.poi.json": "c511c03f9f05a24c6bdf0fb80971b9071138adff01add2c97e79f5dd3d1b241f",
+    "outputs/poi-city-swift-v38/ED722_3.poi.json": "9b39f995ea5e72f8eae7db029eb07c86be65f1925ae1b0e44028cffba31bf031",
+    "outputs/poi-city-swift-v38/directory.json": "53e2547825698dc39cb73d624a8e407d08b511b17ced2ecdec690ec7c8dbe31a",
+    "outputs/poi-city-swift-v38/name-witnesses.json": "ebe55389c35de436d3b17be7ae46c686cc959f862ad21a4c061b858ef07be3d1",
+    "outputs/poi-city-swift-v38/summary.json": "0f6887fc16baf1b532b8679b182c466f6ab4e6bfe786804abdae5497eb500ad7",
+    "outputs/poi-city-verification-v38.json": "63233060746c56b1744a1f27579bc8e6ca8ece4e54a0b5d7ada78a0eef7523e7",
+    "webapp/ntg/pois.py": "4e43485c24c43da1c284740729274060c468cd16bffaa1be6b3964f692bba313",
+    "work/POICityAudit.swift": "5ac15b1c35f368cb7581b2c85fe4065ab1857f3b0f76c9130209705ab0c865f3",
+    "work/export_poi_city_directory.py": "6332079b983980c636ad4ba9f81ea4215d7f644620078b40c0bc1dd2ed0cb60a",
+    "work/poi-city-freeze-v38.json": "954342f6bcdd8c8fb9a15d0fffbdeb8182f921887cd4d6cee3a3c69415dabbaa",
+    "work/poi-city-selection-v38.json": "4534f9736616c67e66b23304cb162f50cc93692b4d924937bc9cd7e175ea174f",
+    "work/poi_city_probe.py": "18e0d85b00aa57547a991eb180336e4676618c02e87c04d58371755880569d88",
+    "work/test_poi_city_probe.py": "17514bd659fd914791f216fc12a3acb87f535bd6bedd2bd1158594120de7b2cf",
+    "work/test_poi_city_reader.py": "981f162ef16fec3a6699b201a7a10abbc242f2f7e1cf520e93486fa1b84d2ea3",
+    "work/verify_poi_cities.py": "dd24d145942b71241d6a4d7cc2cca20d6bf01ae28b585579e657000576b22b10"
+  },
+  "name_witnesses": [
+    {
+      "decoded": {
+        "area": 0,
+        "byteStart": 32,
+        "nameID": 3,
+        "reuse": 5,
+        "text": "A LA SENTE GRISETTE, LIEU-DIT"
+      },
+      "name_id": 3,
+      "poi_city_text": "VAUCHELLES-LES-QUESNOY",
+      "poi_member": "ED722_0.poi",
+      "poi_ordinal": 0,
+      "table": {
+        "declared_names": 6347,
+        "header_hex": "000200000000018d000000640000129c000018cb0000130000003196000000fa00004498000009c4000018cb00004e5c000071750000218f000075210000bfd400012e38",
+        "header_iso_offset": 3141261324,
+        "section_offset": 651256,
+        "section_size": 126516
+      },
+      "table_sha256": "e491eda6056fb5a22fe7fcdf51e77bd69f67d8fe01f16afc1669c6b6fca20c8b",
+      "target_member": "ED722_FRAE_1.xac",
+      "text_equal": false
+    },
+    {
+      "decoded": {
+        "area": 0,
+        "byteStart": 19,
+        "nameID": 3,
+        "reuse": 1,
+        "text": "ABBATIALE, RUE DE L"
+      },
+      "name_id": 3,
+      "poi_city_text": "CHIMILIN",
+      "poi_member": "ED722_0.poi",
+      "poi_ordinal": 1,
+      "table": {
+        "declared_names": 7708,
+        "header_hex": "00020000000001e2000000640000169800001e1c000016fc00003c38000000fa00005334000009c400001e1c00005cf80000937d00002a2b00009e590000f078000191e4",
+        "header_iso_offset": 2877671756,
+        "section_offset": 657720,
+        "section_size": 164480
+      },
+      "table_sha256": "16989662d81d683808fc615f0403d5a370cde4d1e05a03e77744337592531d44",
+      "target_member": "ED722_FR1Y_1.xac",
+      "text_equal": false
+    },
+    {
+      "decoded": {
+        "area": 0,
+        "byteStart": 16,
+        "nameID": 3,
+        "reuse": 10,
+        "text": "A GAESSEN"
+      },
+      "name_id": 3,
+      "poi_city_text": "MONDORF-LES-BAINS",
+      "poi_member": "ED722_3.poi",
+      "poi_ordinal": 0,
+      "table": {
+        "declared_names": 5495,
+        "header_hex": "00020000000001580000006400001020000015770000108400002aee000000fa00003b74000009c400001577000045380000555e00001d5000006b8400009a98000112b4",
+        "header_iso_offset": 1323958540,
+        "section_offset": 850168,
+        "section_size": 109944
+      },
+      "table_sha256": "325b300d45dc5dfbab82cff8d633f9249ed678cdfd6de73dde36e52ce4396253",
+      "target_member": "ED722_LU00_1.xac",
+      "text_equal": false
+    },
+    {
+      "decoded": {
+        "area": 1,
+        "byteStart": 21,
+        "nameID": 3,
+        "reuse": 19,
+        "text": "ABATTOIR, RUE DE L"
+      },
+      "name_id": 3,
+      "poi_city_text": "LUXEMBOURG",
+      "poi_member": "ED722_3.poi",
+      "poi_ordinal": 1,
+      "table": {
+        "declared_names": 4245,
+        "header_hex": "000200000000010a0000006400000c780000109500000cdc0000212a000000fa00002e08000009c400001095000037cc000052aa000019290000622b00008a780000f768",
+        "header_iso_offset": 1325044168,
+        "section_offset": 557492,
+        "section_size": 98840
+      },
+      "table_sha256": "4e46697e42545a75d1a5f1d4221a0e31fd4cbacc9ef0cce76d3225c25e9b5a7b",
+      "target_member": "ED722_LU02_1.xac",
+      "text_equal": false
+    },
+    {
+      "decoded": {
+        "area": 0,
+        "byteStart": 50,
+        "nameID": 3,
+        "reuse": 1,
+        "text": "A, IMPASSE"
+      },
+      "name_id": 3,
+      "poi_city_text": "VILA NOVA DA BARQUINHA",
+      "poi_member": "ED722_13.poi",
+      "poi_ordinal": 0,
+      "table": {
+        "declared_names": 4571,
+        "header_hex": "000200000000011e0000006400000d68000011db00000dcc000023b6000000fa00003184000009c4000011db00003b480000634f0000196a0000646100009e980000fcb8",
+        "header_iso_offset": 1559911184,
+        "section_offset": 860924,
+        "section_size": 105328
+      },
+      "table_sha256": "b2feb6ba87b512c69e3f4c6b907eb43d0b8ec457e6ff46bc52eb5b0138fa28cd",
+      "target_member": "ED722_PO16_1.xac",
+      "text_equal": false
+    },
+    {
+      "decoded": {
+        "area": 0,
+        "byteStart": 9,
+        "nameID": 3,
+        "reuse": 2,
+        "text": "ABOBODAS, TRAVESSA DAS"
+      },
+      "name_id": 3,
+      "poi_city_text": "SANTAREM",
+      "poi_member": "ED722_13.poi",
+      "poi_ordinal": 1,
+      "table": {
+        "declared_names": 2596,
+        "header_hex": "00020000000000a300000064000007a400000a240000080800001448000000fa00001c50000009c400000a2400002614000036c700000dc600002c4600005cdc000074dc",
+        "header_iso_offset": 1567386600,
+        "section_offset": 523220,
+        "section_size": 53740
+      },
+      "table_sha256": "5b04ebf64f8abbad5ee7da2e47f95b51a7a2a96cbc04a359259602873b7bb1ad",
+      "target_member": "ED722_PO1F_1.xac",
+      "text_equal": false
+    }
+  ],
+  "outcome": "Bounded ambiguity; no sentinel semantics or global city-name association established.",
+  "prior_use": "France/Luxembourg reused for discovery; Portugal reserved for city-field interpretation, with earlier reader/structural coverage disclosed.",
+  "source_examples": [
+    {
+      "member": "ED722_0.poi",
+      "member_sha256": "e364d8702fdb6b2765ed5db2c9f14b7342a22df7742195b132232f7c9d4618f0",
+      "records": [
+        {
+          "city_fields": {
+            "combined_value": 262143,
+            "first": 3,
+            "first_width": 1,
+            "following_u16": 65535,
+            "matches_03ffff": true,
+            "offset": 59597,
+            "raw_hex": "03ffff"
+          },
+          "city_iso_offset": 2120339681,
+          "controls": {
+            "combined_is_tile": false,
+            "combined_is_vector": false,
+            "first_tile_following_name": {
+              "members": {
+                "ED722_AB03_1.xac": "out_of_range",
+                "ED722_AB03_2.xac": "no_name_table"
+              },
+              "status": "known_tile"
+            },
+            "first_vector_following_name": {
+              "members": {
+                "ED722_AB00_1.xac": "out_of_range"
+              },
+              "status": "known_vector"
+            },
+            "following_tile_first_name": {
+              "members": {},
+              "status": "unknown_tile"
+            },
+            "following_vector_first_name": {
+              "members": {},
+              "status": "unknown_vector"
+            },
+            "main_road_tables": [
+              {
+                "combined_name": "out_of_range",
+                "first_name": "in_range",
+                "following_name": "out_of_range",
+                "member": "ED722_FRAE_1.xac"
+              }
+            ]
+          },
+          "flags": 121,
+          "link_flags": 150,
+          "main_global_id": 26553,
+          "main_offset": 6556,
+          "name": "ABBEVILLE-EST, ECHANGEUR D (ECH.)",
+          "ordinal": 0,
+          "record_end": 59788,
+          "record_hex": "7996dbd20a4cfcf0e903ffff67b9199c00b800285567b91a8867b91b1a5567b91b4267b91b585567b91b7067b91b7e5567b91b9467b91ba05567b91bc667b91bca5567b91bea67b91bf65567b91c0267b91c125567b91c2267b91c305567b91c5667b91c605567b91c6c67b91c785567b91c8467b91c905567b91c9c67b91ca85567b91cb667b91cc05567b9251c67b925385567b9255a67b925785567b9258c67b925be5567b925d467b925e05567bd302a67bd30425567bd305267bd30685567bd308067bd308c",
+          "record_start": 59588,
+          "text_city": "VAUCHELLES-LES-QUESNOY"
+        },
+        {
+          "city_fields": {
+            "combined_value": 262143,
+            "first": 3,
+            "first_width": 1,
+            "following_u16": 65535,
+            "matches_03ffff": true,
+            "offset": 59798,
+            "raw_hex": "03ffff"
+          },
+          "city_iso_offset": 2120339882,
+          "controls": {
+            "combined_is_tile": false,
+            "combined_is_vector": false,
+            "first_tile_following_name": {
+              "members": {
+                "ED722_AB03_1.xac": "out_of_range",
+                "ED722_AB03_2.xac": "no_name_table"
+              },
+              "status": "known_tile"
+            },
+            "first_vector_following_name": {
+              "members": {
+                "ED722_AB00_1.xac": "out_of_range"
+              },
+              "status": "known_vector"
+            },
+            "following_tile_first_name": {
+              "members": {},
+              "status": "unknown_tile"
+            },
+            "following_vector_first_name": {
+              "members": {},
+              "status": "unknown_vector"
+            },
+            "main_road_tables": [
+              {
+                "combined_name": "out_of_range",
+                "first_name": "in_range",
+                "following_name": "out_of_range",
+                "member": "ED722_FR1Y_1.xac"
+              }
+            ]
+          },
+          "flags": 26,
+          "link_flags": 150,
+          "main_global_id": 19400,
+          "main_offset": 5412,
+          "name": "ABRETS, ECHANGEUR DES (ECH.)",
+          "ordinal": 1,
+          "record_end": 59989,
+          "record_hex": "1a96032142fdb8f9037903ffff4bc8152400b80028554bc816da4bc81700554bc8170e4bc81722554bc817384bc8174e554bc8175a4bc81768554bc817904bc817a8554bc817b44bc817c2554bc817ce4bc817e0554bc817ea4bc817f6554bc8180e4bc81828554bc818344bc81840554bc818584bc81878554bc8188e4bc818a6554bc818b44bc818c4554bc818dc4bc818f8554bc8190e4bc81cb4554bc81d044bc82046554bc8209e4bc820b8554bc820c64bc820d2554bc821744bca15bc554bca15d84bca15ee",
+          "record_start": 59788,
+          "text_city": "CHIMILIN"
+        }
+      ]
+    },
+    {
+      "member": "ED722_3.poi",
+      "member_sha256": "6522ebd63aa1033b6d7ea569a15a854ad1ecf0fbe1e02d5b9972dc45c98dd02c",
+      "records": [
+        {
+          "city_fields": {
+            "combined_value": 262143,
+            "first": 3,
+            "first_width": 1,
+            "following_u16": 65535,
+            "matches_03ffff": true,
+            "offset": 5224,
+            "raw_hex": "03ffff"
+          },
+          "city_iso_offset": 2143108220,
+          "controls": {
+            "combined_is_tile": false,
+            "combined_is_vector": false,
+            "first_tile_following_name": {
+              "members": {
+                "ED722_AB03_1.xac": "out_of_range",
+                "ED722_AB03_2.xac": "no_name_table"
+              },
+              "status": "known_tile"
+            },
+            "first_vector_following_name": {
+              "members": {
+                "ED722_AB00_1.xac": "out_of_range"
+              },
+              "status": "known_vector"
+            },
+            "following_tile_first_name": {
+              "members": {},
+              "status": "unknown_tile"
+            },
+            "following_vector_first_name": {
+              "members": {},
+              "status": "unknown_vector"
+            },
+            "main_road_tables": [
+              {
+                "combined_name": "out_of_range",
+                "first_name": "in_range",
+                "following_name": "out_of_range",
+                "member": "ED722_LU00_1.xac"
+              }
+            ]
+          },
+          "flags": 197,
+          "link_flags": 154,
+          "main_global_id": 40101,
+          "main_offset": 21030,
+          "name": "ALTWIES (ECH.)",
+          "ordinal": 0,
+          "record_end": 5418,
+          "record_hex": "c59a23d6c756570403ffff009ca5522600ba002166009ca55262009ca552ec66009ca55314009ca5533e66009ca5534a009ca5535666009ca55362009ca5536e66009ca5537a009ca5538666009ca55392009ca5539e66009ca553aa009ca553b666009ca553d8009ca553e266009ca553fa009ca5540666009ca55412009ca5541e66009ca5542a009ca5580e66009ca5581a009ca5582666009ca55832009ca5585266009ca5585e009ca5586e66009ca55884009ca5589a66009ca558b4009ca558de06009ca558ea",
+          "record_start": 5216,
+          "text_city": "MONDORF-LES-BAINS"
+        },
+        {
+          "city_fields": {
+            "combined_value": 262143,
+            "first": 3,
+            "first_width": 1,
+            "following_u16": 65535,
+            "matches_03ffff": true,
+            "offset": 5426,
+            "raw_hex": "03ffff"
+          },
+          "city_iso_offset": 2143108422,
+          "controls": {
+            "combined_is_tile": false,
+            "combined_is_vector": false,
+            "first_tile_following_name": {
+              "members": {
+                "ED722_AB03_1.xac": "out_of_range",
+                "ED722_AB03_2.xac": "no_name_table"
+              },
+              "status": "known_tile"
+            },
+            "first_vector_following_name": {
+              "members": {
+                "ED722_AB00_1.xac": "out_of_range"
+              },
+              "status": "known_vector"
+            },
+            "following_tile_first_name": {
+              "members": {},
+              "status": "unknown_tile"
+            },
+            "following_vector_first_name": {
+              "members": {},
+              "status": "unknown_vector"
+            },
+            "main_road_tables": [
+              {
+                "combined_name": "out_of_range",
+                "first_name": "in_range",
+                "following_name": "out_of_range",
+                "member": "ED722_LU02_1.xac"
+              }
+            ]
+          },
+          "flags": 197,
+          "link_flags": 154,
+          "main_global_id": 40139,
+          "main_offset": 26454,
+          "name": "CESSANGE, CROIX DE (ECH.)",
+          "ordinal": 1,
+          "record_end": 6071,
+          "record_hex": "c59af769e582280403ffff009ccb6756027d007366009ccb67f0009ccb68fa66009ccb6946009ccb698e66009ccb699e009ccb69aa66009ccb69c0009ccb69e466009ccb69f0009ccb69fc66009ccb6a0a009ccb6a1e66009ccb6a2a009ccb6a3a66009ccb6a46009ccb6a5266009ccb6a7a009ccb6a8466009ccb6a9a009ccb6aa666009ccb6ac8009ccb6ad466009ccb6ae6009ccb6af466009ccb6b00009ccb6b0c66009ccb6b1a009ccb6b2666009ccb6b3e009ccb6b4a66009ccb6b66009ccb6b7666009ccb6b82009ccb6b8e66009ccb6b9a009ccb6bb466009ccb6bca009ccb6bd866009ccb6be4009ccb6c0e66009ccb6c1e009ccb6c3266009ccb6c54009ccb6c6066009ccb6c6c009ccb6c7866009ccb6c84009ccb6c9066009ccb6c9c009ccb6cba66009ccb6cc6009ccb6cde66009ccb6cea009ccb6cf666009ccb6d0e009ccb6d1c66009ccb6d32009ccb6d3e66009ccb6d4a009ccb6d6266009ccb6e1e009ccb6e3666009ccb6eac009ccb70ea66009ccb70f6009ccb710466009ccb7112009ccb712666009ccb7148009ccb715e66009ccb716a009ccb717866009ccb71aa009ccb71ca66009ccf01ae009ccf01cc66009ccf01e6009ccf01f266009ccf01fe009ccf022a66009ccf0240009ccf024c66009ccf0258009ccf026866009ccf028c009ccf02ae66009ccf02ba009ccf02c666009ccf02d2009ccf02e466009ccf02f2009ccf02fc66009ccf032e009ccf034666009ccf0352009ccf035e66009ccf036a009ccf037666009ccf0382009ccf038e66009ccf03aa009ccf03b666009ccf03d0009ccf03e066009ccf03ec009ccf040466009ccf0410009ccf042266009ccf0434009ccf045866009ccf049a009cd1152866009cd11540009cd1155806009cd1155c",
+          "record_start": 5418,
+          "text_city": "LUXEMBOURG"
+        }
+      ]
+    },
+    {
+      "member": "ED722_13.poi",
+      "member_sha256": "ecc574e26eb4825325c976ba9718cf7f7f66bea9d3d3680198ab2510c4715ec2",
+      "records": [
+        {
+          "city_fields": {
+            "combined_value": 262143,
+            "first": 3,
+            "first_width": 1,
+            "following_u16": 65535,
+            "matches_03ffff": true,
+            "offset": 9765,
+            "raw_hex": "03ffff"
+          },
+          "city_iso_offset": 2132264505,
+          "controls": {
+            "combined_is_tile": false,
+            "combined_is_vector": false,
+            "first_tile_following_name": {
+              "members": {
+                "ED722_AB03_1.xac": "out_of_range",
+                "ED722_AB03_2.xac": "no_name_table"
+              },
+              "status": "known_tile"
+            },
+            "first_vector_following_name": {
+              "members": {
+                "ED722_AB00_1.xac": "out_of_range"
+              },
+              "status": "known_vector"
+            },
+            "following_tile_first_name": {
+              "members": {},
+              "status": "unknown_tile"
+            },
+            "following_vector_first_name": {
+              "members": {},
+              "status": "unknown_vector"
+            },
+            "main_road_tables": [
+              {
+                "combined_name": "out_of_range",
+                "first_name": "in_range",
+                "following_name": "out_of_range",
+                "member": "ED722_PO16_1.xac"
+              }
+            ]
+          },
+          "flags": 89,
+          "link_flags": 154,
+          "main_global_id": 46738,
+          "main_offset": 2360,
+          "name": "NO A23-A13",
+          "ordinal": 0,
+          "record_end": 10063,
+          "record_hex": "599ae725fe3647023503ffff00b6920938012200346600b6920a2200b6920afe6600b6920b9800b6920d766600b6920da000b6920e006600b6920e0e00b6920e206600b6920e4800b6920e586600b6920e9000b6920eb46600b6920ed600b6920ee46600b6920ef200b6920f006600b6920f2c00b6920f306600b6920f7200b6920f806600b6920f8e00b6920f9e6600b6920fe600b693236a6600b693238400b69323a26600b69323ba00b69323c86600b69323d600b69323fa6600b693244800b69324886600b69324a200b69324b06600b695060800b69506206600b695062c00b69506386600b695064600b695065e6600b695066c00b69506786600b695068400b695069a6600b69506a800b69506c26600b69506e600b69507406600b695075c00b69507686600b69507c800b69507d6",
+          "record_start": 9756,
+          "text_city": "VILA NOVA DA BARQUINHA"
+        },
+        {
+          "city_fields": {
+            "combined_value": 262143,
+            "first": 3,
+            "first_width": 1,
+            "following_u16": 65535,
+            "matches_03ffff": true,
+            "offset": 10072,
+            "raw_hex": "03ffff"
+          },
+          "city_iso_offset": 2132264812,
+          "controls": {
+            "combined_is_tile": false,
+            "combined_is_vector": false,
+            "first_tile_following_name": {
+              "members": {
+                "ED722_AB03_1.xac": "out_of_range",
+                "ED722_AB03_2.xac": "no_name_table"
+              },
+              "status": "known_tile"
+            },
+            "first_vector_following_name": {
+              "members": {
+                "ED722_AB00_1.xac": "out_of_range"
+              },
+              "status": "known_vector"
+            },
+            "following_tile_first_name": {
+              "members": {},
+              "status": "unknown_tile"
+            },
+            "following_vector_first_name": {
+              "members": {},
+              "status": "unknown_vector"
+            },
+            "main_road_tables": [
+              {
+                "combined_name": "out_of_range",
+                "first_name": "in_range",
+                "following_name": "out_of_range",
+                "member": "ED722_PO1F_1.xac"
+              }
+            ]
+          },
+          "flags": 89,
+          "link_flags": 154,
+          "main_global_id": 46950,
+          "main_offset": 6330,
+          "name": "NO DA A1-A15",
+          "ordinal": 1,
+          "record_end": 10365,
+          "record_hex": "599a992cfdd69a02b003ffff00b76618ba011d00336600b76618f400b7661d5c6600b7661d6a00b766208c6600b76620b800b76732b06600b76732ca00b76732e46600b76732f200b76733086600b767331800b767332e6600b767333a00b76733466600b767335200b76733566600b767337000b76733806600b767338c00b76733986600b7673b9e00b7673ba86600b7673bc000b7673bcc6600b7673bd800b7673bf46600b7673bfe00b7673c0a6600b7673c1600b7673c226600b7673c3000b7673c3a6600b7673c4a00b7673c546600b7673c6000b7673c6c6600b7673c9c00b7673cc46600b7673cea00b7673d086600b7673d1200b7673d1e6600b7673d2a00b7673d3a6600b7673d4600b7673d526600b7673d6000b7673d766600b7673d7a00b7673da00600b7673daa",
+          "record_start": 10063,
+          "text_city": "SANTAREM"
+        }
+      ]
+    }
+  ],
+  "tests": {
+    "native_build": "pass; existing macOS deprecation warnings",
+    "python": 198,
+    "swift_core_suite": "pass",
+    "swift_reader_suite": "pass"
+  },
+  "verification": {
+    "cohorts": [
+      {
+        "cases": [
+          {
+            "member": "ED722_0.poi",
+            "records": 2154
+          },
+          {
+            "member": "ED722_3.poi",
+            "records": 73
+          }
+        ],
+        "cohort": "discovery",
+        "report_sha256": "56f0156e34f80e47318c40ed5f01c63a59f3850a1e92c0bf3cddb7ffd00eaf14",
+        "totals": {
+          "city_field_bytes": 6681,
+          "distinct_city_texts": 1531,
+          "pattern_counterexamples": [],
+          "patterns": {
+            "03ffff": 2227
+          },
+          "records": 2227,
+          "road_table_controls": {
+            "combined_name:out_of_range": 2223,
+            "first_name:in_range": 2223,
+            "following_name:out_of_range": 2223
+          }
+        }
+      },
+      {
+        "cases": [
+          {
+            "member": "ED722_13.poi",
+            "records": 299
+          }
+        ],
+        "cohort": "reserved",
+        "report_sha256": "b31e0b9c69ccad99a66c6adfecba0350ba95a900ec968fd4a2c48542fa720e16",
+        "totals": {
+          "city_field_bytes": 897,
+          "distinct_city_texts": 138,
+          "pattern_counterexamples": [],
+          "patterns": {
+            "03ffff": 299
+          },
+          "records": 299,
+          "road_table_controls": {
+            "combined_name:out_of_range": 299,
+            "first_name:in_range": 299,
+            "following_name:out_of_range": 299
+          }
+        }
+      }
+    ],
+    "conclusion": "Raw fields and failed address controls verified; no semantic sentinel or global city-name association established.",
+    "directory_sha256": "53e2547825698dc39cb73d624a8e407d08b511b17ced2ecdec690ec7c8dbe31a",
+    "distinct_city_texts": 1669,
+    "source_checked_vector_controls": 827,
+    "status": "pass",
+    "swift_summary": {
+      "directory_members": 5810,
+      "name_witnesses": 6,
+      "records": 2526,
+      "tile_ids": 2905,
+      "verified_manifest_files": 9
+    },
+    "totals": {
+      "city_field_bytes": 7578,
+      "records": 2526
+    },
+    "unchanged_local_pois": 24589
+  }
+}

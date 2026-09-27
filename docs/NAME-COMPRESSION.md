@@ -1,5 +1,7 @@
 # Street-name compression (`ZE-NAMEN`) — solved 2026-09-19
 
+September 26, 2026: [analysis 0.40](POI-LOCALITY-MEMBERSHIP.md) identifies a three-byte, name-indexed relationship table in `ZE-NAMEN-MMI`. Its explicit targets supply direct-parent membership for scoped local FBB trees; all 1,010 selected leaves pass. The ZE-NAMEN area byte is not a substitute for those links. Full MMI metadata, hierarchy and target-field width remain open; historical findings below retain their original scope.
+
 This document describes how the compressed street-name table in each XAC tile's
 `ZE-NAMEN` section is decoded, how the decoding was verified, and what remains
 unknown. The implementation is `NameDecoder.decode_all()` in
