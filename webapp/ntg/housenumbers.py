@@ -194,6 +194,11 @@ class HouseNumberDecoder:
                 raw = HouseNumberDecoder._groups(rec)
             except Exception:
                 unparsed.append(name_id)
+                # Link addresses are front-coded across records. A rejected record
+                # may contain an absolute reference before the malformed suffix,
+                # so the old running address is no longer safe for later deltas.
+                # Wait for the next absolute reference to re-establish it.
+                block, index = None, None
                 continue
             groups = []
             for flags, left, right, chain in raw:

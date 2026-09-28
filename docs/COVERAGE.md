@@ -30,6 +30,10 @@ It does not mean every flag is explained: the road attribute bits (road class,
 speed, lanes, one-way) remain empirical correlations against OpenStreetMap, not
 confirmed vendor fields.
 
+These percentages measure **reader coverage**, not the ability to generate new map
+bytes. The [implementation plan](IMPLEMENTATION-PLAN.md) tracks the remaining
+name/search, address, header and routing dependencies for the non-POI encoder.
+
 ## 2. The disc by file type
 
 5,955 members, 4,663,785,575 bytes (the remaining ~6.9 MB is ISO9660 filesystem
@@ -58,14 +62,14 @@ Section totals across all 5,810 tiles (size + 20-byte framing header):
 | Section | Sections | Bytes | Share of ISO | Status |
 |---|---:|---:|---:|---|
 | `VEKTORBLOCK` (road geometry) | 59,886 | 1,595,023,268 | 34.2% | structure fully parsed; content partly understood (below) |
-| `ZE-NAMEN` (street names + link associations) | 2,843 | 256,021,380 | 5.5% | **fully decoded** ([NAME-COMPRESSION.md](NAME-COMPRESSION.md)) |
+| `ZE-NAMEN` (street names + link associations) | 2,843 | 256,021,380 | 5.5% | text and link associations readable; metadata/search generation open ([NAME-COMPRESSION.md](NAME-COMPRESSION.md)) |
 | `HAUSNUMMERN` (house numbers) | 2,779 | 186,785,124 | 4.0% | **decoded** ([HOUSE-NUMBERS.md](HOUSE-NUMBERS.md)) — 99.7% of records byte-exact |
-| `LOCAL POIS` | 2,812 | 167,548,168 | 3.6% | **fully decoded** ([POI-DECODING.md](POI-DECODING.md)) |
+| `LOCAL POIS` | 2,812 | 167,548,168 | 3.6% | records readable; some metadata/generation open ([POI-DECODING.md](POI-DECODING.md)) |
 | `ZE-NAMEN-MMI` (on-screen spelling / next-letter tables) | 2,843 | 118,981,020 | 2.5% | not decoded |
 | `LAYER 1 VERWEISE` | 2,861 | 26,738,032 | 0.6% | structure parsed, commands unknown ([HIERARCHY-REFERENCES.md](HIERARCHY-REFERENCES.md)) |
 | `ZF-NAMEN` (place names per tile) | 5,810 | 21,568,336 | 0.5% | not decoded (layout visible, contents not read) |
 | `RASTERINFOS` | 2,905 | 1,466,252 | 0.03% | not decoded |
-| `XAC HEADER` | 5,810 | 1,254,960 | 0.03% | understood (extents, tile ID, vector partitions) |
+| `XAC HEADER` | 5,810 | 1,254,960 | 0.03% | extents, tile ID and vector partitions readable; other fields/dependencies open |
 
 ### `VEKTORBLOCK` internals
 

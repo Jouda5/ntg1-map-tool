@@ -6,6 +6,12 @@ each address is tied to a specific road link. The implementation is
 `HouseNumberDecoder` in [`webapp/ntg/housenumbers.py`](../webapp/ntg/housenumbers.py).
 The map view shows the numbers when you hover or click a road.
 
+September 28 integration: if a street record cannot be parsed, the reader now
+invalidates its section-wide link-reference state until the next absolute
+reference. This prevents later relative references from silently using a stale
+address; a focused regression test covers that case. The [local repacker](MEMBER-REPACKER.md)
+still preserves `HAUSNUMMERN` unchanged. A new-map address encoder remains open.
+
 `HAUSNUMMERN` was the largest undecoded part of the map database — 187 MB, 4% of the
 whole disc (see [COVERAGE.md](COVERAGE.md)). It does **not** reuse the name
 compression of [NAME-COMPRESSION.md](NAME-COMPRESSION.md); it is a numeric format of
