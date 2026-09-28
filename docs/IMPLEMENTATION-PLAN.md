@@ -6,22 +6,25 @@ Created September 13, 2026 from [the current-state review](CURRENT-STATE.md). Th
 
 **Strategy revised September 17, 2026.** The [approach review](APPROACH-REVIEW.md) parks the open-ended cost/precision search. Phase 1 remains incomplete; it no longer blocks independent decoding or structural writer work. Analysis 0.28 disproves half-cell quantization as a complete repair of the fixed 0.25 kernel. Constructed coordinates are diagnostic witnesses, not recovered inputs.
 
-**Current result, September 26: analysis 0.40 resolves the scoped FBB locality failures through explicit name-indexed MMI links.** A POI belongs to an existing tree through its own city ID or one stored parent link. The frozen rule predicts all 1,010 leaves / 204 trees across AU0N discovery, Vatican/Monaco regression and reserved IT6X, resolving all 44 retained AU0N and eight reserved equality failures. Independent Python/Swift checks reconstruct 2,901 MMI bytes / 967 rows and verify all eleven used parent edges. See [POI-LOCALITY-MEMBERSHIP.md](POI-LOCALITY-MEMBERSHIP.md). One-hop versus ancestry and 16/17/18-bit target splits remain indistinguishable; root-tree selection, trie construction, search stopping, MMI metadata and general new-map generation remain open. Production search is unchanged.
+**Scope revised September 27, 2026 at the user's request: build the functional encoder without POIs first.** All further POI decoding, encoding, search-index construction and viewer enhancements are parked for Phase 7, a later update after the non-POI encoder is validated. Assume the device can accept a map with no POIs; this is a project assumption, not demonstrated hardware evidence. Existing POI readers and frozen 0.29–0.41 evidence remain intact. The last POI result, [0.41](POI-TRIE-GENERATION.md), resolves scoped ordering but leaves prefix/width generation unresolved.
 
-**Next execution task, following the user's unresolved-decoding direction:** FBB prefix selection and sibling ordering for declared locality/category groups, using decoded POI names and the supported membership relation. Compare generated prefix paths, first-match anchors and node order with stored trees; separate semantic trie structure from integer widths and physical layout. Reuse known small groups for discovery and reserve another table by header properties before interpreting its trees. Freeze before one trial and retain mismatches. Root-tree selection remains an explicit supplied input, not a solved generation rule. Do not fold broader ancestry, metadata, collation, search stopping or cost sweeps into this task.
+**Current result: [Phase 5A street-text milestone](MEMBER-REPACKER.md) reconstructs Vatican/Monaco street words and compressed text.** All 334 names / 2,869 word-and-stream bytes reconstruct from prefix, token/literal and optional-field objects. Independent Swift decoding and a separate raw audit agree on text, anchors and all 2,233 road-name associations. Both whole members remain exact; all 276 Python tests pass. Source dictionary/token choices, area/B5 metadata, tag/trailer values and widths remain explicit inputs. Prior vector/payload checks still pass; no mutations enabled. Phase 5A remains incomplete.
 
-**Independent work available:** Phase 5A's restricted no-change member repacker, reconstructing known fields and explicitly preserving opaque spans with a dependency inventory; cross-member global POI viewer navigation; Phase 2 local semantics. Global city-field semantics require varying fields or an explicit source/device relationship before another trial. Zero-pair/extra-bit semantics require an explicit entity relationship or device evidence before another search; 0.36's coincident listings alone do not authorize inheritance. The repacker must reject unsupported moves/mutations, and a whole-buffer copy does not satisfy its gate. Exact-cost research remains parked. The bounded global ZF-LTMAP/ZF-TOKEN check in 0.31 did not establish a character-to-key table.
+**Next execution task: integrate established XAC header/partition inverses and inventory internal-address dependencies.** Use [vector partitions](VECTOR-PARTITIONS.md) on Vatican primary and Monaco regression. Reconstruct supported vector-region base/size, partition cutoffs and aggregate counts from parsed blocks; retain unresolved header fields. Independently validate address units, cutoffs, counts, exact bytes and span coverage. Document dependencies on other sections, FLDB allocation and integrity without guessing unknown checksum fields. Keep the no-mutation gate; do not broaden into routing semantics or POI research.
+
+**Remaining independent work:** XAC/internal-address/integrity dependencies, other bounded Phase 2 controls, hierarchy and non-POI street/locality generation. The [0.42 incidence/FE study](NODE-INCIDENCE-ESCAPES.md) remains stopped: semantics/order are unproven and DE00 had no fresh FE cases. Exact-vendor cost research remains evidence-gated; a separately validated alternative generator is allowed. POIs remain Phase 7 work.
 
 ## Execution order and decision gates
 
 | Track | Status | Deliverable that advances it |
 |---|---|---|
-| 4A–4C — Names | Scoped references, FBB storage and direct-parent membership decoded; prefix selection/order next | Resolve remaining collation, metadata and reference gaps; establish writer rules |
-| 5A — Repacker | Ready independently | Known fields regenerated, opaque spans listed, whole member compared; unknown relocation dependencies rejected |
-| 2 — Local semantics | Ready for a bounded source study | Incidence ordering/FE escape or one control-field rule; explicit counterexamples and applicability |
-| 1 — Exact cost generation | Parked pending new evidence | An independently associated input or quantity, or executable evidence that discriminates the surviving models |
-| 3 — Hierarchy | Partial; generation unresolved | Independent path/relationship semantics and a rule for both block lists |
-| 6 — Provider import | Deferred | A supported target contract and controlled generated-map validation |
+| 5A — Repacker | Current execution task: XAC header/partition dependencies | Regenerate supported structures, inventory opaque spans, compare the whole member and reject unsupported edits |
+| 2 — Local semantics | FE/incidence branch stopped; other bounded controls remain available | Incidence ordering/FE escape, road attributes, access/one-way/turn semantics and relationship generation |
+| 1 — Quantities | Forward generation required; exact-vendor research parked pending new evidence | Supported geometry-to-quantity rules or an independently validated alternative; packing alone is insufficient |
+| 3 — Hierarchy | Partial; generation unresolved | Path semantics, both block lists, coarse graphs, boundaries and aggregate quantities |
+| 4 — Street/locality names and addresses | Active non-POI scope | Metadata, collation, dictionary/index generation, road associations and supported address behavior |
+| 5–6 — Integrated edits and provider import | Follow supported writer/dependency contract | Controlled new networks, consistent containers/integrity and device routing validation without POIs |
+| 7 — POIs | Parked for a later update after the non-POI encoder | Resume POI records, associations, search trees and integration only when explicitly scheduled |
 
 For the next bounded analysis session, declare the observation, hypothesis, negative control, validation reservation and deliverable first. End with a decoded rule, a newly identified source relationship, or a documented stop. Do not automatically extend a branch because its fit improved or more target-conditioned witnesses were found. Check this table after each task; a bare “continue” follows Current focus.
 
@@ -50,7 +53,8 @@ Status: incomplete and evidence-gated. The completed experiments below are retai
 
 This can advance independently of exact costs. Keep storage rules separate from travel-permission meanings.
 
-- [ ] Resolve incidence-pair ordering and the three retained `FE` metadata escapes before promoting `node_incidence_probe.py` beyond its current storage subset.
+- [ ] Resolve incidence-pair ordering and the three retained `FE` metadata escapes before promoting `node_incidence_probe.py` beyond its current storage subset. Analysis 0.42 audits finite address-space and optional/ordinary controls but establishes no semantic rule; DE00 has no fresh FE cases. Stop this branch pending an explicit source relationship or device/executable evidence.
+- [x] 2 partial source-association audit (0.42): independent raw/Swift checks of 2,256 metadata records, all retained FE address candidates and a shared NL00 neighbor; candidate/token bytes reproduce, but semantics and ordering remain unpromoted. See [NODE-INCIDENCE-ESCAPES.md](NODE-INCIDENCE-ESCAPES.md).
 - [ ] Decode remaining short controls and summary bits, starting with endpoint-matched differences and the 1,167 bit-8 counterexamples.
 - [ ] Establish applicability, record ordering/multiplicity and branching behavior.
 - [ ] Separate stored orientation from access, one-way and turn semantics; validate on independent fixtures.
@@ -67,7 +71,14 @@ This can advance independently of exact costs. Keep storage rules separate from 
 
 **Exit:** regenerate a supported hierarchy from detailed data, rather than using source block lists to choose an answer.
 
-## Phase 4 — Names, POIs and addresses
+## Phase 4 — Street/locality names and addresses
+
+**Active scope:** street names, locality names, supported addresses and their search/road associations. POI-specific deliverables below are historical milestones, retained with their original identifiers; all unfinished POI work moves to Phase 7. Shared ZE-NAMEN/MMI metadata must not be assumed optional merely because it was investigated through POIs. B5 is no longer the automatic next task.
+
+- [ ] Establish street/locality metadata generation, including tags/trailers, area IDs and required MMI relationships.
+- [ ] Generate street search anchors, supported character/sort keys and dictionaries, and update road associations after graph relocation.
+
+### Retained name and POI evidence (not an execution queue)
 
 - [x] 4A. Freeze a small-table fixture with raw compressed bytes, 250 dictionary tokens, anchor offsets, declared counts and name-ID associations; reserve another table before grammar selection. Analysis 0.29 exports Vatican/Monaco name sections and existing street associations; the session's Monaco compressed-content reservation and historical-use limitations are recorded.
 - [x] 4B reader milestone. Decode street and POI text with exact counts and stream boundaries, and resolve street anchors and full local POI road references. PR #1 provides the grammar; Swift parity adds independent implementation checks. Unknown metadata semantics and short/global road references remain explicit.
@@ -83,6 +94,7 @@ This can advance independently of exact costs. Keep storage rules separate from 
 - [x] 4B bounded global city-field study (0.38): reconstruct all 7,578 bytes across 2,526 records, including 299 reserved; all contain `03 FF FF`. Explicit directory controls and six fixed name diagnostics do not establish an association. Preserve raw `cityReferenceExtra` in both readers, retain local output and document ambiguity; neither sentinel semantics nor global city-name links are resolved. Phase 4 stays incomplete.
 - [x] 4B scoped FBB-storage milestone (0.39): decode envelope markers, node flags/integers, sibling lists and relative child pointers; independently reconstruct 4,492 bytes across 134 trees. All 837 numeric leaf targets are in anchor bounds and 45 anchors resolve to exact text starts. Retain 44 reserved locality-filter failures and one group-set failure; exact city-ID equality is not a general membership rule. Search semantics and construction remain unresolved; Phase 4 stays incomplete.
 - [x] 4B scoped locality-membership milestone (0.40): identify the name-indexed three-byte MMI relationship table; independently reconstruct 2,901 bytes / 967 rows. Self or one explicit parent link predicts all 1,010 FBB leaves, including 173 reserved, and resolves 44 retained AU0N plus eight reserved equality failures. Preserve eleven source edges and all controls. Ancestry depth, full field width, root selection and metadata remain open; Phase 4 stays incomplete.
+- [x] 4B/4C scoped FBB-order milestone (0.41): verify first-occurrence sibling order on all 938 lists and sibling-list-first depth-first layout on 1,878 nodes, including 177 reserved lists. Supplied-topology generation matches all 270 semantic trees; four independent stopping models fail. Retain two source width ambiguities: narrow/wide policies each reconstruct 269 bodies but neither all. Document the test-only correction; prefix/width generation stops pending independent evidence. Phase 4 stays incomplete.
 - [ ] 4C. Independently check actual decoded text and the reserved table, then integrate verified labels. A self-consistent encoder/decoder round trip alone does not validate text.
 - 4C reader integration (September 22): names and POIs now display in both apps using the contributor's format evidence and existing independent checks. Full character/semantic validation remains open; cross-language parity is implementation verification, not new vendor evidence.
 - [ ] Decode language variants, sorting, dictionaries and search-key construction.
@@ -90,12 +102,17 @@ This can advance independently of exact costs. Keep storage rules separate from 
 - [x] Add decoded street labels and POI entities to both viewers; keep inferred/unconfirmed interpretations labeled.
 - [ ] Decode house-number interpolation and remaining locality/postcode relationships; support reversible text/search/association changes.
 
-**Exit:** enumerate and reconstruct supported entities and search indexes without opaque text copying.
+**Exit:** enumerate and reconstruct supported street/locality entities, addresses and search indexes without opaque text copying. POI completion is not part of this gate.
 
 ## Phase 5 — Integrated writer and validation
 
 - [ ] 5A. Implement a no-change member repacker before full semantics are known. Regenerate known structures from parsed fields; preserve separately recorded opaque spans; compare every output byte against one verified small source member. Copying the entire input buffer is not the milestone.
+- [x] 5A partial foundation (September 27): restricted repacker regenerates framing, vector-header scalars and street-association structures, explicitly inventories preserved spans and reproduces all 11,540 Vatican / 81,544 Monaco bytes. Independent source/inventory verification and mutation-rejection tests pass. Vector records/text and other sections remain preserved; neither 5A nor its full dependency gate is complete. See [MEMBER-REPACKER.md](MEMBER-REPACKER.md).
+- [x] 5A vector milestone (September 27): reconstruct groups, coordinates, backlinks, descriptors and boundary slots on all six Vatican/Monaco blocks; validate reciprocal and payload reuse targets, and require street references to hit forward descriptors. A separate raw vector audit and all 249 Python tests pass. Attribute/local payloads and node metadata remain preserved; no mutations authorized.
+- [x] 5A payload milestone (September 27): port established attribute/local-tail inverses, resolve all 917 local targets and verify all 361 reciprocal endpoint groups. Native Swift independently reconstructs all 2,510 payloads; exact member/span/dictionary checks and 265 Python tests pass. Source-selected packed values and quantities are retained, not generated semantically; no edits enabled.
+- [x] 5A street-text milestone (September 28): regenerate all 334 Vatican/Monaco name words and compressed records (2,869 bytes), including prefix reuse, token/literal operations, optional tags and width-preserving trailers. Swift text/association parity, independent raw/span checks, exact members and all 276 Python tests pass. Source metadata and compression choices are retained; dictionary/key/sort generation and edits remain unsupported.
 - [ ] 5A dependency gate. Enumerate the chosen member's internal addresses, counts, padding and integrity fields. Classify each proposed edit by affected dependencies; reject moves/changes crossing unresolved dependencies. A source-preserving repack does not authorize new roads.
+- [ ] Define and emit consistent empty POI sections/counts/references for new-map fixtures under the no-POI assumption; do not infer that deleting arbitrary sections is safe.
 - [ ] Track every address space, count, dictionary, duplicate and integrity dependency.
 - [ ] Test derived fixtures that add/remove/relocate nodes, links and names; reject unsupported mutations.
 - [ ] Rebuild containers, disc layout and manifest; complete verified-source whole-disc structural checks of newer parsers.
@@ -105,11 +122,23 @@ This can advance independently of exact costs. Keep storage rules separate from 
 
 ## Phase 6 — Provider import
 
-- [ ] Define a source-neutral map model and explicitly supported target subset.
+- [ ] Define a source-neutral map model and explicitly supported non-POI target subset: new geometry, routing permissions, names/localities and documented address support.
 - [ ] Convert one small source-map fixture with geometry, names, permissions and addresses.
 - [ ] Compare generated contents and legal routes; expand only after prior gates pass.
 
 **Exit:** a reproducible small new-map conversion, with known unsupported features and independently checked behavior.
+
+## Phase 7 — POIs (parked; later project update)
+
+Resume only after the non-POI encoder's controlled generated maps and device behavior are validated, or an explicit user reprioritization. Preserve existing readers and evidence; do not continue POI research during Phases 1–6.
+
+- [ ] Resolve remaining local/global POI metadata, city associations, zero-reference fallback and extension ordering/access/new-road selection.
+- [ ] Generate POI text/records, categories and address fields with complete reversible associations.
+- [ ] Generate POI FBB root groups, prefixes, leaf anchors and widths without source-supplied topology; retain all 0.41 counterexamples.
+- [ ] Complete POI-specific character/search rules and locality membership semantics.
+- [ ] Add cross-member viewer navigation and validate adding/removing/relocating POIs on derived maps and suitable hardware.
+
+**Exit:** POI functionality is an independently validated update to the working non-POI encoder. Earlier storage milestones do not complete this phase.
 
 ## Handoff rules
 
@@ -118,6 +147,20 @@ After each task, update Current focus, completed checkboxes and the session log.
 Historical experiment documents retain their then-current “next” sections for provenance; those sections do not schedule work. Use Current focus above. Old recovery-default scripts need explicit source/argument review before a new audit; never replace a historical report with results from a different source under the same identity.
 
 ## Session log
+
+- September 28, 2026, repacker street-text milestone: all 334 names / 2,869 word-and-stream bytes rebuild, with 26 zero-text records and four zero-byte records handled explicitly. Independent Swift decoding, raw anchor/association/span verification and prior payload inverses pass. Exact member coverage is 3,926 Vatican / 43,422 Monaco regenerated bytes; all 276 Python tests pass. Source dictionary/metadata choices remain inputs; production readers, source images and parked POI evidence unchanged. Next: established XAC header/partition inverses and internal-address/integrity dependency inventory.
+
+- September 27, 2026, repacker payload milestone: all Vatican/Monaco payloads reconstruct (1,973 direct / 537 references), including 917 local records, 308 wide records, 90 explicit-block fields and 361 endpoint groups. Native Swift inverses and separate whole-member/span checks pass. Structural byte coverage rises to 3,644 Vatican / 40,835 Monaco bytes; remaining bytes and source-supplied semantic fields are explicit. External ATTRIBUTE dictionary provenance is verified. All 265 Python tests pass; production/source images and parked research unchanged. Next: ZE-NAMEN word-table/compressed-text reconstruction, preserving source choices and rejecting edits.
+
+- September 27, 2026, analysis 0.42: select DE00 by archive fields before metadata access and freeze final candidate/controls before one reserved trial. Independently verify 129,985 nodes / 283,074 descriptors and reconstruct 2,256 metadata records / 4,758 bytes. Three discovery FE cases yield 15 BE and four LE address hits, none source/adjacent; twelve ordinary/optional controls yield 78 incidental hits. Two NL00 records share neighbor 480380, but no tested operand interpretation identifies it. DE00 has zero FE cases, so no fresh escape validation or incidence/turn rule is claimed. All 255 Python tests pass; candidate unchanged after trial, old parser/production/source intact. Stop FE/incidence searches pending discriminating evidence. Next: established attribute/local-payload inverses in the repacker.
+
+- September 27, 2026, repacker vector milestone: six blocks / 52 groups / 2,268 nodes / 2,510 forward descriptors reconstruct within exact Vatican/Monaco member comparisons. Structured coverage increases to 2,754 / 29,785 bytes, with all preserved spans and 203 prefix metadata bytes accounted separately. Independently verify raw group/node/descriptor traversal, reciprocal links, 537 payload reuse targets and per-block totals; all 249 Python tests pass. No POI decoding or source/production changes. Next: bounded Phase 2 incidence/FE study; remaining repacker integration is independent work.
+
+- September 27, 2026, scope revision: user parks all further POI decoding/encoding for a later update. Phase 7 holds the deferred work; Phases 1–6 target a functional non-POI encoder. Shared street/locality/address work remains active. Begin Phase 5A with a restricted Vatican member repacker, then prioritize Phase 2 local semantics. Existing research and source images remain intact.
+
+- September 27, 2026, repacker foundation: implemented strict unchanged-only assembly with exhaustive preserved-span reporting. Both verified-source members reproduce exactly: Vatican 772 regenerated / 10,768 preserved bytes; Monaco 5,376 regenerated / 76,168 preserved bytes. A separate verifier rechecks source/output equality and inventory coverage; all 237 Python tests pass. Full vector-record reconstruction and dependency discovery remain open; next extend vector structure coverage. See [MEMBER-REPACKER.md](MEMBER-REPACKER.md).
+
+- September 27, 2026, analysis 0.41: selected MO00/AU0N discovery, VA01/IT6X regression and header-reserved SW0K before prefix/order inspection; reverified nine manifest payloads. All 938 sibling lists follow first occurrence and all 1,878 nodes follow sibling-list-first depth-first layout, including all 177 reserved lists. Conditional topology input reproduces 270 semantic trees; all four independent prefix models fail. Two Monaco bodies choose different width fixed points, so narrow/wide policies each match 269/270 source bodies. Independent Swift exports and Python generation/source verification pass; 227 Python tests pass after a documented synthetic fixture correction, with candidate/trial outputs unchanged. No production/source edits. Next: ZE-NAMEN B5 metadata; prefix/width generation parked pending new evidence. See [POI-TRIE-GENERATION.md](POI-TRIE-GENERATION.md).
 
 - September 26, 2026, analysis 0.40: used retained AU0N failures for discovery, Vatican/Monaco regression, and IT6X reserved by header count before locality interpretation. Reverified nine manifest payloads. Identified ordinal-indexed MMI rows with explicit name targets; self/direct-parent inclusion predicts all 205 discovery, 632 regression and 173 reserved FBB leaves with complete group/coverage checks. All 44 retained and eight reserved equality failures resolve through eleven used parent edges. Independent Swift/Python checks reconstruct 2,901 bytes / 967 rows and verify 5,600 FBB bytes. Keep one-hop/ancestry and 16/17/18-bit splits equivalent, with metadata/root selection unproven. All 217 Python tests and both Swift source audits pass; no production/source-image changes. Next: FBB prefix selection and sibling ordering. See [POI-LOCALITY-MEMBERSHIP.md](POI-LOCALITY-MEMBERSHIP.md).
 

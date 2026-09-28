@@ -1,5 +1,7 @@
 # Reader integration — September 22, 2026
 
+September 27 order analysis: [0.41](POI-TRIE-GENERATION.md) verifies five members / 889 POIs with independent Swift FBB and name/MMI exports. Independent generation agrees on all 938 sibling orders and 1,878 nodes in physical order; prefix and packing failures remain explicit. No production reader/search change.
+
 September 26 locality analysis: [0.40](POI-LOCALITY-MEMBERSHIP.md) independently checks 967 MMI/name rows and 2,901 reconstructed bytes, then recomputes all 1,010 FBB leaf links using self/direct-parent membership. All 44 retained and eight reserved equality failures resolve. Both Swift source audits pass; this is analysis tooling, with no production reader/search change.
 
 September 26 FBB analysis: [0.39](POI-SEARCH-TREES.md) adds independent analysis decoders, with no production reader/search change. Python traversal and Swift physical scanning agree on 4,492 FBB bytes, 1,329 nodes and 45 exact anchor text starts across 686 POIs. The source verifier reproduces 44 reserved locality-filter failures; parity does not resolve them.

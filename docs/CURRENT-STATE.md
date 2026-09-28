@@ -1,6 +1,8 @@
 # Current state and next work
 
-Updated September 25, 2026 through [analysis 0.37](POI-EXTENSION-REFERENCES.md): both readers decode paired-width POI extension references and preserve raw bytes; 46,729 targets independently verify. [Reader parity](READER-PARITY.md) records the earlier integration. Use the [implementation plan](IMPLEMENTATION-PLAN.md) for execution and the [work index](../work/README.md) for algorithm status. Historical analysis notes are evidence records; their old “next” paragraphs are not the current queue.
+September 28, 2026 update: POIs remain parked. The [member repacker](MEMBER-REPACKER.md) exactly reconstructs Vatican/Monaco with structured vector, payload and now street word/text coverage: all 334 names and 2,233 road-name associations independently verify. All 276 Python tests pass. Node metadata, dictionaries and other unknown regions remain preserved; semantic values and compression choices remain source-supplied. Edits are still rejected. The [incidence/FE branch](NODE-INCIDENCE-ESCAPES.md) remains stopped without a semantic rule.
+
+Earlier reader status, September 25, 2026 through [analysis 0.37](POI-EXTENSION-REFERENCES.md): both readers decode paired-width POI extension references and preserve raw bytes; 46,729 targets independently verify. [Reader parity](READER-PARITY.md) records the earlier integration. Use the [implementation plan](IMPLEMENTATION-PLAN.md) for execution and the [work index](../work/README.md) for algorithm status. Historical analysis notes are evidence records; their old “next” paragraphs are not the current queue.
 
 **Both readers now decode street names and POI entities; a complete new-map encoder is still unproven.** The open-ended geometry/rounding search stays parked. Remaining name/search work and a restricted no-change member repacker can proceed independently. No final platform has been selected: SwiftUI is currently macOS-specific; Python provides the Linux-capable alternative.
 
@@ -15,7 +17,7 @@ Updated September 25, 2026 through [analysis 0.37](POI-EXTENSION-REFERENCES.md):
 | Quantities | Table storage, base-four packing, strong conditional integer cost lattice | Source-independent geometry-to-quantity rule, mixed coefficients, junction behavior and new exponent selection |
 | Block headers and hierarchy | Q15 latitude-scale generator; XAC partitions; hierarchy indexes and compact list storage | Full path execution, class-01/class-10 generation, coarse graphs and aggregate quantities |
 | Names, POIs and addresses | Complete street text, POI text/records, signed positions, categories/cuisines, scoped main and extension reference addresses; raw extra and zero-pair marker; search evidence through 0.33 | Global city/area fields, general collation/code page, zero-pair fallback, extension ordering/access semantics, cross-member viewer navigation, extra-bit meanings, interpolation and reversible generation |
-| Writer | Field/record inverses and limited buffer mutations | A member repacker, supported edit/dependency contract, generated networks and hardware behavior |
+| Writer | Field/record inverses and a restricted unchanged-member repacker foundation | XAC/header integration, complete dependency inventory, supported edits, generated networks and hardware behavior |
 
 Both apps render lines between decoded graph nodes with decoded street names and POI overlays. Display uses the contributor's Latin-1 convention; the local 0.31 study independently supports only its stated character subset. Stored orientation, inferred road attributes and conditional topology walks are not established legal routing. The native coordinate transform remains empirical for ED722.
 
@@ -31,10 +33,13 @@ The cost research branch can reopen when a new independently associated field, a
 
 ## Execution priorities
 
-1. **Remaining search/POI semantics:** investigate global city/area references and the optional u16 after the city field, using explicit source name-table addresses. Extension ordering/access meanings remain separate from the decoded storage rule. Zero-pair fallback waits for an explicit entity relationship or device evidence; coincident listings do not authorize link inheritance. Opaque flags and broader collation remain open; extension highlighting and cross-member global viewer navigation are separate integration work.
-2. **Member repacker:** regenerate known structures, preserve inventoried opaque spans and compare the entire member. Reject unsupported relocation/mutations. This tests integration of existing inverses without claiming a new-map compiler.
-3. **Local metadata and controls:** establish incidence ordering/`FE` escapes or a remaining control rule from source relationships, independently of the exact cost formula.
-4. **Hierarchy and general encoding:** continue as their required semantics become available. Provider import remains deferred; unit acceptance and routing behavior require separate evidence.
+September 27 user scope revision supersedes the earlier POI queue: build the functional encoder without POIs first, with POIs parked for a later Phase 7 update. Existing readers and frozen evidence stay intact; shared street/locality/address metadata remains required where used by the supported target.
+
+1. **Member repacker:** integrate established [XAC header/partition inverses](VECTOR-PARTITIONS.md) after the [street-text milestone](MEMBER-REPACKER.md), derive supported counts and addresses from parsed blocks, and inventory unresolved internal/external integrity dependencies. Verify exact Vatican/Monaco bytes under the no-mutation gate. Phase 5A remains incomplete.
+2. **Local metadata and routing controls:** the [0.42 incidence/FE audit](NODE-INCIDENCE-ESCAPES.md) stops with no semantic rule; resume that branch only with discriminating evidence. Other bounded control-field studies remain available. Relationship generation and road/access/one-way/turn semantics remain unresolved.
+3. **Quantities, hierarchy and street/address generation:** establish a supported forward cost generator, hierarchy rules and shared text/search dependencies. Exact-vendor precision sweeps remain parked; a separately validated alternative generator is permitted.
+4. **Integrated non-POI maps:** controlled graph edits, consistent containers/integrity, provider import and device validation. Empty POI representation is required under the user's compatibility assumption; removal is not implemented by the unchanged repacker.
+5. **POIs later:** no further POI semantics, generation or viewer work until the non-POI encoder is validated or explicitly reprioritized.
 
 The plan gives each task a bounded deliverable and stopping condition. Phase 1 is incomplete but is no longer a serial gate for all other work. No percentage-complete estimate for the overall encoder is justified.
 

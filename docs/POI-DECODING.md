@@ -22,6 +22,8 @@ September 26 FBB update: [analysis 0.39](POI-SEARCH-TREES.md) decodes the FBB en
 
 September 26 locality update: [analysis 0.40](POI-LOCALITY-MEMBERSHIP.md) links local POI city IDs through the name-indexed MMI table. Membership through self or one parent resolves all 44 retained FBB failures and eight reserved equality failures, matching all 1,010 selected leaves. Complete hierarchy, root generation, trie construction and search stopping remain open; production search is unchanged.
 
+September 27 ordering update: [analysis 0.41](POI-TRIE-GENERATION.md) establishes first-occurrence FBB sibling order and sibling-list-first depth-first layout across 938 lists / 1,878 nodes. Prefix selection and vendor width policy remain unresolved; conditional generation still receives stored branch prefixes. Production search is unchanged.
+
 ## 1. Summary
 
 | Result | Value |
@@ -373,7 +375,7 @@ The source-verified eight-member study reconstructs all 215,641 bytes and resolv
   (`$R`, `$2`, `64`) encode attribute IDs. Rest-area type names are inferred, not
   read from the disc (§4.2).
 - **Global POI links**: main and extension descriptor addresses are resolved in the 0.35/0.37 scopes; reference ordering/access semantics, cross-member viewer navigation and global city-field semantics remain open. Analysis 0.38 preserves the 2-byte field after `city` (`linkflags` bit 1), but explicit source controls do not establish a name association.
-- **Search anchors / `FBB` tables**: analysis 0.39 decodes envelope markers and prefix-tree nodes/relative pointers, with numeric anchor leaves. All 4,492 selected bytes reconstruct, but exact city-ID filtering fails 44 reserved leaves. Analysis 0.40 resolves those failures through explicit direct-parent membership and validates all 1,010 scoped leaves. Root selection, broader ancestry, search stopping and trie construction remain open; see [POI-SEARCH-TREES.md](POI-SEARCH-TREES.md) and [POI-LOCALITY-MEMBERSHIP.md](POI-LOCALITY-MEMBERSHIP.md).
+- **Search anchors / `FBB` tables**: analysis 0.39 decodes envelope markers and prefix-tree nodes/relative pointers, with numeric anchor leaves. All 4,492 selected bytes reconstruct, but exact city-ID filtering fails 44 reserved leaves. Analysis 0.40 resolves those failures through explicit direct-parent membership and validates all 1,010 scoped leaves. Analysis 0.41 resolves sibling/list ordering; prefix selection and width policy remain open alongside root selection, broader ancestry and search stopping. See [POI-SEARCH-TREES.md](POI-SEARCH-TREES.md) and [POI-LOCALITY-MEMBERSHIP.md](POI-LOCALITY-MEMBERSHIP.md).
 
 ## 8. Using it
 
