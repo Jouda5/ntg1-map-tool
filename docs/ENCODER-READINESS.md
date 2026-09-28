@@ -1,6 +1,8 @@
 # NTG1 encoder requirements and evidence
 
-Current assessment (September 17, 2026): [APPROACH-REVIEW.md](APPROACH-REVIEW.md). Current capabilities are summarized in [CURRENT-STATE.md](CURRENT-STATE.md); execution follows [IMPLEMENTATION-PLAN.md](IMPLEMENTATION-PLAN.md).
+September 28, 2026 status: the [restricted member repacker](MEMBER-REPACKER.md) now reconstructs unchanged Vatican/Monaco XAC header/partition fields, vector IDs/records, payload and street text bytes, but rejects all edits. Supported header counts and addresses derive from parsed blocks; partition ordinals and first global IDs remain source choices. The full address/integrity dependency gate is still open. The [Python house-number reader](HOUSE-NUMBERS.md) is not an address writer; its source-preserving inverse is next, and the native app does not show house-number ranges. POIs are parked for Phase 7. A practical partial encoder still needs a controlled changed non-POI member with all dependencies updated; quantity, hierarchy, road semantics, street/address/search generation, container integration and device checks remain open. Use the [current state](CURRENT-STATE.md) and [plan](IMPLEMENTATION-PLAN.md) for live status; the dated notes below retain their original scope.
+
+September 17 assessment: [APPROACH-REVIEW.md](APPROACH-REVIEW.md). Current capabilities are summarized in [CURRENT-STATE.md](CURRENT-STATE.md); execution follows [IMPLEMENTATION-PLAN.md](IMPLEMENTATION-PLAN.md).
 
 September 22 integration: [street-name decompression](NAME-COMPRESSION.md) and [local/global POI reading](POI-DECODING.md) now run in both viewers; see [reader parity](READER-PARITY.md). The general cost generator is unproven and its open-ended precision search is parked. A restricted member repacker remains independent work. Reading stored text/quantities does not establish search-index generation or a new-map writer; those still require supported dependencies and semantic/device validation.
 

@@ -1,5 +1,7 @@
 # Reader integration — September 22, 2026
 
+September 28 app smoke check: a new native build and the Flask app both admitted the same verified local image (nine MD5 checks, 5,955 members). Monaco showed 2,105 nodes, 2,332 links and 579 local POIs in both; the native Names view showed 286 names. The Python geometry endpoint returned house-number data on 904 links and 940 address entries. This checks a shared example, not full cross-language object parity. The Python suite passed 277 tests and the Swift synthetic suite passed. The native viewer still has no house-number display.
+
 September 28 update: [merged PR #2](PR-2-MERGE-REVIEW.md) adds `HAUSNUMMERN`
 decoding and road-hover display to the Python web app only. The native Swift
 viewer has no house-number display yet. Earlier parity results below concern
@@ -71,7 +73,8 @@ new framework or promise a Windows/Linux SwiftUI build.
   index generator. Original frozen scripts/hashes/reports stay unchanged.
 - Category and cuisine labels mirror the ED722 language-table mappings in the
   Python implementation. Rest-area labels remain inferred. Short local and
-  global road references, some flags, and tag/trailer semantics stay unresolved.
+  global road-reference storage is decoded in the scoped 0.34/0.35 studies;
+  zero-pair fallback, some flags, and tag/trailer semantics stay unresolved.
 - Road hints are correlations, not vendor-confirmed travel permissions. Raw cost
   lookup is distinct from a geometry-derived cost generator; exact-cost research
   stays parked. Reader parity does not complete a map writer or hardware test.

@@ -1,14 +1,14 @@
 # NTG1 Explorer
 
-Current status: [September 17 approach review](docs/APPROACH-REVIEW.md), [current capabilities](docs/CURRENT-STATE.md), [implementation plan](docs/IMPLEMENTATION-PLAN.md), and [algorithm status](work/README.md).
+Current status: [current capabilities and app check](docs/CURRENT-STATE.md), [implementation plan](docs/IMPLEMENTATION-PLAN.md), [encoder readiness](docs/ENCODER-READINESS.md), and [algorithm status](work/README.md). The [September 17 approach review](docs/APPROACH-REVIEW.md) is historical context.
 
 The native Swift app and [Python web app](webapp/README.md) now display complete street names, local/global POIs, addresses, categories and cuisines. Both expose experimental road hints and stored local references. [Merged PR #2](docs/PR-2-MERGE-REVIEW.md) also adds linked house-number ranges to the Python viewer; the native viewer does not yet display them. [Reader parity](docs/READER-PARITY.md) records the shared features and remaining gap. The final app/platform choice remains open; SwiftUI currently targets macOS, while the Python reader/web app also runs on Linux.
 
-Local analyses 0.29–0.41 build on the contributor's [street-name](docs/NAME-COMPRESSION.md) and [POI](docs/POI-DECODING.md) discoveries. [0.34](docs/POI-ROAD-REFERENCES.md) and [0.35](docs/GLOBAL-POI-REFERENCES.md) resolve scoped road addresses; [0.36](docs/POI-ZERO-REFERENCES.md) and [0.38](docs/POI-CITY-REFERENCES.md) retain unresolved raw fields; [0.37](docs/POI-EXTENSION-REFERENCES.md) decodes additional reference storage. [0.39](docs/POI-SEARCH-TREES.md) decodes FBB search-tree storage and [0.40](docs/POI-LOCALITY-MEMBERSHIP.md) validates scoped parent-linked membership. New [0.41](docs/POI-TRIE-GENERATION.md) resolves sibling/list ordering on all 938 lists, including 177 reserved, but retains prefix-selection and width ambiguities. All further POI decoding/encoding is now parked for a later update (Phase 7). The [restricted member repacker](docs/MEMBER-REPACKER.md) now reconstructs vector groups, nodes, descriptors and boundary slots within exact Vatican/Monaco member comparisons; the [bounded incidence/FE audit](docs/NODE-INCIDENCE-ESCAPES.md) retains unresolved semantics. All 2,510 Vatican/Monaco attribute/local payloads and 334 street names now reconstruct with independent checks; XAC header/partition integration and dependency inventory are next. Full search/metadata semantics, collation and new-map generation remain incomplete; exact-cost research and FBB prefix/width sweeps are parked.
+Local analyses 0.29–0.41 build on the contributor's [street-name](docs/NAME-COMPRESSION.md) and [POI](docs/POI-DECODING.md) discoveries. [0.34](docs/POI-ROAD-REFERENCES.md) and [0.35](docs/GLOBAL-POI-REFERENCES.md) resolve scoped road addresses; [0.36](docs/POI-ZERO-REFERENCES.md) and [0.38](docs/POI-CITY-REFERENCES.md) retain unresolved raw fields; [0.37](docs/POI-EXTENSION-REFERENCES.md) decodes additional reference storage. [0.39](docs/POI-SEARCH-TREES.md) decodes FBB search-tree storage and [0.40](docs/POI-LOCALITY-MEMBERSHIP.md) validates scoped parent-linked membership. New [0.41](docs/POI-TRIE-GENERATION.md) resolves sibling/list ordering on all 938 lists, including 177 reserved, but retains prefix-selection and width ambiguities. All further POI decoding/encoding is now parked for a later update (Phase 7). The [restricted member repacker](docs/MEMBER-REPACKER.md) now reconstructs vector groups, nodes, descriptors and boundary slots within exact Vatican/Monaco member comparisons; the [bounded incidence/FE audit](docs/NODE-INCIDENCE-ESCAPES.md) retains unresolved semantics. All 2,510 Vatican/Monaco attribute/local payloads and 334 street names reconstruct with independent checks. Supported XAC header/partition fields and vector IDs now regenerate too; a source-preserving house-number inverse is next. The full address/integrity dependency gate remains open. Full search/metadata semantics, collation and new-map generation remain incomplete; exact-cost research and FBB prefix/width sweeps are parked.
 
 Latest numerical evidence: [analysis 0.28](docs/COORDINATE-CELL-LIMITS.md) rejects the fixed cost kernel plus both-axis half-cell uncertainty on three source-checked paths. Constructed precision witnesses are not recovered map inputs. The [0.26 Q15 header generator](docs/VECTOR-METRICS.md) remains a validated field rule. Experimental cost kernels are not part of the app build.
 
-Versioned sections below retain feature history and then-current next steps. Use the implementation plan for current execution, especially before running older recovery-default audit commands.
+Versioned sections below retain feature history and then-current next steps. Use the implementation plan for current execution, especially before running older recovery-default audit commands. The current writer reconstructs unchanged Vatican/Monaco members and rejects edits; it cannot generate a new map. POI work is parked for Phase 7.
 
 ## Automatic OpenStreetMap background — September 11
 
@@ -60,7 +60,7 @@ The app includes the decoder improvements while retaining the existing map contr
 
 All 98.9 million readable node records also pass exact structural reconstruction. Geometry exports include boundary peer-node slots; all 1,618 references in a six-tile target-resolution sample match coincident reciprocal nodes. A separate audit validates all 65 higher-level container directories. These checks preserve opaque fields and do not imply complete routing, name or shape decoding.
 
-Open **outputs/NTG1 Explorer.app**. It is a native macOS application compiled for this Mac, with no third-party runtime dependencies. The optional OpenStreetMap background uses network access. It automatically looks for `dvd-recovery_clean/ntg1.iso`, then `ntg1.iso` in the project folder. You can choose another ISO and its ddrescue map from the toolbar.
+Open **outputs/NTG1 Explorer.app**. It is a native macOS application compiled for this Mac, with no third-party runtime dependencies. The optional OpenStreetMap background uses network access. It remembers the last chosen ISO and retains legacy automatic filename candidates; choose the verified local `mbndvdca-entg1v19_valid.iso` explicitly when needed. You can choose an ISO and its ddrescue map from the toolbar.
 
 The source ISO and map are read-only. Exports create new files and refuse to overwrite existing files, including the recovery inputs. A damaged file can be exported, but its unresolved bytes remain damaged. Keep the corresponding map and audit with any extracted material.
 
@@ -97,7 +97,7 @@ Neighbor geometry loads in the background with a non-blocking indicator in the m
 - Byte inspection, printable-string inspection, MD5 verification and exact extraction.
 - A reusable Swift reader and a command-line audit tool.
 
-The map shows a **partial node/link graph** from the database, including connections between blocks within a tile. Curved shape records, links between tiles, road classes, complete street-name labels, driving restrictions, editing, map import and a working replacement DVD are **not implemented**. ED722 has the empirical geographic display transform described above. Neighbor selection explores stored connectivity; it does not calculate a legal driving route. Damaged vector blocks and ambiguous nodes are omitted, and coverage is shown.
+The map shows a **partial node/link graph** from the database, including connections between blocks within a tile and decoded street names. Curved shape records, links between tiles, confirmed road classes, driving restrictions, editing, map import and a working replacement DVD are **not implemented**. ED722 has the empirical geographic display transform described above. Neighbor selection explores stored connectivity; it does not calculate a legal driving route. Damaged vector blocks and ambiguous nodes are omitted, and coverage is shown.
 
 Version 0.3's audit covers 66 tiles: 554 intact vector blocks, 896,529 accepted nodes, 664 omitted nodes, and 977,701 visible links (88,089 across blocks). Another 972 reciprocal links lack accepted endpoint coordinates. Matched counts equal declared counts in 64 tiles; damaged DE28_1 lacks 1,555 matches and IT6P_2 has one unexplained missing match. Two damaged blocks were omitted. These are sample results, not whole-disc coverage. The retained images are rendered directly from decoded data, not application screenshots.
 
@@ -114,7 +114,7 @@ Durable project knowledge is kept under version control, while generated outputs
 
 Explorer now admits only fully verified source images. It rejects an image if its ISO9660/Joliet metadata is malformed, a supplied ddrescue map contains any unresolved bytes, an MD5 manifest is absent or incomplete, or any vendor MD5 differs. The manifest itself is the one exception: it is parsed to validate every other ISO file.
 
-`mbndvdca-entg1v19.iso` passes this policy: 7-Zip's full image test passes, all nine vendor MD5 checks pass, all 5,871 framed archive members are complete, and no unresolved ranges are present. The older recovered `ntg1.iso` is deliberately no longer accepted.
+The current local `mbndvdca-entg1v19_valid.iso` passes this policy: all nine vendor MD5 checks pass and 5,955 internal members load. The earlier study of `mbndvdca-entg1v19.iso` recorded a passing 7-Zip full image test and no unresolved ranges; that historical evidence is not a new check of the local filename. The older recovered `ntg1.iso` is deliberately no longer accepted.
 
 ## Build and reproduce
 
@@ -123,12 +123,11 @@ From the project folder:
 ```sh
 sh explorer/build.sh
 sh explorer/test.sh
-./outputs/ntg-audit mbndvdca-entg1v19.iso --checksums
-./outputs/ntg-geometry-audit ntg1.iso ntg1.map outputs
+./outputs/ntg-audit mbndvdca-entg1v19_valid.iso --checksums
 ```
 
-The audit prints JSON to standard output. It traverses all supported member sections and, with `--checksums`, reads all outer files to recompute manifest checks. The source code is in `explorer/Sources/`. The app is locally ad-hoc signed, not notarized for distribution to other Macs. A rebuild uses the architecture and deployment defaults of the installed Swift toolchain.
+The audit prints JSON to standard output. It traverses all supported member sections and, with `--checksums`, reads all outer files to recompute manifest checks. `ntg-geometry-audit` additionally requires a matching ddrescue map path and a new output directory; do not pass a placeholder map. The source code is in `explorer/Sources/`. The app is locally ad-hoc signed, not notarized for distribution to other Macs. A rebuild uses the architecture and deployment defaults of the installed Swift toolchain.
 
-The geometry audit samples every 97th XAC tile plus six named examples, saves `geometry-validation.json`, a Monaco geometry export, and three PNG renders. Running it again replaces those derived audit outputs only.
+The geometry audit samples every 97th XAC tile plus six named examples, saves `geometry-validation.json`, a Monaco geometry export, and three PNG renders. Check its current CLI arguments and output destination before rerunning it; versioned historical reports must retain their original source provenance.
 
-Automated validation covers synthetic parsing, bad metadata, out-of-bounds reads, mismatched map extents, damaged section headers, damage propagation, exact extraction, and overwrite protection. Geometry tests cover node backlinks, attributes that resemble backlinks, reciprocal links, source offsets, malformed records, ambiguous coordinate wraps and damaged-block omission. The sample renders were visually inspected. The native UI has not undergone automated click-through or screenshot testing.
+Automated validation covers synthetic parsing, bad metadata, out-of-bounds reads, mismatched map extents, damaged section headers, damage propagation, exact extraction, and overwrite protection. Geometry tests cover node backlinks, attributes that resemble backlinks, reciprocal links, source offsets, malformed records, ambiguous coordinate wraps and damaged-block omission. The sample renders were visually inspected. A brief September 28 native and web UI smoke check is in [CURRENT-STATE.md](docs/CURRENT-STATE.md); there is no comprehensive UI regression suite.

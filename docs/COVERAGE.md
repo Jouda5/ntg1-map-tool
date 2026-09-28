@@ -1,10 +1,13 @@
-# How much of the disc do we understand? — 2026-09-20, updated 2026-09-23
+# How much of the disc do we understand? — 2026-09-20, updated 2026-09-28
 
-A byte-level stocktake of the NTG1 image (`mbndvdca-entg1v19.iso`, 4,670,652,416
-bytes): how much of it is decoded to real content, how much only parses
+A byte-level stocktake of the NTG1 image (the study's source filename was
+`mbndvdca-entg1v19.iso`, 4,670,652,416 bytes): how much of it is decoded to real content, how much only parses
 structurally, and how much has never been touched. Numbers come from counting
 members and named sections with the decoders in `webapp/ntg/`, not from estimates
-of effort.
+of effort. The percentage allocation below is the September 23 stocktake; the
+September 28 review used the local `mbndvdca-entg1v19_valid.iso` for app checks
+but did not recompute these shares. Later scoped MMI decoding and the
+unchanged-member repacker do not turn these reader shares into encoder progress.
 
 ## 1. Headline
 
@@ -65,7 +68,7 @@ Section totals across all 5,810 tiles (size + 20-byte framing header):
 | `ZE-NAMEN` (street names + link associations) | 2,843 | 256,021,380 | 5.5% | text and link associations readable; metadata/search generation open ([NAME-COMPRESSION.md](NAME-COMPRESSION.md)) |
 | `HAUSNUMMERN` (house numbers) | 2,779 | 186,785,124 | 4.0% | **decoded** ([HOUSE-NUMBERS.md](HOUSE-NUMBERS.md)) — 99.7% of records byte-exact |
 | `LOCAL POIS` | 2,812 | 167,548,168 | 3.6% | records readable; some metadata/generation open ([POI-DECODING.md](POI-DECODING.md)) |
-| `ZE-NAMEN-MMI` (on-screen spelling / next-letter tables) | 2,843 | 118,981,020 | 2.5% | not decoded |
+| `ZE-NAMEN-MMI` (spelling / relationship tables) | 2,843 | 118,981,020 | 2.5% | mostly undecoded; a scoped name-indexed parent-link table was reconstructed in [POI-LOCALITY-MEMBERSHIP.md](POI-LOCALITY-MEMBERSHIP.md) |
 | `LAYER 1 VERWEISE` | 2,861 | 26,738,032 | 0.6% | structure parsed, commands unknown ([HIERARCHY-REFERENCES.md](HIERARCHY-REFERENCES.md)) |
 | `ZF-NAMEN` (place names per tile) | 5,810 | 21,568,336 | 0.5% | not decoded (layout visible, contents not read) |
 | `RASTERINFOS` | 2,905 | 1,466,252 | 0.03% | not decoded |

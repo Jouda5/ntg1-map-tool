@@ -16,6 +16,7 @@ import threading
 import traceback
 
 from flask import Flask, Response, jsonify, render_template, request
+from werkzeug.exceptions import HTTPException
 
 from ntg.core import Disc, InvalidError, pretty
 from ntg.costs import CostTables
@@ -48,10 +49,10 @@ RESEARCH_TEXT = {
                        "the 20-byte header. The next section begins at current offset + 20 + length. The "
                        "first payload halfword is shown as a version word; deeper field semantics remain "
                        "unverified."),
-    "milestones": ("1. Resolve remaining search-key punctuation and character mappings.\n"
-                    "2. Resolve zero POI references, reference extensions, unknown flags, curved shapes and routing semantics.\n"
-                    "3. Build a restricted unchanged-data repacker with explicit dependencies.\n"
-                    "4. Validate supported changes before provider import and hardware testing. Exact-cost research stays parked."),
+    "milestones": ("1. Complete unchanged-member reconstruction and validate address/integrity dependencies.\n"
+                   "2. Decode the local relationship and routing controls needed for new roads.\n"
+                   "3. Generate supported quantities, hierarchy, street/search data and addresses for a non-POI map.\n"
+                   "4. Validate controlled changes and device behavior. POI work and exact-vendor cost searches are parked."),
     "mapUpdates": ("The Map tab shows partial node/link geometry in database coordinates. The reader cannot "
                     "yet produce a DVD the car can use. OpenStreetMap is a candidate update source under "
                     "ODbL; Google Maps content should not be treated as an exportable database."),
@@ -434,6 +435,8 @@ def api_research():
 
 @app.errorhandler(Exception)
 def handle_error(e):
+    if isinstance(e, HTTPException):
+        return e
     traceback.print_exc()
     return jsonify({"error": str(e)}), 500
 
