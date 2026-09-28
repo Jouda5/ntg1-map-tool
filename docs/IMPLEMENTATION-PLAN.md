@@ -10,6 +10,8 @@ Created September 13, 2026 from [the current-state review](CURRENT-STATE.md). Th
 
 **Current result: [Phase 5A street-text milestone](MEMBER-REPACKER.md) reconstructs Vatican/Monaco street words and compressed text.** All 334 names / 2,869 word-and-stream bytes reconstruct from prefix, token/literal and optional-field objects. Independent Swift decoding and a separate raw audit agree on text, anchors and all 2,233 road-name associations. Both whole members remain exact; all 276 Python tests pass. Source dictionary/token choices, area/B5 metadata, tag/trailer values and widths remain explicit inputs. Prior vector/payload checks still pass; no mutations enabled. Phase 5A remains incomplete.
 
+**Pending integration:** [PR #2 comparison](PR-2-MERGE-REVIEW.md) finds no textual merge conflict with local `master`. Its Python reader decodes house numbers by street name ID and vector-link address, which is active Phase 4 address work. The local repacker still preserves `HAUSNUMMERN` unchanged. Integrating the PR will require a new repacker evidence run because the `geometry.py` dependency hash changes; retain v4 as historical evidence. PR #2 does not resume parked POI work or establish address generation.
+
 **Next execution task: integrate established XAC header/partition inverses and inventory internal-address dependencies.** Use [vector partitions](VECTOR-PARTITIONS.md) on Vatican primary and Monaco regression. Reconstruct supported vector-region base/size, partition cutoffs and aggregate counts from parsed blocks; retain unresolved header fields. Independently validate address units, cutoffs, counts, exact bytes and span coverage. Document dependencies on other sections, FLDB allocation and integrity without guessing unknown checksum fields. Keep the no-mutation gate; do not broaden into routing semantics or POI research.
 
 **Remaining independent work:** XAC/internal-address/integrity dependencies, other bounded Phase 2 controls, hierarchy and non-POI street/locality generation. The [0.42 incidence/FE study](NODE-INCIDENCE-ESCAPES.md) remains stopped: semantics/order are unproven and DE00 had no fresh FE cases. Exact-vendor cost research remains evidence-gated; a separately validated alternative generator is allowed. POIs remain Phase 7 work.
@@ -100,7 +102,7 @@ This can advance independently of exact costs. Keep storage rules separate from 
 - [ ] Decode language variants, sorting, dictionaries and search-key construction.
 - [x] Decode POI positions/categories and stored address fields, including cuisines and global entities.
 - [x] Add decoded street labels and POI entities to both viewers; keep inferred/unconfirmed interpretations labeled.
-- [ ] Decode house-number interpolation and remaining locality/postcode relationships; support reversible text/search/association changes.
+- [ ] Integrate and independently check PR #2's house-number reader; resolve rejected records and remaining side/count semantics, then build a source-preserving inverse before changed street IDs or link locations are supported. Locality/postcode relationships and reversible text/search/association changes remain open.
 
 **Exit:** enumerate and reconstruct supported street/locality entities, addresses and search indexes without opaque text copying. POI completion is not part of this gate.
 

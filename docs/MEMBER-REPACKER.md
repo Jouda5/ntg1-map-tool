@@ -38,6 +38,8 @@ Regenerated structures:
 
 All other payload bytes are preserved and individually inventoried: XAC headers, ZF-NAMEN, the unassigned vector-header region, node metadata, final alignment words, unassigned street-header bytes and dictionaries, ZE-NAMEN-MMI, house numbers, local POIs and raster information. “Preserved” means outside this writer's current structured coverage, not necessarily wholly undecoded elsewhere in the repository. Preserving POI bytes in these unchanged fixtures does not reopen POI decoding.
 
+Pending [PR #2](PR-2-MERGE-REVIEW.md) reads house numbers by street name ID and vector-link address. Its reader does not alter this v4 writer's unchanged house-number bytes. A merge changes the pinned `geometry.py` dependency hash, so v4 reports remain historical and a new evidence run is required on merged code.
+
 ## Vector coverage and independent audit
 
 | Member | Groups | Nodes | Extended nodes | Forward links | Cross-block reverse links | Boundary nodes | Payload reuse references |
@@ -99,7 +101,7 @@ Only unchanged reconstruction is accepted. The public `repack` function checks o
 | Street anchors | Compressed-stream-relative byte offsets regenerated; keys preserved | Text edits require compression, sorting/key and anchor generation |
 | Street associations | Tile-local vector ordinal plus vector-section-relative descriptor byte offset | Relocated descriptors require new offsets; name order requires ID remapping |
 | Association counts / alignment | Counts and lengths recomputed; unknown word/padding preserved | Unknown group-word semantics remain; changed lengths would affect layout |
-| Shared name/locality IDs, MMI, house numbers, raster fields | Preserved spans | Complete cross-section semantics and integrity dependencies not enumerated |
+| Shared name/locality IDs, MMI, house numbers, raster fields | Preserved spans; PR #2 adds a reader for house-number name IDs and link references | Name/link edits must update house-number indexes and section-wide reference chain; complete generation and integrity dependencies remain open |
 | POI data and its references | Preserved wholesale within its section | Removal needs consistent empty structures/counts/references; not implemented here |
 | FLDB directory, allocation, integrity and ISO | No external writes; source member location recorded | Member offsets/lengths, unknown directory word, manifest and disc requirements remain outside this writer |
 
