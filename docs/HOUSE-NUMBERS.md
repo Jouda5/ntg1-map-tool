@@ -9,8 +9,7 @@ The map view shows the numbers when you hover or click a road.
 September 28 integration: if a street record cannot be parsed, the reader now
 invalidates its section-wide link-reference state until the next absolute
 reference. This prevents later relative references from silently using a stale
-address; a focused regression test covers that case. The [local repacker](MEMBER-REPACKER.md)
-still preserves `HAUSNUMMERN` unchanged. A new-map address encoder remains open.
+address; a focused regression test covers that case. The [local repacker](MEMBER-REPACKER.md#house-number-coverage-v7) now reconstructs supported sides, references and indexes on Vatican/Monaco, with independent Swift and raw verification. Two Monaco `00 00` records stay opaque and invalidate the writer's running state until an absolute reset. Unresolved side bytes, header entry count and alignment remain preserved. New-map address generation and edits remain open.
 
 `HAUSNUMMERN` was the largest undecoded part of the map database — 187 MB, 4% of the
 whole disc (see [COVERAGE.md](COVERAGE.md)). It does **not** reuse the name
@@ -28,7 +27,7 @@ its own.
 | Address groups | 23,477,952 |
 | Link references | 36,252,077 |
 | House numbers after expanding ranges | 179,933,118 |
-| Link references resolving to a decoded link that carries the record's own street name ID | Monaco 902/904, Nice 21,994/22,015, Cologne 9,355/9,355 |
+| Link references resolving to a decoded link that carries the record's own street name ID | Monaco 902/904 reader references (two unassigned zero records; see below), Nice 21,994/22,015, Cologne 9,355/9,355 |
 | OSM house numbers on name-matched streets that are also on the disc (central Cologne) | 96.4% (4,189 of 4,344) |
 | Distance from an OSM address point to the link the disc attaches that number to (Cologne) | median 13 m, 93% within 25 m |
 | Low-nibble numbers falling left of the link, high-nibble right (Cologne / Belgrade) | 98.2% / 96.9% and 98.6% / 97.1% |
@@ -188,12 +187,11 @@ backlinks. Deltas apply to the running word index and keep the current block.
 
 The running value is **front-coded across the whole section, not per record**: a
 record may open with a delta and continue from where the previous record left off.
-This is why a two-byte record such as Monaco's `00 00` is legal.
+Monaco also contains two `00 00` records that the reader accepts syntactically, but their meaning is unassigned: the ordinary delta interpretation does not land on road descriptors. The restricted writer preserves these records as opaque and clears state; later supported records must restart with an absolute reference.
 
 The check that settles this reading: the link record a reference lands on carries the
 record's *own* street name ID in its `ZE-NAMEN` associations. Cologne: 9,355 of 9,355
-references, no exceptions. Monaco: 902 of 904 (two point at links the geometry decoder
-skips). Nice: 21,994 of 22,015, with 19 unresolved and 2 name mismatches, all from the
+references, no exceptions. Monaco: 902 of 904. The September 28 writer audit corrects the earlier “two skipped links” explanation: records 6 and 256 are exactly `00 00`, contain no numbers, and their computed targets fall on a node backlink and inside an attribute payload. They are not validated road links. Their control/sentinel meaning is unresolved; all 902 remaining references pass exact descriptor and own-street checks independently in Python and Swift. Nice: 21,994 of 22,015, with 19 unresolved and 2 name mismatches, all from the
 single record the grammar rejects there.
 
 ## 5. Verification against real maps
@@ -300,6 +298,12 @@ case. Nibble `9` is not the suffix field either: 0 of its 27 OSM-matched numbers
 suffixed, below the baseline rather than above it.
 
 ## 6. Open questions
+
+Follow-up [header +36 count study](HOUSE-NUMBER-COUNT.md): 23 header-selected sections parse completely, but none of 16 finite count rules survives. LV06, EE0B and reserved SP4N have count mismatches without unresolved side forms, zero records or rejected records. This rules out those known grammar gaps as a complete explanation; no header-count meaning is assigned. The branch is stopped pending discriminating evidence.
+
+September 29 [edit-contract audit](ADDRESS-EDIT-CONTRACT.md): seven frozen explanations of the +36 count all fail Monaco (header 940 versus 650 groups, 911 nonempty sides, 904 references, 1,256 side/reference pairs, 1,633 expanded numbers, 1,504 distinct street/side numbers or 1,450 distinct street numbers). This does not establish value dependence; it prevents treating any of these simple counts as the generation rule. A one-byte Vatican value probe remains unexported pending count/shared-metadata evidence.
+
+- The two Monaco `00 00` records: their ordinary calculated targets are not road descriptors. They are preserved explicitly by the writer, with safe-state invalidation, rather than interpreted as address links or a proven empty-record sentinel. No broader rule has been inferred from these two reused examples.
 
 - The leading byte of nibble `9`. Ruled out so far: letter suffix, position within the
   enclosing number range, and any street- or link-level attribute (§5.3). It is

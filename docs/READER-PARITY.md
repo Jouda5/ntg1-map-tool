@@ -1,5 +1,7 @@
 # Reader integration — September 22, 2026
 
+September 28 writer follow-up: the web reader's 904 Monaco reference targets include two unresolved `00 00` records with no numbers. The [writer audit](MEMBER-REPACKER.md#house-number-coverage-v7) validates 902 actual own-street descriptor targets and preserves those two records as opaque. This corrects their interpretation without changing either app's display.
+
 September 28 app smoke check: a new native build and the Flask app both admitted the same verified local image (nine MD5 checks, 5,955 members). Monaco showed 2,105 nodes, 2,332 links and 579 local POIs in both; the native Names view showed 286 names. The Python geometry endpoint returned house-number data on 904 links and 940 address entries. This checks a shared example, not full cross-language object parity. The Python suite passed 277 tests and the Swift synthetic suite passed. The native viewer still has no house-number display.
 
 September 28 update: [merged PR #2](PR-2-MERGE-REVIEW.md) adds `HAUSNUMMERN`

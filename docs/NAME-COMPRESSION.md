@@ -1,5 +1,7 @@
 # Street-name compression (`ZE-NAMEN`) — solved 2026-09-19
 
+Current non-POI encoding status (October 4, 2026): the [v29 count rule](STREET-RECORD-COUNT.md), [v30 literal-only dictionary/section generation](STREET-DICTIONARY-GENERATION.md) and [v31 bounded member audit](STREET-EDIT-DICTIONARY.md) establish scoped generated storage; member export remains refused. The [v32/v33 full MMI inventory](STREET-MMI-INVENTORY.md) separates parent rows, search envelopes and other indexed metadata. The [v34 FBB audit](STREET-MMI-FBB.md) validates bounded node grammar/inverse and numeric leaf screens; the [v35 anchor audit](STREET-MMI-ANCHORS.md) resolves anchor/name ranges and necessary raw-prefix membership. The [v38 class/hierarchy follow-up](STREET-MMI-CLASS-ELIGIBILITY.md) resolves the retained v36/v37 failures and validates all 2,815 discovery/reserved leaf anchors, retaining class/depth ambiguity. All twelve cases are now exposed discovery material. Exact lookup/root/group/text rules, search generation and metadata meanings remain open; no new POI work is enabled.
+
 September 26, 2026: [analysis 0.40](POI-LOCALITY-MEMBERSHIP.md) identifies a three-byte, name-indexed relationship table in `ZE-NAMEN-MMI`. Its explicit targets supply direct-parent membership for scoped local FBB trees; all 1,010 selected leaves pass. The ZE-NAMEN area byte is not a substitute for those links. Full MMI metadata, hierarchy and target-field width remain open; historical findings below retain their original scope.
 
 This document describes how the compressed street-name table in each XAC tile's
@@ -56,6 +58,8 @@ encoded stream → associations. The association table (`NameDecoder.association
 maps road links to name IDs. Name ID *i* is the *i*-th name produced by the walk
 below.
 
+October 3 dependency follow-up: [v22](STREET-EDIT-DEPENDENCIES.md) identifies payload +68/+72/+76 (framed +88/+92/+96) as a trailing-region count/byte-locator/extent triple in Vatican/Monaco/Belgrade. The region follows associations; aligned two-byte storage explains 32/32/64-byte extents for counts 16/16/31. Row meanings remain unresolved. Copying the locator through recompression is invalid even when the text reader succeeds; [V23 physical generation](STREET-TRAILING-REGION.md) now derives count/locator/extent and row storage/padding from explicit u16 values. Row meanings/selection/order still need independent evidence.
+
 ## 3. The dictionary
 
 250 entries of 10 bytes. Stream byte *c* in 6–255 selects entry *c* − 6.
@@ -79,7 +83,7 @@ One big-endian u16 per name, in name-ID order:
 ```
  15            8   7     6     5    4        0
 +---------------+-----+-----+-----+-----------+
-|   area / ID   | TRL | TAG | B5  |   reuse   |
+| catalog index | TRL | TAG | B5  |   reuse   |
 +---------------+-----+-----+-----+-----------+
 ```
 
@@ -89,7 +93,9 @@ One big-endian u16 per name, in name-ID order:
 | 5 | unknown flag (see §7) | unknown |
 | 6 | **TAG**: a 2-byte tag follows the name's text in the stream | verified structurally |
 | 7 | **TRL**: a variable-length trailer follows (after any tag) | verified structurally |
-| 8–15 | area / place identifier; 0 for most street names | partly understood |
+| 8–15 | zero-based trailing-catalog ordinal in the v25 canonical source subset; legacy reader key `area` | storage inverse verified in five tables; row-code meanings unknown |
+
+October 4 [v25 catalog follow-up](STREET-CLASS-CATALOG.md): five source tables / 631 names support unique, fully used catalogs in first-use order. Explicit per-record u16 codes now generate the catalog and this high byte without source ordinals/order. Catalog-relative word units and row ordinals are numerically equivalent; the two code bytes' meanings and text-to-class mapping remain unproven. The production readers retain the legacy `area` JSON/API key; it is not a proven municipality identifier. V24's ten rejected direct tag/trailer/flag/dictionary rules remain frozen.
 
 Observed flag combinations (bits 7-6-5) across the disc:
 
@@ -249,6 +255,8 @@ always a literal prefix. Observed folds:
 sample of the failures showed only these folds. A full folding function has not
 been written.
 
+The [v27 restricted street inverse](STREET-SEARCH-KEYS.md) now generates eight-byte anchor keys for its uppercase ASCII/space/comma subset, deleting commas before truncation/padding. All 30 admitted source keys match, including informative reserved commas. Other characters and complete vendor collation/search behavior remain outside that candidate; production key generation is not integrated.
+
 ## 8. What the 2026-09-12 notes got wrong
 
 | Earlier belief | Actual |
@@ -299,17 +307,23 @@ been written.
   the municipality block. It probably refers to places in `ZF-NAMEN` or the MMI
   tables, but this is not verified.
 - **Tag values**: in Belgrade they count up across the stream (`0F, 10, 11, 14, 15,
-  18, 19, 1E, 1F, 20 …`). The same IDs appear in a `ZE-NAMEN-MMI` sub-table
-  (`FBB1` records), which looks like the next-letter tables for on-screen spelling.
+  18, 19, 1E, 1F, 20 …`). Some overlap MMI `FBB1` root values, but the v32
+  Vatican/Monaco root sets equal neither the tagged-name ordinals nor the tag-value
+  sets. Their complete relationship and search behavior remain unresolved.
 - **Trailer value**: usually 0–7 but often ≥128. Not a monotonic offset. Could be a
   house-number or segment reference; unknown.
-- **Header +40** always equals *N*; its role is unknown.
+- **Header payload +40 / framed +60**: the [v29 study](STREET-RECORD-COUNT.md)
+  supports generating the total record count in its four source tables; the earlier
+  broad reader observation above also records equality. Decoding remains bounded
+  by the name-word count, not this word.
 - ~~`LOCAL POIS`~~: solved. It uses the same text coding with an 8-bit reuse and
   per-POI address fields; see [POI-DECODING.md](POI-DECODING.md).
 - **Anchor key folding**: not yet a complete, tested function.
-- **Encoding**: decoding is exact, but re-encoding (building the dictionary and
-  choosing token splits) has not been attempted. Building a new tile would need the
-  tag/trailer/area semantics above.
+- **Encoding**: the [current standalone serializer](STREET-DICTIONARY-GENERATION.md)
+  chooses alternative literal-only compression with a generated empty dictionary,
+  scoped keys/counts/catalog/layout and explicit logical metadata. Vendor canonical
+  dictionary construction, complete search/tag/trailer/class semantics and valid
+  changed-map export remain unresolved.
 
 ## 11. Reproducing
 
