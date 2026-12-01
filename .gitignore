@@ -1,5 +1,6 @@
-# macOS metadata
+# macOS / SMB metadata
 .DS_Store
+.smbdelete*
 
 # Python
 __pycache__/
