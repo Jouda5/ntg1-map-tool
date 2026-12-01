@@ -9,4 +9,8 @@ a field. Load the decoded image from `ntg1.firmware.decode_package(...)` at
 `0x0C002000`. `rea_machine_acceleration.py` adds optional instruction
 indexes. Tests: `cd tools/sh && python3 -m unittest test_sh_consumer_machine`.
 
-For static work prefer REA → Rizin (see docs/ROADMAP.md, "Working rules").
+`shdis.py` is a reading aid: `dis ADDR:COUNT` prints disassembly with
+literal-pool values, strings and call targets resolved, `funcs LO HI` lists
+the functions in a range with their calls and strings (labels from
+`names.json`). For anything authoritative prefer REA → Rizin (see
+docs/ROADMAP.md, "Working rules").

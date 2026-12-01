@@ -28,6 +28,8 @@ are in git history (commit `94bd719` and earlier). The plan forward is in
   analysis (Dec 1) shows the GDB is the map-display database and the LIT the
   destination-entry index. An updated map needs both rebuilt, not only the XAC
   routing/name tiles the previous agent worked on ([GDB-LIT.md](GDB-LIT.md)).
+  The GDB is now decoded for reading (`ntg1/gdb.py`, viewer overlay); its
+  roads lie exactly on the XAC links. The LIT is next.
 - **The process got stuck in a loop.** From mid-October the agent mostly
   reproduced the firmware's internal behaviour one instruction at a time, ending
   with a simulation of the route-search ("native scout"). It produced about 1M
@@ -105,7 +107,7 @@ Validated by the previous agent, and spot-checked again in this review where mar
 | Area | State | Why it matters |
 |---|---|---|
 | Hardware acceptance | **Never tested.** A unit is now available, but a burned copy of the *unmodified* disc has not loaded yet (drive or burn chain unclear) | Every other result rests on assumptions about what the unit accepts; brick risk must be ruled out first (ROADMAP M1a) |
-| Display data `.gdb` (1.41 GB) | Role confirmed from firmware: map-display DB (`gdb_c`, clusters). Header parsed; content not decoded ([GDB-LIT.md](GDB-LIT.md)) | Needed to show updated roads on the map |
+| Display data `.gdb` (1.41 GB) | **Decoded for reading** (Dec 1): layers, clusters, tiles, polygons/polylines/points, names, georeference; checked on 4,856 tiles and V16, shown in the viewer. Attribute meanings only observed; no writer yet ([GDB-LIT.md](GDB-LIT.md)) | Needed to show updated roads on the map |
 | `.LIT` (797 MB) | Role from firmware: destination-entry location index (spelling, HNR ranges, voice lists). Not decoded | Needed for address search of updated data |
 | Routing quantities (costs/ETA in local records, summaries) | Approximate formula fits about 99.86 % of paths; the original compiler's exact arithmetic is not reproduced | Needed for new roads, but only approximately (see ROADMAP) |
 | Local relationship records (bit 8, modes, multiplicity) | Storage and consumers known; generation rule unknown | Turn and connection behaviour on new roads |
@@ -163,3 +165,10 @@ layout:
 5. **Targeted firmware RE.** Use REA/Rizin to answer specific questions, such
    as what the unit validates at load, how the GDB is parsed, or which fields
    the router reads. Don't emulate whole subsystems.
+
+## Known issues
+
+- `python3 -m unittest discover -s tests -t .` reports one error: the two
+  address-viewer test modules (`test_address_service`,
+  `test_numeric_address_service`) register the same Flask endpoint when both
+  load in one process. Each passes on its own. Pre-existing, not yet fixed.

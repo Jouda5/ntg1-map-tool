@@ -80,6 +80,9 @@
         </div>
         <div class="map-toolbar">
           <label class="chk"><input type="checkbox" id="chk-osm"> OpenStreetMap background</label>
+          <label class="chk" title="Elements of the map-display database (ED722_15_v32a.gdb) around this tile: polygons (areas, water), polylines (roads as drawn on the map screen) and labelled points. See docs/GDB-LIT.md."><input type="checkbox" id="chk-gdb"> GDB display layer
+            <select id="gdb-layer" title="GDB layer (0 = most detailed)"><option value="0">0</option><option value="1">1</option><option value="2">2</option><option value="3">3</option><option value="4">4</option><option value="5">5</option><option value="6">6</option></select></label>
+          <span id="gdb-note" class="hint"></span>
           <span id="osm-note" class="hint"></span>
           <select id="neighbor-level">
             <option value="detailed">Neighbors: Detailed (_1)</option>

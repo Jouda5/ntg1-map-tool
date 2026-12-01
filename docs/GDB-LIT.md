@@ -1,48 +1,173 @@
-# GDB and LIT: first reconnaissance (ROADMAP M3)
+# GDB and LIT
 
-December 1, 2026. Static work on the V19 application image
-(`B00306710.XBD`, decoded with `python3 -m ntg1 firmware`); addresses are in
-that image. These two files make up 47 % of the disc and had never been looked
-at before.
+Static work on the V19 application image (`B00306710.XBD`, decoded with
+`python3 -m ntg1 firmware`; addresses are in that image, base `0x0c002000`).
+These two files make up 47 % of the disc. The GDB is decoded (December 1,
+2026; reader `ntg1/gdb.py`); the LIT is not yet.
 
 ## Roles (from firmware class and file names)
 
 | File | Size | Firmware component | Role |
 |---|---:|---|---|
-| `ED722_15_v32a.gdb` (`kN172EUx13G32a.DB_GDB`) | 1.41 GB | `framework/Is/ISGdb/private/gdb_c.cpp`, `gdb_cluster_c.cpp`; `ISGdbController/CISMapPrefetchTask`, `CISMapPositionTask`, `CISMapRouteTask` | **Map display database** ("graphic DB"): what the map screen draws. Data is grouped in clusters and prefetched around the position and route. |
-| `ED722a.LIT` (`kN172EUx13La.DB_LIT`) | 797 MB | `framework/Is/ISLIM/CISGdbLit*` (MainDirectory, Directory, LocDescTransform, HNRRange, TryBestMatch, CountrySet, SDSListHandler/FileHelper), `mmiOnLITSpellmMatch` | **Location index for destination entry**: town/street spell matching, house-number ranges, best match, country set, and the voice-entry (SDS) lists. Location descriptions resolve to XAC country IDs. |
+| `ED722_15_v32a.gdb` (`kN172EUx13G32a.DB_GDB`) | 1.41 GB | `framework/Is/ISGdb` (`ISGDB 34.70`): `gdb_c`, `gdb_ebenen_header_c`, `gdb_cluster_c`, `gdb_kachel_c`, `gdb_kachel_elemente_c`, `CISGdbTileElementPointIterator`; `ISGdbController/CISMapPrefetchTask` etc. | **Map display database**: what the map screen draws. Seven zoom layers of clusters of tiles holding polygons, polylines and labelled points. |
+| `ED722a.LIT` (`kN172EUx13La.DB_LIT`) | 797 MB | `framework/Is/ISLIM/CISGdbLit*` (MainDirectory, Directory, LocDescTransform, HNRRange, TryBestMatch, CountrySet, SDSListHandler/FileHelper), `mmiOnLITSpellmMatch` | **Location index for destination entry**: town/street spell matching, house-number ranges, best match, country set, voice-entry (SDS) lists. Location descriptions resolve to XAC country IDs. |
 
-**Consequences** (inferred; to be confirmed on hardware with the M1c rename
-disc):
-- The map screen is drawn from the GDB, not from the XAC vectors. Road
-  changes in XAC alone would route but not appear on the map.
+**Consequences** (to be confirmed on hardware with the M1c rename disc):
+- The map screen is drawn from the GDB. It carries its own copy of the road
+  geometry (it matches the XAC links, see below), street names, area
+  polygons (sea, parks, land) and POI labels. Road changes in XAC alone
+  would route but not appear on the map.
 - Destination entry spells against the LIT. The Vatican rename edits only the
   XAC street name, so the new name probably won't appear when typing an
-  address, though route guidance might announce or display it. Watch for both
-  in the M1c test.
-- An updated map therefore needs the XAC (routing and names), GDB (display)
-  and LIT (address search) rebuilt consistently. GDB and LIT are now on the
-  critical path.
+  address or on the map, though route guidance might use it.
+- An updated map needs XAC (routing and names), GDB (display) and LIT
+  (address search) rebuilt consistently.
 
-## GDB header (from the parser near `0c3e7f2e`)
+## GDB format
 
-Big-endian, read through a stream object:
+All integers big-endian. Coordinates use the XAC native units
+(`lon = x / 72000`, `lat = y * 0.000009`): GDB polylines lie on the XAC road
+links (Monaco: 73 % of polyline vertices within 32 units of an XAC node, the
+rest are shape points between nodes). Decoded by `ntg1/gdb.py`, checked on
+4,856 tiles from all seven layers (1.5 M elements, every tile parses to its
+section boundaries exactly) and on the V16 GDB.
 
-| Offset | Value (V19) | Meaning / check in firmware |
+### File header (`gdb_c`, `0c3e7f08` and `0c3e8088`)
+
+| Offset | V19 | Meaning |
 |---|---|---|
-| 0x00 | `DEADBEEF` | magic (compared with literal at `0c3e8030`) |
-| 0x04 | `00000020` | header length; must be 20…34 |
-| 0x08 | `66` | format byte; must be `0x66` |
-| 0x09 | `01` | flag; non-zero (and header length > 25) means a u32 follows |
-| 0x0A | `5A3B85DD` | Unix time 2017-12-21 (database build), stored by the parser |
-| 0x0E | `0000` | u16, returned to the caller |
-| 0x10 | `0014` | u16, returned to the caller |
-| 0x12… | `021f ffdb 0000 002d 0000 0035 67e0 …` | not consumed here; parsed elsewhere |
+| 0x00 | `DEADBEEF` | magic |
+| 0x04 | `00000020` | header length (must be 20…34) |
+| 0x08 | `66` | format byte (must be `0x66`) |
+| 0x09 | `01` | flag |
+| 0x0A | `5A3B85DD` | build time (2017-12-21) |
+| 0x0E, 0x10 | `0000`, `0014` | u16 values returned to the caller (not interpreted) |
+| 0x12 | `021F` | not consumed |
+| 0x14 | `-2424832, 2949120, 3500000, 8000000` | bounding box `min_x, min_y, max_x, max_y` (lon −33.68…48.61, lat 26.54…72.00) |
+| 0x24 | `07` | layer count (1…32) |
+| 0x25 | `0, 0` | two u32 |
+| 0x2D | 7 × `(u32 offset, u16 size)` | layer headers |
 
-After the 32-byte header comes a table (`007a1200 07000000 …`). At about
-+0xEF there is the build timestamp `20171202204257` and the dataset id
-`ED722`. Entropy is 5–6 bits/byte in the first ~10 % of the file and 7.3–7.4
-after that, which suggests an index area followed by compressed cluster data.
+At +0xEF: build timestamp `20171202204257` and dataset `ED722`.
+
+### Layers (`gdb_ebenen_header_c`)
+
+| Offset | Field |
+|---|---|
+| +0x00 | u32 cell width, u32 cell height (native units) |
+| +0x08 | u8 `pot_x`, u8 `pot_y`: a cluster is 2^pot × 2^pot cells |
+| +0x0A | u32 min scale, u32 max scale (map scale 1:N this layer serves) |
+| +0x12 | 16 × u32, all `0x7FFFFFFF` (unknown) |
+| +0x52 | u8 coordinate **shift**: native = tile origin + (local << shift) |
+| +0x53 | u8 unknown (7, 6, 2, 1, 1, 1, 1) |
+| +0x54 | 1,075 bytes not parsed yet (u32-ish values, mostly `00 xx xx 00`) |
+| +0x487 | u32 cluster count = `clusters_x × clusters_y` |
+| +0x48B | per cluster `(u32 offset, u16 header size)`, then per cluster `(u16 tile count, u16 dictionary size)` |
+
+Clusters form a row-major grid from (`min_x`, `min_y`), `clusters_x =
+ceil((max_x − min_x) / (cell << pot))`.
+
+| Layer | Cell | Cluster | Grid | Shift | Scale 1:N |
+|---|---:|---|---|---:|---|
+| 0 | 640 | 2^7 | 73 × 62 | 0 | 0 … 29,900 |
+| 1 | 1,984 | 2^6 | 47 × 40 | 3 | … 149,900 |
+| 2 | 3,968 | 2^6 | 24 × 20 | 5 | … 350,000 |
+| 3 | 7,936 | 2^6 | 12 × 10 | 7 | … 749,900 |
+| 4 | 15,872 | 2^5 | 12 × 10 | 8 | … 3,750,000 |
+| 5 | 63,488 | 2^3 | 12 × 10 | 10 | … 12,500,000 |
+| 6 | 253,952 | 2^3 | 3 × 3 | 12 | above |
+
+### Clusters (`gdb_cluster_c`, tile list parsed at `0c3f54dc`)
+
+A cluster header holds one 18-byte entry per tile, then a token dictionary:
+
+| Tile entry | Field |
+|---|---|
+| +0 | u32 tile **key** |
+| +4 | u16 `pot_x`, u16 `pot_y`: the tile spans 2^pot × 2^pot cells |
+| +8 | u8 flag (always 0 here), u8 coordinate **bits** (8, 12 or 16) |
+| +10 | u32 data offset (absolute in the file), u32 data size |
+
+Key → (layer, x, y) in cells (`0c3f3b58`): bit 31 clear and bit 15 clear →
+layer 0, x = low 16 bits, y = high 16 bits; bit 15 set → layer 1, x = low 15
+bits; bit 31 set → layer = low half >> 12, x, y = 12 bits each (with bit 30
+also set: 8-bit fields). Tile origin = (`min_x` + x·cell, `min_y` + y·cell).
+A search table maps each cell of the cluster to its tile (`0c3f5880`).
+
+Dictionary: 255 u16 cumulative end offsets, then the token text. Byte value
+`c` (1…255) is a token if its entry is non-empty (`0c3f6a94`); tokens nest.
+The dictionary assigns tokens only to byte values that don't occur as
+characters, so plain text passes through.
+
+### Tiles (`gdb_kachel_c`)
+
+`u16 string table offset, u16 attribute table offset, u16 element count`,
+the elements, the string table, then the attribute table (u32 entries up to
+the end of the tile).
+
+**Elements** (`0c408388` reset, `0c4084e8` next). Each starts with a head
+byte. Prefix bytes come first: `0xA0|n` changes a class counter (n = 0: u16
+follows; not seen in V19), `0xC0|f` sets the form for this and following
+elements (initially 0).
+
+| Form | Head byte | Then |
+|---|---|---|
+| 0 polygon | bits 0–1 name, 2–3 attribute, 4–6 count (1: u8 follows, 0xFF → u16) | point stream |
+| 1 polyline | bits 0–1 name, 2–3 attribute, 4–5 count (0/1/2 → 2/3/4, 3: u8/u16), bit 6 side record | [side record], point stream |
+| 2 point | bits 0–5 code (62: u8 follows, 63: u16) | u32 name, one fixed-width point |
+
+Name mode: 0 repeat previous, 1 none (`0x3FFFF`), 2 previous + s16, 3 u32.
+Names `0x3FF40000 + i` refer to string i of the tile. Attribute mode: 0
+repeat, 1 u8 index into the attribute table, 2 u16 index, 3 literal u32.
+
+**Point stream** (`CISGdbTileElementPointIterator`, `0c3fea74`), MSB-first
+bits: 1 flag bit F, 2-bit mode, 5-bit width W, reference point X0, Y0 with
+*bits* bits each. Mode 0: each point is (X0 + W bits, Y0 + W bits). Mode 1:
+two 5-bit widths A, C, a first point (X0 + W bits, Y0 + W bits), then per
+point sign + A bits and sign + C bits as deltas. Mode 2: two-point segment
+(W-bit extents and two orientation bits). With F set each point carries 2
+more flag bits (polygon edge flags). The stream is padded to a byte.
+Single points: 8 bits → u8 x, u8 y; 12 → `b0 + (b2&15)<<8`,
+`b1 + (b2&0xF0)<<4`; 16/24/32 → plain.
+
+**Side record** (polylines with head bit 6, `0c3fde50`): first byte bit 7 →
+4 bytes; bit 6 → count-dependent length; else u16 size at +2. Content not
+decoded.
+
+**Strings** (`0c3fa5a0`): u16 count; every 256th and 16th string is preceded
+by a skip byte (0xFF → u16); header byte = prefix length (from the previous
+string) << 5 | new length (31 → u16 follows); then the bytes, which expand
+through the cluster dictionary. Point labels can hold extra lines
+`0<postcode>`, `1<town>`, `2<street>`, `4<phone>`; road names carry suffixes
+such as `~P§A8`.
+
+**Attributes (observed around Monaco, not decoded):** polylines
+`0x00XXYYCC` with a road category `CC`: 0 motorway (A8 "La Provençale"),
+1–3 main roads, 4 and 6 local streets, 7 lanes, 8 and `0x0C` unnamed lines
+(`0x0C` probably the railway);
+polygons 0x10 sea, 0x12 park, 0x14 industrial zone, 0x1B hospital, 0x1C
+cemetery, 0x1F country land (named `FR`, `MO`). Point codes are POI/label
+categories.
+
+### Monaco example
+
+`python3 -m ntg1 gdb ISO at 7.4246 43.7384` → layer 0 cluster 1715
+(124 tiles, 202 tokens). Tile `0BA8120C` (2^2 × 2^1 cells, 12-bit) holds 807
+elements (25 polygons, 509 polylines, 273 points) and 487 strings
+(`PORT DE MONACO`, `BOULEVARD RAINIER III`, …). The viewer draws it with the
+"GDB display layer" option on any XAC tile; `ntg1 gdb ISO geojson …` exports
+GeoJSON.
+
+### Not decoded yet (GDB)
+
+- The 1,075-byte block in each layer header and byte +0x53.
+- Attribute and point-code meanings; the side records; the class prefix
+  (unused in V19).
+- How elements tie to XAC links, if at all (needed only if the firmware
+  matches displayed roads to routing links, for example for the route
+  highlight). `CIsGdbRouteAdministration`/`gdb_route_c` are the places to look.
+- Writing: the format is now known well enough to regenerate tiles, but the
+  M1c tests should first show whether the display really comes from here.
 
 ## LIT header (first look)
 
@@ -55,11 +180,7 @@ MAX_LIT_BLOCKS directories)" and "LIT block".
 
 ## Next steps
 
-1. Trace the GDB open path from `gdb_c.cpp` and its callers: the table after
-   the header, the cluster index, and how a cluster is located for a map
-   rectangle.
-2. Identify the cluster compression (look for an inflate/LZ routine called
-   from `gdb_cluster_c.cpp`). Decoding one Monaco cluster and overlaying it on
-   the XAC geometry in the viewer is the milestone.
-3. LIT: decode the section table and main directory, then find Monaco/Vatican
-   town and street entries and how they reference XAC.
+1. LIT: decode the section table and main directory
+   (`CISGdbLitMainDirectory.cpp`, `CISGdbLitDirectory.cpp`), then find the
+   Monaco/Vatican town and street entries and how they reference XAC.
+2. GDB leftovers above, when a writer needs them.

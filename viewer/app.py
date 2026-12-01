@@ -23,6 +23,7 @@ from werkzeug.exceptions import HTTPException
 from ntg1.core import Disc, InvalidError, pretty
 from ntg1.costs import CostTables
 from ntg1.directory import TileDirectory, VectorBlockPartitions
+from ntg1.gdb import GdbFile
 from ntg1.geometry import GeometryDecoder
 from ntg1.names import NameDecoder
 from ntg1.pois import PoiDecoder
@@ -35,6 +36,7 @@ STATE = {
     "items_by_id": {},
     "tile_directory": None,
     "tile_directory_error": "",
+    "gdb": None,
     "busy": False,
     "message": "Open a fully verified ISO to begin.",
     "error": None,
@@ -114,6 +116,7 @@ def api_open():
                 STATE["items_by_id"] = items_by_id
                 STATE["tile_directory"] = td
                 STATE["tile_directory_error"] = td_err
+                STATE["gdb"] = None
                 STATE["message"] = (f"Verified {d.verifiedMD5Count} MD5-protected ISO files; "
                                      f"loaded {len(d.members)} internal files.")
         except Exception as e:
@@ -279,6 +282,29 @@ def api_geometry_by_name(name):
         out["name"] = name
         out["sparse"] = name.endswith("_2.xac")
         return jsonify(out)
+    except Exception as e:
+        return error_response(e)
+
+
+@app.route("/api/gdb/features")
+def api_gdb_features():
+    """Map-display (GDB) elements in a native rectangle: ?minX&minY&maxX&maxY[&layer=0]."""
+    d = disc()
+    if d is None:
+        return jsonify({"error": "No ISO open"}), 404
+    try:
+        if STATE["gdb"] is None:
+            STATE["gdb"] = GdbFile.from_disc(d)
+        g = STATE["gdb"]
+        q = request.args
+        box = [int(float(q[k])) for k in ("minX", "minY", "maxX", "maxY")]
+        layer = int(q.get("layer", 0))
+        if not 0 <= layer < g.header.layer_count:
+            raise ValueError(f"layer must be 0..{g.header.layer_count - 1}")
+        feats = g.features(layer, *box)
+        if len(feats) > 60000:
+            raise ValueError(f"{len(feats)} elements; zoom in or choose a coarser layer")
+        return jsonify({"layer": layer, "features": feats, "coordinateSystem": "ED722-angular-v1"})
     except Exception as e:
         return error_response(e)
 

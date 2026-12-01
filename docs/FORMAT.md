@@ -163,15 +163,20 @@ Notes: [NAME-COMPRESSION](archive/NAME-COMPRESSION.md),
   linked roads. The reader is done; the writer is parked.
   Notes: [POI-DECODING](archive/POI-DECODING.md).
 
-## 8. Display data and destination-entry index (first pass)
+## 8. Display data and destination-entry index
 
-Roles, the header layout checked by the firmware, and next steps are in
-[GDB-LIT.md](GDB-LIT.md).
+Full description in [GDB-LIT.md](GDB-LIT.md); reader `ntg1/gdb.py`,
+CLI `python3 -m ntg1 gdb ISO [at LON LAT [LAYER] | geojson …]`.
 
-- `.gdb` (map display, firmware `gdb_c`/`gdb_cluster_c`): big-endian header
-  `DEADBEEF`, header length `0x20`, format byte `0x66`, build time
-  `5A3B85DD`, …; a table follows; compressed cluster data (7.3–7.4
-  bits/byte) after the first ~10 %.
+- `.gdb` (map display, firmware `ISGdb`): **decoded for reading.** Header
+  `DEADBEEF` with the bounding box in XAC units, 7 zoom layers (scale ranges
+  1:29,900 … ∞), each a grid of clusters; a cluster holds tiles (key, size as
+  powers of two, coordinate bits 8/12/16) and a token dictionary for its
+  strings. A tile holds polygons, polylines and labelled points with a name
+  reference and a u32 attribute; points are bit-packed (reference point plus
+  fixed offsets or signed deltas), shifted by a per-layer amount. Same
+  coordinates as XAC; the high entropy is bit packing, not compression.
+  Attribute meanings are only observed (road category, area type).
 - `.LIT`: magic `Lit\x02`, a table of (offset, count, size) triples at +0x20,
   `Europa NavTeq Q2/2017 NTG1` at +0x4C, and a Harman copyright string.
 - `.ras`: `DB RASTERINFOS` grid.

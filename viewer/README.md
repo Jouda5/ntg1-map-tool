@@ -7,6 +7,8 @@ Local Flask app on top of the `ntg1` package. You can:
 - view decoded road geometry, with neighbour tiles and an optional
   OpenStreetMap background
 - browse street/locality names and POIs and the tile directory
+- overlay the map-display database (`.gdb`: areas, roads as drawn on the
+  head unit, labelled points) on any tile ("GDB display layer", layer 0–6)
 
 ## Run
 

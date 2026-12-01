@@ -13,6 +13,10 @@
   build ISO OUT [--replace MEMBER=FILE ...] [--no-trailing]
                                  write a new image with replaced members (new CRCs, layout, MD5s)
   testdisc ISO KIND OUT          hardware test discs (see ntg1/testdiscs.py)
+  gdb ISO                        map-display DB: header and layers
+  gdb ISO at LON LAT [LAYER]     cluster and tiles covering a position (layer 0 = most detailed)
+  gdb ISO geojson LAYER MINLON MINLAT MAXLON MAXLAT OUT
+                                 export display elements in a rectangle as GeoJSON (never overwrites)
 """
 from __future__ import annotations
 
@@ -149,10 +153,60 @@ def main(argv: list[str]) -> int:
         check = Disc(out, require_full_integrity=False)
         check.verify_full_integrity(use_cache=False)
         print(f"re-opened: {check.verifiedMD5Count} manifest MD5s OK, {len(check.members)} members")
+    elif command == "gdb":
+        return _gdb(disc, rest)
     else:
         print(__doc__)
         return 2
     return 0
+
+
+def _gdb(disc: Disc, rest: list[str]) -> int:
+    from .gdb import GdbFile, geojson
+    g = GdbFile.from_disc(disc)
+    h = g.header
+    if not rest:
+        print(f"format {h.format:#x}, built {h.build_time} (unix), bounds x {h.min_x}..{h.max_x} "
+              f"y {h.min_y}..{h.max_y} (lon {h.min_x / 72000:.3f}..{h.max_x / 72000:.3f}, "
+              f"lat {h.min_y * 0.000009:.3f}..{h.max_y * 0.000009:.3f})")
+        for L in g.layers():
+            print(f"layer {L.index}: cell {L.cell_w}x{L.cell_h}, cluster 2^{L.pot_x}x2^{L.pot_y} cells, "
+                  f"grid {L.clusters_x}x{L.clusters_y}, shift {L.shift}, scale {L.scale_min}..{L.scale_max}")
+        return 0
+    if rest[0] == "at":
+        lon, lat = float(rest[1]), float(rest[2])
+        layer = g.layer(int(rest[3]) if len(rest) > 3 else 0)
+        x, y = round(lon * 72000), round(lat / 0.000009)
+        ci = g.cluster_index_at(layer, x, y)
+        ref = layer.clusters[ci]
+        entries, dictionary = g.cluster(layer, ci)
+        print(f"layer {layer.index} cluster {ci} at {ref.offset:#x} (+{ref.header_size} B header), "
+              f"{len(entries)} tiles, {len(dictionary)} dictionary tokens")
+        for e in entries:
+            x0, y0, x1, y1 = g.tile_bounds(layer, e)
+            if x0 <= x < x1 and y0 <= y < y1:
+                t = g.tile(layer, e, dictionary)
+                forms = {}
+                for el in t.elements:
+                    forms[el.form_name] = forms.get(el.form_name, 0) + 1
+                print(f"tile {e.key:08x} cells {e.cell} 2^{e.pot_x}x2^{e.pot_y} bits {e.bits} "
+                      f"at {e.offset:#x} {e.size} B: {forms}, {len(t.strings)} strings")
+                print("  names: " + ", ".join(s for s in t.strings[:12] if s))
+        return 0
+    if rest[0] == "geojson":
+        layer = int(rest[1])
+        lon0, lat0, lon1, lat1 = (float(v) for v in rest[2:6])
+        out = rest[6]
+        if os.path.exists(out):
+            sys.exit(f"exists: {out}")
+        feats = g.features(layer, round(lon0 * 72000), round(lat0 / 0.000009),
+                           round(lon1 * 72000), round(lat1 / 0.000009))
+        with open(out, "w") as f:
+            json.dump(geojson(feats), f)
+        print(f"wrote {len(feats)} features to {out}")
+        return 0
+    print(__doc__)
+    return 2
 
 
 if __name__ == "__main__":

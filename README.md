@@ -16,10 +16,12 @@ eventually from OpenStreetMap, that can be burned and used in NTG1 cars.
   discs. Generators for the map *content* are still prototypes. Nothing has
   been tested on a head unit yet, and a burned copy of even the original disc
   has not loaded so far.
-- **Barely started:** the map-display database (`.gdb`) and the
-  destination-entry index (`.LIT`), about half the disc. Their roles are known
-  from the firmware but the content isn't decoded yet. Also open: generating
-  routing data for new roads.
+- **Map-display database (`.gdb`, 30 % of the disc): decoded for reading**
+  (`ntg1/gdb.py`, `python3 -m ntg1 gdb`), shown as an overlay in the viewer.
+  Its roads lie exactly on the XAC links. No writer yet.
+- **Barely started:** the destination-entry index (`.LIT`, 17 %): role known
+  from the firmware, content not decoded. Also open: generating routing data
+  for new roads.
 
 Read [docs/STATUS.md](docs/STATUS.md) for the full assessment,
 [docs/ROADMAP.md](docs/ROADMAP.md) for the plan and
@@ -33,7 +35,7 @@ Read [docs/STATUS.md](docs/STATUS.md) for the full assessment,
 | `viewer/` | Flask map viewer on top of `ntg1` ([viewer/README.md](viewer/README.md)) |
 | `tests/` | Unit/regression tests (stdlib `unittest`, pytest-compatible); real-data tests read members from the ISO and cache them in `tests/fixtures/` (git-ignored) |
 | `legacy/repacker/` | The previous agent's byte-exact member repacker and the fixed rename-ISO writer. Reference for the M2 disc builder, not for extension |
-| `tools/sh/` | Small SuperH interpreter for running single firmware routines |
+| `tools/sh/` | Small SuperH interpreter for running single firmware routines; `shdis.py` compact disassembly/function map for reading |
 | `docs/` | `STATUS.md`, `ROADMAP.md`, `FORMAT.md`; `archive/` holds the detailed research notes |
 | `outputs/` | Generated artefacts (git-ignored): the edited ISO, decoded firmware, old research reports |
 | `*.iso` | Source discs: `mbndvdca-entg1v19_valid.iso` (V19, ED722, Q2/2017) and `Comand.NTG1.V16.iso` (ED423). **Read-only** |
@@ -53,6 +55,7 @@ python3 -m ntg1 firmware mbndvdca-entg1v19_valid.iso /tmp/fw # decompressed Supe
 python3 -m ntg1 roundtrip mbndvdca-entg1v19_valid.iso       # rebuild all archives, compare (~80 s)
 python3 -m ntg1 build mbndvdca-entg1v19_valid.iso outputs/new.iso --replace ED722_VA01_1.xac=member.bin
 python3 -m ntg1 testdisc mbndvdca-entg1v19_valid.iso rename outputs/test-rename.iso
+python3 -m ntg1 gdb mbndvdca-entg1v19_valid.iso at 7.4246 43.7384   # map-display tiles at Monaco
 
 python3 -m unittest discover -s tests -t .                  # or: pytest
 ```

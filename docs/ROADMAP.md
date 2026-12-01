@@ -23,7 +23,7 @@ Order of desk work:
 2. **M2** general disc builder (FLDB/ISO writer, round-trip, grow-a-member),
    plus the prepared M1c test discs. *Done Dec 1.*
 3. **M6b** desk check: firmware behaviour with tiles missing.
-4. **M3** GDB/LIT reconnaissance. *First pass Dec 1: roles identified; both on the critical path.*
+4. **M3** GDB/LIT reconnaissance. *Roles identified Dec 1; GDB decoded for reading Dec 1. LIT next.*
 5. **M4/M5** edits and OSM tile replacement, up to "disc ready for hardware test".
 
 ---
@@ -148,13 +148,16 @@ GDB work is on the critical path.
 
 ## M3 — Display database reconnaissance (GDB / LIT)
 
-First pass done ([GDB-LIT.md](GDB-LIT.md)): **GDB is the map-display
-database** (`gdb_c`, clusters, map prefetch tasks) and **LIT is the
-destination-entry location index** (spell matching, house-number ranges, voice
-lists). Both are on the critical path for an updated map. The GDB header
-fields and its parser location are known.
-- [ ] GDB: table after the header, cluster index, cluster compression; decode
-      one Monaco cluster and overlay it on the XAC geometry in the viewer.
+[GDB-LIT.md](GDB-LIT.md): **GDB is the map-display database** (7 zoom
+layers of clusters and tiles with polygons, polylines and labelled points,
+now decoded for reading) and **LIT is the destination-entry location index**
+(spell matching, house-number ranges, voice lists). Both are on the critical
+path for an updated map.
+- [x] GDB: header, layers, cluster index, tiles, elements, bit-packed
+      points, strings and token dictionaries (`ntg1/gdb.py`, `ntg1 gdb` CLI).
+      The Monaco cluster overlays the XAC geometry exactly in the viewer
+      ("GDB display layer"). *Done Dec 1.* Open: attribute meanings, side
+      records, the unparsed layer-header block, a writer.
 - [ ] LIT: section table and main directory; Monaco/Vatican town and street
       entries and their XAC references.
 - [ ] Decide with the M1c results: rebuild GDB/LIT from OSM, patch them

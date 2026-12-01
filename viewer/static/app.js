@@ -423,6 +423,81 @@ async function loadResearchTab() {
   body.appendChild(costDiv);
 }
 
+// ---------- GDB (map-display database) overlay ----------
+// Polygons (areas), polylines (roads as drawn on the head unit's map screen)
+// and labelled points from ED722_15_v32a.gdb, in the same native coordinates
+// as the XAC geometry (see ntg1/gdb.py, docs/GDB-LIT.md).
+// Area classes as observed around Monaco (not confirmed from the firmware):
+// 0x10 sea/water, 0x12 park, 0x14 industrial zone, 0x1b hospital, 0x1c cemetery, 0x1f country land.
+const GDB_AREA_COLORS = {
+  0x10: "rgba(60,120,220,0.30)", 0x11: "rgba(80,150,200,0.18)", 0x12: "rgba(80,190,100,0.25)",
+  0x13: "rgba(150,170,120,0.18)", 0x14: "rgba(190,140,190,0.22)", 0x1b: "rgba(230,90,90,0.25)",
+  0x1c: "rgba(140,160,140,0.25)", 0x1f: "rgba(255,255,255,0.03)",
+};
+// Road category = attribute low byte (observed): 0 motorway, 1-3 main roads, 4/6 local, 7 lanes.
+const GDB_LINE_COLORS = ["#e84bff", "#ff5a36", "#ff9c33", "#ffd23f", "#f5f08a", "#d9d9d9", "#b8b8b8", "#8c8c8c", "#707070"];
+function gdbBox(main) {
+  if (main.tileBounds) return main.tileBounds;
+  let minX = Infinity, minY = Infinity, maxX = -Infinity, maxY = -Infinity;
+  for (const p of main.points) {
+    minX = Math.min(minX, p.x); maxX = Math.max(maxX, p.x);
+    minY = Math.min(minY, p.y); maxY = Math.max(maxY, p.y);
+  }
+  return { minX, minY, maxX, maxY };
+}
+function ensureGdb(cache, main) {
+  const layer = $("gdb-layer").value;
+  cache.gdb = cache.gdb || {};
+  if (cache.gdb[layer]) return cache.gdb[layer];
+  const b = gdbBox(main);
+  const entry = { status: "loading", features: [] };
+  cache.gdb[layer] = entry;
+  $("gdb-note").textContent = "Loading GDB layer " + layer + "…";
+  const q = `minX=${b.minX}&minY=${b.minY}&maxX=${b.maxX}&maxY=${b.maxY}&layer=${layer}`;
+  fetchJSON(`/api/gdb/features?${q}`).then(r => {
+    entry.status = "loaded"; entry.features = r.features;
+    const n = { polygon: 0, polyline: 0, point: 0 };
+    for (const f of r.features) n[f.form] = (n[f.form] || 0) + 1;
+    $("gdb-note").textContent = `GDB layer ${layer}: ${n.polygon} polygons · ${n.polyline} polylines · ${n.point} points`;
+    if (state.tab === "map") drawMap();
+  }).catch(e => { entry.status = "failed"; $("gdb-note").textContent = "GDB: " + e.message; });
+  return entry;
+}
+function drawGdbLayer(ctx, view, cache, main) {
+  if (!$("chk-gdb").checked) { $("gdb-note").textContent = ""; return; }
+  const entry = ensureGdb(cache, main);
+  if (entry.status !== "loaded") return;
+  const proj = p => view.project({ x: p[0], y: p[1] });
+  for (const f of entry.features) {
+    if (f.form !== "polygon" || f.points.length < 3) continue;
+    ctx.beginPath();
+    f.points.forEach((p, i) => { const q = proj(p); if (i) ctx.lineTo(q.x, q.y); else ctx.moveTo(q.x, q.y); });
+    ctx.closePath();
+    ctx.fillStyle = GDB_AREA_COLORS[f.attribute & 0xff] || "rgba(160,160,160,0.12)";
+    ctx.fill();
+  }
+  ctx.lineCap = "round"; ctx.lineJoin = "round";
+  for (const f of entry.features) {
+    if (f.form !== "polyline") continue;
+    const cat = f.attribute & 0xff;
+    ctx.strokeStyle = GDB_LINE_COLORS[Math.min(cat, GDB_LINE_COLORS.length - 1)];
+    ctx.globalAlpha = 0.75;
+    ctx.lineWidth = cat <= 3 ? 3.2 : 1.8;
+    ctx.beginPath();
+    f.points.forEach((p, i) => { const q = proj(p); if (i) ctx.lineTo(q.x, q.y); else ctx.moveTo(q.x, q.y); });
+    ctx.stroke();
+  }
+  ctx.globalAlpha = 1;
+  ctx.font = "10px sans-serif";
+  for (const f of entry.features) {
+    if (f.form !== "point") continue;
+    const q = proj(f.points[0]);
+    ctx.fillStyle = "#7dff8a";
+    ctx.beginPath(); ctx.arc(q.x, q.y, 2, 0, Math.PI * 2); ctx.fill();
+    if (f.name && mapState.zoom >= 2) { ctx.fillStyle = "rgba(220,255,225,0.85)"; ctx.fillText(f.name, q.x + 4, q.y - 3); }
+  }
+}
+
 // ---------- Map tab ----------
 async function loadMapTab() {
   const id = state.itemId;
@@ -825,6 +900,8 @@ function drawMap() {
   for (let y = 0; y < size.h; y += 64) { ctx.moveTo(0, y); ctx.lineTo(size.w, y); }
   ctx.stroke();
 
+  drawGdbLayer(ctx, view, cache, main);
+
   const showCross = $("chk-cross").checked;
   const showNodes = $("chk-nodes").checked;
   const level = $("neighbor-level").value;
@@ -1222,6 +1299,8 @@ function init() {
   $("chk-multiplydig").onchange = () => drawMap();
   $("chk-pois").onchange = () => drawMap();
   $("chk-global-pois").onchange = () => drawMap();
+  $("chk-gdb").onchange = () => { drawMap(); };
+  $("gdb-layer").onchange = () => { drawMap(); };
   $("chk-osm").onchange = () => {
     showOSM = $("chk-osm").checked;
     localStorage.setItem("showOSMBackground", showOSM ? "1" : "0");

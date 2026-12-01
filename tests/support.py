@@ -54,6 +54,20 @@ def member_bytes(name: str) -> bytes:
     return data
 
 
+def member_range(name: str, offset: int, size: int) -> bytes:
+    """A byte range of a (large) member, cached as tests/fixtures/<name>@<offset>+<size>."""
+    path = FIXTURES / f"{name}@{offset:x}+{size:x}"
+    if path.is_file():
+        return path.read_bytes()
+    m = member(name)
+    if offset < 0 or offset + size > m.size:
+        raise ValueError(f"range outside {name}")
+    data = disc().read(m.offset + offset, size)
+    FIXTURES.mkdir(parents=True, exist_ok=True)
+    path.write_bytes(data)
+    return data
+
+
 def member_info(name: str) -> dict:
     """Directory facts for a member (stored CRC word, the real padding bytes up to 4-byte alignment)."""
     path = FIXTURES / (name + ".json")
