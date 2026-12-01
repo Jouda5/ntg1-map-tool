@@ -114,7 +114,8 @@ Validated by the previous agent, and spot-checked again in this review where mar
 | Local relationship records (bit 8, modes, multiplicity) | Storage and consumers known; generation rule unknown | Turn and connection behaviour on new roads |
 | Hierarchy (`_2` tiles, `.b`/`.v` smart containers, XAH `XAC-STRUKTUR`, groups) | Structure parsed; path-command semantics partly known; generation not done | Long-distance routing |
 | Search indexes (`ZE-NAMEN-MMI`, `.ort`, `.plz`) | MMI storage and lookup understood; generation only partly done | Destination entry |
-| General disc builder | **Done Dec 1** (`ntg1.build`): round-trips V19 and V16 byte-identically, re-lays out grown members | Hardware acceptance pending |
+| General disc builder | **Done Dec 1** (`ntg1.build`): round-trips V19 and V16 byte-identically, re-lays out grown members, removes members | Hardware acceptance pending |
+| Subsets with tiles missing (M6b) | Desk check done ([SUBSETS.md](SUBSETS.md)): missing XAC members are logged load errors, asserts only log, GDB has native empty tiles; test discs `missing-tile`/`missing-country` built | Decides whether country subsets can reuse the original global structures |
 | TMC `.tlt`, raster `.ras` | Untouched | Low priority |
 | POIs (writer) | Parked by user decision (Phase 7) | — |
 

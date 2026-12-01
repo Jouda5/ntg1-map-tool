@@ -69,6 +69,24 @@ class ArchiveWriter(unittest.TestCase):
                          __import__("ntg1.fldb_crc", fromlist=["x"]).calculate(data, padding=bytes((-len(data)) & 3)))
 
 
+    def test_removing_a_member_shifts_the_rest(self):
+        from ntg1 import fldb
+        a = parse_archive("kN172EUx13_2.db_XAC")
+        before, _ = a.layout()
+        names = [m.name for m in a.members]
+        i = names.index("ED722_VA01_1.xac")
+        fldb.remove(a, "ED722_VA01_1.xac")
+        after, total = a.layout()
+        self.assertEqual([m.name for m in a.members], names[:i] + names[i + 1:])
+        self.assertEqual(after[:i], before[:i])
+        self.assertEqual(after[i], before[i])          # the next member takes the freed slot
+        self.assertTrue(all(o % fldb.SECTOR == 0 for o in after))
+        directory = a.directory()
+        self.assertEqual(len(directory), 36 * len(a.members))
+        with self.assertRaises(KeyError):
+            fldb.remove(a, "ED722_VA01_1.xac")
+
+
 class IsoTemplateWriter(unittest.TestCase):
     def setUp(self):
         from ntg1.iso import IsoTemplate
@@ -104,6 +122,15 @@ class Builder(unittest.TestCase):
         for name in ("B00306710.XBD", "A222.GP4"):
             with self.assertRaises(PermissionError):
                 b.replace_member(name, b"x")
+
+    def test_remove_member_is_protected_and_marks_archive(self):
+        from ntg1.build import DiscBuilder
+        b = DiscBuilder(support.disc())
+        with self.assertRaises(PermissionError):
+            b.remove_member("B00306710.XBD")
+        b.remove_member("ED722_VA00_2.xac")
+        self.assertEqual(b.changed, {"kN172EUx13_2.db_XAC"})
+        self.assertNotIn("ED722_VA00_2.xac", [m.name for m in b.archive("kN172EUx13_2.db_XAC").members])
 
     def test_manifest_changes_only_the_edited_archive(self):
         from ntg1.build import DiscBuilder

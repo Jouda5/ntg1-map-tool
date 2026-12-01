@@ -52,6 +52,14 @@ class DiscBuilder:
         self.changed.add(container)
         self._md5_cache.pop(container, None)
 
+    def remove_member(self, member_name: str) -> None:
+        container = self.container_of(member_name)
+        if container.startswith(PROTECTED_ARCHIVES):
+            raise PermissionError(f"{container} carries software/firmware and must stay byte-identical")
+        fldb.remove(self.archive(container), member_name)
+        self.changed.add(container)
+        self._md5_cache.pop(container, None)
+
     # -- output ------------------------------------------------------------
     def _manifest_item(self):
         return next(c for c in self.source.containers if c.kind == "md5")

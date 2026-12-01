@@ -38,6 +38,8 @@ written to a new file):
 python3 -m ntg1 testdisc mbndvdca-entg1v19_valid.iso rename  outputs/test-rename.iso
 python3 -m ntg1 testdisc mbndvdca-entg1v19_valid.iso bad-crc outputs/test-bad-crc.iso
 python3 -m ntg1 testdisc mbndvdca-entg1v19_valid.iso bad-md5 outputs/test-bad-md5.iso
+python3 -m ntg1 testdisc mbndvdca-entg1v19_valid.iso missing-tile    outputs/test-missing-tile.iso
+python3 -m ntg1 testdisc mbndvdca-entg1v19_valid.iso missing-country outputs/test-missing-country.iso
 ```
 
 | Disc | What to check |
@@ -45,6 +47,8 @@ python3 -m ntg1 testdisc mbndvdca-entg1v19_valid.iso bad-md5 outputs/test-bad-md
 | `rename` | Check every place the street name can appear: destination entry (Vatican → street list), map labels in the Vatican gardens, and route guidance to that street. Firmware analysis predicts destination entry and map labels still show the **old** name (they come from LIT and GDB) and only routing/guidance uses XAC. Record which of these show `… VIALE EXTENSION`. |
 | `bad-crc` | Does the unit complain, skip the Vatican tile, show no streets there, or crash? Remove the disc after the test. |
 | `bad-md5` | Does it boot normally (manifest unchecked) or refuse/complain? |
+| `missing-tile` (M6b) | Detailed Vatican tile removed. Does the unit boot and show the map (the map comes from the GDB, so the Vatican streets should still be drawn)? Enter a Vatican street as destination (the LIT still lists it): is there an error message, a fallback to the sparse tile, a hang? Route from Rome into the Vatican: does guidance stop at the border? See [SUBSETS.md](SUBSETS.md). |
+| `missing-country` (M6b) | All Vatican tiles removed. Same checks; also: does Vatican still appear in the country list, and what happens when it is chosen? Remove the disc after the test. |
 
 `rename` is byte-identical to the earlier
 `outputs/restricted-rename-2026-10-27/…_vatican_rename.iso`.

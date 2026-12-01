@@ -153,6 +153,15 @@ def parse(read: Reader, size: int) -> Archive:
     return Archive(head, members)
 
 
+def remove(archive: Archive, name: str) -> None:
+    """Drop one member; the following members move up (directory and layout are rebuilt)."""
+    for i, m in enumerate(archive.members):
+        if m.name == name:
+            del archive.members[i]
+            return
+    raise KeyError(name)
+
+
 def replace(archive: Archive, name: str, data: bytes) -> None:
     """Swap one member's content (CRC recomputed on build)."""
     for i, m in enumerate(archive.members):

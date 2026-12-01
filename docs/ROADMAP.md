@@ -22,7 +22,7 @@ Order of desk work:
    the M1b desk check of the trailing sector.
 2. **M2** general disc builder (FLDB/ISO writer, round-trip, grow-a-member),
    plus the prepared M1c test discs. *Done Dec 1.*
-3. **M6b** desk check: firmware behaviour with tiles missing.
+3. **M6b** desk check: firmware behaviour with tiles missing. *Done Dec 1 ([SUBSETS.md](SUBSETS.md)); test discs ready.*
 4. **M3** GDB/LIT reconnaissance. *Roles identified Dec 1; GDB decoded for reading and LIT container/directories decoded Dec 1. LIT block contents open.*
 5. **M4/M5** edits and OSM tile replacement, up to "disc ready for hardware test".
 
@@ -212,9 +212,13 @@ and builds a disc that fits.
       (cut cleanly at the selection border), XAH directory/groups, global
       indexes (`.ort`, `.plz`, `.b`/`.v` levels) and the GDB display data, all
       restricted to the selection.
-- [ ] Early desk check (cheap, useful now): can the firmware cope with tiles
-      **missing** from the disc? That decides whether subsets can reuse
-      original global structures or need them rebuilt.
+- [x] Early desk check: can the firmware cope with tiles **missing** from
+      the disc? ([SUBSETS.md](SUBSETS.md), Dec 1): a missing XAC member is a
+      logged load error that callers propagate, asserts only log, the GDB
+      needs its full cluster grid but has native empty tiles, the LIT can't
+      be cut yet. Test discs `missing-tile` / `missing-country` prepared.
+- [ ] Hardware test (user): the two missing-tile discs
+      ([HARDWARE-TESTS.md](HARDWARE-TESTS.md)).
 
 ## M7 — POIs (parked)
 

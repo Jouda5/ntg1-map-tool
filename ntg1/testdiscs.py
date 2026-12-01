@@ -9,6 +9,8 @@ Kinds (all keep the software and GPS archives byte-identical):
               (needs the member from the legacy rename image under outputs/)
   bad-crc     the rename disc with the stored CRC of ED722_VA01_1.xac inverted
   bad-md5     the rename disc with the manifest MD5 of its XAC archive inverted
+  missing-tile     ED722_VA01_1.xac (detailed Vatican tile) removed from its archive (M6b)
+  missing-country  all four ED722_VA* tiles removed (M6b)
 
 Only use them after the M1a/M1b checks in docs/ROADMAP.md.
 """
@@ -22,7 +24,8 @@ from .core import Disc
 
 RENAME_ISO = "outputs/restricted-rename-2026-10-27/mbndvdca-entg1v19_vatican_rename.iso"
 RENAME_MEMBER = "ED722_VA01_1.xac"
-KINDS = ("copy", "rename", "bad-crc", "bad-md5")
+KINDS = ("copy", "rename", "bad-crc", "bad-md5", "missing-tile", "missing-country")
+VATICAN_TILES = ("ED722_VA00_1.xac", "ED722_VA00_2.xac", "ED722_VA01_1.xac", "ED722_VA01_2.xac")
 
 
 def _rename_member(repo_root: str) -> bytes:
@@ -37,6 +40,13 @@ def builder(source: Disc, kind: str, repo_root: str = ".") -> DiscBuilder:
         raise ValueError(f"unknown test disc kind {kind!r}; choose from {', '.join(KINDS)}")
     b = DiscBuilder(source)
     if kind == "copy":
+        return b
+    if kind == "missing-tile":
+        b.remove_member(RENAME_MEMBER)
+        return b
+    if kind == "missing-country":
+        for name in VATICAN_TILES:
+            b.remove_member(name)
         return b
     b.replace_member(RENAME_MEMBER, _rename_member(repo_root))
     container = b.container_of(RENAME_MEMBER)
