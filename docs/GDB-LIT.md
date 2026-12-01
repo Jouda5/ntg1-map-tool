@@ -157,8 +157,10 @@ categories.
 elements (25 polygons, 509 polylines, 273 points) and 487 strings
 (`PORT DE MONACO`, `BOULEVARD RAINIER III`, …). The viewer draws it with the
 "GDB display layer" option on any XAC tile (checked in Chrome on
-`ED722_MO00_1.xac`: 98 polygons, 1,539 polylines and 875 points around the
-tile, no script errors; Node test `viewer/tests/test_gdb_layer.mjs`);
+`ED722_MO00_1.xac`, also over the OpenStreetMap background: 98 polygons,
+1,539 polylines and 875 points around the tile, roads and labels aligned
+with OSM, layer switching works, no script errors; overlapping labels are
+skipped; Node test `viewer/tests/test_gdb_layer.mjs`);
 `ntg1 gdb ISO geojson …` exports GeoJSON.
 
 ### Not decoded yet (GDB)

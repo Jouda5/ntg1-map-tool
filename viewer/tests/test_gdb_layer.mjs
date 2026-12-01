@@ -69,6 +69,22 @@ test('fetches the tile rectangle for the chosen layer, then draws all three form
   assert.ok(h.calls.some(c => c[0] === 'set' && c[1] === 'fillStyle' && c[2] === 'rgba(60,120,220,0.30)'));
 });
 
+test('overlapping labels are skipped', async () => {
+  const crowded = [
+    { form: 'point', attribute: 1, name: 'FIRST LABEL', points: [[100, 100]] },
+    { form: 'point', attribute: 1, name: 'SECOND LABEL', points: [[102, 101]] },
+    { form: 'point', attribute: 1, name: 'FAR AWAY', points: [[600, 600]] },
+  ];
+  const h = harness(crowded);
+  h.api.drawGdbLayer(h.ctx, h.view, h.cache, h.main);
+  await flush();
+  h.calls.length = 0;
+  h.api.drawGdbLayer(h.ctx, h.view, h.cache, h.main);
+  const drawn = h.calls.filter(c => c[0] === 'fillText').map(c => c[1]);
+  assert.deepEqual(drawn, ['FIRST LABEL', 'FAR AWAY']);
+  assert.equal(h.calls.filter(c => c[0] === 'fill').length, 3, 'every point keeps its dot');
+});
+
 test('labels are hidden when zoomed out', async () => {
   const h = harness(FEATURES, { zoom: 1 });
   h.api.drawGdbLayer(h.ctx, h.view, h.cache, h.main);

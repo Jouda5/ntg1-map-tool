@@ -489,12 +489,23 @@ function drawGdbLayer(ctx, view, cache, main) {
   }
   ctx.globalAlpha = 1;
   ctx.font = "10px sans-serif";
+  const placed = [];   // label boxes already drawn; a label that would overlap one is skipped
   for (const f of entry.features) {
     if (f.form !== "point") continue;
     const q = proj(f.points[0]);
     ctx.fillStyle = "#7dff8a";
     ctx.beginPath(); ctx.arc(q.x, q.y, 2, 0, Math.PI * 2); ctx.fill();
-    if (f.name && mapState.zoom >= 2) { ctx.fillStyle = "rgba(220,255,225,0.85)"; ctx.fillText(f.name, q.x + 4, q.y - 3); }
+    if (!f.name || mapState.zoom < 2) continue;
+    const m = ctx.measureText(f.name);
+    const w = (m && m.width) || f.name.length * 6;
+    const box = { x: q.x + 4, y: q.y - 13, w, h: 12 };
+    if (placed.some(b => box.x < b.x + b.w && b.x < box.x + box.w && box.y < b.y + b.h && b.y < box.y + box.h)) continue;
+    placed.push(box);
+    ctx.lineWidth = 3;
+    ctx.strokeStyle = "rgba(0,0,0,0.7)";
+    ctx.strokeText(f.name, q.x + 4, q.y - 3);
+    ctx.fillStyle = "rgba(220,255,225,0.95)";
+    ctx.fillText(f.name, q.x + 4, q.y - 3);
   }
 }
 
