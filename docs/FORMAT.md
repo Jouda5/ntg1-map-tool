@@ -165,7 +165,7 @@ Notes: [NAME-COMPRESSION](archive/NAME-COMPRESSION.md),
 
 ## 8. Display data and destination-entry index
 
-Full description in [GDB-LIT.md](GDB-LIT.md); reader `ntg1/gdb.py`,
+Full description in [GDB-LIT.md](GDB-LIT.md) and [LIT.md](LIT.md); reader `ntg1/gdb.py`,
 CLI `python3 -m ntg1 gdb ISO [at LON LAT [LAYER] | geojson …]`.
 
 - `.gdb` (map display, firmware `ISGdb`): **decoded for reading.** Header
@@ -177,12 +177,14 @@ CLI `python3 -m ntg1 gdb ISO [at LON LAT [LAYER] | geojson …]`.
   fixed offsets or signed deltas), shifted by a per-layer amount. Same
   coordinates as XAC; the high entropy is bit packing, not compression.
   Attribute meanings are only observed (road category, area type).
-- `.LIT` (destination entry, firmware `ISLIM`): **container decoded**
-  (`ntg1/lit.py`): header `Lit\x02` with a section table, a `TTD` u16 table,
-  and 174 block directories of 6-byte entries (u32 offset, u16 size) for
-  44,401 blocks that tile the rest of the file. Each block: a 12-byte
-  header, a **token table** (decoded: per-block string dictionary on
-  unused byte values, nested) and records (not decoded yet).
+- `.LIT` (destination entry, firmware `ISLIM`/`ISLIT`): **decoded for
+  reading** ([LIT.md](LIT.md), `ntg1/lit.py`, `ntg1/lit_records.py`).
+  Header `Lit\x02` with a section table, 174 block directories for 44,401
+  blocks, and a `TTD` schema (390 ten-word instructions) that defines
+  every record. A block: 12-byte header (entry count, coordinate shift and
+  bits, origin), a token table, then records for countries, towns,
+  postcodes, streets (crossings, house-number ranges) and POIs, linked by
+  delta-coded (block, entry) references. No writer yet.
 - `.ras`: `DB RASTERINFOS` grid.
 
 ## 9. Firmware

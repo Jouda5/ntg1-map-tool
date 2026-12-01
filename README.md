@@ -19,10 +19,12 @@ eventually from OpenStreetMap, that can be burned and used in NTG1 cars.
 - **Map-display database (`.gdb`, 30 % of the disc): decoded for reading**
   (`ntg1/gdb.py`, `python3 -m ntg1 gdb`), shown as an overlay in the viewer.
   Its roads lie exactly on the XAC links. No writer yet.
-- **Started:** the destination-entry index (`.LIT`, 17 %): container and
-  block directories and per-block token tables (string dictionaries)
-  decoded (`python3 -m ntg1 lit`); the record layouts not yet.
-  Also open: generating routing data for new roads.
+- **Destination-entry database (`.LIT`, 17 %): decoded for reading**
+  (`ntg1/lit_records.py`, `python3 -m ntg1 lit`): it carries its own record
+  schema; countries, towns, streets, house numbers and POIs decode
+  ([docs/LIT.md](docs/LIT.md)). No writer yet.
+- **Open:** writers for GDB and LIT, and generating routing data for new
+  roads.
 
 Read [docs/STATUS.md](docs/STATUS.md) for the full assessment,
 [docs/ROADMAP.md](docs/ROADMAP.md) for the plan and
@@ -57,6 +59,7 @@ python3 -m ntg1 roundtrip mbndvdca-entg1v19_valid.iso       # rebuild all archiv
 python3 -m ntg1 build mbndvdca-entg1v19_valid.iso outputs/new.iso --replace ED722_VA01_1.xac=member.bin
 python3 -m ntg1 testdisc mbndvdca-entg1v19_valid.iso rename outputs/test-rename.iso
 python3 -m ntg1 gdb mbndvdca-entg1v19_valid.iso at 7.4246 43.7384   # map-display tiles at Monaco
+python3 -m ntg1 lit mbndvdca-entg1v19_valid.iso country MONACO MONACO  # streets and house numbers
 
 python3 -m unittest discover -s tests -t .                  # or: pytest
 ```

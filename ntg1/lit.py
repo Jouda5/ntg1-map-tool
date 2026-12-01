@@ -17,10 +17,12 @@ Layout (big-endian):
 * block directories: one per 256 blocks, entries of ``entry size`` bytes
   (u32 offset, u16 size here). The blocks tile the rest of the file.
 
-Blocks: a 12-byte header (u16, u16 kind, two u32), then a **token table**
-(decoded, see :class:`TokenTable`), then the records (spell-matching data:
-towns, streets, house-number ranges, POIs, voice lists), which are not
-decoded yet; see docs/GDB-LIT.md.
+Blocks: a 12-byte header (u16 entry count, u8 coordinate shift, u8
+coordinate bits, s32 x0, s32 y0), then a **token table** (see
+:class:`TokenTable`), then the records (countries, towns, postcodes,
+streets with house numbers, POIs). The record layouts are defined by the
+``TTD`` table itself, a schema that ``ntg1/lit_records.py`` interprets; see
+docs/LIT.md.
 """
 from __future__ import annotations
 
@@ -62,10 +64,11 @@ class Header:
 
 @dataclass
 class BlockHeader:
-    word0: int
-    word2: int          # varies by block kind (0x0118, 0x0010, 0x050c, 0x0518, ...)
-    long4: int
-    long8: int
+    """The fixed 12 bytes of a block, read directly (``lit_records.Block`` has the named fields)."""
+    word0: int          # number of entries
+    word2: int          # coordinate shift << 8 | coordinate bits (0x0518, 0x040c, ...)
+    long4: int          # origin x (unsigned here)
+    long8: int          # origin y
     token_count: int    # byte 12: first byte of the token table
 
 
@@ -145,6 +148,7 @@ class LitFile:
     size: Optional[int] = None
     header: Header = field(init=False)
     _blocks: Optional[list[tuple[int, int]]] = field(default=None, init=False, repr=False)
+    _schema: Optional[object] = field(default=None, init=False, repr=False)
 
     def __post_init__(self):
         self.header = self._parse_header()
@@ -237,6 +241,30 @@ class LitFile:
 
     def block_tokens(self, index: int) -> TokenTable:
         return TokenTable.parse(self.block(index))
+
+    # -- records (ntg1/lit_records.py)
+    def schema(self):
+        """The TTD table as a record schema."""
+        if self._schema is None:
+            from .lit_records import Schema
+            self._schema = Schema(self.ttd_table())
+        return self._schema
+
+    def decode_block(self, index: int):
+        """Header, tokens and records of one block (see ``lit_records.Block``)."""
+        from .lit_records import decode_block
+        return decode_block(self.schema(), self.block(index), index)
+
+    def resolve(self, ref, cache: Optional[dict] = None):
+        """Follow a reference: (block, record, item index or None), or None."""
+        if not ref:
+            return None
+        blocks = cache if cache is not None else {}
+        block = blocks.get(ref.block)
+        if block is None:
+            block = blocks[ref.block] = self.decode_block(ref.block)
+        hit = block.entry(ref.entry)
+        return None if hit is None else (block,) + hit
 
     def check_tiling(self) -> None:
         """The blocks follow the block directory without gaps and end at the end of the file."""

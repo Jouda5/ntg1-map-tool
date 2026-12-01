@@ -28,8 +28,8 @@ drive and preparing the real-unit tests in parallel.
 
 Done so far: **M1a** brick-risk desk analysis and the trailing-sector check,
 **M2** disc builder and the M1c test discs, the **M6b** missing-tile desk
-check ([SUBSETS.md](SUBSETS.md)), and **M3** GDB decoded for reading and LIT
-container/directories decoded (all Dec 1).
+check ([SUBSETS.md](SUBSETS.md)), and **M3** GDB and LIT both decoded for
+reading (all Dec 1).
 
 ### What needs the unit, and what doesn't
 
@@ -57,13 +57,14 @@ burn as soon as the drive works:
 
 ### Order of desk work
 
-1. **The two biggest unknowns, in parallel:**
-   - **LIT block contents** (M3): block kinds, symbol coding, records. Blocks
-     address search, house numbers, POI search and voice entry.
+1. **The biggest unknowns:**
+   - ~~LIT block contents~~ (M3): *done Dec 1*, the LIT reads out
+     ([LIT.md](LIT.md)). Left: some field meanings, the link from a LIT
+     street to XAC, and a writer.
    - **Road attribute meanings** (M4): class, speed, one-way, access, turn
      restrictions, toll, ferry, tunnel. `ntg1/` has no code for these yet.
-   Method for both, and for GDB codes and POI categories: **match against
-   OSM**. The projection is accurate to 2–4 m, so XAC links, GDB elements and
+   Method for the attributes, and for GDB codes, POI categories and the
+   open LIT fields: **match against OSM**. The projection is accurate to 2–4 m, so XAC links, GDB elements and
    LIT strings can be matched to OSM over whole regions and NAVTEQ bit fields
    compared statistically with OSM tags. Firmware RE then only confirms which
    fields the router and readers use. (Needs small OSM extracts; ask the user
@@ -79,8 +80,10 @@ burn as soon as the drive works:
 6. **End-user app** (M8) can be built in parallel at any point: it wraps the
    `ntg1` builder.
 
-POIs (M7) fit after step 1, because the LIT decoding and OSM matching also
-cover POI categories; un-parking the writer is the user's decision.
+POIs (M7) fit after step 1. The LIT turned out to hold the searchable POI
+database (names, 52 categories with symbolic names such as `POI_AIRPORT`,
+positions, phone text), so a POI writer is mostly a LIT writer; un-parking
+it is the user's decision.
 
 A cross-reference validator (every reference between XAC, XAH, GDB and LIT
 resolves; CRCs and sizes consistent) grows alongside the writers. Running the
@@ -236,9 +239,16 @@ path for an updated map.
 - [x] LIT token tables: the per-block string dictionary (codes on unused
       byte values, nested), checked on all 44,401 blocks (`TokenTable`).
       *Done Dec 1.*
-- [ ] LIT records: layout per block kind, from the `ISLIT` parser
-      (`0c42c000`…`0c44e000`, see [GDB-LIT.md](GDB-LIT.md)); then the
-      Monaco/Vatican town and street entries and their XAC references.
+- [x] LIT records ([LIT.md](LIT.md)): the `TTD` table is a schema that
+      defines every record; `ntg1/lit_records.py` ports the firmware's
+      interpreter (`0c44b7e4`) and decodes all blocks. Countries, towns,
+      postcodes, streets (crossings, house-number ranges) and POIs read
+      out with positions; checked on Monaco and the Vatican. *Done Dec 1.*
+- [ ] LIT leftovers: the open field meanings and the link to XAC (list in
+      LIT.md), by comparing with XAC and OSM.
+- [ ] LIT writer: inverse of the interpreter, token tables, name pages,
+      letter indexes, entry numbering; first target a rebuilt Vatican
+      block that decodes to the same records.
 - [ ] Decide with the M1c results: rebuild GDB/LIT from OSM, patch them
       locally, or (if the display unexpectedly comes from XAC) leave them.
 

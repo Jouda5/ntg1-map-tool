@@ -43,11 +43,15 @@ unselected areas with empty tiles. That also shrinks the 1.41 GB GDB
 substantially. Writer support for this is straightforward now that the
 format is known ([GDB-LIT.md](GDB-LIT.md)).
 
-**4. LIT (destination entry) can't be cut yet.** The block directory is
-simple (any block set can be re-laid-out), but block contents aren't
-decoded, so the selection of towns and streets can't be changed yet. Keeping
-the original LIT on a subset disc means destination entry still offers
-places in removed countries; choosing one would then fail at the XAC load
+**4. LIT (destination entry) can be read, not yet cut.** The records are
+decoded now ([LIT.md](LIT.md)). Each country's record sits at the start of
+its own run of blocks (Albania 23, Andorra 24, Austria 26, … Monaco 12916,
+Vatican 20265) and the POI part starts at block 20266. Cutting a country
+out means dropping its name entries from the country lists in block 0 and
+its blocks, and renumbering the block references in what remains (they are
+block numbers, absolute or relative). That needs the LIT writer. Until
+then a subset disc keeps the original LIT: destination entry still offers
+places in removed countries, and choosing one would fail at the XAC load
 (finding 1). Whether the unit shows a clean message there is a hardware
 question.
 

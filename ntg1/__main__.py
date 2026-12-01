@@ -17,7 +17,11 @@
   gdb ISO at LON LAT [LAYER]     cluster and tiles covering a position (layer 0 = most detailed)
   gdb ISO geojson LAYER MINLON MINLAT MAXLON MAXLAT OUT
                                  export display elements in a rectangle as GeoJSON (never overwrites)
-  lit ISO [block N]              destination-entry index: header, directories; one block's header, tokens, record bytes
+  lit ISO                        destination-entry index: header, schema size, block directory
+  lit ISO schema                 the TTD record schema, disassembled
+  lit ISO block N [COUNT]        one block: header, tokens and its first records
+  lit ISO countries              countries with their names
+  lit ISO country NAME [TOWN]    a country's record and towns; with TOWN its streets and house numbers
 """
 from __future__ import annotations
 
@@ -166,32 +170,77 @@ def main(argv: list[str]) -> int:
 
 def _lit(disc: Disc, rest: list[str]) -> int:
     from .lit import LitFile
+    from .lit_records import F_LIST, F_POSITION, F_TARGET, format_record, house_numbers, iter_names
     lit = LitFile.from_disc(disc)
     h = lit.header
     if not rest:
-        print(f"{h.dataset} / {h.release}: format {h.format_version}, header {h.header_size} B, year {h.year}")
-        for i, (off, count, size) in enumerate(h.sections):
-            print(f"section {i}: offset {off:#x}, {count} x {size} B")
+        print(f"LIT format {h.format_version}, header {h.header_size} B, built {h.year}: "
+              f"{h.dataset!r} / {h.release!r}")
+        print(f"sections {h.sections}")
         toff, tsize = lit.ttd()
-        print(f"TTD table at {toff:#x}, {tsize} B; block directory at {h.block_directory_offset:#x}: "
+        print(f"TTD schema at {toff:#x}, {tsize} B: {lit.schema().count} instructions, "
+              f"{len(lit.schema().types())} structure types; "
               f"{h.block_count} blocks in {lit.directory_count} directories, entries "
-              f"{h.entry_skip}+{h.offset_width}+{h.size_width} B")
+              f"{h.entry_skip}+{h.offset_width}+{h.size_width} B from {h.block_directory_offset:#x}")
         lit.check_tiling()
         sizes = [s for _, s in lit.blocks()]
         print(f"blocks tile {lit.blocks()[0][0]:#x}..end of file; size {min(sizes)}..{max(sizes)} B")
         return 0
+    if rest[0] == "schema":
+        print("\n".join(lit.schema().disassemble()))
+        return 0
     if rest[0] == "block":
         n = int(rest[1])
-        data = lit.block(n)
+        count = int(rest[2]) if len(rest) > 2 else 30
         off, size = lit.blocks()[n]
-        print(f"block {n} at {off:#x}, {size} B: {lit.block_header(data)}")
-        from .lit import TokenTable
-        tokens = TokenTable.parse(data)
-        print(f"{len(tokens.codes)} tokens, records from {tokens.end:#x}:")
-        print("  " + " | ".join(f"{c:02x} {t}" for c, t in tokens.strings().items()))
-        for i in range(tokens.end, min(len(data), tokens.end + 256), 16):
-            chunk = data[i:i + 16]
-            print(f"{i:04x}  {chunk.hex(' '):<48}  " + "".join(chr(c) if 32 <= c < 127 else "." for c in chunk))
+        block = lit.decode_block(n)
+        lon, lat = block.lonlat((0, 0))
+        print(f"block {n} at {off:#x}, {size} B: {block.entry_count} entries, {len(block.records)} records, "
+              f"coordinates {block.coord_bits} bits << {block.shift} from ({block.x0}, {block.y0}) "
+              f"= {lon:.5f}, {lat:.5f}")
+        print(f"{len(block.tokens.codes)} tokens: " + " | ".join(block.tokens.strings().values()))
+        for record in block.records[:count]:
+            print("\n".join(format_record(block, record)))
+        return 0
+    if rest[0] in ("countries", "country"):
+        cache: dict = {}
+        root = lit.decode_block(0).records[0]
+        want = rest[1].upper() if len(rest) > 1 else None
+        seen: dict = {}
+        for i in range(len(root.items)):                 # one country-name list per language
+            for name, target, *_ in iter_names(lit, root.get(F_TARGET, 2, item=i), cache):
+                seen.setdefault(target, []).append(name)
+        if want is None:
+            for target, names in sorted(seen.items(), key=lambda kv: kv[1][0]):
+                print(f"{target}: " + ", ".join(sorted(set(names))[:6]))
+            return 0
+        target = next((t for t, names in seen.items() if want in names), None)
+        if target is None:
+            print(f"no country named {want!r}", file=sys.stderr)
+            return 1
+        block, country, _ = lit.resolve(target, cache)
+        print("\n".join(format_record(block, country)))
+        town_filter = rest[2].upper() if len(rest) > 2 else None
+        for name, tref, *_ in iter_names(lit, country.get(F_LIST, 4), cache):
+            tb, town, _ = lit.resolve(tref, cache)
+            lon, lat = tb.lonlat(town.get(F_POSITION, default=(0, 0)))
+            streets = town.get(F_LIST, 7)
+            if town_filter is None:
+                n = sum(1 for _ in iter_names(lit, streets, cache)) if streets else 0
+                print(f"  {name}: {tref}, {lon:.5f} {lat:.5f}, {n} street names")
+            elif name == town_filter:
+                for sname, sref, *_ in iter_names(lit, streets, cache):
+                    sb, street, _ = lit.resolve(sref, cache)
+                    line = f"  {sname}: {sref} type {street.type}"
+                    if street.get(F_POSITION):
+                        lon, lat = sb.lonlat(street.get(F_POSITION))
+                        line += f", {lon:.5f} {lat:.5f}"
+                    numbers = street.get(52)
+                    if numbers is not None:
+                        ranges = house_numbers(numbers)
+                        line += ", numbers " + " ".join(
+                            str(a) if a == b else f"{a}-{b}" + ("" if step == 1 else "/2") for a, b, step in ranges)
+                    print(line)
         return 0
     print(__doc__)
     return 2
