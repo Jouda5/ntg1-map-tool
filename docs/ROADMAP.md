@@ -9,6 +9,23 @@ vendor compiler", and replace data tile by tile on top of the original disc.
 Each milestone ends with something we can check: a test, a disc, or a result
 in the car.
 
+## Current goal (from Dec 1, 2026)
+
+Work through the roadmap **without hardware**. Skip, and leave open, every
+step that needs manual verification on a real NTG1 head unit (M1b, M1c and the
+hardware-test items of M2/M4/M5). Prepare their test discs and checklists so
+they are ready when the user runs them. The user is sourcing a reliable DVD
+drive and preparing the real-unit tests in parallel.
+
+Order of desk work:
+1. **M1a** brick-risk analysis (firmware update path, persistent writes) and
+   the M1b desk check of the trailing sector.
+2. **M2** general disc builder (FLDB/ISO writer, round-trip, grow-a-member),
+   plus the prepared M1c test discs.
+3. **M6b** desk check: firmware behaviour with tiles missing.
+4. **M3** GDB/LIT reconnaissance.
+5. **M4/M5** edits and OSM tile replacement, up to "disc ready for hardware test".
+
 ---
 
 ## M0 — Groundwork
