@@ -171,10 +171,9 @@ layout:
 
 ## Known issues
 
-- The viewer's "GDB display layer" was checked through its API output
-  (rendered to an image) and by running the page's drawing code under Node
-  on the real Monaco output (`viewer/tests/test_gdb_layer.mjs` with
-  synthetic data), not yet in a browser.
+- The viewer requests `/favicon.ico`, which doesn't exist (harmless 404 in
+  the browser console).
+
 - `python3 -m unittest discover -s tests -t .` reports one error: the two
   address-viewer test modules (`test_address_service`,
   `test_numeric_address_service`) register the same Flask endpoint when both
