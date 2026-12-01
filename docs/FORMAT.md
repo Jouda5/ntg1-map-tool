@@ -40,7 +40,7 @@ Member record (36 B): +0 payload offset (relative to the archive), +4 length,
 Payloads are sector-aligned and stored in directory order with no gaps. The
 lengths of all payloads, rounded up, partition the payload area exactly.
 
-**Member CRC** (`memblk_calc_crc` in the firmware; `work/fldb_member_crc.py`):
+**Member CRC** (`memblk_calc_crc` in the firmware; `ntg1/fldb_crc.py`):
 
 ```
 v = 0
@@ -105,7 +105,7 @@ Notes: [FORMAT-NOTES](archive/FORMAT-NOTES.md),
 - Sparse `_2` tiles and `.b`/`.v` hold the higher levels, linked through
   `LAYER 1 VERWEISE` path commands. Paths are partly decoded.
 
-Readers: `webapp/ntg/geometry.py`, `attributes.py`, `layer_reference_paths.py`.
+Readers: `ntg1/geometry.py`, `attributes.py`, `layer_reference_paths.py`.
 Writers (prototype): `detailed_vector_writer.py`, `coarse_vector_writer.py`,
 `shared_vector_attributes.py`, `eta_weights_writer.py`.
 Notes: [PAYLOAD-REFERENCES](archive/PAYLOAD-REFERENCES.md),
@@ -133,7 +133,7 @@ Notes: [PAYLOAD-REFERENCES](archive/PAYLOAD-REFERENCES.md),
 - `.ort` / `.plz`: global place-name and postcode indexes.
 
 Writers (prototype): `street_search_writer.py`, `street_block_stream.py`,
-`global_locality_writer.py`, `work/locality_repacker.py`.
+`global_locality_writer.py`, `legacy/repacker/locality_repacker.py`.
 Notes: [NAME-COMPRESSION](archive/NAME-COMPRESSION.md),
 [NAME-STREAMS](archive/NAME-STREAMS.md),
 [LOCALITY-NAMES](archive/LOCALITY-NAMES.md),
@@ -166,7 +166,8 @@ Notes: [NAME-COMPRESSION](archive/NAME-COMPRESSION.md),
 ## 9. Firmware
 
 - The four packages in `E10-40_3067_EU.DB` share a 3,184-byte loader and an
-  NRV2D-style compressed body. Decoded images are in
+  NRV2D-style compressed body. `ntg1/firmware.py` splits and decompresses
+  them (`python3 -m ntg1 firmware ISO DIR`). Earlier decodes are in
   `outputs/software-unpack-v117/`: raw SuperH, big-endian, base
   `0x0c002000`.
 - The `docs/archive/REA-*`, `SOFTWARE-*` and `NATIVE-*` notes give

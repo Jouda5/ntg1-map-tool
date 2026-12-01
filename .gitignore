@@ -1,19 +1,19 @@
 # macOS metadata
 .DS_Store
 
-# Build products and generated output
+# Python
+__pycache__/
+*.pyc
+.venv/
+*.egg-info/
+.pytest_cache/
+
+# Generated output and local scratch
 outputs/
-work/swift-cache/
-work/swift-cache-*/
-work/NTG1Explorer-parity
-work/ntg-*
-work/__pycache__/
-*.app/
-*.o
-*.a
-*.so
-*.dylib
-*.dSYM/
+.trash/
+
+# Test fixtures are extracted from the source ISO on demand (NAVTEQ data - never commit)
+tests/fixtures/
 
 # Disc images and extracted/map data
 *.iso
@@ -21,8 +21,3 @@ work/__pycache__/
 *.bin
 *.map
 *.map.bak
-
-# Python web app
-webapp/.venv/
-webapp/__pycache__/
-webapp/ntg/__pycache__/

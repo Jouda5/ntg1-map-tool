@@ -11,42 +11,36 @@ in the car.
 
 ---
 
-## M0 — Groundwork (now)
+## M0 — Groundwork
 
 - [x] Commit all uncommitted work (`94bd719`).
 - [x] Assessment, roadmap and format overview; obsolete process and status
       docs removed; technical notes moved to `docs/archive/`.
-- [x] **Remove the Swift app** (`explorer/`, Swift probes in `work/`,
-      `outputs/*.app`). Python is the only implementation.
-- [ ] **Consolidate Python into one package.** Move `webapp/ntg/` → `ntg1/`
-      at the repo root, with these sub-packages:
-  - `ntg1/iso` — ISO9660/Joliet read and write
-  - `ntg1/fldb` — archive, member CRC, manifest
-  - `ntg1/sections` — section framing
-  - `ntg1/xac/{vectors,attributes,names,locality,house,poi}` — readers and writers
-  - `ntg1/cli.py` — `ntg1 info|extract|decode|verify|build`
-
-  Pull the real library code out of `work/`: `member_repacker`,
-  `fldb_member_crc`, `fixed_rename_image`, `house_repacker`,
-  `locality_repacker`, `rename_crc_dependency`, and the parts of `rea_*` that
-  are decoders rather than experiments. The Flask viewer becomes `viewer/` and
-  imports `ntg1`.
-- [ ] **Triage `work/`.** Keep what M0 extracts plus the tests that exercise
-      it. Delete the rest (history is in git): versioned
-      `run_`/`verify_`/`freeze_`/`audit_` copies, evidence JSON, native-scout
-      emulation.
-- [ ] **Test fixtures.** Extract a small set of members (VA01_1/_2, MO00_1/_2,
-      a few `_2` tiles, the XAH, one `.ort`/`.plz`) into `tests/fixtures/`
-      (about 2 MB, git-ignored or LFS) so pytest runs in seconds and never
-      touches the 4.7 GB ISO on the network drive. Add one opt-in full-ISO
-      smoke test.
-- [ ] **Cache ISO verification** (size + mtime → MD5 results in a sidecar
-      file). Today every open hashes 4.7 GB over the network.
-- [ ] **Clean `outputs/`** (git-ignored, so deletions are permanent; get the
-      user's OK). Keep the rename ISO, the decoded firmware and anything a
-      kept test needs.
-- [ ] Network-drive git tuning: `git config core.untrackedCache true`. Keep
-      generated data out of the repo.
+- [x] **Remove the Swift app** (`explorer/`, Swift probes, `outputs/*.app`).
+      Python is the only implementation.
+- [x] **One Python package `ntg1/`** (was `webapp/ntg`), stdlib only, plus a
+      CLI (`python3 -m ntg1 info|ls|sections|extract|decode|verify|crc|firmware`).
+      New modules: `fldb_crc` (member CRC) and `firmware` (software package
+      split and decompression, hash-checked against the earlier decodes).
+- [x] **Viewer** moved to `viewer/` and imports `ntg1`.
+- [x] **Triage of `work/`.** Kept: the repacker/rename-ISO family
+      → `legacy/repacker/`, the SH interpreter → `tools/sh/`, and the tests
+      that exercise `ntg1` directly → `tests/`. Everything else (about 2,700
+      versioned run/verify/freeze/audit scripts, evidence JSON, studies) was
+      removed; it is in history at `94bd719`.
+- [x] **Tests on cached fixtures.** `tests/support.py` extracts members from
+      the ISO once into `tests/fixtures/` (git-ignored, because NAVTEQ data must
+      not be committed). The suite runs in about 2 s.
+- [x] **Cached ISO verification** (`~/.cache/ntg1/verified.json`, keyed by
+      path, size and mtime).
+- [ ] Split `ntg1` into sub-packages (`iso`, `fldb`, `xac/…`, `writers/…`)
+      as modules get touched. There's no value in a big-bang move.
+- [ ] Clean `outputs/` (git-ignored, several GB). Keep
+      `restricted-rename-2026-10-27/` and `software-unpack-v117/`. The rest
+      are old study reports; deletion needs the user's OK.
+- [ ] Delete `.trash/` (the old `work/` and `webapp/` trees, already in git
+      history). Deleting thousands of files over the share from the Linux VM
+      is very slow; doing it in Finder is faster.
 
 ## M1 — Hardware truth (most important, do as early as possible)
 
@@ -194,6 +188,13 @@ Readers exist. Generation is deferred until the road map works.
   overwrite an existing one.
 - Heavy IO happens on the network drive. Read members by offset, never load
   whole ISOs into memory, and keep tests on small fixtures.
+- Git on the share, when run from the Linux VM: freshly written files can
+  read back stale or empty for a moment. The index got wiped once and a
+  freshly written object showed as corrupt. Use a local index
+  (`GIT_INDEX_FILE` outside the share) with plumbing (`write-tree`,
+  `commit-tree`, `update-ref`), avoid `sed -i` (rename races) and avoid bulk
+  `git rm`/`git commit` porcelain that can exceed the tool timeout. On the
+  Mac itself, normal git is fine.
 - One status doc ([STATUS.md](STATUS.md)), updated in place. Findings go into
   [FORMAT.md](FORMAT.md) or a focused topic doc, not into dated diaries.
 - Use REA (Rizin backend for the raw SuperH firmware) for targeted questions.

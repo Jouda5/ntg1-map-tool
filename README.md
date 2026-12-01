@@ -8,10 +8,12 @@ eventually from OpenStreetMap, that can be burned and used in NTG1 cars.
 
 - **Reader: works.** It opens and verifies the disc and decodes road geometry,
   street, place and house-number names and POIs for all 5,810 map tiles, with
-  a geographic projection.
+  a geographic projection. It also checks member CRCs and decompresses the
+  navigation firmware.
 - **Writer: prototype.** One edited image exists: a single Vatican street
   renamed, with member CRC and manifest MD5 regenerated. It has **not** been
-  tested on a head unit yet.
+  tested on a head unit yet, and a burned copy of even the original disc has
+  not loaded so far.
 - **Not started:** a general disc builder, the display database (`.gdb`,
   `.LIT`, about half the disc), and generating routing data for new roads.
 
@@ -23,43 +25,56 @@ Read [docs/STATUS.md](docs/STATUS.md) for the full assessment,
 
 | Path | What |
 |---|---|
-| `webapp/ntg/` | Python reader/writer package (the reusable core) |
-| `webapp/app.py` | Flask map viewer (`python3 app.py`, then open http://127.0.0.1:5057) |
-| `work/` | Research scripts and tests from the previous agent. Being triaged (ROADMAP M0) |
+| `ntg1/` | Python package: readers, integrity (`fldb_crc`), firmware unpacker, writer prototypes, CLI (`python3 -m ntg1`) |
+| `viewer/` | Flask map viewer on top of `ntg1` ([viewer/README.md](viewer/README.md)) |
+| `tests/` | Unit/regression tests (stdlib `unittest`, pytest-compatible); real-data tests read members from the ISO and cache them in `tests/fixtures/` (git-ignored) |
+| `legacy/repacker/` | The previous agent's byte-exact member repacker and the fixed rename-ISO writer. Reference for the M2 disc builder, not for extension |
+| `tools/sh/` | Small SuperH interpreter for running single firmware routines |
 | `docs/` | `STATUS.md`, `ROADMAP.md`, `FORMAT.md`; `archive/` holds the detailed research notes |
-| `outputs/` | Generated artefacts (git-ignored): edited ISOs, decoded firmware, reports |
+| `outputs/` | Generated artefacts (git-ignored): the edited ISO, decoded firmware, old research reports |
 | `*.iso` | Source discs: `mbndvdca-entg1v19_valid.iso` (V19, ED722, Q2/2017) and `Comand.NTG1.V16.iso` (ED423). **Read-only** |
 
 ## Quick start
 
+Python ≥ 3.10; the package itself needs only the standard library.
+
 ```sh
-cd webapp
-python3 -m venv .venv && .venv/bin/pip install -r requirements.txt
-.venv/bin/python app.py          # viewer at http://127.0.0.1:5057
+python3 -m ntg1 info mbndvdca-entg1v19_valid.iso            # archives and member counts
+python3 -m ntg1 ls mbndvdca-entg1v19_valid.iso 'ED722_MO*'  # members, offsets, stored CRCs
+python3 -m ntg1 sections mbndvdca-entg1v19_valid.iso ED722_MO00_1.xac
+python3 -m ntg1 decode mbndvdca-entg1v19_valid.iso ED722_MO00_1.xac
+python3 -m ntg1 crc mbndvdca-entg1v19_valid.iso 'ED722_*'   # recompute member CRCs
+python3 -m ntg1 verify mbndvdca-entg1v19_valid.iso          # full vendor-MD5 check (cached)
+python3 -m ntg1 firmware mbndvdca-entg1v19_valid.iso /tmp/fw # decompressed SuperH images
+
+python3 -m unittest discover -s tests -t .                  # or: pytest
 ```
 
 From Python:
 
 ```python
-import sys; sys.path.insert(0, "webapp")
-from ntg.core import Disc
-from ntg.geometry import GeometryDecoder
-from ntg.names import NameDecoder
+from ntg1.core import Disc
+from ntg1.geometry import GeometryDecoder
+from ntg1.names import NameDecoder
 
-disc = Disc("mbndvdca-entg1v19_valid.iso")   # verifies all vendor MD5s (slow on the network drive)
+disc = Disc("mbndvdca-entg1v19_valid.iso")    # verifies vendor MD5s (cached after the first run)
 tile = next(m for m in disc.members if m.name == "ED722_MO00_1.xac")
-geo = GeometryDecoder.decode(disc, tile)      # points, edges, POIs, house numbers
-names = NameDecoder.decode(disc, tile)        # street / locality name tables
+geo = GeometryDecoder.decode(disc, tile)       # points, edges, POIs, house numbers
+names = NameDecoder.decode(disc, tile)         # street / locality name tables
 ```
+
+Viewer: `pip install -e '.[viewer]'`, then `python3 viewer/app.py` → http://127.0.0.1:5057.
 
 ## Notes
 
 - The project lives on a network drive. IO is slow, so read members by offset
-  and keep tests on small extracted fixtures.
+  and keep tests on cached fixtures. Git on this share is fragile when used
+  from the Linux VM: avoid `sed -i` (rename races) and bulk porcelain
+  commands; see ROADMAP "Working rules".
 - Reverse engineering of the firmware uses the REA plugin's Rizin backend on
-  the decompressed SuperH images in `outputs/software-unpack-v117/`; see
-  ROADMAP "Working rules".
-- Map data: NAVTEQ content on the source discs is proprietary. Use
-  OpenStreetMap (ODbL) for new content. Google Maps terms don't allow this use.
+  the decompressed SuperH images (`python3 -m ntg1 firmware …`).
+- Map data: NAVTEQ content on the source discs is proprietary. Never commit
+  extracted members. Use OpenStreetMap (ODbL) for new content.
 - History up to the hand-over is in git; commit `94bd719` snapshots the
-  previous agent's final state.
+  previous agent's final state, including the removed `work/` research tree
+  and Swift app.

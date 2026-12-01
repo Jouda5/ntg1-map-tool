@@ -53,7 +53,7 @@ Validated by the previous agent, and spot-checked again in this review where mar
 - FLDB archives: header, 36-byte member records (offset, length, name, CRC
   word) and sector-aligned payloads. ✔ 5,955 members parse.
 - **Member CRC**: the firmware's own `memblk_calc_crc` algorithm is identified
-  and implemented in `work/fldb_member_crc.py`, stored as the little-endian
+  and implemented in `ntg1/fldb_crc.py`, stored as the little-endian
   word at record +32. The unit verifies it when reading a member, at least in
   some modes.
 - Section framing inside members (16-byte label, big-endian length, payload).
@@ -76,8 +76,8 @@ Validated by the previous agent, and spot-checked again in this review where mar
 
 **Writer side**
 - Byte-exact rebuild of unchanged Vatican and Monaco members from decoded
-  structures (`work/member_repacker.py`).
-- Standalone generators in `webapp/ntg/*_writer.py` and related modules. They
+  structures (`legacy/repacker/member_repacker.py`).
+- Standalone generators in `ntg1/*_writer.py` and related modules. They
   have been checked by reading the output back with both readers and by running
   the original firmware's reader functions on it:
   - detailed `VEKTORBLOCK` and `ATTRIBUTE` from an authored graph
@@ -86,7 +86,7 @@ Validated by the previous agent, and spot-checked again in this review where mar
   - locality sections
   - house numbers
   - ETA weights
-- The fixed Vatican rename image (`work/fixed_rename_image.py`). It writes
+- The fixed Vatican rename image (`legacy/repacker/fixed_rename_image.py`). It writes
   four patches, then regenerates the CRC and carrier MD5. The image was read
   back in both viewers and through the original firmware's read path,
   emulated.
@@ -102,7 +102,7 @@ Validated by the previous agent, and spot-checked again in this review where mar
 
 | Area | State | Why it matters |
 |---|---|---|
-| Hardware acceptance | **Never tested** (no unit was available) | Every other result rests on assumptions about what the unit accepts |
+| Hardware acceptance | **Never tested.** A unit is now available, but a burned copy of the *unmodified* disc has not loaded yet (drive or burn chain unclear) | Every other result rests on assumptions about what the unit accepts; brick risk must be ruled out first (ROADMAP M1a) |
 | Display data `.gdb` (1.41 GB) | Untouched; `DEADBEEF` header with an offset table, high entropy | Probably what the on-screen map is drawn from |
 | `.LIT` (797 MB) | Untouched apart from header and label tables | Role unknown (labels? text index?) |
 | Routing quantities (costs/ETA in local records, summaries) | Approximate formula fits about 99.86 % of paths; the original compiler's exact arithmetic is not reproduced | Needed for new roads, but only approximately (see ROADMAP) |
@@ -130,6 +130,20 @@ Validated by the previous agent, and spot-checked again in this review where mar
 - The last recorded full test run was 1,151 passing tests (Oct 20). It was not
   re-run in this review. The Python reader was smoke-tested against both
   V19 and the rename ISO ✔.
+
+### After the December 1 reorganisation
+
+`explorer/` and `work/` are gone (they're in history). The layout is now
+`ntg1/` (package and CLI), `viewer/`, `tests/` (32 tests, about 2 s),
+`legacy/repacker/` and `tools/sh/`; see the README. Re-checked in the new
+layout:
+- the package reader on V19 and V16
+- member CRCs: all 618 `ED722_[A-C]*` tiles match their directory words
+- firmware decompression: all four packages reproduce the earlier decoded
+  images byte-for-byte
+- legacy repacker tests: 23 pass
+- SH interpreter tests: 24 pass
+- viewer JS tests: 18 pass
 
 ## Lessons for the way forward
 
