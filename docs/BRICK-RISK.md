@@ -146,35 +146,67 @@ navigation reads disc identity through `cdm_dbinfo_iterator`
 `cdtype navcd`, `cdlabel E10-40_3067_EU`, `cdtitle BR211H V3067 Q3 EU 16`,
 `VerDescNavSW`/`VerDescMapDB`); the three XAC archives carry
 `skip_db update`, `PPD XACDB=ED722.db`, `DB=n/3`; GDB, LIT, GPS and voice
-archives have none. The builder keeps all of these headers. Still open: a
-disc-info record with an `id` and a `crc` printed by the debug formatter at
-`0c22b076`; what the CRC covers wasn't traced. If it covered archive
-contents, a modified map archive would change it (relevant to acceptance,
-not to flash safety). The M1c rename disc answers this in practice.
+archives have none. The builder keeps all of these headers.
+
+The `id`/`crc` pair printed by the debug formatter at `0c22b076` belongs to
+the CD manager's disc table (header magic `CDMH`), which lives in "nobss"
+RAM: memory kept across warm restarts (`cdm_nav_db_driver_nobss_init`
+`0c22b8d0`, consistency check `0c22b3c6`, `cdm_nobss_garbage_collection`;
+the boot code reports "nobss CRC berechnet / CRC im RAM"). The check
+compares the table header and its pointer ranges, not anything on the disc,
+so this CRC is cache bookkeeping. A separate **database-change watcher**
+(`0c239514`) compares the database generation ID (`0c4596dc`) and a CRC over
+*which XAC file slots are present* (`0c2394bc`, the member-CRC algorithm
+applied to the slot indices of the file table `0c4596c8`) with the stored
+values; on a change it sends message `'R'` (82) with the new CRC to every
+registered client (`0c2346b4`) and stores the new values. Edited tile
+*contents* don't change that CRC; adding or removing tiles does. Either way
+the firmware treats it as an expected event (a different map disc), not an
+error.
 
 **(c) Persistent stores, and assertions.** The release build's
 `assert_fail` (`0c02dd7c` → `0c02d580`) only writes
 `assertion <<%s>> failed!` to the trace log and returns, so malformed map
 data that trips an assertion doesn't stop the unit (later code may still
-misbehave). Persistent stores found: the IS-FFS flash file system in the
-navigation flash (`SYS: config data written into ffs`), an I²C EEPROM
-behind power management (`CISPMI2CEEPROMWrite`), and the GDB-based route
-and trip records (`CIsGdbMrd*`: `MrdRoot`/`MrdWay`/`MrdTrip` with 128-bit
-identifiers and change flags), which hold saved destinations and trips that
-refer to map data. These are data stores, separate from the boot baskets:
-in the worst case a stale or odd record would have to be cleared (destination
-memory reset), not the unit reflashed. Not yet traced: whether loading a
-saved record whose map element is gone is handled cleanly (the "Change"
-field suggests the firmware expects map changes).
+misbehave). Persistent stores found:
+- IS-FFS in the navigation flash holds `sysconfig` (`get_sysconfig`,
+  "config data written into ffs", with a size check, a validity check on
+  read and a "cleared" path); it holds settings such as the database
+  language (`SYSCFGDBLANG`), not map geometry.
+- An I²C EEPROM behind power management (`CISPMI2CEEPROMWrite`).
+- The diagnostic fault memory (DTCs, see (d)).
 
-**(d) Book type:** still open. The stored type (`0c46c244`) goes into a SCSI
-request at +0x24 (`0c11691a`), and that field is read at many generic sites
-in the drive layer; no media-type rejection was found. The drive identifies
-as `FJ-TEN DVD-ROM DV-01`, and the layer has a "single sector reads" fallback
-for difficult blocks. Burning advice in HARDWARE-TESTS is unchanged.
+The navigation box keeps **no destination memory** of its own. It is a
+separate device on the MOST bus; destinations arrive from the head unit as
+location descriptions and are re-resolved against the current map each time
+(`CISGdbLitLocDescTransform`, `CISLIMLocDesc::prepare`), with logged errors
+when that fails ("couldn't resolve XAC Country ID", "Couldn't convert POI
+from Most to Xac"). The `CIsGdbMrd*` objects (`MrdRoot`/`MrdWay`/`MrdTrip`
+with 128-bit identifiers and change flags) are route/trip descriptions built
+on GDB blobs and exchanged with the head unit (`Rc|Change`), not a flash
+store. Together with the database-change watcher in (b), the firmware is
+built to meet a different map disc than last time. The worst case with odd
+map data is a failed lookup for a stored destination, reported as an error.
+
+**(d) Book type: used only for diagnostics.** The stored type (`0c46c244`)
+is written when the physical-format structure is read (`0c11d840`), reset
+to 0 on media change (`0c11cace`) and to 0xFF when the structure is
+unavailable (`0c11d896`). Its only reader is `0c11691a`, which copies it
+into a **read-error DTC** record built by `0c1168bc` ("setting read error
+DTC", "the logical blocks %u to %u couldn't be accessed", classification
+harmful/harmless, typical yes/no, sense bytes), called from the read path
+`0c114fcc` when a read fails. So the media type is recorded in fault memory
+when reads fail and doesn't decide whether a disc is accepted. The drive
+identifies as `FJ-TEN DVD-ROM DV-01` and falls back to single-sector reads
+for difficult blocks. Practical note for M1b: a poor burn shows up as read
+errors (and DTCs readable with diagnostic tools), not as a media-type
+rejection. Burning advice in HARDWARE-TESTS is unchanged.
 
 **Updated conclusions:** generated discs keep the software and GPS archives
 byte-identical (rule unchanged). A flash write additionally needs a
 head-unit command and a different basket, so a map-only disc can't trigger
-one on its own. The remaining risk from modified map data is to
-destination memory and trip records, which the user can clear.
+one on its own. The navigation box's own persistent data is settings,
+EEPROM and fault memory; no map geometry is persisted there, and stored
+destinations live in the head unit and are re-resolved against each disc.
+All four desk traces are closed; what remains is hardware behaviour
+(HARDWARE-TESTS).

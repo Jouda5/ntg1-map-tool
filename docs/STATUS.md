@@ -108,7 +108,7 @@ Validated by the previous agent, and spot-checked again in this review where mar
 | Area | State | Why it matters |
 |---|---|---|
 | Hardware acceptance | **Never tested.** A unit is now available, but a burned copy of the *unmodified* disc has not loaded yet (drive or burn chain unclear) | Every other result rests on assumptions about what the unit accepts; brick risk must be ruled out first (ROADMAP M1a) |
-| Brick risk (M1a desk) | Second pass Dec 1 ([BRICK-RISK.md](BRICK-RISK.md)): a flash update needs a head-unit command plus a different software basket; disc identity comes from the unchanged software archive; asserts only log; map data persists only in destination/trip records. Open: disc-info CRC, book-type use | Map-only discs keep the software archive identical, so they can't start an update on their own |
+| Brick risk (M1a desk) | Desk traces closed Dec 1 ([BRICK-RISK.md](BRICK-RISK.md)): a flash update needs a head-unit command plus a different software basket; disc identity comes from the unchanged software archive; asserts only log; the nav box persists settings/EEPROM/DTCs, no map geometry; book type only feeds read-error DTCs | Map-only discs keep the software archive identical, so they can't start an update on their own |
 | Display data `.gdb` (1.41 GB) | **Decoded for reading** (Dec 1): layers, clusters, tiles, polygons/polylines/points, names, georeference; checked on 4,856 tiles and V16, shown in the viewer. Attribute meanings only observed; no writer yet ([GDB-LIT.md](GDB-LIT.md)) | Needed to show updated roads on the map |
 | `.LIT` (797 MB) | Role from firmware: destination-entry location index (spelling, HNR ranges, voice lists). Container and block directories decoded (`ntg1/lit.py`); block contents not | Needed for address search of updated data |
 | Routing quantities (costs/ETA in local records, summaries) | Approximate formula fits about 99.86 % of paths; the original compiler's exact arithmetic is not reproduced | Needed for new roads, but only approximately (see ROADMAP) |
@@ -171,6 +171,10 @@ layout:
 
 ## Known issues
 
+- The viewer's "GDB display layer" was checked through its API output
+  (rendered to an image) and by running the page's drawing code under Node
+  on the real Monaco output (`viewer/tests/test_gdb_layer.mjs` with
+  synthetic data), not yet in a browser.
 - `python3 -m unittest discover -s tests -t .` reports one error: the two
   address-viewer test modules (`test_address_service`,
   `test_numeric_address_service`) register the same Flask endpoint when both

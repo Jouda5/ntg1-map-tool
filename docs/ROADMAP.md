@@ -75,9 +75,10 @@ the same disc: `E10-40_3067_EU.DB` (nav software) and `GPS*.DB`.
       media type mapped; second pass (Dec 1): the flash update needs a
       head-unit `acr_nav_updatestart` command and a different software
       basket; disc identity comes from the software archive's dbinfo; asserts
-      only log; persistent stores are config/EEPROM/destination records.
-      Still open: the disc-info CRC, saved-destination handling on changed
-      maps, book-type use.
+      only log; the disc-table CRC is RAM-cache bookkeeping and a separate
+      watcher treats a changed tile set as a new database; destinations
+      live in the head unit and are re-resolved; the book type only feeds
+      read-error DTCs.
 - [x] Rule: **generated discs always carry the software/GPS archives
       byte-identical to an original disc whose software version matches the
       unit**. They can't be omitted: the loader runs the navigation
@@ -87,10 +88,12 @@ the same disc: `E10-40_3067_EU.DB` (nav software) and `GPS*.DB`.
       with `3067` on V19. Find out whether inserting V19 would trigger a
       software update at all. The V16 disc carries identical software, so
       whichever disc first loaded in that unit also tells us something.
-- [~] Confirm from the firmware that malformed map data can only produce a
+- [x] Confirm from the firmware that malformed map data can only produce a
       runtime error or reboot (no persistent writes), or find where it can.
-      Asserts only log; map-derived data is persisted only in destination and
-      trip records (`CIsGdbMrd*`) and settings, not in the boot baskets.
+      Desk answer (Dec 1): asserts only log; the navigation box persists
+      settings (`sysconfig` in IS-FFS), EEPROM data and DTCs, no map
+      geometry; destinations live in the head unit. Hardware confirmation
+      comes with the M1c tests.
 
 ### M1b — A burned unmodified disc that loads (diagnose the chain)
 
