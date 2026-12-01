@@ -11,6 +11,10 @@ Kinds (all keep the software and GPS archives byte-identical):
               index (LIT): the town's and the postcode area's street lists
   rename-all  rename-lit plus the map label in the display database (GDB):
               "VIALE CENTRO DEL BOSCO" -> "VIALE CENTRO DEL BOSCO EXTENSION"
+  gdb-monaco      Monaco's map roads (GDB, most detailed layer) generated from the
+                  disc's own road data (XAC tile ED722_MO00_1) by ntg1/gdb_generate.py
+  gdb-monaco-osm  the same from OpenStreetMap
+                  (~/.cache/ntg1/osm/monaco-latest.osm.pbf, ODbL)
   bad-crc     the rename disc with the stored CRC of ED722_VA01_1.xac inverted
   bad-md5     the rename disc with the manifest MD5 of its XAC archive inverted
   missing-tile     ED722_VA01_1.xac (detailed Vatican tile) removed from its archive (M6b)
@@ -28,7 +32,10 @@ from .core import Disc
 
 RENAME_ISO = "outputs/restricted-rename-2026-10-27/mbndvdca-entg1v19_vatican_rename.iso"
 RENAME_MEMBER = "ED722_VA01_1.xac"
-KINDS = ("copy", "rename", "rename-lit", "rename-all", "bad-crc", "bad-md5", "missing-tile", "missing-country")
+KINDS = ("copy", "rename", "rename-lit", "rename-all", "gdb-monaco", "gdb-monaco-osm",
+         "bad-crc", "bad-md5", "missing-tile", "missing-country")
+MONACO_BOX = (round(7.405 * 72000), round(43.723 / 0.000009), round(7.440 * 72000), round(43.752 / 0.000009))
+MONACO_OSM = "~/.cache/ntg1/osm/monaco-latest.osm.pbf"
 GDB_MEMBER = "ED722_15_v32a.gdb"
 OLD_LABEL, NEW_LABEL = "VIALE CENTRO DEL BOSCO", "VIALE CENTRO DEL BOSCO EXTENSION"
 VATICAN_GARDENS = (round(12.4493 * 72000), round(41.9038 / 0.000009))
@@ -68,11 +75,32 @@ def renamed_gdb(source: Disc) -> bytes:
     return b"".join(build_gdb(gdb, replace))
 
 
+def monaco_gdb(source: Disc, from_osm: bool) -> bytes:
+    """The source GDB with Monaco's most detailed road layer generated from a road model."""
+    from .gdb import GdbFile
+    from .gdb_generate import regenerate_area
+    from .gdb_writer import build_gdb
+    if from_osm:
+        from .model_osm import from_osm_file
+        model = from_osm_file(os.path.expanduser(MONACO_OSM))
+    else:
+        from .model_xac import from_xac
+        model = from_xac(source, ["ED722_MO00_1.xac"])
+    gdb = GdbFile.from_disc(source)
+    replace = regenerate_area(gdb, 0, MONACO_BOX, model.merge_chains())
+    if not replace:
+        raise ValueError("no Monaco tiles changed")
+    return b"".join(build_gdb(gdb, replace))
+
+
 def builder(source: Disc, kind: str, repo_root: str = ".") -> DiscBuilder:
     if kind not in KINDS:
         raise ValueError(f"unknown test disc kind {kind!r}; choose from {', '.join(KINDS)}")
     b = DiscBuilder(source)
     if kind == "copy":
+        return b
+    if kind in ("gdb-monaco", "gdb-monaco-osm"):
+        b.replace_member(GDB_MEMBER, monaco_gdb(source, kind == "gdb-monaco-osm"))
         return b
     if kind == "missing-tile":
         b.remove_member(RENAME_MEMBER)

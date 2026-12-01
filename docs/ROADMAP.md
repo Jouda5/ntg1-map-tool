@@ -51,7 +51,7 @@ burn as soon as the drive works:
 | 1 | Burned unmodified copy (M1b) | — | ready |
 | 2 | `rename`, `bad-crc`, `bad-md5`, `missing-tile`, `missing-country` (M1c, M6b) | — | ready |
 | 3 | Monaco tile recompiled from decoded NAVTEQ data through our writers | M5 model + semantic round-trip | open |
-| 4 | Disc 3 plus the Monaco GDB tile regenerated | GDB meanings + GDB writer | open |
+| 4 | Monaco GDB road tiles regenerated (`gdb-monaco`, `gdb-monaco-osm`) | GDB meanings + GDB writer | ready |
 | 5 | Monaco from OSM: XAC, GDB and LIT entries | LIT, attribute meanings, OSM importer | open |
 | 6 | One small country subset from OSM | hierarchy and global writers, M6b | open |
 
@@ -75,9 +75,9 @@ burn as soon as the drive works:
    decoded NAVTEQ data, compile it back with our writers and compare
    structurally. This is the strongest check without hardware, and gives
    test disc 3.
-3. **GDB writer**: re-encoding, file rebuild and label edits *done Dec 1*;
-   left: tiles from a model with simplification per zoom layer → test
-   disc 4.
+3. **GDB writer**: re-encoding, file rebuild, label edits and road
+   polylines from the model at the most detailed layer *done Dec 1* (test
+   disc 4); left: coarser layers with simplification, areas and labels.
 4. **OSM importer** and Monaco end to end (M5) → test disc 5.
 5. **Hierarchy and global writers, country subsets** (M6, M6b) → test disc 6.
 6. **End-user app** (M8) can be built in parallel at any point: it wraps the
@@ -281,8 +281,14 @@ path for an updated map.
       tiles replaced, label renames; 1,137 of 1,139 sampled tiles
       byte-identical (all content-identical), unchanged rebuild of the
       1.4 GB file byte for byte. *Done Dec 1.*
-- [ ] GDB generation: tiles from a road/area model, simplification per
-      zoom layer, cluster dictionaries; and the 225 MB region after the
+- [x] GDB road polylines from the road model, most detailed layer
+      (`ntg1/gdb_generate.py`, Dec 1): polyline attribute decoded
+      (category, one-way, tunnel, label priority), roads the model covers
+      replaced, the rest kept; Monaco from the disc's own data matches the
+      original within 1 % per category. Test discs `gdb-monaco`,
+      `gdb-monaco-osm`.
+- [ ] GDB generation, rest: layers 1–6 with simplification, areas,
+      labels and POI points from the model; the 225 MB region after the
       layer headers (not decoded; kept as is).
 - [x] Test discs `rename-lit` and `rename-all`: the Vatican rename also in
       the LIT, and also on the map label ([HARDWARE-TESTS.md](HARDWARE-TESTS.md)).

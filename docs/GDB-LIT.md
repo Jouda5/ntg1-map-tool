@@ -182,6 +182,47 @@ skipped; Node test `viewer/tests/test_gdb_layer.mjs`);
   in the long form and 250 in the short one (2 of 1,139 sampled tiles);
   both decode the same.
 
+### Road polylines (attribute decoded Dec 1)
+
+Matched against the XAC links they lie on (Luxembourg and Monaco, 7,479
+layer-0 polylines):
+
+| Bits | Meaning |
+|---|---|
+| 0–7 | category: 0 = functional class 1, 1 = class 2, 2 = class 3, 3 = class 4, 4 = local road, 6 = restricted local road, 7 = pedestrian; 8, 9, 12 = non-road lines (ferry `FÄHRE …`, rail, borders) |
+| 9 / 10 | one-way along / against the polyline's point order (443 and 390 cases right, 1 wrong) |
+| 11 | tunnel |
+| 13 | ferry (rare) |
+| 17–19 | label priority: 0 = unnamed, 1–7 rise with the street's total length (medians about 100 m … several km) |
+| 20–21 | pedestrian (with category 7) |
+| 22 | road (always set on categories 0–7) |
+
+Layers: 0 holds all roads, 1 classes 1–4, 2 classes 1–3. Labels are the
+street names in natural order (`CENTRO DEL BOSCO, VIALE` →
+`VIALE CENTRO DEL BOSCO`; the rule fits 97 % of matched streets), upper
+case, French names without accents. Element order in a tile: areas,
+non-road lines, roads from category 7 down to 0 (major roads drawn last),
+points; strings in order of first use.
+
+### Generator (`ntg1/gdb_generate.py`)
+
+`regenerate_tile` / `regenerate_area` keep a tile's areas, non-road lines
+and points, and replace the road polylines that the road model covers
+(most of the line within 15 m of a model link) with polylines built from
+the model: clipped to the tile, attribute and label by the rules above,
+label priority from the street's total length. Roads the model doesn't
+cover (across a border) stay. Labels use the cluster dictionary's tokens
+where they fit; a letter whose byte is a token is written without its
+accent.
+
+Checked on Monaco's four layer-0 tiles, generated from the disc's own XAC
+tile: areas, other lines and points are unchanged, road length per
+category is within 1 % of the original, and the drawn map is visually the
+same. Generated from OSM 2026 the tiles show the current network (more
+footpaths, some class differences). Test discs `gdb-monaco` and
+`gdb-monaco-osm`. Not yet: layers 1–6 (generalization), areas, labels and
+POI points from the model.
+
 ### Writer (`ntg1/gdb_writer.py`)
 
 `encode_tile` writes a tile from elements, raw (token-coded) strings and
