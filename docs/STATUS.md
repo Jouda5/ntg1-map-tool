@@ -104,8 +104,8 @@ Validated by the previous agent, and spot-checked again in this review where mar
 | Area | State | Why it matters |
 |---|---|---|
 | Hardware acceptance | **Never tested.** A unit is now available, but a burned copy of the *unmodified* disc has not loaded yet (drive or burn chain unclear) | Every other result rests on assumptions about what the unit accepts; brick risk must be ruled out first (ROADMAP M1a) |
-| Display data `.gdb` (1.41 GB) | Untouched; `DEADBEEF` header with an offset table, high entropy | Probably what the on-screen map is drawn from |
-| `.LIT` (797 MB) | Untouched apart from header and label tables | Role unknown (labels? text index?) |
+| Display data `.gdb` (1.41 GB) | Role confirmed from firmware: map-display DB (`gdb_c`, clusters). Header parsed; content not decoded ([GDB-LIT.md](GDB-LIT.md)) | Needed to show updated roads on the map |
+| `.LIT` (797 MB) | Role from firmware: destination-entry location index (spelling, HNR ranges, voice lists). Not decoded | Needed for address search of updated data |
 | Routing quantities (costs/ETA in local records, summaries) | Approximate formula fits about 99.86 % of paths; the original compiler's exact arithmetic is not reproduced | Needed for new roads, but only approximately (see ROADMAP) |
 | Local relationship records (bit 8, modes, multiplicity) | Storage and consumers known; generation rule unknown | Turn and connection behaviour on new roads |
 | Hierarchy (`_2` tiles, `.b`/`.v` smart containers, XAH `XAC-STRUKTUR`, groups) | Structure parsed; path-command semantics partly known; generation not done | Long-distance routing |

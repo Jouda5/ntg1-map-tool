@@ -23,7 +23,7 @@ Order of desk work:
 2. **M2** general disc builder (FLDB/ISO writer, round-trip, grow-a-member),
    plus the prepared M1c test discs. *Done Dec 1.*
 3. **M6b** desk check: firmware behaviour with tiles missing.
-4. **M3** GDB/LIT reconnaissance.
+4. **M3** GDB/LIT reconnaissance. *First pass Dec 1: roles identified; both on the critical path.*
 5. **M4/M5** edits and OSM tile replacement, up to "disc ready for hardware test".
 
 ---
@@ -110,7 +110,7 @@ The checklist and log are in [HARDWARE-TESTS.md](HARDWARE-TESTS.md).
 
 | Test disc | Question it answers |
 |---|---|
-| 1. Vatican rename ISO (already built) | Does an edit with a correct CRC and MD5 load? Does the new name show in **destination entry** (search) and on the **map display**? If search shows it but the map label doesn't, labels come from GDB/LIT. |
+| 1. Vatican rename ISO (already built) | Does an edit with a correct CRC and MD5 load? Where does the new name show: **destination entry**, **map labels**, guidance? Firmware analysis predicts entry comes from LIT and the map from GDB, so the XAC-only rename may show up only in guidance. |
 | 2. Same as 1 but with a deliberately wrong member CRC | Is the CRC checked? What happens: error, skipped tile, crash? |
 | 3. Same as 1 but with a wrong manifest MD5 | Is the manifest checked on insert, or only by the update tool? |
 | 4. A tile with a visible geometry change (move a node in Monaco) | Is the display drawn from XAC vectors or from GDB? |
@@ -148,14 +148,17 @@ GDB work is on the critical path.
 
 ## M3 — Display database reconnaissance (GDB / LIT)
 
-- [ ] Structure of `ED722_15_v32a.gdb`: the header offset table, tiling or
-      levels, compression (high entropy). Find the firmware GDB parser with REA:
-      look for references to `0xDEADBEEF` and strings near the GDB file name.
-- [ ] Same for `ED722a.LIT` (`Lit` magic, section table at +0x20).
-- [ ] Map GDB/LIT content to geography: decode one area (Monaco) and overlay
-      it on the XAC geometry in the viewer.
-- [ ] Decide, with the M1 results: rebuild GDB from OSM, patch it locally, or
-      leave it (if display really comes from XAC).
+First pass done ([GDB-LIT.md](GDB-LIT.md)): **GDB is the map-display
+database** (`gdb_c`, clusters, map prefetch tasks) and **LIT is the
+destination-entry location index** (spell matching, house-number ranges, voice
+lists). Both are on the critical path for an updated map. The GDB header
+fields and its parser location are known.
+- [ ] GDB: table after the header, cluster index, cluster compression; decode
+      one Monaco cluster and overlay it on the XAC geometry in the viewer.
+- [ ] LIT: section table and main directory; Monaco/Vatican town and street
+      entries and their XAC references.
+- [ ] Decide with the M1c results: rebuild GDB/LIT from OSM, patch them
+      locally, or (if the display unexpectedly comes from XAC) leave them.
 
 ## M4 — Edits on existing roads
 

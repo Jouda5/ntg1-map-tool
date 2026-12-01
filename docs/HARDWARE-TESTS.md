@@ -42,7 +42,7 @@ python3 -m ntg1 testdisc mbndvdca-entg1v19_valid.iso bad-md5 outputs/test-bad-md
 
 | Disc | What to check |
 |---|---|
-| `rename` | Destination entry: Vatican (Città del Vaticano) → street list shows `CENTRO DEL BOSCO, VIALE EXTENSION`. Map display: scroll to the Vatican gardens. Does the label show the new name? |
+| `rename` | Check every place the street name can appear: destination entry (Vatican → street list), map labels in the Vatican gardens, and route guidance to that street. Firmware analysis predicts destination entry and map labels still show the **old** name (they come from LIT and GDB) and only routing/guidance uses XAC. Record which of these show `… VIALE EXTENSION`. |
 | `bad-crc` | Does the unit complain, skip the Vatican tile, show no streets there, or crash? Remove the disc after the test. |
 | `bad-md5` | Does it boot normally (manifest unchecked) or refuse/complain? |
 
