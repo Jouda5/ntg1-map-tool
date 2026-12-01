@@ -188,6 +188,8 @@ class Element:
     points: list[tuple[int, int, int]]   # tile-local (x, y, flags)
     offset: int               # byte offset of the head byte in the tile data
     side_record: bytes = b""
+    point_flags: bool = False  # the point stream carries 2 flag bits per point (header bit F)
+    stream_mode: int = -1      # point-stream mode used (0, 1, 2), -1 for single points
 
     @property
     def form_name(self) -> str:
@@ -345,6 +347,7 @@ def parse_tile_elements(data: bytes, bits: int) -> list[Element]:
                 if head & 0x40:
                     size = side_record_size(data, p)
                     side = data[p:p + size]; p += size
+            point_flags, stream_mode = bool(data[p] & 0x80), (data[p] >> 5) & 3
             points, p = decode_point_stream(data, p, n, bits)
             element_attr, element_name = attr, name
         elif form == FORM_POINT:
@@ -360,7 +363,10 @@ def parse_tile_elements(data: bytes, bits: int) -> list[Element]:
             element_attr = code
         else:
             raise GdbError(f"element {i}: unknown form {form}")
-        out.append(Element(i, form, klass, head, element_name, element_attr, points, start, side))
+        if form == FORM_POINT:
+            point_flags, stream_mode = False, -1
+        out.append(Element(i, form, klass, head, element_name, element_attr, points, start, side,
+                           point_flags, stream_mode))
         if p > strings_at:
             raise GdbError(f"element {i} runs past the string table ({p:#x} > {strings_at:#x})")
     if p != strings_at:
@@ -383,15 +389,25 @@ def _attribute_table(data: bytes, at: int) -> list[int]:
 def parse_tile_strings(data: bytes, dictionary: dict[int, bytes]) -> list[str]:
     """Front-coded string table (``0c3fa5a0``), expanded with the cluster dictionary.
 
-    Each string: every 256th and every 16th string is preceded by a skip byte
-    (0xff = u16 follows); then a header byte (prefix length << 5 | length,
-    length 31 = u16 follows) and the new bytes. Bytes with a non-empty
-    dictionary entry are tokens and expand recursively (``0c3fa794``).
+    Bytes with a non-empty dictionary entry are tokens and expand recursively
+    (``0c3fa794``). See :func:`parse_tile_strings_raw` for the layout.
+    """
+    return [expand_tokens(raw, dictionary).decode("latin-1") for raw in parse_tile_strings_raw(data)]
+
+
+def parse_tile_strings_raw(data: bytes) -> list[bytes]:
+    """The tile's strings as stored (token-coded, before dictionary expansion).
+
+    u16 count, then per string: before every 256th string a skip value, and
+    before every 16th one another (u8; 0xff = u16 follows): the distance from
+    after the skip value to the next group's skip value of the same kind, 0
+    for the last group. Then a header byte (prefix length << 5 | length,
+    length 31 = u16 follows) and the bytes after the shared prefix.
     """
     at = struct.unpack_from(">H", data, 0)[0]
     count = struct.unpack_from(">H", data, at)[0]
     p = at + 2
-    out: list[str] = []
+    out: list[bytes] = []
     prev = b""
     for i in range(count):
         for every in (0xFF, 0x0F):
@@ -406,7 +422,7 @@ def parse_tile_strings(data: bytes, dictionary: dict[int, bytes]) -> list[str]:
         raw = prev[:prefix] + data[p:p + length]
         p += length
         prev = raw
-        out.append(expand_tokens(raw, dictionary).decode("latin-1"))
+        out.append(raw)
     return out
 
 
