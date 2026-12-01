@@ -61,8 +61,9 @@ burn as soon as the drive works:
    - ~~LIT block contents~~ (M3): *done Dec 1*, the LIT reads out
      ([LIT.md](LIT.md)). Left: some field meanings, the link from a LIT
      street to XAC, and a writer.
-   - **Road attribute meanings** (M4): class, speed, one-way, access, turn
-     restrictions, toll, ferry, tunnel. `ntg1/` has no code for these yet.
+   - ~~Road attribute meanings~~ (M4): *done Dec 1* for direction, speed,
+     ramp, class and the physical flags ([ATTRIBUTES.md](ATTRIBUTES.md));
+     turn restrictions and some bits open.
    Method for the attributes, and for GDB codes, POI categories and the
    open LIT fields: **match against OSM**. The projection is accurate to 2–4 m, so XAC links, GDB elements and
    LIT strings can be matched to OSM over whole regions and NAVTEQ bit fields
@@ -290,11 +291,15 @@ path for an updated map.
 ## M4 — Edits on existing roads
 
 Built on the M2 builder and validated in the car:
-- [ ] **Attribute meanings** (desk): road class, speed, one-way, access, turn
-      restrictions, toll, ferry, tunnel in `ATTRIBUTE` and the local records,
-      found by matching XAC links to OSM ways and comparing fields with tags,
-      then confirmed in the router's readers. Needed for every writer below
-      and for M5.
+- [x] **Attribute meanings** ([ATTRIBUTES.md](ATTRIBUTES.md), Dec 1): 86,703
+      links of Monaco and Luxembourg matched to OSM. Established: direction
+      of travel (bits 3/4), speed category (7–5), ramp, controlled access,
+      multiply digitised, multi-lane, class patterns; roundabout, tunnel,
+      bridge, unpaved in the pair words. `ntg1/link_attributes.py`,
+      `ntg1/osm_match.py`, `ntg1/osm_pbf.py`, CLI `ntg1 osm-match`.
+- [ ] Attribute leftovers: list words, bits 11/9/8, class semantics, turn
+      restrictions (not in the attribute words), a firmware check of the
+      one-way test.
 - [ ] Renames at scale (any length; dictionary, search keys and MMI regenerated).
 - [ ] Attribute edits: one-way flips, road class or speed changes on existing
       links, with approximate cost recomputation.

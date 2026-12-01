@@ -113,6 +113,8 @@ Notes: [FORMAT-NOTES](archive/FORMAT-NOTES.md),
   generation rule is still unknown.
 - Sparse `_2` tiles and `.b`/`.v` hold the higher levels, linked through
   `LAYER 1 VERWEISE` path commands. Paths are partly decoded.
+- Attribute meanings (direction, speed category, ramp, class, roundabout,
+  tunnel…): [ATTRIBUTES.md](ATTRIBUTES.md).
 
 Readers: `ntg1/geometry.py`, `attributes.py`, `layer_reference_paths.py`.
 Writers (prototype): `detailed_vector_writer.py`, `coarse_vector_writer.py`,

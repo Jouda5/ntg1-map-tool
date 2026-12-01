@@ -25,6 +25,9 @@ eventually from OpenStreetMap, that can be burned and used in NTG1 cars.
   ([docs/LIT.md](docs/LIT.md)).
 - **GDB and LIT writers** re-encode the original files exactly and can
   rename streets and labels (test discs `rename-lit`, `rename-all`).
+- **Link attributes** (one-way, speed, class, ramp, roundabout, tunnel…)
+  identified by matching to OpenStreetMap ([docs/ATTRIBUTES.md](docs/ATTRIBUTES.md));
+  `ntg1/osm_pbf.py` reads OSM extracts.
 - **Open:** generating GDB and LIT content from new data, and routing data
   for new roads.
 
@@ -62,6 +65,7 @@ python3 -m ntg1 build mbndvdca-entg1v19_valid.iso outputs/new.iso --replace ED72
 python3 -m ntg1 testdisc mbndvdca-entg1v19_valid.iso rename outputs/test-rename.iso
 python3 -m ntg1 gdb mbndvdca-entg1v19_valid.iso at 7.4246 43.7384   # map-display tiles at Monaco
 python3 -m ntg1 lit mbndvdca-entg1v19_valid.iso country MONACO MONACO  # streets and house numbers
+python3 -m ntg1 osm-match mbndvdca-entg1v19_valid.iso monaco-latest.osm.pbf ED722_MO00_1.xac  # attribute bits vs OSM
 
 python3 -m unittest discover -s tests -t .                  # or: pytest
 ```

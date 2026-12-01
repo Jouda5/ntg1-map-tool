@@ -1,0 +1,241 @@
+"""Minimal OpenStreetMap PBF reader (standard library only; ROADMAP M4/M5).
+
+Reads the ``.osm.pbf`` format (https://wiki.openstreetmap.org/wiki/PBF_Format):
+a sequence of ``[u32 length][BlobHeader][Blob]``, blobs zlib-compressed
+``PrimitiveBlock`` protobuf messages with a string table, dense or plain
+nodes, ways and relations. Enough for importing roads and addresses; not a
+general protobuf library.
+
+    from ntg1.osm_pbf import read_osm
+    data = read_osm("monaco-latest.osm.pbf", ways=lambda tags: "highway" in tags)
+    data.nodes[node_id] -> (lon, lat); data.ways[way_id] -> (tags, [node ids])
+
+Only nodes referenced by the selected ways are kept (plus tagged nodes if
+``node_tags`` selects them), so country extracts fit in memory.
+"""
+from __future__ import annotations
+
+import struct
+import zlib
+from dataclasses import dataclass, field
+from typing import Callable, Iterator, Optional
+
+
+class PbfError(ValueError):
+    pass
+
+
+def _varint(b: bytes, p: int) -> tuple[int, int]:
+    v = shift = 0
+    while True:
+        c = b[p]
+        p += 1
+        v |= (c & 0x7F) << shift
+        if c < 0x80:
+            return v, p
+        shift += 7
+
+
+def _fields(b: bytes) -> Iterator[tuple[int, int, object]]:
+    """(field number, wire type, value) of a protobuf message; length-delimited values as memoryview."""
+    p, n = 0, len(b)
+    mv = memoryview(b)
+    while p < n:
+        key, p = _varint(b, p)
+        num, wt = key >> 3, key & 7
+        if wt == 0:
+            v, p = _varint(b, p)
+        elif wt == 2:
+            ln, p = _varint(b, p)
+            v = mv[p:p + ln]
+            p += ln
+        elif wt == 1:
+            v = b[p:p + 8]
+            p += 8
+        elif wt == 5:
+            v = b[p:p + 4]
+            p += 4
+        else:
+            raise PbfError(f"unsupported wire type {wt}")
+        yield num, wt, v
+
+
+def _packed(b) -> list[int]:
+    b = bytes(b)
+    out, p, n = [], 0, len(b)
+    while p < n:
+        v = shift = 0
+        while True:
+            c = b[p]
+            p += 1
+            v |= (c & 0x7F) << shift
+            if c < 0x80:
+                break
+            shift += 7
+        out.append(v)
+    return out
+
+
+def _zz(v: int) -> int:
+    return (v >> 1) ^ -(v & 1)
+
+
+def _delta_zz(values: list[int]) -> list[int]:
+    out, acc = [], 0
+    for v in values:
+        acc += (v >> 1) ^ -(v & 1)
+        out.append(acc)
+    return out
+
+
+def blocks(path: str) -> Iterator[bytes]:
+    """Decompressed ``OSMData`` blobs (PrimitiveBlock bytes)."""
+    with open(path, "rb") as f:
+        while True:
+            head = f.read(4)
+            if not head:
+                return
+            (hlen,) = struct.unpack(">I", head)
+            btype, dsize = "", 0
+            for num, _, v in _fields(f.read(hlen)):
+                if num == 1:
+                    btype = bytes(v).decode()
+                elif num == 3:
+                    dsize = v
+            blob = f.read(dsize)
+            raw = zdata = None
+            for num, _, v in _fields(blob):
+                if num == 1:
+                    raw = bytes(v)
+                elif num == 3:
+                    zdata = bytes(v)
+            data = raw if raw is not None else zlib.decompress(zdata) if zdata is not None else None
+            if data is None:
+                raise PbfError("blob compression not supported (only raw and zlib)")
+            if btype == "OSMData":
+                yield data
+
+
+@dataclass
+class OsmData:
+    nodes: dict = field(default_factory=dict)        # id -> (lon, lat)
+    node_tags: dict = field(default_factory=dict)    # id -> tags, for selected tagged nodes
+    ways: dict = field(default_factory=dict)         # id -> (tags, [node ids])
+    relations: dict = field(default_factory=dict)    # id -> (tags, [(type, ref, role)])
+
+
+def _parse_block(data: bytes, want_nodes: Optional[set], node_tags, ways, relations, out: OsmData) -> None:
+    strings: list[str] = []
+    gran, lat_off, lon_off = 100, 0, 0
+    groups = []
+    for num, _, v in _fields(data):
+        if num == 1:
+            strings = [bytes(s).decode("utf-8", "replace") for n2, _, s in _fields(bytes(v)) if n2 == 1]
+        elif num == 2:
+            groups.append(bytes(v))
+        elif num == 17:
+            gran = v
+        elif num == 19:
+            lat_off = v
+        elif num == 20:
+            lon_off = v
+    for g in groups:
+        for num, _, v in _fields(g):
+            if num == 2 and (want_nodes is not None or node_tags is not None):     # DenseNodes
+                ids = lats = lons = kv = None
+                for n2, _, v2 in _fields(bytes(v)):
+                    if n2 == 1:
+                        ids = _delta_zz(_packed(v2))
+                    elif n2 == 8:
+                        lats = _delta_zz(_packed(v2))
+                    elif n2 == 9:
+                        lons = _delta_zz(_packed(v2))
+                    elif n2 == 10:
+                        kv = _packed(v2)
+                k = 0
+                for i, nid in enumerate(ids or []):
+                    tags = None
+                    if kv is not None:
+                        while k < len(kv) and kv[k] != 0:
+                            if node_tags is not None:
+                                tags = tags or {}
+                                tags[strings[kv[k]]] = strings[kv[k + 1]]
+                            k += 2
+                        k += 1
+                    keep = want_nodes is not None and nid in want_nodes
+                    if tags and node_tags is not None and node_tags(tags):
+                        out.node_tags[nid] = tags
+                        keep = True
+                    if keep:
+                        out.nodes[nid] = (1e-9 * (lon_off + gran * lons[i]), 1e-9 * (lat_off + gran * lats[i]))
+            elif num == 1 and (want_nodes is not None or node_tags is not None):   # plain Node
+                nid = lat = lon = 0
+                keys = vals = []
+                for n2, _, v2 in _fields(bytes(v)):
+                    if n2 == 1:
+                        nid = _zz(v2)
+                    elif n2 == 2:
+                        keys = _packed(v2)
+                    elif n2 == 3:
+                        vals = _packed(v2)
+                    elif n2 == 8:
+                        lat = _zz(v2)
+                    elif n2 == 9:
+                        lon = _zz(v2)
+                tags = {strings[a]: strings[b] for a, b in zip(keys, vals)}
+                keep = want_nodes is not None and nid in want_nodes
+                if tags and node_tags is not None and node_tags(tags):
+                    out.node_tags[nid] = tags
+                    keep = True
+                if keep:
+                    out.nodes[nid] = (1e-9 * (lon_off + gran * lon), 1e-9 * (lat_off + gran * lat))
+            elif num == 3 and ways is not None:                                      # Way
+                wid, keys, vals, refs = 0, [], [], []
+                for n2, _, v2 in _fields(bytes(v)):
+                    if n2 == 1:
+                        wid = v2
+                    elif n2 == 2:
+                        keys = _packed(v2)
+                    elif n2 == 3:
+                        vals = _packed(v2)
+                    elif n2 == 8:
+                        refs = _delta_zz(_packed(v2))
+                tags = {strings[a]: strings[b] for a, b in zip(keys, vals)}
+                if ways(tags):
+                    out.ways[wid] = (tags, refs)
+            elif num == 4 and relations is not None:                                 # Relation
+                rid, keys, vals, roles, mems, types = 0, [], [], [], [], []
+                for n2, _, v2 in _fields(bytes(v)):
+                    if n2 == 1:
+                        rid = v2
+                    elif n2 == 2:
+                        keys = _packed(v2)
+                    elif n2 == 3:
+                        vals = _packed(v2)
+                    elif n2 == 8:
+                        roles = _packed(v2)
+                    elif n2 == 9:
+                        mems = _delta_zz(_packed(v2))
+                    elif n2 == 10:
+                        types = _packed(v2)
+                tags = {strings[a]: strings[b] for a, b in zip(keys, vals)}
+                if relations(tags):
+                    kinds = ("node", "way", "relation")
+                    out.relations[rid] = (tags, [(kinds[t], m, strings[r]) for t, m, r in zip(types, mems, roles)])
+
+
+def read_osm(path: str, ways: Optional[Callable[[dict], bool]] = None,
+             relations: Optional[Callable[[dict], bool]] = None,
+             node_tags: Optional[Callable[[dict], bool]] = None) -> OsmData:
+    """Selected ways (and relations, tagged nodes) with the coordinates of their nodes.
+
+    Two passes: ways and relations first, then the nodes they need."""
+    out = OsmData()
+    if ways is not None or relations is not None:
+        for data in blocks(path):
+            _parse_block(data, None, None, ways, relations, out)
+    want = {n for _, refs in out.ways.values() for n in refs}
+    want |= {m for _, members in out.relations.values() for t, m, _ in members if t == "node"}
+    for data in blocks(path):
+        _parse_block(data, want, node_tags, None, None, out)
+    return out

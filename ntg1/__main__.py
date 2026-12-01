@@ -22,6 +22,7 @@
   lit ISO block N [COUNT]        one block: header, tokens and its first records
   lit ISO countries              countries with their names
   lit ISO country NAME [TOWN]    a country's record and towns; with TOWN its streets and house numbers
+  osm-match ISO OSM.pbf TILE...  match XAC links to OSM highways; attribute bits per road class
 """
 from __future__ import annotations
 
@@ -162,6 +163,12 @@ def main(argv: list[str]) -> int:
         return _gdb(disc, rest)
     elif command == "lit":
         return _lit(disc, rest)
+    elif command == "osm-match":
+        from .osm_match import report
+        from .osm_pbf import read_osm
+        osm = read_osm(rest[0], ways=lambda t: "highway" in t)
+        print(report(disc, osm, rest[1:]))
+        return 0
     else:
         print(__doc__)
         return 2

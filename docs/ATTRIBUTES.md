@@ -1,0 +1,106 @@
+# Link attributes: what the bits mean
+
+December 1, 2026. Measured by matching XAC links to OpenStreetMap, not
+taken from vendor documentation. Code: `ntg1/link_attributes.py` (named
+fields), `ntg1/osm_match.py` (matching), `ntg1/osm_pbf.py` (PBF reader).
+Reproduce the tables with
+
+```sh
+python3 -m ntg1 osm-match ISO ~/.cache/ntg1/osm/luxembourg-latest.osm.pbf ED722_LU00_1.xac ED722_LU01_1.xac ED722_LU02_1.xac
+```
+
+## Data and method
+
+- OSM extracts from Geofabrik, December 1, 2026: Monaco (0.7 MB) and
+  Luxembourg (48 MB), kept in `~/.cache/ntg1/osm/` (not in the repo;
+  © OpenStreetMap contributors, ODbL).
+- XAC tiles `ED722_MO00_1`, `ED722_LU00_1`, `ED722_LU01_1`,
+  `ED722_LU02_1` (V19, NAVTEQ Q2/2017): 100,777 links with attributes.
+- A link matches an OSM highway way when at least two of three points
+  along it (20, 50, 80 %) lie within 12 m of that way and the link is
+  parallel to it (|cos| ≥ 0.85). **86,703 links matched.** Where both
+  carry a name, 92 % agree (the rest are mostly spelling and language
+  variants), so the matches are sound.
+- A bit's meaning was judged by its rate on links with an OSM property
+  against comparable links without it, within the same OSM road class.
+  NAVTEQ 2017 and OSM 2026 differ in places, so no rule reaches 100 %.
+
+## The attribute word
+
+`AttributeDecoder` expands each link's 32-bit word from the 2,048-word
+`ATTRIBUTE` dictionary in `ED722.xah` (bit 31 of a dictionary entry: the
+high half is overridden by a payload word; bit 15: the low half).
+
+| Bits | Meaning | Evidence |
+|---|---|---|
+| 3, 4 | **Direction of travel**: 00 two-way, bit 3 one-way from → to (stored direction), bit 4 one-way to → from, both set closed to vehicles | OSM two-way: 98.3 % have neither bit. OSM one-way: 80 % carry exactly the right bit, 1.5 % the opposite one, the rest none (NAVTEQ two-way). Both bits: footways, steps, pedestrian zones (Monaco: 187 links) |
+| 7–5 | **Speed category** − 1 (NAVTEQ domain 1…8) | OSM maxspeed medians per value: 1 → 130, 2 → 130 (100–130), 3 → 90, 4 → 70, 5 → 50 (30–50), 6 → 30, 7 → 30 (20–30) km/h |
+| 10 | **Ramp** (slip road) | `*_link` 88 %, other roads 1 % |
+| 12 | clear = **controlled access** | motorways 4 % set, all other classes 97–100 % |
+| 13 | **Multiply digitised** (separate carriageway) | motorways 95 %, one-way trunk/primary 29 %, two-way primary 0 % |
+| 16 | road carries both directions (this link or a parallel carriageway) | two-way 98 %, motorways 95 %, single one-way streets 0–13 %, ramps 10–17 % |
+| 17 | multi-lane | 3+ lanes 28 %, 1–2 lanes 1 % |
+| 19 | high-speed road | maxspeed ≥ 110: 58 %, 90: 7 % |
+| 30 | two **pair words** follow (see below) | set on roundabouts 94 %, ramps 98 %, motorways 42 % |
+| 29 | a **list** follows (see below) | set on motorway / primary / secondary 87–99 %, tertiary 11 %, local roads 1–3 % |
+| 29, 25, 24 and 2, 1, 0 | **road class** (functional class), see the table | patterns below |
+| 31, 28, 27, 26, 23–20, 18, 15, 14 | always 0 in the expanded word (31 and 15 are the override flags) | all 86,703 links |
+| 11, 9, 8 | open (rarely set) | |
+
+Road-class patterns (Luxembourg, bits 29 25 24 · 2 1 0, most frequent):
+
+| OSM class | Patterns |
+|---|---|
+| motorway | `100·000` 56 %, `100·001` 37 % |
+| trunk | `100·001` 48 %, `010·001` 13 % |
+| primary | `100·010` 26 %, `100·001` 21 %, `110·010` 17 %, `110·011` 11 % |
+| secondary | `110·011` 36 %, `101·011` 28 %, `100·011` 17 % |
+| tertiary | `001·100` 52 %, `010·011` 11 %, `001·011` 11 % |
+| unclassified, residential, living street, service, track | `001·100` 54–79 %, `001·110` 13–36 %, `001·111` 2–7 % |
+
+The class is network importance (functional class), not the OSM label:
+in Monaco the same OSM classes use different patterns (residential there
+is 46 % bit 25). For local roads, bit 1 rises with restricted access
+(private 51 %, driveways 39 %, residential 17 %). A generator should take
+the class pattern from the road's importance in the network, not from the
+OSM tag alone.
+
+## Pair words (bit 30)
+
+Two payload words after the link's attribute word. Bit 15 of each is the
+payload's "more words follow" marker, not an attribute.
+
+| Bit | Meaning | Rate with / without the OSM property |
+|---|---|---|
+| word 0, bit 8 | **roundabout** | 99 % / 2 % |
+| word 0, bit 11 | **tunnel** | 89 % / 1 % |
+| word 0, bit 10 | bridge (weaker) | 45 % / 0 % |
+| word 0, bit 1 | unpaved road (also private / service roads) | tracks and unpaved 98 % / 16 % |
+| word 0, bit 2 | pedestrian-related | footways etc. 32 % / 0 % |
+| word 1, bit 7 | ramp | 98 % / 25 % |
+
+## List (bit 29)
+
+One to three words, mostly a single value shared by many links of a
+region (`0x1b5` on most matched Luxembourg roads, `0x100` on CR 358); on
+motorways `c010 0149`; three-word forms `c0xx c0xx 00xx` in Monaco. Likely
+references to area or route records; not decoded.
+
+## What this gives the generator
+
+For a new road from OSM: direction bits from `oneway` and the stored
+direction (`link_attributes.osm_direction`), speed category from
+`maxspeed` (`speed_category_for_kmh`) or the class default, ramp,
+controlled access, multiply digitised, multi-lane from the obvious tags,
+roundabout / tunnel / bridge / unpaved in the pair words, and a class
+pattern. The word must be an entry of the `ATTRIBUTE` dictionary (or an
+entry plus a half override); pick the existing entry with the wanted bits.
+
+## Open
+
+- The list words, bits 11, 9, 8, and the exact class semantics (what
+  separates `100·010` from `110·011` on primaries).
+- Turn restrictions (the OSM extract has 1,700 in Luxembourg): not in
+  these words; candidates are the local relationship records.
+- Whether the router reads these bits as found here (a targeted firmware
+  check of the one-way test would confirm bits 3/4).

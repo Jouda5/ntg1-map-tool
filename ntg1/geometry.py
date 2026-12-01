@@ -155,19 +155,9 @@ class MapEdge:
     # and correlation with roadTier flips sign between cities -- so this is a
     # real, reproducible lean, not a confirmed Direction-of-Travel field.
     bit16: Optional[bool] = None
-    # Newer, Belgrade-only (not yet cross-city-checked) direction-of-travel lean.
-    # NAVSTREETS' real DIR_TRAVEL field is 3-valued (F/T/B -- forward-only,
-    # reverse-only, both) per real NAVTEQ source data (github.com/geofabrik/
-    # morituri, plugins/navteq/navteq2osm_tag_parser.hpp). In practice OSM
-    # mappers essentially never use the reversed (T) tag -- they reverse the
-    # way's own geometry instead -- so only "any restriction" vs "none" is
-    # testable against real ground truth, not which end is restricted.
-    # bit10 orders that better than bit16 alone in Belgrade (phi=+0.52 vs
-    # bit16's -0.46) and the two bits are mostly opposite of each other
-    # (agree only 20% of the time) -- combined, oneway rate was 98% at
-    # (bit10=1,bit16=0), 87% at (1,1), 69% at (0,0), 45% at (0,1). Shown as an
-    # ordinal lean, not a replacement for bit16's own already cross-city-
-    # checked hedge.
+    # Direction of travel from bits 3/4 of the shared attribute word, checked against
+    # OSM on 86,703 links (docs/ATTRIBUTES.md): two-way / one-way from->to / to->from /
+    # closed to vehicles. ntg1/link_attributes.py has all established fields.
     dirTravelHint: Optional[str] = None
     # Unconfirmed "potential Multiply Digitised" lean (NAVSTREETS Sec. 6.1.73):
     # a >3m physical median means opposing carriageways are digitized as two

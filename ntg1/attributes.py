@@ -295,13 +295,13 @@ class AttributeDecoder:
                                   (0, 0): "mid lanes (~2-3, exp.)",
                                   (0, 1): "more lanes (~3-4+, exp.)"}.get(lane_bits, "lanes: unclear (exp.)")
                 edge.bit16 = bool((w >> 16) & 1)
-                dir_bits = ((w >> 10) & 1, (w >> 16) & 1)
+                # bits 3/4: one-way along / against the stored direction (OSM-checked, docs/ATTRIBUTES.md)
                 edge.dirTravelHint = {
-                    (1, 0): "very likely one-way (~98%, exp., Belgrade-only)",
-                    (1, 1): "likely one-way (~87%, exp., Belgrade-only)",
-                    (0, 0): "uncertain, leans one-way (~69%, exp., Belgrade-only)",
-                    (0, 1): "likely two-way (~45% one-way, exp., Belgrade-only)",
-                }[dir_bits]
+                    (0, 0): "two-way",
+                    (1, 0): "one-way, from -> to",
+                    (0, 1): "one-way, to -> from",
+                    (1, 1): "closed to vehicles",
+                }[((w >> 3) & 1, (w >> 4) & 1)]
                 edge.multiplyDigitisedHint = bool((w >> 13) & 1)
                 if detailed_block_offsets is not None and own.headerWord & 0x3000 != 0:
                     try:
