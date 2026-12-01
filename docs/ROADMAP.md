@@ -16,10 +16,8 @@ in the car.
 - [x] Commit all uncommitted work (`94bd719`).
 - [x] Assessment, roadmap and format overview; obsolete process and status
       docs removed; technical notes moved to `docs/archive/`.
-- [ ] **Remove the Swift app** (`explorer/`, Swift probes in `work/`,
-      `outputs/*.app`). The Python reader already covers everything the native
-      viewer does, plus house numbers and addresses. Check
-      `docs/archive/READER-PARITY.md` before deleting.
+- [x] **Remove the Swift app** (`explorer/`, Swift probes in `work/`,
+      `outputs/*.app`). Python is the only implementation.
 - [ ] **Consolidate Python into one package.** Move `webapp/ntg/` → `ntg1/`
       at the repo root, with these sub-packages:
   - `ntg1/iso` — ISO9660/Joliet read and write
@@ -52,23 +50,64 @@ in the car.
 
 ## M1 — Hardware truth (most important, do as early as possible)
 
-This needs an NTG1 unit: the car, or a bench unit (COMAND APS NTG1 from
-W211/S211, C219, R230 or W463 of that era, with a 12 V supply and the DVD
-drive). Burn single-layer DVD±R at a slow speed.
+An NTG1 unit is available, but **no burned copy of the unmodified disc has
+loaded yet**, and it isn't clear whether the unit's DVD drive or the burning
+setup is at fault. **Avoiding bricking the unit is a hard constraint.**
+
+### M1a — Brick-risk analysis (desk work, before any modified disc)
+
+The map data is read from the DVD; we have no evidence that it is copied to
+flash. The realistic flash-write path is the **software update** carried on
+the same disc: `E10-40_3067_EU.DB` (nav software) and `GPS*.DB`.
+- [ ] Use REA to locate the firmware's update and installation path. Find what
+      triggers flashing (version comparison? manifest name?), which files it
+      reads, and whether it verifies before writing.
+- [ ] Rule: **generated discs always carry the software/GPS archives
+      byte-identical to an original disc whose software version matches the
+      unit**, or omit them entirely if the firmware allows that. Our tool never
+      modifies, creates or "upgrades" software packages.
+- [ ] Read the unit's current software version (service menu) and compare it
+      with `3067` on V19. Find out whether inserting V19 would trigger a
+      software update at all. The V16 disc carries identical software, so
+      whichever disc first loaded in that unit also tells us something.
+- [ ] Confirm from the firmware that malformed map data can only produce a
+      runtime error or reboot (no persistent writes), or find where it can.
+
+### M1b — A burned unmodified disc that loads (diagnose the chain)
+
+Each step isolates one link:
+1. **Unit drive:** does an original pressed NTG1 DVD (if available) or a
+   commercial DVD-ROM read in the unit? An NTG1 drive that won't read audio
+   or MP3 discs either points to a worn laser.
+2. **Burn is exact:** after burning, read the disc back on a PC and compare
+   SHA-256 with the ISO (`ntg1 verify-disc` can do this later). Burn as an
+   *image*, not as files. Check that the extra trailing 2,048-byte sector
+   survives; if it doesn't, test an ISO trimmed to the declared volume size
+   (desk check first: does anything reference that sector?).
+3. **Media:** community experience with Harman/Becker-era nav units favours
+   good-quality **DVD-R** (Verbatim, Taiyo Yuden). If DVD+R is used, set the
+   book type to DVD-ROM. Burn at a speed the media supports (often 4×), not
+   necessarily the minimum.
+4. **Variants:** V16 vs V19 (different map but identical software) on the same
+   media and burner.
+
+Record media, burner, software, speed, read-back hash and unit result for
+every attempt in `docs/HARDWARE-TESTS.md`.
+
+### M1c — Modified-disc tests (only after M1a and M1b pass)
 
 | Test disc | Question it answers |
 |---|---|
-| 1. Unmodified V19 burned copy | Do burned copies work at all (no copy protection, disc ID or media check)? |
-| 2. Vatican rename ISO (already built) | Does an edit with a correct CRC and MD5 load? Does the new name show in **destination entry** (search) and on the **map display**? If search shows it but the map label doesn't, labels come from GDB/LIT. |
-| 3. Same as 2 but with a deliberately wrong member CRC | Is the CRC checked? What happens: error, skipped tile, crash? |
-| 4. Same as 2 but with a wrong manifest MD5 | Is the manifest checked on insert, or only by the update tool? |
-| 5. A tile with a visible geometry change (move a node in Monaco) | Is the display drawn from XAC vectors or from GDB? |
+| 1. Vatican rename ISO (already built) | Does an edit with a correct CRC and MD5 load? Does the new name show in **destination entry** (search) and on the **map display**? If search shows it but the map label doesn't, labels come from GDB/LIT. |
+| 2. Same as 1 but with a deliberately wrong member CRC | Is the CRC checked? What happens: error, skipped tile, crash? |
+| 3. Same as 1 but with a wrong manifest MD5 | Is the manifest checked on insert, or only by the update tool? |
+| 4. A tile with a visible geometry change (move a node in Monaco) | Is the display drawn from XAC vectors or from GDB? |
 
 You don't need to drive to Monaco or the Vatican: destination entry, map
 scrolling and route calculation all work from anywhere.
 
 The results decide what integrity data a writer has to produce and whether
-GDB work is on the critical path. Record them in `docs/HARDWARE-TESTS.md`.
+GDB work is on the critical path.
 
 ## M2 — General disc builder
 
@@ -79,7 +118,7 @@ GDB work is on the critical path. Record them in `docs/HARDWARE-TESTS.md`.
       trailing sector. Regenerate the vendor `.md5` manifest.
 - [ ] Round-trip test: parse the V19 ISO and rebuild it unchanged → identical
       bytes. Then a "grow one member by 10 KB" test → both viewers read it.
-- [ ] Hardware test: a disc where a member moved inside its archive.
+- [ ] Hardware test (after M1): a disc where a member moved inside its archive.
 
 ## M3 — Display database reconnaissance (GDB / LIT)
 
@@ -125,9 +164,23 @@ not bit-exact.
       `XAC-STRUKTUR`, `MAJOR ROAD`, FE/L3 groups) from the detailed network.
 - [ ] Country, then Europe. Performance: streaming builds, local scratch disk
       for temporaries, keep only final images on the network drive.
-- [ ] Capacity budget: the whole disc must stay ≤ 4.70 GB (single layer)
-      unless dual-layer media is shown to work in the unit.
 - [ ] ODbL attribution and share-alike obligations for distributed images.
+
+## M6b — Country selection and disc budget
+
+Updated maps will probably be larger than the original, and most users don't
+need all of Europe. The final tool lets the user **pick countries or areas**
+and builds a disc that fits.
+- [ ] Per-country size estimates, and a selector that shows the remaining
+      capacity (single layer 4,700,372,992 B; dual layer only if shown to work
+      in the unit).
+- [ ] Build subsets consistently: tile set, neighbour/boundary references
+      (cut cleanly at the selection border), XAH directory/groups, global
+      indexes (`.ort`, `.plz`, `.b`/`.v` levels) and the GDB display data, all
+      restricted to the selection.
+- [ ] Early desk check (cheap, useful now): can the firmware cope with tiles
+      **missing** from the disc? That decides whether subsets can reuse
+      original global structures or need them rebuilt.
 
 ## M7 — POIs (parked)
 

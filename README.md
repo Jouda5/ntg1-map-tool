@@ -26,7 +26,6 @@ Read [docs/STATUS.md](docs/STATUS.md) for the full assessment,
 | `webapp/ntg/` | Python reader/writer package (the reusable core) |
 | `webapp/app.py` | Flask map viewer (`python3 app.py`, then open http://127.0.0.1:5057) |
 | `work/` | Research scripts and tests from the previous agent. Being triaged (ROADMAP M0) |
-| `explorer/` | Swift macOS viewer. **Scheduled for removal**; Python is the only maintained implementation |
 | `docs/` | `STATUS.md`, `ROADMAP.md`, `FORMAT.md`; `archive/` holds the detailed research notes |
 | `outputs/` | Generated artefacts (git-ignored): edited ISOs, decoded firmware, reports |
 | `*.iso` | Source discs: `mbndvdca-entg1v19_valid.iso` (V19, ED722, Q2/2017) and `Comand.NTG1.V16.iso` (ED423). **Read-only** |
