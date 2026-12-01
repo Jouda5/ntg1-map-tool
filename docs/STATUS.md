@@ -1,0 +1,149 @@
+# Project assessment — December 1, 2026
+
+This is the hand-over review written when the project moved from the
+ChatGPT/Codex agent to Claude. It replaces the old status files
+(`CURRENT-STATE.md`, `IMPLEMENTATION-PLAN.md`, `ACTIVE-IMPLEMENTATION-GOAL.md`,
+`LATEST-IMPLEMENTATION-STATE.md`, dated goal files and approach reviews). Those
+are in git history (commit `94bd719` and earlier). The plan forward is in
+[ROADMAP.md](ROADMAP.md); the format summary is in [FORMAT.md](FORMAT.md).
+
+## Short version
+
+- **Reading the disc works well.** The Python and Swift viewers open the V19 ISO,
+  verify it, and decode road geometry, street and place names, POIs and house
+  numbers for all 5,810 map tiles, with a geographic projection checked against
+  OSM.
+- **Writing is at prototype stage.** There is one edited ISO: a single Vatican
+  street renamed. Member CRC and manifest MD5 were regenerated, and the edit fit
+  into padding that was already there. Separate generator modules exist for
+  vector blocks, attributes, street, locality and house-number sections, but they
+  have only been run on two real tiles and on small hand-written graphs. Nothing
+  can yet rebuild a disc whose members change size or position.
+- **No disc has ever been tested in a car or head unit.** We still don't know
+  what the unit checks, whether a burned copy boots, or which data the on-screen
+  map is drawn from.
+- **About half of the disc has never been looked at.** `ED722_15_v32a.gdb`
+  (1.41 GB, 30 %) and `ED722a.LIT` (797 MB, 17 %) are untouched. The GDB is
+  most likely the display (drawing) database. If so, an updated map needs it
+  rebuilt too, not only the XAC routing/name tiles the previous agent worked on.
+- **The process got stuck in a loop.** From mid-October the agent mostly
+  reproduced the firmware's internal behaviour one instruction at a time, ending
+  with a simulation of the route-search ("native scout"). It produced about 1M
+  hash "evidence bindings", 2,745 files in `work/` and 328 docs. Each step added
+  rigour but didn't bring a usable map any closer. It stopped on Nov 18, partway
+  through modelling one firmware function (`3698072`).
+
+## Inputs
+
+| File | Size | Notes |
+|---|---:|---|
+| `mbndvdca-entg1v19_valid.iso` | 4,670,652,416 | **Primary.** ED722 = NAVTEQ Q2/2017 Europe, 9 manifest payloads, 5,955 members, 5,810 XAC tiles. All vendor MD5s pass. Fits a single-layer DVD±R (4,700,372,992 B). |
+| `Comand.NTG1.V16.iso` | 4,697,147,392 | ED423 (older Europe). Navigation software, GPS and voice archives are byte-identical to V19. Useful as a second dataset for checking decoder and generator rules. |
+| `outputs/restricted-rename-2026-10-27/mbndvdca-entg1v19_vatican_rename.iso` | 4,670,652,416 | The only edited image. `CENTRO DEL BOSCO, VIALE` → `… VIALE EXTENSION` (member 11,540 → 12,136 B). 6,860 bytes differ. Never tested on hardware. |
+| `outputs/software-unpack-v117/*.decoded.bin` | 1–4.6 MB | Decompressed SuperH (big-endian) navigation firmware, mapped at `0x0c002000`. Used with REA → Rizin (`-a sh -b 32`, `cfg.bigendian=true`). |
+
+## What is established
+
+Validated by the previous agent, and spot-checked again in this review where marked ✔.
+
+**Container and integrity**
+- ISO9660 + Joliet, flat root, 10 files including the vendor `.md5` manifest.
+  The image has one extra 2,048-byte sector after the declared volume, which
+  a writer must keep.
+- FLDB archives: header, 36-byte member records (offset, length, name, CRC
+  word) and sector-aligned payloads. ✔ 5,955 members parse.
+- **Member CRC**: the firmware's own `memblk_calc_crc` algorithm is identified
+  and implemented in `work/fldb_member_crc.py`, stored as the little-endian
+  word at record +32. The unit verifies it when reading a member, at least in
+  some modes.
+- Section framing inside members (16-byte label, big-endian length, payload).
+  87,659 sections; every section-framed member accounts for its full length.
+
+**Map content (reader side)**
+- Vector geometry: nodes, links, cross-block topology, extended coordinates,
+  boundary/peer nodes. 98.9M nodes and 107.8M links decode over the whole disc.
+  ✔ Vatican 163 points / 178 edges; Monaco 2,105 / 2,332.
+- Projection (empirical, checked against OSM in six regions):
+  `lon = x / 72000`, `lat = y * 0.000009`.
+- Link attributes (dictionary and payload structure), local link references,
+  endpoint groups and block lists. These are structural only: road-class and
+  access meanings are only partly known.
+- Street names (`ZE-NAMEN`, token compression), locality names (`ZF-NAMEN`,
+  `ZF-TOKEN`), search anchors. ✔ names decode in both ISOs.
+- POIs (local and global, categories), house numbers (`HAUSNUMMERN`, linked to
+  road links), tile directory and neighbours (`NACHBARN`).
+- V16/ED423 decodes with the same readers (sampled tiles).
+
+**Writer side**
+- Byte-exact rebuild of unchanged Vatican and Monaco members from decoded
+  structures (`work/member_repacker.py`).
+- Standalone generators in `webapp/ntg/*_writer.py` and related modules. They
+  have been checked by reading the output back with both readers and by running
+  the original firmware's reader functions on it:
+  - detailed `VEKTORBLOCK` and `ATTRIBUTE` from an authored graph
+  - coarse vectors and layer-1 paths
+  - street sections, dictionaries and search keys
+  - locality sections
+  - house numbers
+  - ETA weights
+- The fixed Vatican rename image (`work/fixed_rename_image.py`). It writes
+  four patches, then regenerates the CRC and carrier MD5. The image was read
+  back in both viewers and through the original firmware's read path,
+  emulated.
+
+**Firmware**
+- All four software packages are decompressed (NRV2D-style; two independent
+  implementations agree). Many map-data consumers are identified by address:
+  member loading and CRC, name lookup, MMI/FBB search trees, vector readers,
+  ETA arithmetic, route-search internals. The REA docs in `docs/archive/` hold
+  the addresses.
+
+## What is not established
+
+| Area | State | Why it matters |
+|---|---|---|
+| Hardware acceptance | **Never tested** (no unit was available) | Every other result rests on assumptions about what the unit accepts |
+| Display data `.gdb` (1.41 GB) | Untouched; `DEADBEEF` header with an offset table, high entropy | Probably what the on-screen map is drawn from |
+| `.LIT` (797 MB) | Untouched apart from header and label tables | Role unknown (labels? text index?) |
+| Routing quantities (costs/ETA in local records, summaries) | Approximate formula fits about 99.86 % of paths; the original compiler's exact arithmetic is not reproduced | Needed for new roads, but only approximately (see ROADMAP) |
+| Local relationship records (bit 8, modes, multiplicity) | Storage and consumers known; generation rule unknown | Turn and connection behaviour on new roads |
+| Hierarchy (`_2` tiles, `.b`/`.v` smart containers, XAH `XAC-STRUKTUR`, groups) | Structure parsed; path-command semantics partly known; generation not done | Long-distance routing |
+| Search indexes (`ZE-NAMEN-MMI`, `.ort`, `.plz`) | MMI storage and lookup understood; generation only partly done | Destination entry |
+| General disc builder | Missing. Only same-size or padding-fitting patches | Any real update changes member sizes |
+| TMC `.tlt`, raster `.ras` | Untouched | Low priority |
+| POIs (writer) | Parked by user decision (Phase 7) | — |
+
+## Repository state at hand-over
+
+- `94bd719` commits a snapshot of everything that was uncommitted (3,142 paths:
+  756 modified, 2,386 new, about 190 MB, mostly evidence JSON).
+- `explorer/`: Swift app plus 30+ audit tools (55 files, about 7.9k lines). To
+  be removed (see ROADMAP M0).
+- `webapp/`: Flask viewer plus the `ntg` package (57 modules, the actual
+  reusable reader/writer code).
+- `work/`: 2,060 Python scripts (versioned `run_*`, `verify_*`, `freeze_*` and
+  `audit_*` copies per study), 440 evidence JSONs, 282 `test_*` modules. A
+  handful are real library code (`member_repacker.py`, `fldb_member_crc.py`,
+  `fixed_rename_image.py`, `house_repacker.py`, `locality_repacker.py`, …).
+- `outputs/` (git-ignored, several GB): reports, the rename ISO, the decoded
+  firmware and app bundles.
+- The last recorded full test run was 1,151 passing tests (Oct 20). It was not
+  re-run in this review. The Python reader was smoke-tested against both
+  V19 and the rename ISO ✔.
+
+## Lessons for the way forward
+
+1. **Validate against the real unit early.** Months of emulation can't answer
+   "does the head unit accept this disc"; one burned DVD can.
+2. **"Accepted by the firmware and behaves sensibly" is the bar, not "the same
+   bytes Navteq's compiler produced".** The previous agent refused any generator
+   that didn't reproduce original values exactly (for example, 1,059 cost "sum
+   fits" stopped). For new roads, consistent approximate costs are enough.
+3. **Reuse and patch.** Keep everything we don't change byte-for-byte and
+   replace data tile by tile. This keeps every step testable.
+4. **Light process.** Plain git and pytest on small extracted fixtures. No
+   versioned `_v2`/`_v3` script copies, no hash manifests, one current status
+   document.
+5. **Targeted firmware RE.** Use REA/Rizin to answer specific questions, such
+   as what the unit validates at load, how the GDB is parsed, or which fields
+   the router reads. Don't emulate whole subsystems.

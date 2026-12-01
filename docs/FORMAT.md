@@ -1,0 +1,177 @@
+# NTG1 disc format: overview
+
+This is the single entry point to what is known about the format. Details,
+evidence and edge cases are in the topic notes under [archive/](archive/),
+linked below. Those notes were written by the previous agent as a research
+diary: their "next step" paragraphs are stale, but the format findings stand.
+Integer offsets are file offsets unless marked otherwise. Observations come
+from V19 (ED722) unless marked otherwise.
+
+## 1. ISO image
+
+- ISO9660 primary volume descriptor at sector 16 and Joliet at 17. One flat
+  root directory; both namespaces point to the same 10 file extents.
+- The image is **one 2,048-byte sector longer** than the declared volume. Keep it.
+- Files (V19):
+
+| File | Size | Content |
+|---|---:|---|
+| `W211_High_ECE_E10-40_3067_kN172_18014.md5` | 471 B | Vendor MD5 manifest for the 9 payload files |
+| `E10-40_3067_EU.DB` | 5.8 MB | Navigation software (4 packages `B0030671x/9x.XBD/XB1D`) |
+| `GPS222.DB`, `GPS7_A412.DB` | ~0.2 MB each | GPS module firmware |
+| `SDB_1873b.DB` | 10.4 MB | Voice prompts (`*.SM5`) |
+| `kN172EUx13_0/1/2.db_XAC` | 1.18 GB / 1.14 GB / 133 MB | Map tiles and indexes (5,810 `.xac`, `.xah`, `.ort`, `.plz`, `.poi`, `.b`, `.v`, `.tlt`, `.ras`) |
+| `kN172EUx13G32a.DB_GDB` | 1.41 GB | `ED722_15_v32a.gdb`, the display database? **Untouched** |
+| `kN172EUx13La.DB_LIT` | 797 MB | `ED722a.LIT`. **Untouched** |
+
+Notes: [REA-IMAGE-LAYOUT](archive/REA-IMAGE-LAYOUT.md),
+[V16-RELEASE-COMPARISON](archive/V16-RELEASE-COMPARISON.md),
+[COVERAGE](archive/COVERAGE.md).
+
+## 2. FLDB archive (every `.DB*` file)
+
+Little-endian header: +0 member-table offset (`0x220`), +4 = 1, +8 unknown,
++12 member count, +16 record size (36), +20 ASCII `FLDB`, +32 optional
+`!dbinfo0001` text.
+
+Member record (36 B): +0 payload offset (relative to the archive), +4 length,
++8 24-byte NUL-terminated name, +32 **member CRC** (little-endian).
+
+Payloads are sector-aligned and stored in directory order with no gaps. The
+lengths of all payloads, rounded up, partition the payload area exactly.
+
+**Member CRC** (`memblk_calc_crc` in the firmware; `work/fldb_member_crc.py`):
+
+```
+v = 0
+for each big-endian u32 word w of the payload (length rounded up to 4,
+                                               using the real padding bytes):
+    carry = v & 0x80000000
+    v = (v << 1) & 0xffffffff
+    if carry: v ^= 0x04C11DB7
+    v = (v + 0xC7 + w) & 0xffffffff
+store v little-endian at record +32
+```
+
+The manifest `.md5` lists the MD5 of each whole payload file.
+Notes: [REA-MEMBER-CRC](archive/REA-MEMBER-CRC.md),
+[REA-FLDB-DIRECTORY](archive/REA-FLDB-DIRECTORY.md),
+[REA-FLDB-MEMBER-IO](archive/REA-FLDB-MEMBER-IO.md).
+
+## 3. Sections
+
+Most map members are a chain of `[16-byte ASCII label][u32 BE length][payload]`.
+The next section starts at `+20+length`, and the chain covers the member
+exactly. A BE u16 at the start of the payload behaves like a version number.
+
+| Member | Sections (in order) |
+|---|---|
+| detailed tile `ED722_xxxx_1.xac` | `XAC HEADER`, `ZF-NAMEN`, `VEKTORBLOCK`×n, `ZE-NAMEN`, `ZE-NAMEN-MMI`, `HAUSNUMMERN`, `LOCAL POIS`, `RASTERINFOS` |
+| sparse tile `ED722_xxxx_2.xac` | `XAC HEADER`, `ZF-NAMEN`, `VEKTORBLOCK`, `LAYER 1 VERWEISE` |
+| `ED722.xah` (global) | `XACDB HEADER`, `ATTRIBUTE`, `ZF-TOKEN`, `ZF-LTMAP`, `ETA-KOSTEN`, `MAJOR ROAD`, `BUILD INFOS`, `XAC-STRUKTUR` (+ L1–L4), `FE GRUPPEN`, `L3 GRUPPEN`, `FE_MIX_INFO`, `NACHBARN`, `VIA-LISTE`, `L4 LOAD TABLE` |
+| `ED722_n_3/4.b` | `VERYSMART XAC HD`, then repeated `SMART XAC HEADER` + `VEKTORBLOCK` + `ZF-NAMEN` (higher network levels) |
+| `ED722_n_3/4.v` | `VERYSMART XAC HD`, then repeated `SMART XAC HEADER` + `LAYER 1 VERWEISE` |
+| `ED722_n.ort` / `.plz` / `.poi` | `ORTSNAMEN` / `GR POSTLEITZAHL` / `GLOBAL POIS` |
+
+There are 16 `.ort`/`.plz`/`.poi`, 33 `.b` and 32 `.v` members. Tile codes such
+as `MO00` (Monaco), `VA01` (Vatican), `CZ00` and `DE28` appear to group tiles by
+country.
+
+## 4. XAC header and coordinates
+
+- The version-9 XAC header has `ED722` at bytes 28–32 and the tile extents at
+  84–96 (signed native minX/minY/maxX/maxY). The extents can overlap and are
+  not the actual tile borders.
+- Header words +140/+144/+148 mirror the framed +36 words of
+  `ZF-NAMEN`/`ZE-NAMEN`/`HAUSNUMMERN`.
+- Coordinates are native integers. ED722 projection (empirical, checked
+  against OSM in 6 regions, median error about 2–4 m on matched junctions):
+  `lon = x / 72000`, `lat = y × 0.000009`.
+
+Notes: [FORMAT-NOTES](archive/FORMAT-NOTES.md),
+[MIX-MEMBER-NODE-CONTEXT](archive/MIX-MEMBER-NODE-CONTEXT.md).
+
+## 5. Road network (`VEKTORBLOCK`, `ATTRIBUTE`)
+
+- Node records are read **backwards** from the block end, with explicit
+  metadata length, compact or extended coordinates relative to the block
+  origin, and boundary peer-node slots for links across tiles.
+- Link descriptors: forward/backward payload references, shared attribute
+  records (dictionary in XAH `ATTRIBUTE`), a local tail, local link
+  references, endpoint groups/modes and reference block lists.
+- Local summary records: attribute bits, a metre-scaled path length and a
+  cost-like quantity in a base-4 float-ish encoding, plus bit 8 / modes whose
+  generation rule is still unknown.
+- Sparse `_2` tiles and `.b`/`.v` hold the higher levels, linked through
+  `LAYER 1 VERWEISE` path commands. Paths are partly decoded.
+
+Readers: `webapp/ntg/geometry.py`, `attributes.py`, `layer_reference_paths.py`.
+Writers (prototype): `detailed_vector_writer.py`, `coarse_vector_writer.py`,
+`shared_vector_attributes.py`, `eta_weights_writer.py`.
+Notes: [PAYLOAD-REFERENCES](archive/PAYLOAD-REFERENCES.md),
+[SHARED-ATTRIBUTES](archive/SHARED-ATTRIBUTES.md),
+[LOCAL-LINK-REFERENCES](archive/LOCAL-LINK-REFERENCES.md),
+[LOCAL-ENDPOINT-GROUPS](archive/LOCAL-ENDPOINT-GROUPS.md),
+[LOCAL-SUMMARY-ATTRIBUTES](archive/LOCAL-SUMMARY-ATTRIBUTES.md),
+[LOCAL-PATH-SUMMARIES](archive/LOCAL-PATH-SUMMARIES.md),
+[LOCAL-COST-FORMULA](archive/LOCAL-COST-FORMULA.md),
+[COST-SUFFIXES](archive/COST-SUFFIXES.md),
+[VECTOR-PARTITIONS](archive/VECTOR-PARTITIONS.md),
+[REFERENCE-BLOCK-LISTS](archive/REFERENCE-BLOCK-LISTS.md),
+[HIERARCHY-REFERENCES](archive/HIERARCHY-REFERENCES.md),
+[GENERATED-DETAILED-GRAPH](archive/GENERATED-DETAILED-GRAPH.md),
+[GENERATED-COARSE-VECTORS](archive/GENERATED-COARSE-VECTORS.md).
+
+## 6. Names and search
+
+- `ZE-NAMEN`: street names, compressed with 250-token dictionaries, plus
+  search anchors and street–link associations. It decodes exactly.
+- `ZE-NAMEN-MMI`: search trees (FBB nodes, anchors, class/parent
+  eligibility). Storage and lookup are understood.
+- `ZF-NAMEN` / XAH `ZF-TOKEN`: locality and rule text (road numbers,
+  destinations, TMC codes).
+- `.ort` / `.plz`: global place-name and postcode indexes.
+
+Writers (prototype): `street_search_writer.py`, `street_block_stream.py`,
+`global_locality_writer.py`, `work/locality_repacker.py`.
+Notes: [NAME-COMPRESSION](archive/NAME-COMPRESSION.md),
+[NAME-STREAMS](archive/NAME-STREAMS.md),
+[LOCALITY-NAMES](archive/LOCALITY-NAMES.md),
+[LOCALITY-SECTION-GENERATION](archive/LOCALITY-SECTION-GENERATION.md),
+[STREET-CLASS-CATALOG](archive/STREET-CLASS-CATALOG.md),
+[STREET-SEARCH-KEYS](archive/STREET-SEARCH-KEYS.md),
+[STREET-MMI-STORAGE](archive/STREET-MMI-STORAGE.md),
+[REA-NAME-LOOKUP](archive/REA-NAME-LOOKUP.md),
+[REA-FBB-TRAVERSAL](archive/REA-FBB-TRAVERSAL.md).
+
+## 7. House numbers and POIs
+
+- `HAUSNUMMERN`: one record per street-name ID; ranges and sides tied to
+  specific road links. Reader and writer prototype exist.
+  Notes: [HOUSE-NUMBERS](archive/HOUSE-NUMBERS.md),
+  [GENERATED-ADDRESS-MEMBERS](archive/GENERATED-ADDRESS-MEMBERS.md).
+- `LOCAL POIS` / `GLOBAL POIS`: categories, sub-categories, addresses and
+  linked roads. The reader is done; the writer is parked.
+  Notes: [POI-DECODING](archive/POI-DECODING.md).
+
+## 8. Display data (not yet studied)
+
+- `.gdb`: big-endian header starting `DE AD BE EF 00 00 00 20`, followed by
+  what look like offset/size pairs, a zero run, and the build timestamp
+  `20171202204257` at about +0xEF. Entropy is 7.3–7.4 bits/byte.
+- `.LIT`: magic `Lit\x02`, a table of (offset, count, size) triples at +0x20,
+  `Europa NavTeq Q2/2017 NTG1` at +0x4C, and a Harman copyright string.
+- `.ras`: `DB RASTERINFOS` grid.
+
+## 9. Firmware
+
+- The four packages in `E10-40_3067_EU.DB` share a 3,184-byte loader and an
+  NRV2D-style compressed body. Decoded images are in
+  `outputs/software-unpack-v117/`: raw SuperH, big-endian, base
+  `0x0c002000`.
+- The `docs/archive/REA-*`, `SOFTWARE-*` and `NATIVE-*` notes give
+  addresses of map consumers: member load/CRC, name lookup, vector readers,
+  ETA arithmetic and route search.
+
+Notes: [SOFTWARE-DECOMPRESSION](archive/SOFTWARE-DECOMPRESSION.md),
+[REA-NTG1-RESULTS](archive/REA-NTG1-RESULTS.md).
