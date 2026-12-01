@@ -20,5 +20,11 @@
  "0c3ff2f0": "bits_get",
  "0c3ffd98": "rd_u8_pt",
  "0c408388": "gdb_elements_reset",
- "0c4084e8": "gdb_element_next"
+ "0c4084e8": "gdb_element_next",
+ "0c4473a0": "lit_format_house_range",
+ "0c44a3a4": "lit_house_number_range",
+ "0c44b64c": "lit_frame_init",
+ "0c44b728": "lit_interpret_setup",
+ "0c44b7e4": "lit_interpret_step",
+ "0c44c544": "lit_level"
 }

@@ -85,6 +85,25 @@ database (names, 52 categories with symbolic names such as `POI_AIRPORT`,
 positions, phone text), so a POI writer is mostly a LIT writer; un-parking
 it is the user's decision.
 
+### Which steps need which model (note of Dec 1)
+
+The LIT record layouts needed the strongest model: the layouts are not in
+the code but in a schema inside the file, and finding that meant reading
+an interpreter in unoptimised SuperH assembly without a decompiler. That
+is done. What follows is work with a clear method and a test to run
+against, suited to the lighter model:
+- LIT field meanings: compare decoded records with XAC and OSM.
+- LIT writer: one encoder per record type, written from `ntg1 lit ISO
+  schema`, checked by decoding its output with `lit_records`.
+- GDB writer, OSM importer, attribute matching against OSM, the app.
+
+Steps that may need the stronger model again, if comparison with data
+doesn't settle them: the generation rule for XAC local relationship
+records (bit 8, modes), the path commands of the routing hierarchy
+(`_2`, `.b`/`.v`), and any other question that can only be answered by
+reading large firmware routines. `tools/sh/fwindex.py` (function table,
+callers, references) is the tool that found the LIT interpreter.
+
 A cross-reference validator (every reference between XAC, XAH, GDB and LIT
 resolves; CRCs and sizes consistent) grows alongside the writers. Running the
 firmware's own reader functions on generated members with `tools/sh` is

@@ -38,7 +38,7 @@ Read [docs/STATUS.md](docs/STATUS.md) for the full assessment,
 | `viewer/` | Flask map viewer on top of `ntg1` ([viewer/README.md](viewer/README.md)) |
 | `tests/` | Unit/regression tests (stdlib `unittest`, pytest-compatible); real-data tests read members from the ISO and cache them in `tests/fixtures/` (git-ignored) |
 | `legacy/repacker/` | The previous agent's byte-exact member repacker and the fixed rename-ISO writer. Reference for the M2 disc builder, not for extension |
-| `tools/sh/` | Small SuperH interpreter for running single firmware routines; `shdis.py` compact disassembly/function map for reading |
+| `tools/sh/` | Small SuperH interpreter for running single firmware routines; `shdis.py` compact disassembly/function map for reading; `fwindex.py` function table, callers and references |
 | `docs/` | `STATUS.md`, `ROADMAP.md`, `FORMAT.md`; `archive/` holds the detailed research notes |
 | `outputs/` | Generated artefacts (git-ignored): the edited ISO, decoded firmware, old research reports |
 | `*.iso` | Source discs: `mbndvdca-entg1v19_valid.iso` (V19, ED722, Q2/2017) and `Comand.NTG1.V16.iso` (ED423). **Read-only** |
