@@ -1,5 +1,9 @@
 # Incidence metadata and FE source-association audit (analysis 0.42)
 
+**Later October 5 follow-up:** [v75 FE-to-MIX trial](MIX-NODE-ASSOCIATIONS.md#v75-separate-fe-to-mix-trial) tests eight fixed scalar/row operand models on all three retained escapes. Every model has zero source/neighbor hits, with pinned native predictions and fresh independent source/metadata/coordinate checks agreeing. Keep this finite local-association family stopped as well; distant/nonspatial references and the original framing/order ambiguities remain unresolved. All 822 tests pass at v75.
+
+**October 5 source follow-up:** [v68–v70](GLOBAL-GROUP-ENTITIES.md) establishes tile/group member-tag associations and storage generation. The separately frozen v69 audit tests 26 global/own/packed-group tile interpretations on all three FE cases; none identifies a source tile or directory neighbor. This is a local-association screen, not a universal constraint on FE references. Keep that finite model family stopped; the local-address failures and unassigned framing/order/execution meanings below remain unchanged.
+
 September 27, 2026. **The bounded audit does not establish FE operand semantics or incidence ordering.** Three retained v20 records reconstruct under a candidate `FE + two operand bytes` framing. Finite address-space controls find incidental valid addresses under both byte orders, but none belongs to the source node or a directly connected node. The reserved DE00 member has no FE cases, so it supplies no fresh escape validation. This branch stops pending an explicit entity relationship or device/executable evidence.
 
 No production parser, prior incidence parser, repacker or source image changes. POIs remain parked.

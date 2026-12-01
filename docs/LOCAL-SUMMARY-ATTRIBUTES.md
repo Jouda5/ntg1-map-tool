@@ -1,5 +1,7 @@
 # Local summary attribute fields — analysis 0.17
 
+October 4 Phase 2 update: [v43 raw/native source corroboration](LOCAL-SUMMARY-BIT8.md) recovers all 1,167 retained failures. Conflicting labels for equal source/endpoint and ordered attribute-word path inputs exclude those domains as complete generators. Pair/list extensions and relationship context remain leads; bit 8 stays unassigned.
+
 > Planning status, September 17, 2026: this is an evidence note; its next-step paragraphs are historical. Use the [implementation plan](IMPLEMENTATION-PLAN.md) and [approach review](APPROACH-REVIEW.md) for current work.
 
 Analysis 0.22: [side-link minimum field](SIDE-LINK-MINIMUM.md) resolves three more summary bits with independent validation and a limited inverse; exact costs remain unresolved.

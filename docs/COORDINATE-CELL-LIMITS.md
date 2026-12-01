@@ -133,3 +133,7 @@ Start with the three FI2G counterexamples, prioritizing **234462 ↔ 234578** fo
 Use the structurally associated neighboring summaries as local controls: **233884 ↔ 234484**, **239830 ↔ 239898**, **285214 ↔ 288432**, **285958 ↔ 286168**, and **286114 ↔ 286260**. Export their raw paths and compare incidence, attribute selection, turn contributions and source quantity intervals before testing a replacement stage. These associations come from decoded outer-junction incidence, not a cost-selected path. A new rule must explain the opposite-sign FI2G discrepancies and retain the exact neighboring control, **286114 ↔ 286260**.
 
 Do not enlarge cells per case, infer original positions from target costs for production, or promote a tolerance fit. Phase 1 remains active; no complete geometry-to-cost generator is established.
+
+## Subsequent foundation checkpoint
+
+[V90/v91](FI2G-FOUNDATION-CONTEXT.md) completes the full eight-path FI2G audit without a new quantity input. Phase 1 remains evidence-gated. [V92/v93](LOCAL-MODE-OCCUPANCY.md) then tests Phase 2 mode generation and excludes degree-only inputs; the live plan now selects complete mode-independent chain/context work. Earlier next-task text is historical.

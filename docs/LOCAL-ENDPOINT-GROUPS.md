@@ -1,5 +1,7 @@
 # Local reference endpoint groups — analysis 0.15
 
+October 4 Phase 2 v45: [short-record multiplicity checks](LOCAL-SHORT-MULTIPLICITY.md) retain five source-checked bidirectional one/two groups. Endpoint-compatible opposite records are not necessarily individual semantic partners; do not impose one-to-one reversal. All tested field-reflection rules remain incomplete.
+
 > Planning status, September 17, 2026: this is an evidence note; its next-step paragraphs are historical. Use the [implementation plan](IMPLEMENTATION-PLAN.md) and [approach review](APPROACH-REVIEW.md) for current work.
 
 **Analysis 0.16 update:** [LOCAL-PATH-SUMMARIES.md](LOCAL-PATH-SUMMARIES.md) uses these tags to reconstruct topology-forced interior paths, test the longer-record values against ground distances and identify a two-bit path-attribute consistency rule. Distance failures and branching cases remain explicit.

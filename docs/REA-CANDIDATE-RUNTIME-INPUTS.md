@@ -1,0 +1,13 @@
+# Actual initialization of the routing candidate level
+
+October 21, 2026. The [runtime-input study](../outputs/rea-candidate-runtime-inputs-2026-10-21/FINDINGS.md) now executes the actual initializer, reset, hash resolver and level client without a level-result hook. It derives the **empty-runtime level−1**. This removes a supplied initial-level/resolver boundary from the declared candidate composition; it does not recover independent compiler path/applicability inputs or policy provenance.
+
+Original initializer3,690,596 sets the default object's level nibble to15 (signed−1) and calls reset3,690,692. Reset clears2,048 bucket heads, the allocation count and both cache keys. The round-robin seed remains explicit; reset does not establish the whole application's cache lifecycle.
+
+Level client3,692,780 checks two exact-key cache slots, then calls actual resolver3,690,176 on a miss. The resolver searches a sorted unsigned-key bucket chain and skips same-key entries with nonzero top-two status bits. Hits can bypass that status filter; actual reset followed by a fresh miss exposes the difference. Populated entries remain runtime inputs, without a newly established map-field origin.
+
+The [final report](../outputs/rea-candidate-runtime-inputs-2026-10-21/report-final.json) passes **36 runtime outer entries**, followed by two actual Monaco readers and six selectors, in both original images. The initialized−1 selects source target3668/rank5; an explicitly supplied diagnostic active entry with level5 selects2090/rank6. Explicit policyA rejects both source clear-bit8 records. The [parent review](../outputs/rea-integration-2026-10-21/runtime-input-parent-review.json) independently rechecks all88 study bindings, recounts entries, checks20,624 actual write records for policy-global overlap and verifies the source rows/selections. Four focused tests pass.
+
+The [byte/literal verification](../outputs/rea-candidate-runtime-inputs-2026-10-21/verification.json) covers731 distinct combined instruction offsets,65 used literals and80 relative branch rows. Earlier overlay/evidence-wrapper failures are preserved with snapshots. The old source-reader79 bindings remain unchanged.
+
+PolicyA/B canaries do not change. Thresholds, forced target, policy/context provenance and application invalidation remain external. This initialization filters already compiled relationships; it does not decide which records exist or choose Monaco node946's alternatives886/950/1668. Stored ranks/costs cannot be used as the desired path's generation inputs. Phase2 generation/travel and all writer/image gates remain open.

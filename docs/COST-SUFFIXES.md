@@ -1,5 +1,7 @@
 # Cost tables and higher-level quantities — analysis 0.8
 
+**Source-consumer confirmation, October 6, v163:** [An actual detailed local-record numeric helper](SOFTWARE-LOCAL-RECORD-CONSUMER.md#numeric-helper-exact-stored-word-expansion) implements `(word & 0x0FFF) << (2 * ((word >> 12) & 7))`, independently checked over all 65,536 loaded words. This confirms the existing base-four storage decoder for that associated consumer. It does not establish higher-level quantity units, aggregation, geometry inputs, rounding or forward exponent generation; the historical higher-level comparisons below retain their original scope.
+
 > Planning status, September 17, 2026: this is an evidence note; its next-step paragraphs are historical. Use the [implementation plan](IMPLEMENTATION-PLAN.md) and [approach review](APPROACH-REVIEW.md) for current work.
 
 **Analysis 0.18 update:** the detailed local-reference second quantity now has an independently tested approximate formula using attribute bits 10–12 to select the primary-table group, plus an auxiliary-table angular term. See [LOCAL-COST-FORMULA.md](LOCAL-COST-FORMULA.md). That result applies to detailed local summaries; the same complete formula has not yet been validated for the higher-level suffixes discussed below.

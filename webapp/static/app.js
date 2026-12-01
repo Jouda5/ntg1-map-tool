@@ -65,11 +65,36 @@ const state = {
   currentItemSize: 0,
   pageOffset: 0,
   discPath: "",
+  discEpoch: 0,
 };
 const mapCache = {}; // itemId -> {main, neighborNames, neighborNote, neighbors:{}}
 const mapState = { zoom: 1, pan: { x: 0, y: 0 }, pointer: null, selected: null, selectedEdge: null, highlightName: null };
 let showOSM = false;
 const osmCache = new Map(); // "z/x/y" -> {img?, status}
+
+function isCurrentItem(id, epoch) {
+  return state.itemId === id && state.discEpoch === epoch;
+}
+
+function resetDiscView() {
+  state.discEpoch += 1;
+  for (const id of Object.keys(mapCache)) delete mapCache[id];
+  state.itemId = null;
+  state.currentItem = null;
+  state.currentItemSize = 0;
+  state.pageOffset = 0;
+  mapState.zoom = 1;
+  mapState.pan = { x: 0, y: 0 };
+  mapState.pointer = null;
+  mapState.selected = null;
+  mapState.selectedEdge = null;
+  mapState.highlightName = null;
+  $("name-id-input").value = "";
+  $("inspector-body").hidden = true;
+  $("empty-hint").hidden = false;
+  globalPois = null;
+  globalPoisRequested = false;
+}
 
 // ---------- header / open ----------
 async function refreshState() {
@@ -98,23 +123,23 @@ async function onOpenClick() {
       method: "POST", headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ path, mapPath }),
     });
+    while (true) {
+      const s = await refreshState();
+      if (!s.busy) break;
+      await sleep(400);
+    }
+    const s = await fetchJSON("/api/state");
+    if (s.disc && !s.error) {
+      resetDiscView();
+      await loadGroupsAndItems();
+      // Keeps the current file preselected next time this browser opens the app.
+      try { localStorage.setItem("lastISOPath", path); } catch (e) { /* private mode etc. */ }
+    }
   } catch (e) {
     $("message-bar").textContent = e.message;
+  } finally {
     $("open-btn").disabled = false;
-    return;
-  }
-  while (true) {
-    const s = await refreshState();
-    if (!s.busy) break;
-    await sleep(400);
-  }
-  $("open-btn").disabled = false;
-  const s = await fetchJSON("/api/state");
-  if (s.disc) {
-    globalPois = null; globalPoisRequested = false;
-    await loadGroupsAndItems();
-    // Keeps the current file preselected next time this browser opens the app.
-    try { localStorage.setItem("lastISOPath", path); } catch (e) { /* private mode etc. */ }
+    $("busy-spinner").hidden = true;
   }
 }
 
@@ -158,10 +183,12 @@ async function loadItems() {
 // ---------- item selection ----------
 async function selectItem(id) {
   state.itemId = id;
+  const epoch = state.discEpoch;
   document.querySelectorAll(".item-row").forEach(r => r.classList.toggle("selected", r.dataset.id === id));
   $("empty-hint").hidden = true;
   $("inspector-body").hidden = false;
   const data = await fetchJSON(`/api/item/${encodeURIComponent(id)}`);
+  if (!isCurrentItem(id, epoch)) return;
   state.currentItem = data.item;
   state.currentItemSize = data.item.size;
   state.pageOffset = 0;
@@ -199,7 +226,9 @@ async function loadTab(name) {
 
 // ---------- Names tab ----------
 async function loadNamesTab() {
-  const data = await fetchJSON(`/api/item/${encodeURIComponent(state.itemId)}/names`);
+  const id = state.itemId, epoch = state.discEpoch;
+  const data = await fetchJSON(`/api/item/${encodeURIComponent(id)}/names`);
+  if (!isCurrentItem(id, epoch)) return;
   const body = $("names-body");
   body.innerHTML = "";
   if (!data.tables.length) {
@@ -397,12 +426,14 @@ async function loadResearchTab() {
 // ---------- Map tab ----------
 async function loadMapTab() {
   const id = state.itemId;
+  const epoch = state.discEpoch;
   if (!mapCache[id]) mapCache[id] = { main: null, neighborNames: null, neighborNote: "", neighbors: {} };
   const cache = mapCache[id];
   if (!cache.main) {
     $("map-busy-panel").hidden = false;
     $("map-busy-panel").textContent = "Decoding vector blocks…";
     cache.main = await fetchJSON(`/api/item/${encodeURIComponent(id)}/geometry`);
+    if (!isCurrentItem(id, epoch)) return;
     $("map-busy-panel").hidden = true;
   }
   renderMapSummary(cache.main);
@@ -410,6 +441,7 @@ async function loadMapTab() {
   ensureGlobalPois();
   if (cache.neighborNames === null) {
     const nn = await fetchJSON(`/api/item/${encodeURIComponent(id)}/neighbor-names`);
+    if (!isCurrentItem(id, epoch)) return;
     cache.neighborNames = nn.names;
     cache.neighborNote = nn.note;
     renderNeighborNote(cache);
@@ -418,16 +450,18 @@ async function loadMapTab() {
     $("map-busy-panel").textContent = "Loading neighboring tiles…";
     $("map-busy-panel").hidden = false;
     for (const name of cache.neighborNames) {
-      if (state.itemId !== id) return;
+      if (!isCurrentItem(id, epoch)) return;
       if (!cache.neighbors[name]) {
         try {
           cache.neighbors[name] = await fetchJSON(`/api/geometry-by-name/${encodeURIComponent(name)}`);
+          if (!isCurrentItem(id, epoch)) return;
         } catch (e) {
+          if (!isCurrentItem(id, epoch)) return;
           cache.neighborNote += (cache.neighborNote ? "\n" : "") + `${name}: ${e.message}`;
           renderNeighborNote(cache);
         }
       }
-      if (state.itemId !== id) return;
+      if (!isCurrentItem(id, epoch)) return;
       drawMap();
     }
     $("map-busy-panel").hidden = true;
@@ -569,11 +603,14 @@ let globalPois = null;
 let globalPoisRequested = false;
 async function ensureGlobalPois() {
   if (globalPoisRequested) return;
+  const epoch = state.discEpoch;
   globalPoisRequested = true;
   try {
     const r = await fetchJSON("/api/global-pois");
+    if (state.discEpoch !== epoch) return;
     globalPois = r.available ? r.pois : [];
   } catch (e) {
+    if (state.discEpoch !== epoch) return;
     globalPois = [];
   }
   if (state.tab === "map") drawMap();
