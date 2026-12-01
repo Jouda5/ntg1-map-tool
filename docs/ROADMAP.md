@@ -73,8 +73,9 @@ burn as soon as the drive works:
    decoded NAVTEQ data, compile it back with our writers and compare
    structurally. This is the strongest check without hardware, and gives
    test disc 3.
-3. **GDB writer** with simplification per zoom layer, plus the GDB
-   leftovers (M3) → test disc 4.
+3. **GDB writer**: re-encoding, file rebuild and label edits *done Dec 1*;
+   left: tiles from a model with simplification per zoom layer → test
+   disc 4.
 4. **OSM importer** and Monaco end to end (M5) → test disc 5.
 5. **Hierarchy and global writers, country subsets** (M6, M6b) → test disc 6.
 6. **End-user app** (M8) can be built in parallel at any point: it wraps the
@@ -93,9 +94,9 @@ an interpreter in unoptimised SuperH assembly without a decompiler. That
 is done. What follows is work with a clear method and a test to run
 against, suited to the lighter model:
 - LIT field meanings: compare decoded records with XAC and OSM.
-- LIT writer: one encoder per record type, written from `ntg1 lit ISO
-  schema`, checked by decoding its output with `lit_records`.
-- GDB writer, OSM importer, attribute matching against OSM, the app.
+- LIT and GDB generation (writers for existing data are done Dec 1):
+  builders per record type and per tile, checked by decoding the output.
+- OSM importer, attribute matching against OSM, the app.
 
 Steps that may need the stronger model again, if comparison with data
 doesn't settle them: the generation rule for XAC local relationship
@@ -252,7 +253,8 @@ path for an updated map.
       points, strings and token dictionaries (`ntg1/gdb.py`, `ntg1 gdb` CLI).
       The Monaco cluster overlays the XAC geometry exactly in the viewer
       ("GDB display layer"). *Done Dec 1.* Open: attribute meanings, side
-      records, the unparsed layer-header block, a writer.
+      records, the unparsed layer-header block, the 225 MB region after
+      the layer headers.
 - [x] LIT: header, section table, TTD table and block directories
       (`ntg1/lit.py`, `ntg1 lit` CLI): 44,401 blocks tile the file. *Done Dec 1.*
 - [x] LIT token tables: the per-block string dictionary (codes on unused
@@ -265,9 +267,23 @@ path for an updated map.
       out with positions; checked on Monaco and the Vatican. *Done Dec 1.*
 - [ ] LIT leftovers: the open field meanings and the link to XAC (list in
       LIT.md), by comparing with XAC and OSM.
-- [ ] LIT writer: inverse of the interpreter, token tables, name pages,
-      letter indexes, entry numbering; first target a rebuilt Vatican
-      block that decodes to the same records.
+- [x] LIT writer, re-encoding and edits (`ntg1/lit_writer.py`, LIT.md
+      "Writer"): the interpreter run with a byte writer; every V19 and V16
+      block re-encodes byte-identically, the whole file rebuilds with the
+      same SHA-256; name pages can be rewritten and names renamed.
+      *Done Dec 1.*
+- [ ] LIT generation for new data: per-type builders that compute
+      controls from content, a token-table builder, a block packer.
+- [x] GDB writer, re-encoding and edits (`ntg1/gdb_writer.py`, GDB-LIT.md
+      "Writer"): tiles (elements, point streams, strings), whole file with
+      tiles replaced, label renames; 1,137 of 1,139 sampled tiles
+      byte-identical (all content-identical), unchanged rebuild of the
+      1.4 GB file byte for byte. *Done Dec 1.*
+- [ ] GDB generation: tiles from a road/area model, simplification per
+      zoom layer, cluster dictionaries; and the 225 MB region after the
+      layer headers (not decoded; kept as is).
+- [x] Test discs `rename-lit` and `rename-all`: the Vatican rename also in
+      the LIT, and also on the map label ([HARDWARE-TESTS.md](HARDWARE-TESTS.md)).
 - [ ] Decide with the M1c results: rebuild GDB/LIT from OSM, patch them
       locally, or (if the display unexpectedly comes from XAC) leave them.
 

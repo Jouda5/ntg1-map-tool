@@ -18,13 +18,15 @@ eventually from OpenStreetMap, that can be burned and used in NTG1 cars.
   has not loaded so far.
 - **Map-display database (`.gdb`, 30 % of the disc): decoded for reading**
   (`ntg1/gdb.py`, `python3 -m ntg1 gdb`), shown as an overlay in the viewer.
-  Its roads lie exactly on the XAC links. No writer yet.
+  Its roads lie exactly on the XAC links.
 - **Destination-entry database (`.LIT`, 17 %): decoded for reading**
   (`ntg1/lit_records.py`, `python3 -m ntg1 lit`): it carries its own record
   schema; countries, towns, streets, house numbers and POIs decode
-  ([docs/LIT.md](docs/LIT.md)). No writer yet.
-- **Open:** writers for GDB and LIT, and generating routing data for new
-  roads.
+  ([docs/LIT.md](docs/LIT.md)).
+- **GDB and LIT writers** re-encode the original files exactly and can
+  rename streets and labels (test discs `rename-lit`, `rename-all`).
+- **Open:** generating GDB and LIT content from new data, and routing data
+  for new roads.
 
 Read [docs/STATUS.md](docs/STATUS.md) for the full assessment,
 [docs/ROADMAP.md](docs/ROADMAP.md) for the plan and

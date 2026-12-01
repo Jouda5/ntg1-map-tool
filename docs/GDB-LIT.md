@@ -171,8 +171,46 @@ skipped; Node test `viewer/tests/test_gdb_layer.mjs`);
 - How elements tie to XAC links, if at all (needed only if the firmware
   matches displayed roads to routing links, for example for the route
   highlight). `CIsGdbRouteAdministration`/`gdb_route_c` are the places to look.
-- Writing: the format is now known well enough to regenerate tiles, but the
-  M1c tests should first show whether the display really comes from here.
+- The 225 MB between the last layer header (ends at 81,261) and the first
+  cluster (224,866,632): 16 % of the file, not read by `ntg1/gdb.py`. It
+  starts with 32-byte records and a structure with its own bounding box,
+  a 1,000-unit grid and an offset table; `CISGdbBlobDirectory` in the
+  firmware is a candidate reader. Nothing in it looks like an offset into
+  the cluster area (such values are rarer there than by chance), and the
+  writer keeps it in place.
+- The string-table skip values near 250: the original sometimes writes 248
+  in the long form and 250 in the short one (2 of 1,139 sampled tiles);
+  both decode the same.
+
+### Writer (`ntg1/gdb_writer.py`)
+
+`encode_tile` writes a tile from elements, raw (token-coded) strings and
+the attribute table; `build_gdb` writes the whole file with some tiles
+replaced; `rename_labels` renames a map label. Rules reproduced from the
+original (measured on 1,139 tiles across all seven layers):
+- Element names: "none" is always written explicitly; otherwise repeat,
+  s16 difference, or literal u32. Attributes: repeat, table index (u8,
+  u16) or literal.
+- Point streams: reference point = minimum corner; mode 2 for every
+  two-point line; widths minimal but at least 1 bit (also for mode-1
+  differences); mode 1 keeps the bounding-box width for its first point.
+  Mode 0 or 1 is otherwise the original's choice (no simple size rule;
+  `keep_modes` keeps it, the free choice takes the smaller and is as
+  small as the original in total).
+- Counts of 250 points or more use the long form (0xff + u16).
+- Strings: front-coded within each group of 16 only (a group starts with a
+  whole string), up to 7 shared bytes; skip values before every 16th and
+  256th string give the distance from after the value to the next group's
+  skip value of the same kind, 0 for the last group, long form from 250.
+- File: everything before the first cluster is copied; clusters follow in
+  (layer, index) order, each header 4-byte aligned and followed by its
+  tiles; the original's tile sharing (identical fill tiles stored once) is
+  kept, a replaced tile gets its own copy.
+
+Checked: 1,137 of 1,139 sampled tiles re-encode byte-identically and all
+decode to the same content; with free mode choices, too. `build_gdb` with
+no replacements rebuilds the 1.4 GB file byte for byte. The `rename-all`
+test disc renames `VIALE CENTRO DEL BOSCO` in tile `0A6A1444` (layer 0).
 
 ## LIT container and directories
 

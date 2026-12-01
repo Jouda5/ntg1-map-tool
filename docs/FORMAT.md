@@ -177,6 +177,7 @@ CLI `python3 -m ntg1 gdb ISO [at LON LAT [LAYER] | geojson …]`.
   fixed offsets or signed deltas), shifted by a per-layer amount. Same
   coordinates as XAC; the high entropy is bit packing, not compression.
   Attribute meanings are only observed (road category, area type).
+  Writer: `ntg1/gdb_writer.py` (tiles, whole file, label renames).
 - `.LIT` (destination entry, firmware `ISLIM`/`ISLIT`): **decoded for
   reading** ([LIT.md](LIT.md), `ntg1/lit.py`, `ntg1/lit_records.py`).
   Header `Lit\x02` with a section table, 174 block directories for 44,401
@@ -184,7 +185,8 @@ CLI `python3 -m ntg1 gdb ISO [at LON LAT [LAYER] | geojson …]`.
   every record. A block: 12-byte header (entry count, coordinate shift and
   bits, origin), a token table, then records for countries, towns,
   postcodes, streets (crossings, house-number ranges) and POIs, linked by
-  delta-coded (block, entry) references. No writer yet.
+  delta-coded (block, entry) references. Writer: `ntg1/lit_writer.py`
+  (re-encodes every block exactly; renames).
 - `.ras`: `DB RASTERINFOS` grid.
 
 ## 9. Firmware

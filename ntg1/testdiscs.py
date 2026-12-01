@@ -7,6 +7,10 @@ Kinds (all keep the software and GPS archives byte-identical):
   copy        unchanged rebuild of the source (must equal it; sanity check)
   rename      Vatican street "CENTRO DEL BOSCO, VIALE" -> "... VIALE EXTENSION"
               (needs the member from the legacy rename image under outputs/)
+  rename-lit  the rename disc plus the same rename in the destination-entry
+              index (LIT): the town's and the postcode area's street lists
+  rename-all  rename-lit plus the map label in the display database (GDB):
+              "VIALE CENTRO DEL BOSCO" -> "VIALE CENTRO DEL BOSCO EXTENSION"
   bad-crc     the rename disc with the stored CRC of ED722_VA01_1.xac inverted
   bad-md5     the rename disc with the manifest MD5 of its XAC archive inverted
   missing-tile     ED722_VA01_1.xac (detailed Vatican tile) removed from its archive (M6b)
@@ -24,7 +28,13 @@ from .core import Disc
 
 RENAME_ISO = "outputs/restricted-rename-2026-10-27/mbndvdca-entg1v19_vatican_rename.iso"
 RENAME_MEMBER = "ED722_VA01_1.xac"
-KINDS = ("copy", "rename", "bad-crc", "bad-md5", "missing-tile", "missing-country")
+KINDS = ("copy", "rename", "rename-lit", "rename-all", "bad-crc", "bad-md5", "missing-tile", "missing-country")
+GDB_MEMBER = "ED722_15_v32a.gdb"
+OLD_LABEL, NEW_LABEL = "VIALE CENTRO DEL BOSCO", "VIALE CENTRO DEL BOSCO EXTENSION"
+VATICAN_GARDENS = (round(12.4493 * 72000), round(41.9038 / 0.000009))
+LIT_MEMBER = "ED722a.LIT"
+VATICAN_LIT_BLOCK = 20265
+OLD_NAME, NEW_NAME = "CENTRO DEL BOSCO, VIALE", "CENTRO DEL BOSCO, VIALE EXTENSION"
 VATICAN_TILES = ("ED722_VA00_1.xac", "ED722_VA00_2.xac", "ED722_VA01_1.xac", "ED722_VA01_2.xac")
 
 
@@ -33,6 +43,29 @@ def _rename_member(repo_root: str) -> bytes:
     disc = Disc(path, require_full_integrity=False)
     m = next(x for x in disc.members if x.name == RENAME_MEMBER)
     return disc.read(m.offset, m.size)
+
+
+def renamed_lit(source: Disc) -> bytes:
+    """The source LIT with the Vatican street renamed in its block (both name lists)."""
+    from .lit import LitFile
+    from .lit_writer import encode_block, rename, replace_blocks
+    lit = LitFile.from_disc(source)
+    block = lit.decode_block(VATICAN_LIT_BLOCK)
+    if rename(block, OLD_NAME, NEW_NAME) != 2:
+        raise ValueError("expected the Vatican street in two LIT name lists")
+    return replace_blocks(lit, {VATICAN_LIT_BLOCK: encode_block(lit.schema(), block)})
+
+
+def renamed_gdb(source: Disc) -> bytes:
+    """The source GDB with the Vatican street's map label renamed (most detailed layer)."""
+    from .gdb import GdbFile
+    from .gdb_writer import build_gdb, rename_labels
+    gdb = GdbFile.from_disc(source)
+    x, y = VATICAN_GARDENS
+    replace = rename_labels(gdb, 0, (x - 2000, y - 2000, x + 2000, y + 2000), OLD_LABEL, NEW_LABEL)
+    if len(replace) != 1:
+        raise ValueError(f"expected the label in one tile, found {len(replace)}")
+    return b"".join(build_gdb(gdb, replace))
 
 
 def builder(source: Disc, kind: str, repo_root: str = ".") -> DiscBuilder:
@@ -49,6 +82,11 @@ def builder(source: Disc, kind: str, repo_root: str = ".") -> DiscBuilder:
             b.remove_member(name)
         return b
     b.replace_member(RENAME_MEMBER, _rename_member(repo_root))
+    if kind in ("rename-lit", "rename-all"):
+        b.replace_member(LIT_MEMBER, renamed_lit(source))
+        if kind == "rename-all":
+            b.replace_member(GDB_MEMBER, renamed_gdb(source))
+        return b
     container = b.container_of(RENAME_MEMBER)
     if kind == "bad-crc":
         archive = b.archive(container)
