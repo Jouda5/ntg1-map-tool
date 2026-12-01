@@ -33,15 +33,21 @@ Notes: [REA-IMAGE-LAYOUT](archive/REA-IMAGE-LAYOUT.md),
 
 ## 2. FLDB archive (every `.DB*` file)
 
-Little-endian header: +0 member-table offset (`0x220`), +4 = 1, +8 unknown,
-+12 member count, +16 record size (36), +20 ASCII `FLDB`, +32 optional
-`!dbinfo0001` text.
+Little-endian header: +0 member-table offset (`0x220`), +4 = 1, +8 creation
+time (Unix seconds), +12 member count, +16 record size (36), +20 ASCII `FLDB`,
++32 optional `!dbinfo0001` text. In the software archive that text carries the
+disc identity (`cdtype navcd`, `cdlabel E10-40_3067_EU`, `cdtitle BR211H V3067 Q3…`,
+`model dc211high`). In the XAC archives it reads `skip_db update`,
+`PPD XACDB=ED722.db`, `DB=n/3`.
 
 Member record (36 B): +0 payload offset (relative to the archive), +4 length,
 +8 24-byte NUL-terminated name, +32 **member CRC** (little-endian).
 
-Payloads are sector-aligned and stored in directory order with no gaps. The
-lengths of all payloads, rounded up, partition the payload area exactly.
+Payloads follow in directory order. The first starts at the next 2,048-byte
+boundary after the table, and each following one at the next boundary after the
+previous payload. The archive ends at the boundary after the last payload, and
+all padding is zero. `ntg1/fldb.py` writes exactly this layout, and unchanged
+archives rebuild byte-identical.
 
 **Member CRC** (`memblk_calc_crc` in the firmware; `ntg1/fldb_crc.py`):
 

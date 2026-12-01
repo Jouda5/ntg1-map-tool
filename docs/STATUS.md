@@ -17,8 +17,9 @@ are in git history (commit `94bd719` and earlier). The plan forward is in
   street renamed. Member CRC and manifest MD5 were regenerated, and the edit fit
   into padding that was already there. Separate generator modules exist for
   vector blocks, attributes, street, locality and house-number sections, but they
-  have only been run on two real tiles and on small hand-written graphs. Nothing
-  can yet rebuild a disc whose members change size or position.
+  have only been run on two real tiles and on small hand-written graphs. At
+  hand-over nothing could rebuild a disc whose members change size or position.
+  Since Dec 1, `ntg1.build` can (ROADMAP M2).
 - **No disc has ever been tested in a car or head unit.** We still don't know
   what the unit checks, whether a burned copy boots, or which data the on-screen
   map is drawn from.
@@ -109,7 +110,7 @@ Validated by the previous agent, and spot-checked again in this review where mar
 | Local relationship records (bit 8, modes, multiplicity) | Storage and consumers known; generation rule unknown | Turn and connection behaviour on new roads |
 | Hierarchy (`_2` tiles, `.b`/`.v` smart containers, XAH `XAC-STRUKTUR`, groups) | Structure parsed; path-command semantics partly known; generation not done | Long-distance routing |
 | Search indexes (`ZE-NAMEN-MMI`, `.ort`, `.plz`) | MMI storage and lookup understood; generation only partly done | Destination entry |
-| General disc builder | Missing. Only same-size or padding-fitting patches | Any real update changes member sizes |
+| General disc builder | **Done Dec 1** (`ntg1.build`): round-trips V19 and V16 byte-identically, re-lays out grown members | Hardware acceptance pending |
 | TMC `.tlt`, raster `.ras` | Untouched | Low priority |
 | POIs (writer) | Parked by user decision (Phase 7) | — |
 

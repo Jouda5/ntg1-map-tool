@@ -10,11 +10,13 @@ eventually from OpenStreetMap, that can be burned and used in NTG1 cars.
   street, place and house-number names and POIs for all 5,810 map tiles, with
   a geographic projection. It also checks member CRCs and decompresses the
   navigation firmware.
-- **Writer: prototype.** One edited image exists: a single Vatican street
-  renamed, with member CRC and manifest MD5 regenerated. It has **not** been
-  tested on a head unit yet, and a burned copy of even the original disc has
-  not loaded so far.
-- **Not started:** a general disc builder, the display database (`.gdb`,
+- **Writer:** a general disc builder rebuilds archives and the ISO with
+  changed members. It handles new layout, member CRCs and manifest MD5s,
+  round-trips V19 and V16 byte-identically, and generates the hardware test
+  discs. Generators for the map *content* are still prototypes. Nothing has
+  been tested on a head unit yet, and a burned copy of even the original disc
+  has not loaded so far.
+- **Not started:** the display database (`.gdb`,
   `.LIT`, about half the disc), and generating routing data for new roads.
 
 Read [docs/STATUS.md](docs/STATUS.md) for the full assessment,
@@ -46,6 +48,9 @@ python3 -m ntg1 decode mbndvdca-entg1v19_valid.iso ED722_MO00_1.xac
 python3 -m ntg1 crc mbndvdca-entg1v19_valid.iso 'ED722_*'   # recompute member CRCs
 python3 -m ntg1 verify mbndvdca-entg1v19_valid.iso          # full vendor-MD5 check (cached)
 python3 -m ntg1 firmware mbndvdca-entg1v19_valid.iso /tmp/fw # decompressed SuperH images
+python3 -m ntg1 roundtrip mbndvdca-entg1v19_valid.iso       # rebuild all archives, compare (~80 s)
+python3 -m ntg1 build mbndvdca-entg1v19_valid.iso outputs/new.iso --replace ED722_VA01_1.xac=member.bin
+python3 -m ntg1 testdisc mbndvdca-entg1v19_valid.iso rename outputs/test-rename.iso
 
 python3 -m unittest discover -s tests -t .                  # or: pytest
 ```

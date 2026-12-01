@@ -1,0 +1,56 @@
+# Hardware tests: checklist and log
+
+The real-unit tests from ROADMAP M1b/M1c, ready to run. Record every attempt
+in the log table at the end. Read [BRICK-RISK.md](BRICK-RISK.md) first.
+
+## 0. Before inserting any disc
+
+- [ ] Read the unit's installed navigation software version (service menu).
+      The V19 disc carries `UI_VERSION=3067` (label `E10-40_3067_EU`, title
+      `BR211H V3067 Q3…`). If the unit runs something else, inserting V19
+      (original or copy) may start the original software-update logic.
+- [ ] Note the hardware revision if shown (the loader distinguishes
+      6364C2/D0–D4/6305; it decides between `*.XBD` and `*.XB1D`).
+- [ ] Make sure the vehicle voltage is stable (battery charger), in case an
+      update does start.
+
+## 1. Burned unmodified disc (M1b)
+
+1. Check that the drive reads original pressed discs or a commercial DVD-ROM.
+2. Burn the image (`mbndvdca-entg1v19_valid.iso`, or `python3 -m ntg1
+   testdisc <iso> copy out.iso`, which is byte-identical) **as an image**.
+   Use good DVD-R media, or DVD+R with book type set to DVD-ROM, at a speed
+   the media supports.
+3. Read the disc back on a PC and compare it with the ISO. Compare the first
+   4,670,650,368 bytes: the last 2,048-byte sector is zero padding and may be
+   missing on disc. On macOS:
+   `dd if=/dev/rdiskN bs=2048 count=2280591 | shasum -a 256`; the expected
+   value is that of `head -c 4670650368 <iso> | shasum -a 256`.
+4. Insert it in the unit. Note the boot behaviour, any messages, and whether
+   the map and destination entry work.
+
+## 2. Modified discs (M1c), only after step 1 works
+
+Generate each one from the repo root (each takes about 1 minute and is
+written to a new file):
+
+```sh
+python3 -m ntg1 testdisc mbndvdca-entg1v19_valid.iso rename  outputs/test-rename.iso
+python3 -m ntg1 testdisc mbndvdca-entg1v19_valid.iso bad-crc outputs/test-bad-crc.iso
+python3 -m ntg1 testdisc mbndvdca-entg1v19_valid.iso bad-md5 outputs/test-bad-md5.iso
+```
+
+| Disc | What to check |
+|---|---|
+| `rename` | Destination entry: Vatican (Città del Vaticano) → street list shows `CENTRO DEL BOSCO, VIALE EXTENSION`. Map display: scroll to the Vatican gardens. Does the label show the new name? |
+| `bad-crc` | Does the unit complain, skip the Vatican tile, show no streets there, or crash? Remove the disc after the test. |
+| `bad-md5` | Does it boot normally (manifest unchecked) or refuse/complain? |
+
+`rename` is byte-identical to the earlier
+`outputs/restricted-rename-2026-10-27/…_vatican_rename.iso`.
+
+## Log
+
+| Date | Disc | Media / burner / speed | Read-back hash OK | Unit SW / HW | Result |
+|---|---|---|---|---|---|
+| | | | | | |

@@ -2,8 +2,24 @@
 
 Matches SH helpers2385126/2379864/51552 in the two retained NTG1 images.
 Unaligned members require the actual bytes read through the rounded word end;
-padding is never guessed. This module does not authorize image emission.
+padding is never guessed (on the disc, padding after a member is zero).
 """
+import struct
+
+_WORDS = struct.Struct(">I").iter_unpack
+
+
+def update(value, data):
+    """Continue a CRC over whole big-endian words (len(data) % 4 == 0)."""
+    if len(data) & 3:
+        raise ValueError('update() needs whole 4-byte words')
+    for (word,) in _WORDS(data):
+        carry = value & 0x80000000
+        value = (value << 1) & 0xffffffff
+        if carry:
+            value ^= 0x04c11db7
+        value = (value + 0xc7 + word) & 0xffffffff
+    return value
 
 
 def calculate(data,*,padding=b''):
@@ -12,13 +28,7 @@ def calculate(data,*,padding=b''):
     required=(-len(data))&3
     if len(padding)!=required:
         raise ValueError('Actual padding bytes required through four-byte boundary')
-    raw=data+padding;value=0
-    for at in range(0,len(raw),4):
-        carry=value&0x80000000
-        value=(value<<1)&0xffffffff
-        if carry:value^=0x04c11db7
-        value=(value+0xc7+int.from_bytes(raw[at:at+4],'big'))&0xffffffff
-    return value
+    return update(0, data+padding)
 
 
 def encode(data,*,padding=b''):

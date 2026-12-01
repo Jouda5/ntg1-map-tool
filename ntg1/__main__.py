@@ -8,6 +8,11 @@
   verify ISO [--no-cache]        full vendor-MD5 check (cached per path/size/mtime)
   crc ISO [PATTERN]              recompute member CRCs and compare with the directory
   firmware ISO DESTDIR           decompress the four software packages to DESTDIR
+  roundtrip ISO                  rebuild every map archive from its members in memory and
+                                 check the result hashes to the source image (~1 min)
+  build ISO OUT [--replace MEMBER=FILE ...] [--no-trailing]
+                                 write a new image with replaced members (new CRCs, layout, MD5s)
+  testdisc ISO KIND OUT          hardware test discs (see ntg1/testdiscs.py)
 """
 from __future__ import annotations
 
@@ -17,6 +22,7 @@ import os
 import sys
 
 from . import fldb_crc, firmware
+from .build import DiscBuilder, PROTECTED_ARCHIVES, stream_sha256
 from .core import Disc
 
 
@@ -102,6 +108,47 @@ def main(argv: list[str]) -> int:
                 with open(dest, "wb") as f:
                     f.write(image)
                 print(f"{m.name}: {len(image):,d} B, load {pkg.load_address:#010x}, entry {pkg.entry_address:#010x}")
+    elif command == "roundtrip":
+        import hashlib
+        builder = DiscBuilder(disc)
+        for c in disc.containers:
+            if c.kind != "md5" and not c.name.startswith(PROTECTED_ARCHIVES):
+                builder.archive(c.name)
+                builder.changed.add(c.name)  # force rebuild from parsed members
+        total, chunks = builder.stream()
+        h, n = hashlib.sha256(), 0
+        with open(iso, "rb") as f:
+            for chunk in chunks:
+                original = f.read(len(chunk))
+                if chunk != original:
+                    at = next(i for i, (a, b) in enumerate(zip(chunk, original)) if a != b) if len(original) == len(chunk) else 0
+                    print(f"MISMATCH at byte {n + at:,d}")
+                    return 1
+                h.update(chunk)
+                n += len(chunk)
+            if f.read(1) or n != disc.size:
+                print("MISMATCH: length differs")
+                return 1
+        print(f"OK: rebuilt image is identical to the source ({n:,d} B, sha256 {h.hexdigest()})")
+        return 0
+    elif command in ("build", "testdisc"):
+        if command == "build":
+            out = rest[0]
+            builder = DiscBuilder(disc)
+            for opt, arg in zip(rest[1:], rest[2:]):
+                if opt == "--replace":
+                    name, path = arg.split("=", 1)
+                    with open(path, "rb") as f:
+                        builder.replace_member(name, f.read())
+        else:
+            from .testdiscs import builder as test_builder
+            kind, out = rest[0], rest[1]
+            builder = test_builder(disc, kind, repo_root=os.getcwd())
+        sha = builder.write(out, keep_trailing="--no-trailing" not in rest)
+        print(f"wrote {out}  sha256 {sha}")
+        check = Disc(out, require_full_integrity=False)
+        check.verify_full_integrity(use_cache=False)
+        print(f"re-opened: {check.verifiedMD5Count} manifest MD5s OK, {len(check.members)} members")
     else:
         print(__doc__)
         return 2

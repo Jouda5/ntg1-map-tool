@@ -21,7 +21,7 @@ Order of desk work:
 1. **M1a** brick-risk analysis (firmware update path, persistent writes) and
    the M1b desk check of the trailing sector.
 2. **M2** general disc builder (FLDB/ISO writer, round-trip, grow-a-member),
-   plus the prepared M1c test discs.
+   plus the prepared M1c test discs. *Done Dec 1.*
 3. **M6b** desk check: firmware behaviour with tiles missing.
 4. **M3** GDB/LIT reconnaissance.
 5. **M4/M5** edits and OSM tile replacement, up to "disc ready for hardware test".
@@ -104,8 +104,7 @@ Each step isolates one link:
 4. **Variants:** V16 vs V19 (different map but identical software) on the same
    media and burner.
 
-Record media, burner, software, speed, read-back hash and unit result for
-every attempt in `docs/HARDWARE-TESTS.md`.
+The checklist and log are in [HARDWARE-TESTS.md](HARDWARE-TESTS.md).
 
 ### M1c — Modified-disc tests (only after M1a and M1b pass)
 
@@ -124,14 +123,28 @@ GDB work is on the critical path.
 
 ## M2 — General disc builder
 
-- [ ] Writer that rebuilds an FLDB archive from a member list. It must handle
-      changed sizes, re-layout with sector alignment, the directory, CRC words
-      and header fields.
-- [ ] ISO9660 + Joliet writer for the flat 10-file layout, keeping the extra
-      trailing sector. Regenerate the vendor `.md5` manifest.
-- [ ] Round-trip test: parse the V19 ISO and rebuild it unchanged → identical
-      bytes. Then a "grow one member by 10 KB" test → both viewers read it.
-- [ ] Hardware test (after M1): a disc where a member moved inside its archive.
+- [x] FLDB archive writer (`ntg1/fldb.py`): re-layout with sector
+      alignment, directory, CRCs, header. Unchanged archives rebuild
+      byte-identical; recomputed CRCs match all 256 stored ones in
+      `kN172EUx13_2`.
+- [x] ISO writer (`ntg1/iso.py`), template-based: keeps mkisofs metadata and
+      patches extents and sizes in both trees plus the volume size.
+      `ntg1/build.py` regenerates the vendor `.md5` manifest and refuses to
+      modify the software and GPS archives.
+- [x] Round-trip (`python3 -m ntg1 roundtrip`): every map archive is rebuilt
+      from its members and the manifest is regenerated. The result is
+      **identical to the source for both V19 and V16** (about 80 s each).
+- [x] Grow-a-member test: `ED722_MO00_1.xac` grown by 5,000 bytes. 1,808
+      members moved, all 2,840 CRCs in the archive are valid, all 9 manifest
+      MD5s verify, and the tile still decodes. The builder also reproduces the
+      legacy rename image byte for byte.
+- [x] Test discs for M1c on demand (`python3 -m ntg1 testdisc`, see
+      [HARDWARE-TESTS.md](HARDWARE-TESTS.md)).
+- [ ] Hardware test (user): a disc where members moved inside their archive.
+      Any `build` output with a grown member serves.
+- [ ] Later: a from-scratch ISO writer, needed only if the file set changes
+      (for example dropping archives for country subsets). Files must stay
+      under 4 GiB.
 
 ## M3 — Display database reconnaissance (GDB / LIT)
 
