@@ -23,7 +23,8 @@ byte, every block's entry count matches its header, and all 113.9 million
 references land on an existing entry (a sample of V16, which has the same
 schema, decodes the same way). The meaning of the main fields is
 established from Monaco and the Vatican (below); the rest are listed as
-open. Nothing is written yet (no LIT writer).
+open. A writer re-encodes blocks byte for byte and can rename streets
+(see "Writer"); generating blocks for new data is the next step.
 
 The container (file header, section table, block directories) is described
 in [GDB-LIT.md](GDB-LIT.md).
@@ -218,6 +219,47 @@ Blocks by coordinate format: 8 bits 266 blocks, 12 bits 14,810, 16 bits
   numbering. All of it follows from the schema, which can be copied from
   the original disc.
 
+## Writer
+
+`ntg1/lit_writer.py` runs the decoder's interpreter with a byte *writer*
+in place of the reader, so the schema drives encoding exactly as it drives
+decoding. A record supplies two things: its fields, and its **controls**,
+the values read without a field id (type byte, flag bytes, counts,
+lengths), which the decoder keeps in `Record.controls`. Fields the schema
+computes instead of reading (constants, flag bits, `next_id`) are checked
+against the record, so a record whose controls contradict its fields is
+refused.
+
+Choices the schema leaves open, measured on V19 and reproduced:
+- Variable-length numbers use the shortest form.
+- References: same block with entry + 0…127 → one byte; same block
+  otherwise → "block − 0"; another block → previous ± 15, previous ±
+  2,047, the block being written, that block ± 127, absolute, in this
+  order. The entry follows as a signed byte when the difference is within
+  ±126 (not ±127), else as an absolute u16. The first reference of a
+  block, and any reference after a null one, uses only the absolute forms.
+- Token table heads use the 4-bit step and length when they fit.
+- Name pages share as many leading raw bytes with the previous name as
+  possible, up to 7 (true for all 86,844 names checked).
+
+Checked: every V19 block and every V16 block re-encodes byte-identically
+(44,401 and 39,940 blocks); `build_lit` rebuilds the whole 797 MB V19 file with the
+same SHA-256 from its blocks.
+
+Editing: `set_page_names` rewrites a name page (recomputing prefixes and
+controls; pages with annotations are not supported yet), `rename` renames
+a name everywhere in a block, `encode_text` encodes text with the block's
+tokens, `replace_blocks` rebuilds the file with some blocks replaced
+(blocks keep their numbers, so references stay valid). The `rename-lit`
+test disc uses this to rename `CENTRO DEL BOSCO, VIALE` in both Vatican
+street lists (the town's and the postcode area's).
+
+Not done: generating blocks for new data. That needs per-type builders
+that compute controls from content (as `set_page_names` does for name
+pages), a token-table builder (pick frequent substrings, assign unused
+byte values), and a block packer (records into blocks under 64 KB, with
+entry numbering and references across blocks).
+
 ## Open
 
 - Meaning of the unnamed fields (table above), by comparing with XAC and
@@ -227,4 +269,4 @@ Blocks by coordinate format: 8 bits 266 blocks, 12 bits 14,810, 16 bits
   (`CISGdbLitLocDescTransform`), and whether house numbers are matched
   against XAC `HAUSNUMMERN`.
 - The voice-entry (SDS) lists.
-- A writer.
+- Generating blocks for new data (see "Writer").

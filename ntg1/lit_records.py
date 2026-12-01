@@ -143,26 +143,23 @@ class _Frame:
         self.repeat_index = self.loop_index = -1
 
 
-class Interpreter:
-    """Port of the firmware's schema interpreter. :meth:`step` returns one event.
+_DERIVED = (0x60, 0x61, 0x62, 0x63, 0x64, 0x65, 0x80, 0x81)   # fields computed without reading
 
-    Events are ``(code, field, sub, value, accumulate)``; ``code`` is one of
-    the ``EV_*`` constants. Integer fields come with the instruction's
-    accumulate flag: the consumer adds the value to the previous value of that
-    field.
-    """
 
-    def __init__(self, schema: Schema, data: bytes, block: int = 0, start: int = 1):
-        self.s = schema
+class _ByteReader:
+    """Byte source for decoding. Integer reads without a field id ("controls":
+    flags, counts, lengths) are logged, so a record can be written back."""
+
+    def __init__(self, data: bytes):
         self.d = data
         self.p = 0
-        self.level = 0
-        self.frames = [_Frame(start * schema.size)]
-        self.own = [block, 0]          # id of the record being read (block, entry)
-        self.ref = [0, 0]              # last reference, the base for relative ones
-        self.coord_bits = 0
-        self.entry_count: Optional[int] = None   # entries in this block, for next_id
-        self.entered_by_goto = False
+        self.controls: list[int] = []
+
+    def mark(self) -> int:
+        return self.p
+
+    def reset(self, pos: int) -> None:
+        self.p = pos
 
     def _u8(self) -> int:
         try:
@@ -178,19 +175,52 @@ class Interpreter:
             v = (v << 8) | self._u8()
         return v
 
-    def _sint(self, n: int) -> int:
-        v = self._uint(n)
-        return v - (1 << (8 * n)) if v >> (8 * n - 1) else v
+    def _log(self, w, v: int) -> int:
+        if w[2] == 0:
+            self.controls.append(v)
+        return v
 
-    def _take(self, n: int) -> bytes:
+    def uint(self, n: int, w) -> int:
+        return self._log(w, self._uint(n))
+
+    def sint(self, n: int, w) -> int:
+        v = self._uint(n)
+        return self._log(w, v - (1 << (8 * n)) if v >> (8 * n - 1) else v)
+
+    def uvar(self, w) -> int:
+        b = self._u8()
+        n = {0xFC: 2, 0xFD: 3, 0xFE: 4}.get(b)
+        return self._log(w, b if n is None else self._uint(n))
+
+    def svar(self, w) -> int:
+        b = _s8(self._u8())
+        n = {-124: 2, -125: 3, -126: 4}.get(b)
+        if n is None:
+            return self._log(w, b)
+        v = self._uint(n)
+        return self._log(w, v - (1 << (8 * n)) if v >> (8 * n - 1) else v)
+
+    def coord(self, bits: int, w) -> tuple:
+        if bits == 8:
+            return self._u8(), self._u8()
+        if bits == 12:
+            x, y, b = self._u8(), self._u8(), self._u8()
+            return x + ((b & 15) << 8), y + ((b & 0xF0) << 4)
+        if bits == 16:
+            return self._uint(2), self._uint(2)
+        if bits == 24:
+            return self._uint(3), self._uint(3)
+        return 0, 0
+
+    def take(self, n: int, w) -> bytes:
         if self.p + n > len(self.d):
             raise LitError("record data runs past the block")
         v = self.d[self.p:self.p + n]
         self.p += n
         return v
 
-    def _reference(self) -> tuple[int, int]:
-        ref, b = self.ref, self._u8()
+    def ref(self, ref: list, own: int, w) -> tuple[int, int]:
+        b = self._u8()
         if b == 0xFF:
             ref[0] = ref[1] = -1
         elif not b & 0x80:                       # same block, entry + b
@@ -205,9 +235,9 @@ class Interpreter:
                 delta = (low << 8) | self._u8()
                 ref[0] += delta - 0x1000 if delta & 0x800 else delta
             elif low == 13:
-                ref[0] = self.own[0] + _s8(self._u8())
+                ref[0] = own + _s8(self._u8())
             elif low == 12:
-                ref[0] = self.own[0]
+                ref[0] = own
             elif low == 14:
                 self.p += 3
             else:
@@ -217,6 +247,35 @@ class Interpreter:
             else:
                 ref[1] = (ref[1] + _s8(self._u8())) & 0xFFFF
         return ref[0], ref[1]
+
+    def derived(self, w, value) -> None:
+        """A field computed without reading (const, bits, arg, index, next_id)."""
+
+
+class Interpreter:
+    """Port of the firmware's schema interpreter. :meth:`step` returns one event.
+
+    Events are ``(code, field, sub, value, accumulate)``; ``code`` is one of
+    the ``EV_*`` constants. Integer fields come with the instruction's
+    accumulate flag: the consumer adds the value to the previous value of that
+    field. ``io`` is a byte reader (decoding) or a ``lit_writer`` byte writer
+    (encoding): the same control flow serves both directions.
+    """
+
+    def __init__(self, schema: Schema, data: bytes = b"", block: int = 0, start: int = 1, io=None):
+        self.s = schema
+        self.io = io if io is not None else _ByteReader(data)
+        self.level = 0
+        self.frames = [_Frame(start * schema.size)]
+        self.own = [block, 0]          # id of the record being read (block, entry)
+        self.ref = [0, 0]              # last reference, the base for relative ones
+        self.coord_bits = 0
+        self.entry_count: Optional[int] = None   # entries in this block, for next_id
+        self.entered_by_goto = False
+
+    @property
+    def p(self) -> int:
+        return self.io.mark()
 
     def step(self):  # noqa: C901 - mirrors the firmware's switch
         s, words, size, total = self.s, self.s.words, self.s.size, self.s.total
@@ -236,7 +295,8 @@ class Interpreter:
                     ip += size
                     continue
             op, dest, fid, sub = w0 & 0xFF, w[1], w[2], w[3]
-            start, mask, value, code = self.p, 0, None, EV_INT
+            io = self.io
+            start, mask, value, code = io.mark(), 0, None, EV_INT
             if op == BEGIN:
                 if fid:
                     value, mask, fid = fid, 0xFFFFFFFF, FIELD_TYPE
@@ -265,41 +325,25 @@ class Interpreter:
                     ip, code = w[4] - size, EV_JUMP
                     f.reset(ip)
             elif op == 0x20:
-                b = _s8(self._u8())
-                value = {-124: 2, -125: 3, -126: 4}.get(b)
-                value, mask = (b if value is None else self._sint(value)), 0xFFFFFFFF
+                value, mask = io.svar(w), 0xFFFFFFFF
             elif 0x21 <= op <= 0x24:
                 n = op - 0x20
-                value, mask = self._sint(n), (1 << (8 * n)) - 1
+                value, mask = io.sint(n, w), (1 << (8 * n)) - 1
             elif op == 0x25:
-                b = self._u8()
-                value = {0xFC: 2, 0xFD: 3, 0xFE: 4}.get(b)
-                value, mask = (b if value is None else self._uint(value)), 0xFFFFFFFF
+                value, mask = io.uvar(w), 0xFFFFFFFF
             elif 0x26 <= op <= 0x29:
                 n = op - 0x25
-                value, mask = self._uint(n), (1 << (8 * n)) - 1
+                value, mask = io.uint(n, w), (1 << (8 * n)) - 1
             elif op == 0x40:
-                bits = self.coord_bits
-                if bits == 8:
-                    value = (self._u8(), self._u8())
-                elif bits == 12:
-                    x, y, b = self._u8(), self._u8(), self._u8()
-                    value = (x + ((b & 15) << 8), y + ((b & 0xF0) << 4))
-                elif bits == 16:
-                    value = (self._uint(2), self._uint(2))
-                elif bits == 24:
-                    value = (self._uint(3), self._uint(3))
-                else:
-                    value = (0, 0)
-                code = EV_COORD
+                value, code = io.coord(self.coord_bits, w), EV_COORD
             elif op == 0x41:
-                value, code = self._reference(), EV_REF
+                value, code = io.ref(self.ref, self.own[0], w), EV_REF
             elif op == 0x42:
-                value, code = self._take(f.string_len), EV_STRING
+                value, code = io.take(f.string_len, w), EV_STRING
             elif op == 0x43:
-                value, code = self._take(f.blob_len), EV_BYTES
+                value, code = io.take(f.blob_len, w), EV_BYTES
             elif op == 0x44:
-                value, code = self._take(f.blob_len), EV_TEXT
+                value, code = io.take(f.blob_len, w), EV_TEXT
             elif op == 0x60:
                 value, mask = f.arg & 0xFF, 0xFF
             elif op == 0x61:
@@ -373,6 +417,8 @@ class Interpreter:
             else:
                 raise LitError(f"schema opcode {op:#x} at instruction {ip // size}")
 
+            if fid and op in _DERIVED:
+                io.derived(w, value)
             if code == EV_INT and dest:
                 add, v = w0 & 0x1000, value & 0xFFFFFFFF
                 low = v & 0xFFFF
@@ -394,7 +440,7 @@ class Interpreter:
                 else:
                     raise LitError(f"schema destination {dest}")
             if w0 & 0x2000:
-                self.p = start
+                io.reset(start)
             ip += size
             if fid == 0 and code > 0:
                 continue
@@ -447,6 +493,10 @@ class Struct:
 class Record(Struct):
     entry: int = 0       # entry index of the record; item i is entry + 1 + i
     offset: int = 0      # byte offset in the block
+    # Values read without a field id, in reading order, starting with the type
+    # byte: flags, counts and lengths. The writer needs them to re-encode the
+    # record; a generator computes them (lit_writer).
+    controls: list = field(default_factory=list)
 
 
 @dataclass
@@ -529,6 +579,8 @@ def decode_block(schema: Schema, data: bytes, index: int = 0) -> Block:
     lasts: list[dict[int, int]] = []
     pending: Optional[tuple[int, int]] = None      # field of a CALL whose structure comes next
     offset = vm.p
+    controls = vm.io.controls
+    ctl_start = len(controls)
     while True:
         vm.own[1] = entry
         ev, fid, sub, value, add = vm.step()
@@ -567,7 +619,10 @@ def decode_block(schema: Schema, data: bytes, index: int = 0) -> Block:
         elif ev == EV_JUMP:                        # back to the dispatcher: the record is complete
             entry += 1 + len(stack[0].items)
             offset = vm.p
+            stack[0].controls = controls[ctl_start:]
+            ctl_start = len(controls)
         elif ev == EV_END:
+            stack[0].controls = controls[ctl_start:]
             break
     if vm.p != len(data):
         raise LitError(f"block {index}: records end at {vm.p}, block has {len(data)} bytes")
