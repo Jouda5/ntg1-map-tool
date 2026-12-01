@@ -110,4 +110,71 @@ it.
    version from the service menu first.
 4. Open traces, in priority order: (a) the flash-update trigger condition,
    (b) the sources of the CD label, title and database ID, (c) NV writes
-   reachable from map code, (d) use of the stored book type.
+   reachable from map code, (d) use of the stored book type. Second pass
+   below.
+
+## Second pass (December 1, 2026)
+
+Static reading with `tools/sh/shdis.py` (literal pools and call targets
+resolved) and REA/Rizin, same image.
+
+**(a) The software update is started by the head unit, not by inserting a
+disc.** The only path to `acdbm_update_application(full_version)`
+(`dbmxbolo_new.c`, `0c23ffd0`) is request code 30 in the NavCore request
+dispatcher (`0c264562`, jump table at `0c26466c`, case 24 → wrapper
+`0c259998`). Request 30 carries a version string in the request buffer
+(`0c6096a4`); the remote call that delivers it is
+`acr_nav_updatestart_start` ("Nav_UpdateStart", handler near `0c18f578`),
+one of the `acr_*` calls the COMAND head unit's HMI makes to the navigation
+box. The function parses six hex digits of the version, then `0c2e8b24`
+looks up the software basket of that version among the disc's archives
+(`0c2e948c`) and compares it with the running basket before
+`DbmXBasketInstallation.c` writes flash. So the update needs (1) an explicit
+command from the head unit and (2) a different software basket on the disc.
+Our discs carry the original `E10-40_3067_EU.DB` byte-identical, so with a
+unit already on 3067 the comparison finds nothing new. When the head unit
+issues the command (for example after asking the user) is decided in the
+head unit's own firmware, which we don't have. Nothing in the application
+references the `NO_UPDATE=NO_UPDATE` key by name; the loader reads only
+`AREAPRIORITY`.
+
+**(b) Disc identity comes from the software archive's dbinfo.** The
+navigation reads disc identity through `cdm_dbinfo_iterator`
+(`0c2ec5aa`), which walks the `!dbinfo0001` text in FLDB archive headers;
+`0c240512` fetches `cdtitle`, `0c2405d6` `db_part_number`. On V19 only
+`E10-40_3067_EU.DB` has the identity keys (`model dc211high`,
+`cdtype navcd`, `cdlabel E10-40_3067_EU`, `cdtitle BR211H V3067 Q3 EU 16`,
+`VerDescNavSW`/`VerDescMapDB`); the three XAC archives carry
+`skip_db update`, `PPD XACDB=ED722.db`, `DB=n/3`; GDB, LIT, GPS and voice
+archives have none. The builder keeps all of these headers. Still open: a
+disc-info record with an `id` and a `crc` printed by the debug formatter at
+`0c22b076`; what the CRC covers wasn't traced. If it covered archive
+contents, a modified map archive would change it (relevant to acceptance,
+not to flash safety). The M1c rename disc answers this in practice.
+
+**(c) Persistent stores, and assertions.** The release build's
+`assert_fail` (`0c02dd7c` → `0c02d580`) only writes
+`assertion <<%s>> failed!` to the trace log and returns, so malformed map
+data that trips an assertion doesn't stop the unit (later code may still
+misbehave). Persistent stores found: the IS-FFS flash file system in the
+navigation flash (`SYS: config data written into ffs`), an I²C EEPROM
+behind power management (`CISPMI2CEEPROMWrite`), and the GDB-based route
+and trip records (`CIsGdbMrd*`: `MrdRoot`/`MrdWay`/`MrdTrip` with 128-bit
+identifiers and change flags), which hold saved destinations and trips that
+refer to map data. These are data stores, separate from the boot baskets:
+in the worst case a stale or odd record would have to be cleared (destination
+memory reset), not the unit reflashed. Not yet traced: whether loading a
+saved record whose map element is gone is handled cleanly (the "Change"
+field suggests the firmware expects map changes).
+
+**(d) Book type:** still open. The stored type (`0c46c244`) goes into a SCSI
+request at +0x24 (`0c11691a`), and that field is read at many generic sites
+in the drive layer; no media-type rejection was found. The drive identifies
+as `FJ-TEN DVD-ROM DV-01`, and the layer has a "single sector reads" fallback
+for difficult blocks. Burning advice in HARDWARE-TESTS is unchanged.
+
+**Updated conclusions:** generated discs keep the software and GPS archives
+byte-identical (rule unchanged). A flash write additionally needs a
+head-unit command and a different basket, so a map-only disc can't trigger
+one on its own. The remaining risk from modified map data is to
+destination memory and trip records, which the user can clear.

@@ -70,10 +70,14 @@ setup is at fault. **Avoiding bricking the unit is a hard constraint.**
 The map data is read from the DVD; we have no evidence that it is copied to
 flash. The realistic flash-write path is the **software update** carried on
 the same disc: `E10-40_3067_EU.DB` (nav software) and `GPS*.DB`.
-- [~] Use REA to locate the firmware's update and installation path
-      ([BRICK-RISK.md](BRICK-RISK.md)): the boot path, baskets, update hooks
-      and media type are mapped. The exact flash-trigger condition, the
-      label/ID sources and NV writes are still open.
+- [x] Use REA to locate the firmware's update and installation path
+      ([BRICK-RISK.md](BRICK-RISK.md)): boot path, baskets, update hooks and
+      media type mapped; second pass (Dec 1): the flash update needs a
+      head-unit `acr_nav_updatestart` command and a different software
+      basket; disc identity comes from the software archive's dbinfo; asserts
+      only log; persistent stores are config/EEPROM/destination records.
+      Still open: the disc-info CRC, saved-destination handling on changed
+      maps, book-type use.
 - [x] Rule: **generated discs always carry the software/GPS archives
       byte-identical to an original disc whose software version matches the
       unit**. They can't be omitted: the loader runs the navigation
@@ -83,8 +87,10 @@ the same disc: `E10-40_3067_EU.DB` (nav software) and `GPS*.DB`.
       with `3067` on V19. Find out whether inserting V19 would trigger a
       software update at all. The V16 disc carries identical software, so
       whichever disc first loaded in that unit also tells us something.
-- [ ] Confirm from the firmware that malformed map data can only produce a
+- [~] Confirm from the firmware that malformed map data can only produce a
       runtime error or reboot (no persistent writes), or find where it can.
+      Asserts only log; map-derived data is persisted only in destination and
+      trip records (`CIsGdbMrd*`) and settings, not in the boot baskets.
 
 ### M1b — A burned unmodified disc that loads (diagnose the chain)
 
