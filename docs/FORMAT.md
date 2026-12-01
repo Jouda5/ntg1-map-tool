@@ -11,7 +11,10 @@ from V19 (ED722) unless marked otherwise.
 
 - ISO9660 primary volume descriptor at sector 16 and Joliet at 17. One flat
   root directory; both namespaces point to the same 10 file extents.
-- The image is **one 2,048-byte sector longer** than the declared volume. Keep it.
+- The V19 image is one 2,048-byte sector longer than the declared volume. That
+  sector is all zeros and V16 has none, so it's a dump artefact that a builder
+  can omit. The volume was built with mkisofs (system ID `Win32`, volume ID
+  `CDROM`).
 - Files (V19):
 
 | File | Size | Content |
@@ -173,6 +176,10 @@ Notes: [NAME-COMPRESSION](archive/NAME-COMPRESSION.md),
 - The `docs/archive/REA-*`, `SOFTWARE-*` and `NATIVE-*` notes give
   addresses of map consumers: member load/CRC, name lookup, vector readers,
   ETA arithmetic and route search.
+
+- Package roles, the boot path (the loader runs the application from the
+  disc), update hooks and the media-type check are in
+  [BRICK-RISK.md](BRICK-RISK.md).
 
 Notes: [SOFTWARE-DECOMPRESSION](archive/SOFTWARE-DECOMPRESSION.md),
 [REA-NTG1-RESULTS](archive/REA-NTG1-RESULTS.md).

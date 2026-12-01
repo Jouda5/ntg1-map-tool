@@ -70,13 +70,15 @@ setup is at fault. **Avoiding bricking the unit is a hard constraint.**
 The map data is read from the DVD; we have no evidence that it is copied to
 flash. The realistic flash-write path is the **software update** carried on
 the same disc: `E10-40_3067_EU.DB` (nav software) and `GPS*.DB`.
-- [ ] Use REA to locate the firmware's update and installation path. Find what
-      triggers flashing (version comparison? manifest name?), which files it
-      reads, and whether it verifies before writing.
-- [ ] Rule: **generated discs always carry the software/GPS archives
+- [~] Use REA to locate the firmware's update and installation path
+      ([BRICK-RISK.md](BRICK-RISK.md)): the boot path, baskets, update hooks
+      and media type are mapped. The exact flash-trigger condition, the
+      label/ID sources and NV writes are still open.
+- [x] Rule: **generated discs always carry the software/GPS archives
       byte-identical to an original disc whose software version matches the
-      unit**, or omit them entirely if the firmware allows that. Our tool never
-      modifies, creates or "upgrades" software packages.
+      unit**. They can't be omitted: the loader runs the navigation
+      application from the disc. Our tool never modifies, creates or
+      "upgrades" software packages.
 - [ ] Read the unit's current software version (service menu) and compare it
       with `3067` on V19. Find out whether inserting V19 would trigger a
       software update at all. The V16 disc carries identical software, so
@@ -93,8 +95,8 @@ Each step isolates one link:
 2. **Burn is exact:** after burning, read the disc back on a PC and compare
    SHA-256 with the ISO (`ntg1 verify-disc` can do this later). Burn as an
    *image*, not as files. Check that the extra trailing 2,048-byte sector
-   survives; if it doesn't, test an ISO trimmed to the declared volume size
-   (desk check first: does anything reference that sector?).
+   survives. (Desk check done: the sector is all zeros and V16 has none, so
+   it doesn't matter.)
 3. **Media:** community experience with Harman/Becker-era nav units favours
    good-quality **DVD-R** (Verbatim, Taiyo Yuden). If DVD+R is used, set the
    book type to DVD-ROM. Burn at a speed the media supports (often 4×), not
