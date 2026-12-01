@@ -70,7 +70,8 @@ burn as soon as the drive works:
    compared statistically with OSM tags. Firmware RE then only confirms which
    fields the router and readers use. (Needs small OSM extracts; ask the user
    before downloading.)
-2. **Source-neutral model and semantic round-trip** (M5): fill the model from
+2. **Source-neutral model and semantic round-trip** (M5; the model and the
+   XAC/OSM importers are done Dec 1, [MODEL.md](MODEL.md)): fill the model from
    decoded NAVTEQ data, compile it back with our writers and compare
    structurally. This is the strongest check without hardware, and gives
    test disc 3.
@@ -312,13 +313,19 @@ not bit-exact.
 
 ## M5 — Tile replacement from OSM
 
-- [ ] Source-neutral road model (nodes, links, class, access, one-way, turn
-      restrictions, names, house numbers) plus an OSM PBF importer for a small
-      licensed extract.
-- [ ] **Semantic round-trip** (desk): fill the model from a decoded NAVTEQ
-      tile, compile it back with our writers and compare structurally, not
-      byte for byte. Gives test disc 3 (Monaco recompiled from known-good
-      data).
+- [x] Source-neutral road model plus an OSM PBF importer (see the M5 model
+      item above; turn restrictions still open).
+- [x] **Road model** ([MODEL.md](MODEL.md), Dec 1): `ntg1/model.py` with
+      XAC (`model_xac`) and OSM (`model_osm`) importers and a geometric
+      comparison (`model_compare`, CLI `ntg1 model`). Luxembourg: 94 % of
+      the disc's roads are in OSM, class agreement 83 % (98 % within one),
+      direction 93 %.
+- [ ] **Semantic round-trip** (desk): compile the model back with our
+      writers and compare. Needs the compilers: LIT and GDB generation
+      first, then XAC road blocks (relationship records and costs still
+      open). Gives test disc 3 (Monaco recompiled from known-good data).
+- [ ] Model leftovers: join XAC tiles at boundary nodes, places and
+      postcodes, OSM turn restrictions and interpolation lines.
 - [ ] Data sources: OSM (Geofabrik extracts) for roads. Address coverage in
       OSM varies by country; evaluate supplements (Overture Maps,
       OpenAddresses, national open registers such as RÚIAN, BAN, BAG) and

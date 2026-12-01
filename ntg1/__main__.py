@@ -23,6 +23,7 @@
   lit ISO countries              countries with their names
   lit ISO country NAME [TOWN]    a country's record and towns; with TOWN its streets and house numbers
   osm-match ISO OSM.pbf TILE...  match XAC links to OSM highways; attribute bits per road class
+  model ISO OSM.pbf TILE...      road model from XAC tiles and from OSM: summaries and comparison
 """
 from __future__ import annotations
 
@@ -163,6 +164,13 @@ def main(argv: list[str]) -> int:
         return _gdb(disc, rest)
     elif command == "lit":
         return _lit(disc, rest)
+    elif command == "model":
+        from .model_compare import compare
+        from .model_osm import from_osm_file
+        from .model_xac import from_xac
+        xac, osm = from_xac(disc, rest[1:]), from_osm_file(rest[0])
+        print(json.dumps({"xac": xac.summary(), "osm": osm.summary(), "compare": compare(xac, osm)}, indent=1))
+        return 0
     elif command == "osm-match":
         from .osm_match import report
         from .osm_pbf import read_osm

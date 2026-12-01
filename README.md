@@ -28,7 +28,9 @@ eventually from OpenStreetMap, that can be burned and used in NTG1 cars.
 - **Link attributes** (one-way, speed, class, ramp, roundabout, tunnel…)
   identified by matching to OpenStreetMap ([docs/ATTRIBUTES.md](docs/ATTRIBUTES.md));
   `ntg1/osm_pbf.py` reads OSM extracts.
-- **Open:** generating GDB and LIT content from new data, and routing data
+- **Road model** ([docs/MODEL.md](docs/MODEL.md)): filled from the disc or
+  from OSM, with a comparison (`python3 -m ntg1 model`).
+- **Open:** generating GDB and LIT content from the model, and routing data
   for new roads.
 
 Read [docs/STATUS.md](docs/STATUS.md) for the full assessment,
