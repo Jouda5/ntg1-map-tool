@@ -9,22 +9,83 @@ vendor compiler", and replace data tile by tile on top of the original disc.
 Each milestone ends with something we can check: a test, a disc, or a result
 in the car.
 
+## End product
+
+An app that takes the user's original NTG1 DVD (latest OEM release), lets
+them pick countries, downloads current open map data for them and builds an
+ISO that fits a DVD: roads and routing, road classes, one-way and turn
+restrictions, street and place names, addresses and house numbers,
+postcodes, POIs, the map display and destination entry, everything the
+original map offers that open data can fill.
+
 ## Current goal (from Dec 1, 2026)
 
 Work through the roadmap **without hardware**. Skip, and leave open, every
 step that needs manual verification on a real NTG1 head unit (M1b, M1c and the
-hardware-test items of M2/M4/M5). Prepare their test discs and checklists so
-they are ready when the user runs them. The user is sourcing a reliable DVD
+hardware-test items of M2/M4/M5/M6b). Prepare their test discs and checklists
+so they are ready when the user runs them. The user is sourcing a reliable DVD
 drive and preparing the real-unit tests in parallel.
 
-Order of desk work:
-1. **M1a** brick-risk analysis (firmware update path, persistent writes) and
-   the M1b desk check of the trailing sector.
-2. **M2** general disc builder (FLDB/ISO writer, round-trip, grow-a-member),
-   plus the prepared M1c test discs. *Done Dec 1.*
-3. **M6b** desk check: firmware behaviour with tiles missing. *Done Dec 1 ([SUBSETS.md](SUBSETS.md)); test discs ready.*
-4. **M3** GDB/LIT reconnaissance. *Roles identified Dec 1; GDB decoded for reading and LIT container/directories decoded Dec 1. LIT block contents open.*
-5. **M4/M5** edits and OSM tile replacement, up to "disc ready for hardware test".
+Done so far: **M1a** brick-risk desk analysis and the trailing-sector check,
+**M2** disc builder and the M1c test discs, the **M6b** missing-tile desk
+check ([SUBSETS.md](SUBSETS.md)), and **M3** GDB decoded for reading and LIT
+container/directories decoded (all Dec 1).
+
+### What needs the unit, and what doesn't
+
+Only these questions need the head unit: does a burned disc load (M1b),
+which database each screen reads (M1c rename disc), does the unit tolerate
+missing tiles and changed global structures (M6b discs), the software version
+and dual-layer support, and whether it accepts generated data and behaves
+sensibly on it. These answers lower risk or choose between options; they
+don't block desk work. Replacing whole countries with OSM means XAC, XAH, GDB
+and LIT all have to be regenerated anyway, and we always write correct CRCs
+and MD5s whether or not the unit checks them.
+
+The real risk is building a lot before M1b passes. So desk work is ordered to
+produce a **series of test discs, each riskier than the last**, each ready to
+burn as soon as the drive works:
+
+| # | Disc | Depends on | State |
+|---|---|---|---|
+| 1 | Burned unmodified copy (M1b) | — | ready |
+| 2 | `rename`, `bad-crc`, `bad-md5`, `missing-tile`, `missing-country` (M1c, M6b) | — | ready |
+| 3 | Monaco tile recompiled from decoded NAVTEQ data through our writers | M5 model + semantic round-trip | open |
+| 4 | Disc 3 plus the Monaco GDB tile regenerated | GDB meanings + GDB writer | open |
+| 5 | Monaco from OSM: XAC, GDB and LIT entries | LIT, attribute meanings, OSM importer | open |
+| 6 | One small country subset from OSM | hierarchy and global writers, M6b | open |
+
+### Order of desk work
+
+1. **The two biggest unknowns, in parallel:**
+   - **LIT block contents** (M3): block kinds, symbol coding, records. Blocks
+     address search, house numbers, POI search and voice entry.
+   - **Road attribute meanings** (M4): class, speed, one-way, access, turn
+     restrictions, toll, ferry, tunnel. `ntg1/` has no code for these yet.
+   Method for both, and for GDB codes and POI categories: **match against
+   OSM**. The projection is accurate to 2–4 m, so XAC links, GDB elements and
+   LIT strings can be matched to OSM over whole regions and NAVTEQ bit fields
+   compared statistically with OSM tags. Firmware RE then only confirms which
+   fields the router and readers use. (Needs small OSM extracts; ask the user
+   before downloading.)
+2. **Source-neutral model and semantic round-trip** (M5): fill the model from
+   decoded NAVTEQ data, compile it back with our writers and compare
+   structurally. This is the strongest check without hardware, and gives
+   test disc 3.
+3. **GDB writer** with simplification per zoom layer, plus the GDB
+   leftovers (M3) → test disc 4.
+4. **OSM importer** and Monaco end to end (M5) → test disc 5.
+5. **Hierarchy and global writers, country subsets** (M6, M6b) → test disc 6.
+6. **End-user app** (M8) can be built in parallel at any point: it wraps the
+   `ntg1` builder.
+
+POIs (M7) fit after step 1, because the LIT decoding and OSM matching also
+cover POI categories; un-parking the writer is the user's decision.
+
+A cross-reference validator (every reference between XAC, XAH, GDB and LIT
+resolves; CRCs and sizes consistent) grows alongside the writers. Running the
+firmware's own reader functions on generated members with `tools/sh` is
+allowed as a targeted conformance check, not as subsystem emulation.
 
 ---
 
@@ -50,6 +111,9 @@ Order of desk work:
       not be committed). The suite runs in about 2 s.
 - [x] **Cached ISO verification** (`~/.cache/ntg1/verified.json`, keyed by
       path, size and mtime).
+- [ ] Fix the one failing test run: the two address-viewer test modules
+      register the same Flask endpoint when loaded together (STATUS, Known
+      issues).
 - [ ] Split `ntg1` into sub-packages (`iso`, `fldb`, `xac/…`, `writers/…`)
       as modules get touched. There's no value in a big-bang move.
 - [ ] Clean `outputs/` (git-ignored, several GB). Keep
@@ -177,6 +241,11 @@ path for an updated map.
 ## M4 — Edits on existing roads
 
 Built on the M2 builder and validated in the car:
+- [ ] **Attribute meanings** (desk): road class, speed, one-way, access, turn
+      restrictions, toll, ferry, tunnel in `ATTRIBUTE` and the local records,
+      found by matching XAC links to OSM ways and comparing fields with tags,
+      then confirmed in the router's readers. Needed for every writer below
+      and for M5.
 - [ ] Renames at scale (any length; dictionary, search keys and MMI regenerated).
 - [ ] Attribute edits: one-way flips, road class or speed changes on existing
       links, with approximate cost recomputation.
@@ -192,6 +261,18 @@ not bit-exact.
 - [ ] Source-neutral road model (nodes, links, class, access, one-way, turn
       restrictions, names, house numbers) plus an OSM PBF importer for a small
       licensed extract.
+- [ ] **Semantic round-trip** (desk): fill the model from a decoded NAVTEQ
+      tile, compile it back with our writers and compare structurally, not
+      byte for byte. Gives test disc 3 (Monaco recompiled from known-good
+      data).
+- [ ] Data sources: OSM (Geofabrik extracts) for roads. Address coverage in
+      OSM varies by country; evaluate supplements (Overture Maps,
+      OpenAddresses, national open registers such as RÚIAN, BAN, BAG) and
+      check each licence. Commercial sources (HERE, TomTom) can't be
+      redistributed this way.
+- [ ] Decide what OSM can't fill and is left empty or kept from the original:
+      TMC (`.tlt`), signposts and road numbers (`ZF-NAMEN` rule text, OSM
+      `destination`/`ref` tags), voice-entry lists in the LIT.
 - [ ] Compile one detailed tile (`_1`) and its sparse tile (`_2`) from OSM for
       Monaco. Keep the tile ID, bounds and neighbour boundary nodes compatible
       with the untouched surrounding tiles.
@@ -217,6 +298,8 @@ and builds a disc that fits.
 - [ ] Per-country size estimates, and a selector that shows the remaining
       capacity (single layer 4,700,372,992 B; dual layer only if shown to work
       in the unit).
+- [ ] GDB subset (desk): replace the tiles of unselected areas with the
+      native empty 8-byte tiles, keeping the layer and cluster grid.
 - [ ] Build subsets consistently: tile set, neighbour/boundary references
       (cut cleanly at the selection border), XAH directory/groups, global
       indexes (`.ort`, `.plz`, `.b`/`.v` levels) and the GDB display data, all
@@ -231,7 +314,20 @@ and builds a disc that fits.
 
 ## M7 — POIs (parked)
 
-Readers exist. Generation is deferred until the road map works.
+Readers exist. Generation is deferred until the road map works. POI
+categories can be mapped to OSM tags as part of the M4/M3 OSM matching;
+POIs also appear as GDB point labels and in LIT blocks.
+
+## M8 — End-user app
+
+Wraps the `ntg1` builder; can be built in parallel with M3–M6.
+- [ ] Read and verify the user's original DVD: drive read, vendor MD5
+      manifest, supported release and software version.
+- [ ] Country picker with a disc-capacity meter (M6b estimates).
+- [ ] Download manager for the open data, and a streaming build that runs on
+      ordinary consumer hardware (an all-Europe build is large).
+- [ ] Burning guide (M1b media notes) and read-back check.
+- [ ] macOS/Windows packaging; ODbL attribution in the app and on the disc.
 
 ---
 
