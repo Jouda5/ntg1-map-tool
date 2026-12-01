@@ -19,9 +19,9 @@ eventually from OpenStreetMap, that can be burned and used in NTG1 cars.
 - **Map-display database (`.gdb`, 30 % of the disc): decoded for reading**
   (`ntg1/gdb.py`, `python3 -m ntg1 gdb`), shown as an overlay in the viewer.
   Its roads lie exactly on the XAC links. No writer yet.
-- **Barely started:** the destination-entry index (`.LIT`, 17 %): role known
-  from the firmware, content not decoded. Also open: generating routing data
-  for new roads.
+- **Started:** the destination-entry index (`.LIT`, 17 %): container and
+  block directories decoded (`python3 -m ntg1 lit`), block contents not yet.
+  Also open: generating routing data for new roads.
 
 Read [docs/STATUS.md](docs/STATUS.md) for the full assessment,
 [docs/ROADMAP.md](docs/ROADMAP.md) for the plan and

@@ -177,8 +177,11 @@ CLI `python3 -m ntg1 gdb ISO [at LON LAT [LAYER] | geojson …]`.
   fixed offsets or signed deltas), shifted by a per-layer amount. Same
   coordinates as XAC; the high entropy is bit packing, not compression.
   Attribute meanings are only observed (road category, area type).
-- `.LIT`: magic `Lit\x02`, a table of (offset, count, size) triples at +0x20,
-  `Europa NavTeq Q2/2017 NTG1` at +0x4C, and a Harman copyright string.
+- `.LIT` (destination entry, firmware `ISLIM`): **container decoded**
+  (`ntg1/lit.py`): header `Lit\x02` with a section table, a `TTD` u16 table,
+  and 174 block directories of 6-byte entries (u32 offset, u16 size) for
+  44,401 blocks that tile the rest of the file. Block contents (12-byte
+  header, token table, records) are not decoded yet.
 - `.ras`: `DB RASTERINFOS` grid.
 
 ## 9. Firmware

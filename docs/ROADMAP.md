@@ -23,7 +23,7 @@ Order of desk work:
 2. **M2** general disc builder (FLDB/ISO writer, round-trip, grow-a-member),
    plus the prepared M1c test discs. *Done Dec 1.*
 3. **M6b** desk check: firmware behaviour with tiles missing.
-4. **M3** GDB/LIT reconnaissance. *Roles identified Dec 1; GDB decoded for reading Dec 1. LIT next.*
+4. **M3** GDB/LIT reconnaissance. *Roles identified Dec 1; GDB decoded for reading and LIT container/directories decoded Dec 1. LIT block contents open.*
 5. **M4/M5** edits and OSM tile replacement, up to "disc ready for hardware test".
 
 ---
@@ -158,8 +158,10 @@ path for an updated map.
       The Monaco cluster overlays the XAC geometry exactly in the viewer
       ("GDB display layer"). *Done Dec 1.* Open: attribute meanings, side
       records, the unparsed layer-header block, a writer.
-- [ ] LIT: section table and main directory; Monaco/Vatican town and street
-      entries and their XAC references.
+- [x] LIT: header, section table, TTD table and block directories
+      (`ntg1/lit.py`, `ntg1 lit` CLI): 44,401 blocks tile the file. *Done Dec 1.*
+- [ ] LIT block contents: block kinds, token/symbol coding, record layouts;
+      Monaco/Vatican town and street entries and their XAC references.
 - [ ] Decide with the M1c results: rebuild GDB/LIT from OSM, patch them
       locally, or (if the display unexpectedly comes from XAC) leave them.
 

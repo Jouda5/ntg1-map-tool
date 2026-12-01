@@ -29,7 +29,8 @@ are in git history (commit `94bd719` and earlier). The plan forward is in
   destination-entry index. An updated map needs both rebuilt, not only the XAC
   routing/name tiles the previous agent worked on ([GDB-LIT.md](GDB-LIT.md)).
   The GDB is now decoded for reading (`ntg1/gdb.py`, viewer overlay); its
-  roads lie exactly on the XAC links. The LIT is next.
+  roads lie exactly on the XAC links. Of the LIT, the container and block
+  directories are decoded; the block contents are next.
 - **The process got stuck in a loop.** From mid-October the agent mostly
   reproduced the firmware's internal behaviour one instruction at a time, ending
   with a simulation of the route-search ("native scout"). It produced about 1M
@@ -108,7 +109,7 @@ Validated by the previous agent, and spot-checked again in this review where mar
 |---|---|---|
 | Hardware acceptance | **Never tested.** A unit is now available, but a burned copy of the *unmodified* disc has not loaded yet (drive or burn chain unclear) | Every other result rests on assumptions about what the unit accepts; brick risk must be ruled out first (ROADMAP M1a) |
 | Display data `.gdb` (1.41 GB) | **Decoded for reading** (Dec 1): layers, clusters, tiles, polygons/polylines/points, names, georeference; checked on 4,856 tiles and V16, shown in the viewer. Attribute meanings only observed; no writer yet ([GDB-LIT.md](GDB-LIT.md)) | Needed to show updated roads on the map |
-| `.LIT` (797 MB) | Role from firmware: destination-entry location index (spelling, HNR ranges, voice lists). Not decoded | Needed for address search of updated data |
+| `.LIT` (797 MB) | Role from firmware: destination-entry location index (spelling, HNR ranges, voice lists). Container and block directories decoded (`ntg1/lit.py`); block contents not | Needed for address search of updated data |
 | Routing quantities (costs/ETA in local records, summaries) | Approximate formula fits about 99.86 % of paths; the original compiler's exact arithmetic is not reproduced | Needed for new roads, but only approximately (see ROADMAP) |
 | Local relationship records (bit 8, modes, multiplicity) | Storage and consumers known; generation rule unknown | Turn and connection behaviour on new roads |
 | Hierarchy (`_2` tiles, `.b`/`.v` smart containers, XAH `XAC-STRUKTUR`, groups) | Structure parsed; path-command semantics partly known; generation not done | Long-distance routing |

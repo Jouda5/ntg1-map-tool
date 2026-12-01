@@ -3,7 +3,8 @@
 Static work on the V19 application image (`B00306710.XBD`, decoded with
 `python3 -m ntg1 firmware`; addresses are in that image, base `0x0c002000`).
 These two files make up 47 % of the disc. The GDB is decoded (December 1,
-2026; reader `ntg1/gdb.py`); the LIT is not yet.
+2026; reader `ntg1/gdb.py`). Of the LIT, the container and directories are
+decoded (`ntg1/lit.py`); the block contents are not.
 
 ## Roles (from firmware class and file names)
 
@@ -169,18 +170,57 @@ GeoJSON.
 - Writing: the format is now known well enough to regenerate tiles, but the
   M1c tests should first show whether the display really comes from here.
 
-## LIT header (first look)
+## LIT container and directories
 
-`Lit\x02 00 01 01 40`, then the Unix time `5A253CAF` (2017-12-04), a tag
-`HBIS`, the same time again, `NT\0\0`, a section table at +0x20 (offset,
-count, size triples: `0x140/1/0x20`, `0x160/2/8`, `0x170/1/0x10`), then the
-dataset strings `Europa NavTeq Q2/2017 NTG1` and `Q2_17 NTG1 ECE` and a Harman
-copyright. The firmware logs "TLIT Main Directory (total %d, loaded %d of
-MAX_LIT_BLOCKS directories)" and "LIT block".
+Reader `ntg1/lit.py`, CLI `python3 -m ntg1 lit ISO [block N]`. From the
+application's `CISGdbLitMainDirectory` header parser (`0c1c71a8`) and
+`CISGdbLitDirectory` (`0c1d2940`, `0c1d2c4c`); checked on V19 and V16.
+
+| Offset | V19 | Meaning |
+|---|---|---|
+| 0x00 | `Lit\x02` | magic (the firmware also knows a `0xABADCAFE` variant) |
+| 0x04 | `0001` | s16; + 11 = format version 12 (must be 3…12) |
+| 0x06 | `0140` | header size (320) |
+| 0x08 | `5A253CAF HBIS 5A253CAF NT\0\0` | build time (2017-12-04), tags |
+| 0x18 | `07E1` | year 2017; then two bytes `82 00` |
+| 0x1C | `0` | u32 |
+| 0x20 | `(0x140,1,0x20) (0x160,2,8) (0x170,1,0x10)` | section table: (offset, count, record size) |
+| 0x44 | `0x1FF8` | first block directory |
+| 0x48 | `0xAD71` | number of LIT blocks (44,401; V16 39,940) |
+| 0x4C | `00 04 02 06` | block-directory entry: skip bytes, offset width, size width, entry size |
+| 0x50 | `Europa NavTeq Q2/2017 NTG1` | dataset; at 0xA0 `Q2_17 NTG1 ECE`, at 0xF0 the Harman copyright |
+
+Sections: 0 at 0x140 holds `"DVD"` (media); 1 at 0x160 lists components
+`TTD` v1 and `HBIS` v1; 2 at 0x170 is the `TTD` record: `TTD\0`, version 1,
+offset 0x180, size 7,800 → a table of 3,900 u16 (the firmware byte-swaps it
+on little-endian hosts; it starts like 390 records of 10 words, the first
+`0, 10, 0, 0, 10, 3900, …`). Its meaning is open; character or column
+tables for the speller are candidates.
+
+**Block directory:** one directory per 256 blocks (174 directories), entry
+*n* at `0x1FF8 + 6n`: u32 offset, u16 size (the firmware masks the size
+with `0xF0FFFFFF` and requires < 64 KB). The 44,401 blocks follow the
+directory back to back and end exactly at the end of the file.
+
+**Blocks (observed, not decoded):** a 12-byte header (u16, u16 kind —
+values `0x0118`, `0x0010`, `0x050C`, `0x0518`, `0x040C`, … —, two u32),
+then a token table: a count byte and entries whose head byte has a kind in
+the high nibble (1 or 2) and a length in the low nibble (0 = a length byte
+follows). Bytes 0x01–0x1F inside tokens and in later data refer to earlier
+tokens. In the last block (Vatican, kind `0x0518`) the eleven tokens expand
+to `TI`, `EL`, `POSTE SCV`, `SERRE GIARDINI VATICANI`, `PIAZZA SAN PIETRO`,
+`FERROVIARIA VATICANO`, ` VATICAN`, `CO`, `GIARDINI VATICANI`,
+`CORTILE DEL BELVEDERE`, `BASILICA DI SAN PIETRO`, followed by
+binary records. Larger blocks also use multi-byte symbol codes (bytes ≥
+0x80) that this simple reading doesn't cover. The first blocks hold country
+names in several languages and cuisine names; others hold Polish POIs with
+phone numbers.
 
 ## Next steps
 
-1. LIT: decode the section table and main directory
-   (`CISGdbLitMainDirectory.cpp`, `CISGdbLitDirectory.cpp`), then find the
-   Monaco/Vatican town and street entries and how they reference XAC.
+1. LIT blocks: the block kinds and their record layouts, the symbol coding
+   (tokens and multi-byte codes; the TTD table may be the character map),
+   then the Monaco/Vatican town and street entries and how they reference
+   XAC (`CISGdbLitLocDescTransform` resolves XAC country IDs). The readers
+   are the `CISGdbLit*` and `mmiOnLITSpell*` functions.
 2. GDB leftovers above, when a writer needs them.

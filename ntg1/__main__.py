@@ -17,6 +17,7 @@
   gdb ISO at LON LAT [LAYER]     cluster and tiles covering a position (layer 0 = most detailed)
   gdb ISO geojson LAYER MINLON MINLAT MAXLON MAXLAT OUT
                                  export display elements in a rectangle as GeoJSON (never overwrites)
+  lit ISO [block N]              destination-entry index: header, directories, one block's header/bytes
 """
 from __future__ import annotations
 
@@ -155,10 +156,41 @@ def main(argv: list[str]) -> int:
         print(f"re-opened: {check.verifiedMD5Count} manifest MD5s OK, {len(check.members)} members")
     elif command == "gdb":
         return _gdb(disc, rest)
+    elif command == "lit":
+        return _lit(disc, rest)
     else:
         print(__doc__)
         return 2
     return 0
+
+
+def _lit(disc: Disc, rest: list[str]) -> int:
+    from .lit import LitFile
+    lit = LitFile.from_disc(disc)
+    h = lit.header
+    if not rest:
+        print(f"{h.dataset} / {h.release}: format {h.format_version}, header {h.header_size} B, year {h.year}")
+        for i, (off, count, size) in enumerate(h.sections):
+            print(f"section {i}: offset {off:#x}, {count} x {size} B")
+        toff, tsize = lit.ttd()
+        print(f"TTD table at {toff:#x}, {tsize} B; block directory at {h.block_directory_offset:#x}: "
+              f"{h.block_count} blocks in {lit.directory_count} directories, entries "
+              f"{h.entry_skip}+{h.offset_width}+{h.size_width} B")
+        lit.check_tiling()
+        sizes = [s for _, s in lit.blocks()]
+        print(f"blocks tile {lit.blocks()[0][0]:#x}..end of file; size {min(sizes)}..{max(sizes)} B")
+        return 0
+    if rest[0] == "block":
+        n = int(rest[1])
+        data = lit.block(n)
+        off, size = lit.blocks()[n]
+        print(f"block {n} at {off:#x}, {size} B: {lit.block_header(data)}")
+        for i in range(0, min(len(data), 256), 16):
+            chunk = data[i:i + 16]
+            print(f"{i:04x}  {chunk.hex(' '):<48}  " + "".join(chr(c) if 32 <= c < 127 else "." for c in chunk))
+        return 0
+    print(__doc__)
+    return 2
 
 
 def _gdb(disc: Disc, rest: list[str]) -> int:
