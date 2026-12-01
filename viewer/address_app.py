@@ -22,10 +22,6 @@ def address_index():
     return html.replace('</body>', '<script src="/static/address-query.js"></script>\n</body>')
 
 
-app.view_functions['index'] = address_index
-
-
-@app.route('/api/item/<path:item_id>/address-position', methods=['POST'])
 def address_position(item_id):
     body = request.get_json(silent=True)
     if not isinstance(body, dict):
@@ -58,6 +54,24 @@ def address_position(item_id):
         # One cached reader, tied to the actual Disc object, keeps retention bounded.
         viewer.STATE['address_reader'] = (disc, item_id, reader)
     return jsonify(result)
+
+
+def install():
+    """Activate this variant's views on the shared viewer app.
+
+    address_app and address_numeric_app extend the same base app; only one is
+    active per process. Re-installing swaps the view functions instead of
+    registering the endpoint twice (which Flask rejects).
+    """
+    app.view_functions['index'] = address_index
+    if 'address_position' in app.view_functions:
+        app.view_functions['address_position'] = address_position
+    else:
+        app.add_url_rule('/api/item/<path:item_id>/address-position', 'address_position',
+                         address_position, methods=['POST'])
+
+
+install()
 
 
 if __name__ == '__main__':

@@ -56,6 +56,7 @@ class AddressServiceTests(unittest.TestCase):
         self.disc = FixtureDisc()
         address_app.viewer.STATE.update(disc=self.disc, busy=False, items_by_id={'member':self.disc.item})
         address_app.viewer.STATE.pop('address_reader', None)
+        address_app.install()
         self.client = address_app.app.test_client()
 
     def tearDown(self):
