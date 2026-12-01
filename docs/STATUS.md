@@ -9,10 +9,10 @@ are in git history (commit `94bd719` and earlier). The plan forward is in
 
 ## Short version
 
-- **Reading the disc works well.** The Python and Swift viewers open the V19 ISO,
-  verify it, and decode road geometry, street and place names, POIs and house
-  numbers for all 5,810 map tiles, with a geographic projection checked against
-  OSM.
+- **Reading the disc works well.** The Python reader opens and verifies the V19
+  ISO and decodes road geometry, street and place names, POIs and house numbers
+  for all 5,810 map tiles, with a geographic projection checked against OSM.
+  (A Swift app with the same features was removed on Dec 1.)
 - **Writing is at prototype stage.** There is one edited ISO: a single Vatican
   street renamed. Member CRC and manifest MD5 were regenerated, and the edit fit
   into padding that was already there. Separate generator modules exist for
