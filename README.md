@@ -20,7 +20,8 @@ eventually from OpenStreetMap, that can be burned and used in NTG1 cars.
   (`ntg1/gdb.py`, `python3 -m ntg1 gdb`), shown as an overlay in the viewer.
   Its roads lie exactly on the XAC links. No writer yet.
 - **Started:** the destination-entry index (`.LIT`, 17 %): container and
-  block directories decoded (`python3 -m ntg1 lit`), block contents not yet.
+  block directories and per-block token tables (string dictionaries)
+  decoded (`python3 -m ntg1 lit`); the record layouts not yet.
   Also open: generating routing data for new roads.
 
 Read [docs/STATUS.md](docs/STATUS.md) for the full assessment,

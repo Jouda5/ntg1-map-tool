@@ -4,7 +4,7 @@ Static work on the V19 application image (`B00306710.XBD`, decoded with
 `python3 -m ntg1 firmware`; addresses are in that image, base `0x0c002000`).
 These two files make up 47 % of the disc. The GDB is decoded (December 1,
 2026; reader `ntg1/gdb.py`). Of the LIT, the container and directories are
-decoded (`ntg1/lit.py`); the block contents are not.
+decoded (`ntg1/lit.py`), as are the per-block token tables; the records are not.
 
 ## Roles (from firmware class and file names)
 
@@ -206,25 +206,61 @@ tables for the speller are candidates.
 with `0xF0FFFFFF` and requires < 64 KB). The 44,401 blocks follow the
 directory back to back and end exactly at the end of the file.
 
-**Blocks (observed, not decoded):** a 12-byte header (u16, u16 kind —
-values `0x0118`, `0x0010`, `0x050C`, `0x0518`, `0x040C`, … —, two u32),
-then a token table: a count byte and entries whose head byte has a kind in
-the high nibble (1 or 2) and a length in the low nibble (0 = a length byte
-follows). Bytes 0x01–0x1F inside tokens and in later data refer to earlier
-tokens. In the last block (Vatican, kind `0x0518`) the eleven tokens expand
-to `TI`, `EL`, `POSTE SCV`, `SERRE GIARDINI VATICANI`, `PIAZZA SAN PIETRO`,
-`FERROVIARIA VATICANO`, ` VATICAN`, `CO`, `GIARDINI VATICANI`,
-`CORTILE DEL BELVEDERE`, `BASILICA DI SAN PIETRO`, followed by
-binary records. Larger blocks also use multi-byte symbol codes (bytes ≥
-0x80) that this simple reading doesn't cover. The first blocks hold country
-names in several languages and cuisine names; others hold Polish POIs with
-phone numbers.
+**Block header:** 12 bytes: u16 (`word0`), u16 kind, two u32 (zero in
+the first blocks and the Vatican block, otherwise values such as
+`0x000ED95E`, `0x005155D4`). Kinds in V19 (count): `0x0010` (8,582),
+`0x0118` (8,656), `0x0518` (4,251), `0x050C` (3,880), `0x0210` (3,317),
+`0x040C` (3,297), `0x000C` (2,353), `0x030C` (2,252), `0x010C` (2,008),
+`0x0310` (1,461), `0x0018` (1,370), `0x0110` (1,040), `0x020C` (1,020),
+`0x0410` (581), `0x0508` (154), `0x0008` (67), `0x0510` (67), `0x0108`
+(28), `0x0408` (16), `0x0308` (1). The low byte is 8, 12, 16 or 24 and
+the high byte 0…5; kinds are interleaved through the file (not grouped).
+
+**Token table (decoded, `TokenTable` in `ntg1/lit.py`):** at offset 12,
+`u8 count`, then per token a head byte `(step << 4) | length`. The code is
+the previous code + `step`; `step` 0 means an absolute code byte follows.
+`length` 0 means a length byte follows. Then the body. Codes increase
+within 1…255: the encoder gives tokens the byte values the block doesn't
+use as characters (space, letters, digits and common punctuation stay
+literal; the large step-0 jumps skip `A`–`Z`, small steps skip accented
+letters). A byte in text that is a token code expands to that token,
+recursively; bodies refer to earlier and later tokens (never themselves),
+nesting up to 9 deep. Checked on all 44,401 V19 blocks: every table
+parses, codes increase, no cycles, longest expansion 111 characters.
+
+Examples: block 0 (kind `0x0518`, 203 tokens) expands to country names
+(`LIECHTENSTEIN`, `BOSNIA AND HERZEGOVINA`, `HUNGARY`, …, plus
+Hungarian/Czech forms such as `ORSZÁG`); block 100 (kind `0x040C`, Upper
+Austria) to street parts (`STRASSE`, `GÜTERWEG`, `LANDESSTRASSE`,
+`BAD SCHALLER`, …); the last block (Vatican, kind `0x0518`) to `POSTE SCV`,
+`PIAZZA SAN PIETRO`, `BASILICA DI SAN PIETRO`, … (`python3 -m ntg1 lit
+ISO block N` prints them).
+
+**Records (not decoded):** the bytes after the table. Text inside them
+is a length byte followed by token-coded text: in the Vatican block
+`0E` + `CAPP·EL·LA SIS·TI·NA` = `CAPPELLA SISTINA`, then `MUSEI VATICANI`,
+`PINACOTECA VATICANA`; in block 100 a list of `01 <len> <text>` entries
+expands to Upper Austrian places (`GENSTETTEN`, `HAUNOLDING`,
+`PIESDORF`, `SCHWARZMOOS`). Around the text are byte-coded fields whose
+high nibble looks like a tag (`F0`/`F1`, `E0`/`E1`, `D1`, `C1`/`C2`,
+`B0`/`B1`, `A0`/`A1`/`A8`, `91`, `81`, `FD FF`), but the grammar isn't
+self-describing: the record layout per block kind has to come from the
+firmware parser (below).
+
+**Where the parser is:** the block contents are read by the `ISLIT`
+library (version string `ISLIT 1.95 26.01.06` at `0c448757`), roughly
+`0c42c000`…`0c44e000` in the application image, called from the ISLIM
+classes (`CISGdbLitTask`, `CISGdbLitDirectory`, …). It reads through
+stream objects with virtual calls, so there are no direct offset loads to
+search for. Large candidate interpreters: `0c443f80` (7.8 KB),
+`0c445ed8` (2.6 KB), `0c44b7e4` (3.4 KB); `0c4473a0` formats house-number
+ranges (`%ld-%ld%s`, `e%ld-%ld%s`, `o%ld-%ld%s`: even/odd sides). Rizin
+here has no decompiler (`pdg` absent), so this is assembly reading.
 
 ## Next steps
 
-1. LIT blocks: the block kinds and their record layouts, the symbol coding
-   (tokens and multi-byte codes; the TTD table may be the character map),
-   then the Monaco/Vatican town and street entries and how they reference
-   XAC (`CISGdbLitLocDescTransform` resolves XAC country IDs). The readers
-   are the `CISGdbLit*` and `mmiOnLITSpell*` functions.
+1. LIT records: the record layout per block kind (from the `ISLIT`
+   parser above), then the Monaco/Vatican town and street entries and how
+   they reference XAC (`CISGdbLitLocDescTransform` resolves XAC country
+   IDs). The token table is done. The `TTD` table's meaning is still open.
 2. GDB leftovers above, when a writer needs them.

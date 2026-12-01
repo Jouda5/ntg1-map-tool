@@ -17,9 +17,10 @@ Layout (big-endian):
 * block directories: one per 256 blocks, entries of ``entry size`` bytes
   (u32 offset, u16 size here). The blocks tile the rest of the file.
 
-Block contents (spell-matching data: towns, streets, house-number ranges,
-POIs, voice lists) are not decoded. Every block starts with a 12-byte header
-followed by a token table; see the doc.
+Blocks: a 12-byte header (u16, u16 kind, two u32), then a **token table**
+(decoded, see :class:`TokenTable`), then the records (spell-matching data:
+towns, streets, house-number ranges, POIs, voice lists), which are not
+decoded yet; see docs/GDB-LIT.md.
 """
 from __future__ import annotations
 
@@ -66,6 +67,76 @@ class BlockHeader:
     long4: int
     long8: int
     token_count: int    # byte 12: first byte of the token table
+
+
+@dataclass
+class TokenTable:
+    """Per-block string dictionary (offset 12 of every block).
+
+    ``u8 count``, then per token a head byte ``(step << 4) | length``:
+    the token's code is the previous code + ``step``; ``step`` 0 means an
+    absolute code byte follows. ``length`` 0 means a length byte follows.
+    Then the body. Codes increase and stay within 1..255; the encoder gives
+    tokens the byte values that the block doesn't use as characters (space,
+    letters, digits and common punctuation stay literal). In text, a byte that
+    is a token code expands to that token's text, recursively (bodies may
+    refer to earlier or later tokens, never to themselves; V19 nests up to 9
+    deep). Checked on all 44,401 V19 blocks: every table parses, no cycles.
+    """
+    codes: dict[int, bytes]   # code -> raw body
+    end: int                  # offset of the first byte after the table
+
+    @classmethod
+    def parse(cls, block: bytes, offset: int = 12) -> "TokenTable":
+        p = offset
+        n = block[p]
+        p += 1
+        codes: dict[int, bytes] = {}
+        code = 0
+        for _ in range(n):
+            head = block[p]
+            p += 1
+            step, length = head >> 4, head & 15
+            if step == 0:
+                new = block[p]
+                p += 1
+            else:
+                new = code + step
+            if not code < new <= 0xFF:
+                raise LitError(f"token code {new:#x} after {code:#x}")
+            code = new
+            if length == 0:
+                length = block[p]
+                p += 1
+            if p + length > len(block):
+                raise LitError("token table runs past the block")
+            codes[code] = block[p:p + length]
+            p += length
+        return cls(codes, p)
+
+    def expand(self, text: bytes) -> bytes:
+        """Replace token codes in ``text`` by their (recursively expanded) text."""
+        cache: dict[int, bytes] = {}
+
+        def token(code: int, stack: tuple[int, ...]) -> bytes:
+            if code in cache:
+                return cache[code]
+            if code in stack:
+                raise LitError(f"token cycle through {code:#x}")
+            out = bytearray()
+            for c in self.codes[code]:
+                out += token(c, stack + (code,)) if c in self.codes else bytes((c,))
+            cache[code] = bytes(out)
+            return cache[code]
+
+        out = bytearray()
+        for c in text:
+            out += token(c, ()) if c in self.codes else bytes((c,))
+        return bytes(out)
+
+    def strings(self) -> dict[int, str]:
+        """Every token, expanded, as Latin-1 text."""
+        return {c: self.expand(bytes((c,))).decode("latin-1") for c in self.codes}
 
 
 @dataclass
@@ -163,6 +234,9 @@ class LitFile:
     def block_header(data: bytes) -> BlockHeader:
         w0, w2, l4, l8 = struct.unpack_from(">HHII", data, 0)
         return BlockHeader(w0, w2, l4, l8, data[12])
+
+    def block_tokens(self, index: int) -> TokenTable:
+        return TokenTable.parse(self.block(index))
 
     def check_tiling(self) -> None:
         """The blocks follow the block directory without gaps and end at the end of the file."""

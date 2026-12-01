@@ -111,9 +111,9 @@ allowed as a targeted conformance check, not as subsystem emulation.
       not be committed). The suite runs in about 2 s.
 - [x] **Cached ISO verification** (`~/.cache/ntg1/verified.json`, keyed by
       path, size and mtime).
-- [ ] Fix the one failing test run: the two address-viewer test modules
-      register the same Flask endpoint when loaded together (STATUS, Known
-      issues).
+- [x] Fix the failing test run: the two address-viewer variants registered
+      the same Flask endpoint when loaded together; each now swaps its views
+      in with `install()` (77 tests pass).
 - [ ] Split `ntg1` into sub-packages (`iso`, `fldb`, `xac/…`, `writers/…`)
       as modules get touched. There's no value in a big-bang move.
 - [ ] Clean `outputs/` (git-ignored, several GB). Keep
@@ -233,7 +233,11 @@ path for an updated map.
       records, the unparsed layer-header block, a writer.
 - [x] LIT: header, section table, TTD table and block directories
       (`ntg1/lit.py`, `ntg1 lit` CLI): 44,401 blocks tile the file. *Done Dec 1.*
-- [ ] LIT block contents: block kinds, token/symbol coding, record layouts;
+- [x] LIT token tables: the per-block string dictionary (codes on unused
+      byte values, nested), checked on all 44,401 blocks (`TokenTable`).
+      *Done Dec 1.*
+- [ ] LIT records: layout per block kind, from the `ISLIT` parser
+      (`0c42c000`…`0c44e000`, see [GDB-LIT.md](GDB-LIT.md)); then the
       Monaco/Vatican town and street entries and their XAC references.
 - [ ] Decide with the M1c results: rebuild GDB/LIT from OSM, patch them
       locally, or (if the display unexpectedly comes from XAC) leave them.

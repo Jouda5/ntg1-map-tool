@@ -17,7 +17,7 @@
   gdb ISO at LON LAT [LAYER]     cluster and tiles covering a position (layer 0 = most detailed)
   gdb ISO geojson LAYER MINLON MINLAT MAXLON MAXLAT OUT
                                  export display elements in a rectangle as GeoJSON (never overwrites)
-  lit ISO [block N]              destination-entry index: header, directories, one block's header/bytes
+  lit ISO [block N]              destination-entry index: header, directories; one block's header, tokens, record bytes
 """
 from __future__ import annotations
 
@@ -185,7 +185,11 @@ def _lit(disc: Disc, rest: list[str]) -> int:
         data = lit.block(n)
         off, size = lit.blocks()[n]
         print(f"block {n} at {off:#x}, {size} B: {lit.block_header(data)}")
-        for i in range(0, min(len(data), 256), 16):
+        from .lit import TokenTable
+        tokens = TokenTable.parse(data)
+        print(f"{len(tokens.codes)} tokens, records from {tokens.end:#x}:")
+        print("  " + " | ".join(f"{c:02x} {t}" for c, t in tokens.strings().items()))
+        for i in range(tokens.end, min(len(data), tokens.end + 256), 16):
             chunk = data[i:i + 16]
             print(f"{i:04x}  {chunk.hex(' '):<48}  " + "".join(chr(c) if 32 <= c < 127 else "." for c in chunk))
         return 0

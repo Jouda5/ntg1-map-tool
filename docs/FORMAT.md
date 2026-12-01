@@ -180,8 +180,9 @@ CLI `python3 -m ntg1 gdb ISO [at LON LAT [LAYER] | geojson …]`.
 - `.LIT` (destination entry, firmware `ISLIM`): **container decoded**
   (`ntg1/lit.py`): header `Lit\x02` with a section table, a `TTD` u16 table,
   and 174 block directories of 6-byte entries (u32 offset, u16 size) for
-  44,401 blocks that tile the rest of the file. Block contents (12-byte
-  header, token table, records) are not decoded yet.
+  44,401 blocks that tile the rest of the file. Each block: a 12-byte
+  header, a **token table** (decoded: per-block string dictionary on
+  unused byte values, nested) and records (not decoded yet).
 - `.ras`: `DB RASTERINFOS` grid.
 
 ## 9. Firmware

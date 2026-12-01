@@ -5,7 +5,7 @@ import unittest
 
 from tests.support import require_iso, member_range, member
 
-from ntg1.lit import LitFile
+from ntg1.lit import LitFile, TokenTable
 
 LIT = "ED722a.LIT"
 DIRECTORY_END = 0x1FF8 + 44401 * 6
@@ -45,6 +45,32 @@ class LitTests(unittest.TestCase):
         self.assertEqual((hdr.word2, hdr.token_count), (0x0518, 11))
         self.assertIn(b"PIAZZA SAN PIETRO", data)
         self.assertIn(b"BASILICA DI SAN PIETRO", data)
+
+    def test_vatican_tokens(self):
+        tokens = self.lit.block_tokens(44400)
+        self.assertEqual(tokens.end, 135)
+        strings = tokens.strings()
+        self.assertEqual(sorted(strings), list(range(1, 11)) + [12])   # head 0x20: step 2
+        self.assertEqual(strings[4], "SERRE GIARDINI VATICANI")
+        self.assertEqual(strings[10], "CORTILE DEL BELVEDERE")
+        self.assertEqual(strings[12], "BASILICA DI SAN PIETRO")
+        # a record string: length 14, then tokens and characters
+        self.assertEqual(tokens.expand(bytes.fromhex("43415050024c412053495301 4e41".replace(" ", ""))),
+                         b"CAPPELLA SISTINA")
+
+    def test_country_tokens(self):
+        # block 0: country names; step-0 entries give absolute codes (0x5b)
+        strings = self.lit.block_tokens(0).strings()
+        self.assertEqual(strings[0x5b], "FRAN")
+        self.assertEqual(strings[0x88], "LIECHTENSTEIN")
+        self.assertEqual(strings[0xb6], "BOSNIA AND HERZEGOVINA")
+        self.assertEqual(strings[0xe1], "HUNGARY")
+
+    def test_token_table_synthetic(self):
+        block = bytes(12) + bytes([3, 0x12, 0x41, 0x4E, 0x02, 0x7A, 0x01, 0x42, 0x10, 0x11]) + b"X" * 17
+        t = TokenTable.parse(block)
+        self.assertEqual(sorted(t.codes), [1, 0x7A, 0x7B])
+        self.assertEqual(t.expand(b"\x7a\x01"), b"ANBAN")
 
 
 if __name__ == "__main__":
