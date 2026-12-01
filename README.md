@@ -16,8 +16,10 @@ eventually from OpenStreetMap, that can be burned and used in NTG1 cars.
   discs. Generators for the map *content* are still prototypes. Nothing has
   been tested on a head unit yet, and a burned copy of even the original disc
   has not loaded so far.
-- **Not started:** the display database (`.gdb`,
-  `.LIT`, about half the disc), and generating routing data for new roads.
+- **Barely started:** the map-display database (`.gdb`) and the
+  destination-entry index (`.LIT`), about half the disc. Their roles are known
+  from the firmware but the content isn't decoded yet. Also open: generating
+  routing data for new roads.
 
 Read [docs/STATUS.md](docs/STATUS.md) for the full assessment,
 [docs/ROADMAP.md](docs/ROADMAP.md) for the plan and

@@ -23,10 +23,11 @@ are in git history (commit `94bd719` and earlier). The plan forward is in
 - **No disc has ever been tested in a car or head unit.** We still don't know
   what the unit checks, whether a burned copy boots, or which data the on-screen
   map is drawn from.
-- **About half of the disc has never been looked at.** `ED722_15_v32a.gdb`
-  (1.41 GB, 30 %) and `ED722a.LIT` (797 MB, 17 %) are untouched. The GDB is
-  most likely the display (drawing) database. If so, an updated map needs it
-  rebuilt too, not only the XAC routing/name tiles the previous agent worked on.
+- **About half of the disc had never been looked at.** `ED722_15_v32a.gdb`
+  (1.41 GB, 30 %) and `ED722a.LIT` (797 MB, 17 %) were untouched. Firmware
+  analysis (Dec 1) shows the GDB is the map-display database and the LIT the
+  destination-entry index. An updated map needs both rebuilt, not only the XAC
+  routing/name tiles the previous agent worked on ([GDB-LIT.md](GDB-LIT.md)).
 - **The process got stuck in a loop.** From mid-October the agent mostly
   reproduced the firmware's internal behaviour one instruction at a time, ending
   with a simulation of the route-search ("native scout"). It produced about 1M
@@ -49,8 +50,8 @@ Validated by the previous agent, and spot-checked again in this review where mar
 
 **Container and integrity**
 - ISO9660 + Joliet, flat root, 10 files including the vendor `.md5` manifest.
-  The image has one extra 2,048-byte sector after the declared volume, which
-  a writer must keep.
+  The V19 image has one extra all-zero 2,048-byte sector after the declared
+  volume. It's a dump artefact and can be omitted.
 - FLDB archives: header, 36-byte member records (offset, length, name, CRC
   word) and sector-aligned payloads. ✔ 5,955 members parse.
 - **Member CRC**: the firmware's own `memblk_calc_crc` algorithm is identified

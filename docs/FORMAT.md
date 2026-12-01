@@ -24,8 +24,8 @@ from V19 (ED722) unless marked otherwise.
 | `GPS222.DB`, `GPS7_A412.DB` | ~0.2 MB each | GPS module firmware |
 | `SDB_1873b.DB` | 10.4 MB | Voice prompts (`*.SM5`) |
 | `kN172EUx13_0/1/2.db_XAC` | 1.18 GB / 1.14 GB / 133 MB | Map tiles and indexes (5,810 `.xac`, `.xah`, `.ort`, `.plz`, `.poi`, `.b`, `.v`, `.tlt`, `.ras`) |
-| `kN172EUx13G32a.DB_GDB` | 1.41 GB | `ED722_15_v32a.gdb`, the display database? **Untouched** |
-| `kN172EUx13La.DB_LIT` | 797 MB | `ED722a.LIT`. **Untouched** |
+| `kN172EUx13G32a.DB_GDB` | 1.41 GB | `ED722_15_v32a.gdb`, the **map-display** database (see §8) |
+| `kN172EUx13La.DB_LIT` | 797 MB | `ED722a.LIT`, the **destination-entry** location index (see §8) |
 
 Notes: [REA-IMAGE-LAYOUT](archive/REA-IMAGE-LAYOUT.md),
 [V16-RELEASE-COMPARISON](archive/V16-RELEASE-COMPARISON.md),
@@ -163,11 +163,15 @@ Notes: [NAME-COMPRESSION](archive/NAME-COMPRESSION.md),
   linked roads. The reader is done; the writer is parked.
   Notes: [POI-DECODING](archive/POI-DECODING.md).
 
-## 8. Display data (not yet studied)
+## 8. Display data and destination-entry index (first pass)
 
-- `.gdb`: big-endian header starting `DE AD BE EF 00 00 00 20`, followed by
-  what look like offset/size pairs, a zero run, and the build timestamp
-  `20171202204257` at about +0xEF. Entropy is 7.3–7.4 bits/byte.
+Roles, the header layout checked by the firmware, and next steps are in
+[GDB-LIT.md](GDB-LIT.md).
+
+- `.gdb` (map display, firmware `gdb_c`/`gdb_cluster_c`): big-endian header
+  `DEADBEEF`, header length `0x20`, format byte `0x66`, build time
+  `5A3B85DD`, …; a table follows; compressed cluster data (7.3–7.4
+  bits/byte) after the first ~10 %.
 - `.LIT`: magic `Lit\x02`, a table of (offset, count, size) triples at +0x20,
   `Europa NavTeq Q2/2017 NTG1` at +0x4C, and a Harman copyright string.
 - `.ras`: `DB RASTERINFOS` grid.
