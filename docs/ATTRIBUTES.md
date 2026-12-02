@@ -98,9 +98,45 @@ roundabout / tunnel / bridge / unpaved in the pair words, and a class
 pattern. The word must be an entry of the `ATTRIBUTE` dictionary (or an
 entry plus a half override); pick the existing entry with the wanted bits.
 
+## Encoding OSM roads (Dec 2)
+
+`ntg1/attribute_encode.py` builds the word and pair words for an OSM road:
+direction, speed, ramp, controlled access, dual carriageway, "carries both
+directions", multi-lane (`lanes` ≥ 3), high-speed (`maxspeed` ≥ 110),
+roundabout, tunnel, bridge, unpaved and ramp pair bits from the road's
+fields; the routing class, the speed category of roads without `maxspeed`
+and all other bits from **templates learned from disc links matched to
+OSM** (most common value per OSM road type, access and route number). Bit
+29 (list of road numbers, which point at `ZF-NAMEN` records) is only set
+when the caller supplies list words.
+
+Bit 29 is the road-number list: set on 95 % of matched roads with an OSM
+`ref` and almost never without one.
+
+Measured on matched links, templates learned from other tiles:
+
+| Field | Luxembourg `LU01` (learned from `LU00`, `LU02`) | Monaco (learned from Luxembourg) |
+|---|---:|---:|
+| routing class exact / within one | 77 % / 94 % | 62 % / 80 % |
+| direction | 97 % | 79 % |
+| speed category exact / within one | 78 % / 89 % | 58 % / 81 % |
+| roundabout pair bit | 100 % | 98 % |
+| the three fields of the cost-table index | 60 % | 31 % |
+
+Learning from the same country matters (class and speed conventions
+differ). The disc's class is network importance, so part of the gap is
+not in the tags at all; the rest is NAVTEQ 2017 against OSM 2026.
+
+For a road that is on the disc already, `inherit` keeps the disc's word and
+changes only what OSM states explicitly (`oneway`, `maxspeed`);
+`match_segments` finds the disc link under each OSM piece. In Monaco 1,138
+of 2,274 OSM vehicle roads lie on disc links over their whole length and
+469 in part; 667 are not on the disc (new roads, and service and private
+roads NAVTEQ left out).
+
 ## Open
 
-- The list words, bits 11, 9, 8, and the exact class semantics (what
+- The list words (road-number records in `ZF-NAMEN`), bit 11, and the exact class semantics (what
   separates `100·010` from `110·011` on primaries).
 - Turn restrictions (the OSM extract has 1,700 in Luxembourg): not in
   these words; candidates are the local relationship records.

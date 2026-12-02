@@ -324,6 +324,10 @@ Built on the M2 builder and validated in the car:
       per level, short records are ways through junctions; bit 8 and all
       other fields explained. `ntg1/local_records.py` generates them (about
       99 % of the disc's records reproduced), CLI `ntg1 local-records`.
+- [x] **Attributes for OSM roads** (`ntg1/attribute_encode.py`, Dec 2): word
+      and pair words from OSM tags with templates learned from matched disc
+      links (class 77 %, speed 78 %, direction 97 % within Luxembourg),
+      or inherited from the disc link under an OSM road.
 - [ ] Attribute leftovers: list words, bit 11, turn restrictions (in the
       node records, not in the attribute words), a firmware check of the
       one-way test. Bits 8 and 9 mark links inside a junction.
