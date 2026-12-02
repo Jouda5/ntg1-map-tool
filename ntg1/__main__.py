@@ -13,6 +13,9 @@
   build ISO OUT [--replace MEMBER=FILE ...] [--no-trailing]
                                  write a new image with replaced members (new CRCs, layout, MD5s)
   testdisc ISO KIND OUT          hardware test discs (see ntg1/testdiscs.py)
+  regions ISO                    the 16 map regions: countries, tiles, XAC size
+  subset ISO OUT REGION,...      a disc with only these regions' road data (block numbers
+                                 compacted; LIT and GDB kept; see ntg1/subset.py)
   gdb ISO                        map-display DB: header and layers
   gdb ISO at LON LAT [LAYER]     cluster and tiles covering a position (layer 0 = most detailed)
   gdb ISO geojson LAYER MINLON MINLAT MAXLON MAXLAT OUT
@@ -164,6 +167,23 @@ def main(argv: list[str]) -> int:
         check = Disc(out, require_full_integrity=False)
         check.verify_full_integrity(use_cache=False)
         print(f"re-opened: {check.verifiedMD5Count} manifest MD5s OK, {len(check.members)} members")
+    elif command == "regions":
+        from .subset import regions
+        for r, e in sorted(regions(disc).items()):
+            countries = " ".join(f"{c}:{n}" for c, n in sorted(e["countries"].items()))
+            print(f"{r:3d}  {e['tiles']:4d} tiles  {e['xac_bytes'] / 1e6:7.1f} MB  {countries}")
+        return 0
+    elif command == "subset":
+        from .subset import builder as subset_builder
+        out, keep = rest[0], {int(x) for x in rest[1].split(",")}
+        builder, s = subset_builder(disc, keep, progress=lambda i, n, name: print(f"  {i}/{n} {name}", end="\r"))
+        print(f"\nkept {len(s.keep)} tiles, {len(s.bmap)} vector blocks (of {s.table.total})")
+        sha = builder.write(out, keep_trailing="--no-trailing" not in rest)
+        print(f"wrote {out}  sha256 {sha}")
+        check = Disc(out, require_full_integrity=False)
+        check.verify_full_integrity(use_cache=False)
+        print(f"re-opened: {check.verifiedMD5Count} manifest MD5s OK, {len(check.members)} members")
+        return 0
     elif command == "gdb":
         return _gdb(disc, rest)
     elif command == "lit":

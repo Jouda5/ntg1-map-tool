@@ -83,8 +83,12 @@ exactly. A BE u16 at the start of the payload behaves like a version number.
 | `ED722_n.ort` / `.plz` / `.poi` | `ORTSNAMEN` / `GR POSTLEITZAHL` / `GLOBAL POIS` |
 
 There are 16 `.ort`/`.plz`/`.poi`, 33 `.b` and 32 `.v` members. Tile codes such
-as `MO00` (Monaco), `VA01` (Vatican), `CZ00` and `DE28` appear to group tiles by
-country.
+as `MO00` (Monaco), `VA01` (Vatican), `CZ00` and `DE28` group tiles by
+country. The `n` of the per-region members is one of **16 regions** (0 France,
+1 Belgium, … 14 Germany, 15 Italy/Greece; table in [SUBSETS.md](SUBSETS.md));
+every tile belongs to exactly one. `ED722_4.b` holds every tile's level-4
+unit. Vector blocks carry global u16 numbers, running tile by tile without
+gaps; `XACDB HEADER` holds the total (64,729) and the tile count (2,905).
 
 ## 4. XAC header and coordinates
 

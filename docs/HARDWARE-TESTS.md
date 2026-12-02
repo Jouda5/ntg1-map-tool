@@ -47,6 +47,7 @@ python3 -m ntg1 testdisc mbndvdca-entg1v19_valid.iso bad-crc outputs/test-bad-cr
 python3 -m ntg1 testdisc mbndvdca-entg1v19_valid.iso bad-md5 outputs/test-bad-md5.iso
 python3 -m ntg1 testdisc mbndvdca-entg1v19_valid.iso missing-tile    outputs/test-missing-tile.iso
 python3 -m ntg1 testdisc mbndvdca-entg1v19_valid.iso missing-country outputs/test-missing-country.iso
+python3 -m ntg1 subset mbndvdca-entg1v19_valid.iso outputs/test-subset-west.iso 0,1,2,3,5,14
 ```
 
 | Disc | What to check |
@@ -63,6 +64,7 @@ python3 -m ntg1 testdisc mbndvdca-entg1v19_valid.iso missing-country outputs/tes
 | `bad-md5` | Does it boot normally (manifest unchecked) or refuse/complain? |
 | `missing-tile` (M6b) | Detailed Vatican tile removed. Does the unit boot and show the map (the map comes from the GDB, so the Vatican streets should still be drawn)? Enter a Vatican street as destination (the LIT still lists it): is there an error message, a fallback to the sparse tile, a hang? Route from Rome into the Vatican: does guidance stop at the border? See [SUBSETS.md](SUBSETS.md). |
 | `missing-country` (M6b) | All Vatican tiles removed. Same checks; also: does Vatican still appear in the country list, and what happens when it is chosen? Remove the disc after the test. |
+| `subset-west` (M6b) | Only France (with Monaco, Andorra), Belgium, Netherlands, Luxembourg, Switzerland (with Liechtenstein) and Germany keep their routing data; every other region is removed, and the global block numbers are compacted. Run after `missing-country`. Check: boot and map; a long route inside the kept area (Paris → Munich, Amsterdam → Zurich), which uses the long-distance levels; a route **to the cut border** (Strasbourg → Vienna, Munich → Milan): does guidance stop at the border, route along it, or report no route? Destination entry of a town in a removed country (the LIT still lists them): message, hang or crash? The map of removed countries is still drawn (GDB unchanged). A POI search near Frankfurt (global POIs were renumbered). Remove the disc after the test. |
 
 `rename` is byte-identical to the earlier
 `outputs/restricted-rename-2026-10-27/…_vatican_rename.iso`. `rename-lit`

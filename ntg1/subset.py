@@ -1,0 +1,438 @@
+"""Region subsets of the disc (ROADMAP M6b).
+
+The disc's 2,905 tiles belong to 16 regions (the ``n`` in ``ED722_n.poi``, ``.ort``,
+``.plz``, ``ED722_n_3.b`` …; region 0 is France with Monaco and Andorra, 1 Belgium,
+3 Luxembourg, 14 Germany, 6 eastern Europe, …). Every tile is in exactly one region and
+the per-region members only refer to tiles of their own region, so a subset of whole
+regions keeps them consistent: kept regions keep their members, removed regions lose them.
+
+What a subset changes:
+
+* the ``_1``/``_2`` tiles of removed regions, their ``.b``/``.v`` containers and their
+  global POIs (``.poi``) are left out; ``.ort``/``.plz`` stay (they name tiles only by
+  tile number), as do the LIT and the GDB (not cut yet);
+* **global block numbers are compacted**: they run through the disc tile by tile (levels
+  1 to 4 of a tile together, tile numbers rising), without gaps, and 64,729 of the 65,536
+  u16 numbers are in use. Holders rewritten: vector block headers (+32 own number, +34 the
+  first block of the tile's level) in ``_1``, ``_2`` and ``.b``; the tile header (u32 at
+  framed +108); the ``XAC-STRUKTUR L1–L4`` rows (+16 count, +18 first block); the block
+  total in ``XACDB HEADER`` (+78); border tails of every kept tile and level; global POI
+  references;
+* a removed tile keeps its tile number and its rows, written in the form the disc uses
+  for a level without roads (empty box, count 0, first block = the next number); its
+  level-4 unit in ``ED722_4.b`` (which holds every tile's level-4 unit) becomes an empty
+  unit as on the disc; border tail slots that named its nodes become empty slots.
+
+Not changed (references to removed tiles by tile number stay): ``NACHBARN``,
+``FE GRUPPEN``, ``L3 GRUPPEN``, ``FE_MIX_INFO``, ``VIA-LISTE``, ``L4 LOAD TABLE``, the
+base ``XAC-STRUKTUR`` rows, ``.ort``, the LIT. Whether the unit accepts this is a
+hardware question (docs/SUBSETS.md).
+"""
+from __future__ import annotations
+
+import collections
+from dataclasses import dataclass, field
+from struct import pack, pack_into, unpack_from
+from typing import Optional
+
+from .core import demand
+
+EMPTY_BOX = pack(">4i", 0x7FFFFFFF, 0x7FFFFFFF, -0x80000000, -0x80000000)
+TOTAL_AT = 78               # XACDB HEADER (framed): number of vector blocks on the disc
+TILE_FIRST_AT = 108         # XAC HEADER (framed): u32 first block of the tile's level
+
+
+def _sections_of(raw: bytes, start: int = 0) -> list:
+    """(name, offset, size incl. frame) of the framed sections of a member."""
+    out, at = [], start
+    while at + 20 <= len(raw):
+        name = raw[at:at + 16].decode("latin-1").rstrip(" \0")
+        size = unpack_from(">I", raw, at + 16)[0] + 20
+        demand(at + size <= len(raw), "Section runs past the member")
+        out.append((name, at, size))
+        at += size
+    demand(at == len(raw), "Member does not end on a section")
+    return out
+
+
+@dataclass
+class TileTable:
+    codes: list                         # tile number -> 4-letter code
+    rows: dict                          # (tile, level) -> (count, first block)
+    region: dict                        # tile -> region
+    empty_row_tail: bytes = b""         # bytes 20-43 of a native row without roads
+
+    @property
+    def total(self) -> int:
+        return sum(c for c, _ in self.rows.values())
+
+    def tiles_of(self, regions) -> list:
+        return sorted(t for t, r in self.region.items() if r in set(regions))
+
+
+def tile_table(disc) -> TileTable:
+    xah = next(m for m in disc.members if m.name == "ED722.xah")
+    data = disc.read(xah.offset, xah.size)
+    secs = {s.name: s for s in disc.inspect(xah).sections}
+    base = secs["XAC-STRUKTUR"]
+    n = (base.size - 24) // 84
+    codes = [data[base.offset + 24 + 84 * t:base.offset + 28 + 84 * t].decode("latin-1") for t in range(n)]
+    rows, tail = {}, b""
+    for lv in (1, 2, 3, 4):
+        s = secs["XAC-STRUKTUR L%d" % lv]
+        demand((s.size - 24) // 44 == n, "Layer table has another tile count")
+        for t in range(n):
+            r = s.offset + 24 + 44 * t
+            rows[(t, lv)] = unpack_from(">HH", data, r + 16)
+            if not tail and rows[(t, lv)][0] == 0:
+                tail = data[r + 20:r + 44]
+    region = {}
+    for m in disc.members:
+        parts = m.name[:-2].split("_")
+        if m.name.endswith((".b", ".v")) and len(parts) == 3:
+            for t in _unit_tiles(disc.read(m.offset, min(m.size, 24 + 16 * 4096)), m.name.endswith(".b")):
+                region[t] = int(parts[1])
+    demand(len(region) == n, "A tile is in no region")
+    return TileTable(codes, rows, region, tail)
+
+
+def regions(disc, table: Optional[TileTable] = None) -> dict:
+    """{region: {"countries": {prefix: tiles}, "tiles": n, "xac_bytes": n}}."""
+    table = table or tile_table(disc)
+    sizes = {m.name: m.size for m in disc.members}
+    out = {}
+    for t, r in table.region.items():
+        e = out.setdefault(r, {"countries": collections.Counter(), "tiles": 0, "xac_bytes": 0})
+        e["countries"][table.codes[t][:2]] += 1
+        e["tiles"] += 1
+        e["xac_bytes"] += sum(sizes.get("ED722_%s_%d.xac" % (table.codes[t], k), 0) for k in (1, 2))
+    return out
+
+
+def _unit_tiles(head: bytes, b: bool) -> list:
+    n = unpack_from(">H", head, 22)[0]
+    stride = 16 if b else 12
+    return [unpack_from(">H", head, 24 + stride * i)[0] for i in range(n)]
+
+
+# -- numbering ----------------------------------------------------------------------------
+
+def renumbering(table: TileTable, keep: set) -> tuple:
+    """(new rows {(tile, level): (count, first)}, block map {old: new}) with the blocks of
+    the kept tiles numbered again from 0, tile by tile, levels 1-4."""
+    new_rows, bmap, nxt = {}, {}, 0
+    for t in range(len(table.codes)):
+        for lv in (1, 2, 3, 4):
+            count, first = table.rows[(t, lv)]
+            if t in keep and count:
+                for i in range(count):
+                    bmap[first + i] = nxt + i
+                new_rows[(t, lv)] = (count, nxt)
+                nxt += count
+            else:
+                new_rows[(t, lv)] = (0, None)
+    # a row without blocks names the next number in sequence
+    order = [(t, lv) for t in range(len(table.codes)) for lv in (1, 2, 3, 4)]
+    following = nxt
+    for key in reversed(order):
+        count, first = new_rows[key]
+        if count:
+            following = first
+        else:
+            new_rows[key] = (0, following)
+    return new_rows, bmap
+
+
+# -- vector blocks ------------------------------------------------------------------------
+
+def patch_block(payload: bytes, bmap: dict) -> bytes:
+    """A VEKTORBLOCK payload (without frame) with its own and its tile's first block number
+    and every border tail slot renumbered; slots naming a removed block become empty."""
+    from . import xac_vector as xv
+    out = bytearray(payload)
+    own, first = unpack_from(">HH", payload, 32)
+    pack_into(">HH", out, 32, bmap[own], bmap[first])
+    origin = unpack_from(">2i", payload, 20)
+    blk = xv.parse_block(bytes(out))
+    changed = False
+    for g in blk.groups:
+        for rn in g.nodes:
+            f = xv.node_fields(rn.words, origin)
+            if not f.tail:
+                continue
+            tail = list(f.tail)
+            demand(len(tail) == 9 and tail[0] == 0, "Unsupported border tail")
+            for k in range(4):
+                bid, word = tail[1 + 2 * k], tail[2 + 2 * k]
+                if bid == 0 and word & 0x7FFF == 0:
+                    continue                                    # empty slot
+                if bid in bmap:
+                    tail[1 + 2 * k] = bmap[bid]
+                else:
+                    tail[1 + 2 * k], tail[2 + 2 * k] = 0, (0x8000 if k < 3 else 0)
+            if tail != f.tail:
+                f.tail = tail
+                rn.words = xv.node_words(f, origin)
+                changed = True
+    if not changed:
+        return bytes(out)
+    new = xv.encode_block(blk)
+    demand(len(new) == len(payload), "Renumbered block changed size")
+    return new
+
+
+def patch_tile(raw: bytes, bmap: dict, first: int) -> bytes:
+    """A ``_1``/``_2`` tile member with its block numbers renumbered (same size); ``first``
+    is the new first block of the tile's level (from its row)."""
+    out = bytearray(raw)
+    for name, at, size in _sections_of(raw):
+        if name == "XAC HEADER":
+            pack_into(">I", out, at + TILE_FIRST_AT, first)
+        elif name == "VEKTORBLOCK":
+            out[at + 20:at + size] = patch_block(raw[at + 20:at + size], bmap)
+    return bytes(out)
+
+
+def patch_container(raw: bytes, bmap: dict, keep: set, empty_names: Optional[bytes]) -> bytes:
+    """A ``.b`` container: kept tiles' units renumbered, other units emptied (a smart
+    header and an empty ZF-NAMEN, as the disc stores a tile without roads at a level)."""
+    secs = _sections_of(raw)
+    demand(secs[0][0] == "VERYSMART XAC HD", "Not a smart container")
+    head = raw[:secs[0][2]]
+    count = unpack_from(">H", head, 22)[0]
+    entries = [unpack_from(">HHIII", head, 24 + 16 * i) for i in range(count)]
+    units, cur = [], None
+    for name, at, size in secs[1:]:
+        if name == "SMART XAC HEADER":
+            cur = [unpack_from(">H", raw, at + 22)[0], [(name, at, size)]]
+            units.append(cur)
+        else:
+            cur[1].append((name, at, size))
+    demand([u[0] for u in units] == [e[0] for e in entries], "Container units out of directory order")
+    body, new_entries = bytearray(), []
+    at0 = len(head)
+    for (tile, parts), e in zip(units, entries):
+        if tile in keep:
+            data = []
+            for name, at, size in parts:
+                sec = raw[at:at + size]
+                if name == "VEKTORBLOCK":
+                    sec = sec[:20] + patch_block(sec[20:], bmap)
+                data.append((name, sec))
+        else:
+            demand(empty_names is not None, "No empty unit to copy")
+            data = [(parts[0][0], raw[parts[0][1]:parts[0][1] + parts[0][2]]), ("ZF-NAMEN", empty_names)]
+        start = at0 + len(body)
+        offset = start + len(data[0][1])
+        vsize = sum(len(s) for n, s in data if n == "VEKTORBLOCK")
+        nsize = sum(len(s) for n, s in data if n == "ZF-NAMEN")
+        for _, s in data:
+            body += s
+        new_entries.append((tile, e[1], offset, vsize, nsize))
+    head = bytearray(head)
+    for i, e in enumerate(new_entries):
+        pack_into(">HHIII", head, 24 + 16 * i, *e)
+    return bytes(head) + bytes(body)
+
+
+def empty_unit_names(raw_container: bytes) -> bytes:
+    """The ZF-NAMEN section of an empty unit of a ``.b`` container on the disc."""
+    head = raw_container[:24]
+    count = unpack_from(">H", head, 22)[0]
+    for i in range(count):
+        tile, _, off, vsize, nsize = unpack_from(">HHIII", raw_container, 24 + 16 * i)
+        if vsize == 0 and nsize:
+            return raw_container[off:off + nsize]
+    raise ValueError("no empty unit in this container")
+
+
+# -- global POIs, XAH ---------------------------------------------------------------------
+
+def patch_global_pois(raw: bytes, bmap: dict) -> tuple:
+    """A ``.poi`` member with every link reference renumbered; references into removed
+    tiles get the largest number of their width (no such block). Returns (bytes, how
+    many references named a removed block)."""
+    from .xac_refs import _poi_reference_positions
+    out, lost = bytearray(raw), 0
+    for name, at, size in _sections_of(raw):
+        if name != "GLOBAL POIS":
+            continue
+        payload = raw[at + 20:at + size]
+        for pos, pw, ow in _poi_reference_positions(payload, True):
+            p = at + 20 + pos
+            block = int.from_bytes(raw[p:p + pw], "big")
+            if block in bmap:
+                new = bmap[block]
+            else:
+                new, lost = (1 << (8 * pw)) - 1, lost + 1
+            demand(new < 1 << (8 * pw), "Block number does not fit the POI reference")
+            out[p:p + pw] = new.to_bytes(pw, "big")
+    return bytes(out), lost
+
+
+def patch_xah(raw: bytes, table: TileTable, new_rows: dict) -> bytes:
+    out = bytearray(raw)
+    secs = {n: (at, size) for n, at, size in _sections_of(raw)}
+    for lv in (1, 2, 3, 4):
+        at = secs["XAC-STRUKTUR L%d" % lv][0]
+        for t in range(len(table.codes)):
+            r = at + 24 + 44 * t
+            count, first = new_rows[(t, lv)]
+            old_count = table.rows[(t, lv)][0]
+            if old_count and not count:                     # removed: a row without roads
+                out[r:r + 16] = EMPTY_BOX
+                out[r + 20:r + 44] = table.empty_row_tail
+            pack_into(">HH", out, r + 16, count, first)
+    total = sum(c for c, _ in new_rows.values())
+    at = secs["XACDB HEADER"][0]
+    demand(unpack_from(">H", raw, at + TOTAL_AT)[0] == table.total, "XACDB HEADER block total not where expected")
+    pack_into(">H", out, at + TOTAL_AT, total)
+    return bytes(out)
+
+
+# -- the subset -----------------------------------------------------------------------------
+
+@dataclass
+class Subset:
+    keep_regions: set
+    table: TileTable
+    keep: set = field(default_factory=set)          # tile numbers
+    new_rows: dict = field(default_factory=dict)
+    bmap: dict = field(default_factory=dict)
+
+    def __post_init__(self):
+        self.keep = set(self.table.tiles_of(self.keep_regions))
+        self.new_rows, self.bmap = renumbering(self.table, self.keep)
+
+    def member_plan(self, disc) -> tuple:
+        """(members to rewrite, members to remove)."""
+        rewrite, remove = [], []
+        number = {c: t for t, c in enumerate(self.table.codes)}
+        for m in disc.members:
+            n = m.name
+            if n.endswith(".xac") and n.startswith("ED722_"):
+                (rewrite if number.get(n[6:10]) in self.keep else remove).append(n)
+            elif n.endswith((".b", ".v", ".poi")) and n.startswith("ED722_"):
+                parts = n.rsplit(".", 1)[0].split("_")
+                if len(parts) == 2 and n.endswith(".b"):
+                    rewrite.append(n)                       # ED722_4.b: every tile's level 4
+                    continue
+                region = int(parts[1])
+                if region not in self.keep_regions:
+                    remove.append(n)
+                elif not n.endswith(".v"):
+                    rewrite.append(n)
+            elif n == "ED722.xah":
+                rewrite.append(n)
+        return rewrite, remove
+
+    def rewrite(self, name: str, raw: bytes, empty_names: Optional[bytes] = None) -> bytes:
+        if name.endswith(".xac"):
+            t, lv = self.table.codes.index(name[6:10]), int(name[11])
+            return patch_tile(raw, self.bmap, self.new_rows[(t, lv)][1])
+        if name.endswith(".b"):
+            if empty_names is None:
+                try:
+                    empty_names = empty_unit_names(raw)
+                except ValueError:
+                    pass
+            return patch_container(raw, self.bmap, self.keep, empty_names)
+        if name.endswith(".poi"):
+            return patch_global_pois(raw, self.bmap)[0]
+        if name == "ED722.xah":
+            return patch_xah(raw, self.table, self.new_rows)
+        raise ValueError(name)
+
+
+def builder(disc, keep_regions, progress=None):
+    """A ``DiscBuilder`` for the subset that keeps these regions."""
+    from .build import DiscBuilder
+    s = Subset(set(keep_regions), tile_table(disc))
+    b = DiscBuilder(disc)
+    members = {m.name: m for m in disc.members}
+    rewrite, remove = s.member_plan(disc)
+    big = members["ED722_4.b"]
+    empty_names = empty_unit_names(disc.read(big.offset, big.size))
+    for i, name in enumerate(rewrite):
+        m = members[name]
+        b.replace_member(name, s.rewrite(name, disc.read(m.offset, m.size), empty_names))
+        if progress:
+            progress(i + 1, len(rewrite), name)
+    for name in remove:
+        b.remove_member(name)
+    return b, s
+
+
+# -- checking ---------------------------------------------------------------------------------
+
+def node_offsets(payload: bytes) -> dict:
+    """{byte offset in the framed section: (x, y)} of the nodes of a VEKTORBLOCK payload."""
+    from . import xac_vector as xv
+    origin = unpack_from(">2i", payload, 20)
+    at = (xv.FRAME_BYTES + xv.HEADER_BYTES) // 2
+    out = {}
+    for g in xv.parse_block(payload).groups:
+        at += xv.GROUP_BYTES // 2
+        for rn in g.nodes:
+            f = xv.node_fields(rn.words, origin)
+            out[2 * at] = (f.x, f.y)
+            at += len(rn.words) + 1
+    return out
+
+
+def check(view, tiles, table: Optional[TileTable] = None) -> collections.Counter:
+    """Read a (subset) disc back: every vector block of these tiles carries the number its
+    row says, and every border tail slot names a node with the same coordinates."""
+    from . import xac_vector as xv
+    table = table or tile_table(view)
+    members = {m.name: m for m in view.members}
+    owner = {}
+    for (t, lv), (count, first) in table.rows.items():
+        for i in range(count):
+            owner[first + i] = (t, lv, i)
+    cache = {}
+
+    def blocks_of(t, lv):
+        if (t, lv) not in cache:
+            if lv <= 2:
+                m = members["ED722_%s_%d.xac" % (table.codes[t], lv)]
+                raw = view.read(m.offset, m.size)
+                cache[(t, lv)] = [raw[at + 20:at + size] for n, at, size in _sections_of(raw) if n == "VEKTORBLOCK"]
+            else:
+                m = members["ED722_%d_%d.b" % (table.region[t], lv)]
+                raw = view.read(m.offset, m.size)
+                out, cur = [], None
+                for n, at, size in _sections_of(raw):
+                    if n == "SMART XAC HEADER":
+                        cur = unpack_from(">H", raw, at + 22)[0]
+                    elif n == "VEKTORBLOCK" and cur == t:
+                        out.append(raw[at + 20:at + size])
+                cache[(t, lv)] = out
+        return cache[(t, lv)]
+
+    res = collections.Counter()
+    for t in tiles:
+        for lv in (1, 2, 3, 4):
+            count, first = table.rows[(t, lv)]
+            blocks = blocks_of(t, lv) if count else []
+            demand(len(blocks) == count, "Tile %s level %d: %d blocks, row says %d" % (table.codes[t], lv, len(blocks), count))
+            for i, p in enumerate(blocks):
+                demand(unpack_from(">HH", p, 32) == (first + i, first), "Block number differs from the row")
+                origin = unpack_from(">2i", p, 20)
+                for g in xv.parse_block(p).groups:
+                    for rn in g.nodes:
+                        f = xv.node_fields(rn.words, origin)
+                        if not f.tail:
+                            continue
+                        for k in range(4):
+                            bid, word = f.tail[1 + 2 * k], f.tail[2 + 2 * k]
+                            if bid == 0 and word & 0x7FFF == 0:
+                                res["empty slots"] += 1
+                                continue
+                            demand(bid in owner, "Border slot names block %d, which no tile has" % bid)
+                            ot, olv, oi = owner[bid]
+                            target = node_offsets(blocks_of(ot, olv)[oi]).get(word & 0x7FFF)
+                            demand(target == (f.x, f.y), "Border slot names another node")
+                            res["slots"] += 1
+                res["blocks"] += 1
+    return res

@@ -70,6 +70,61 @@ database checks, can only be judged on the unit.
   `.ort`/`.plz`, `.b`/`.v`, LIT) must be rebuilt for the subset (ROADMAP
   M6b, second item).
 
+## Region subset builder (Dec 2)
+
+`ntg1/subset.py`, CLI `python3 -m ntg1 regions ISO` and
+`python3 -m ntg1 subset ISO OUT REGION,...`.
+
+The disc's 2,905 tiles fall into **16 regions**, the `n` of the per-region
+members (`ED722_n.poi`, `.ort`, `.plz`, `ED722_n_3.b`, `_3.v`, `_4.b`, `_4.v`).
+Every tile is in exactly one region, and a region's members refer only to its
+own tiles, so a subset of whole regions keeps them consistent.
+
+| Region | Countries (tiles) | XAC |
+|---|---|---|
+| 0 | France 502, Monaco 1, Andorra 1 | 438 MB |
+| 1 | Belgium 35 | 38 MB |
+| 2 | Netherlands 49 | 56 MB |
+| 3 | Luxembourg 3 | 2 MB |
+| 4 | Austria 64 | 60 MB |
+| 5 | Switzerland 42, Liechtenstein 1 | 46 MB |
+| 6 | Eastern Europe: AB BA BG CS CZ EE HR HU LT LV MK PL RO SI SK (487) | 252 MB |
+| 7 | Denmark 35 | 32 MB |
+| 8 | Norway 68 | 55 MB |
+| 9 | Finland 156 | 119 MB |
+| 10 | Sweden 122 | 101 MB |
+| 11 | UK 159, Ireland 24 | 188 MB |
+| 12 | Spain 338, Gibraltar 1 | 294 MB |
+| 13 | Portugal 98 | 85 MB |
+| 14 | Germany 307 | 296 MB |
+| 15 | Italy 269, Greece 140, San Marino 1, Vatican 2 | 313 MB |
+
+What a subset disc changes:
+- Leaves out the `_1`/`_2` tiles of removed regions and their `.b`, `.v` and
+  `.poi` members.
+- **Compacts the global block numbers** (they run without gaps, tile by tile,
+  levels 1–4 together; 64,729 of 65,536 are used on the disc). Rewritten:
+  vector block headers (+32, +34) in `_1`, `_2` and `.b`; the tile header
+  (framed +108); `XAC-STRUKTUR L1–L4` rows; the total in `XACDB HEADER`
+  (+78); the border tails of every kept tile; global POI references.
+  Holders are listed in [XAC-WRITER.md](XAC-WRITER.md).
+- A removed tile keeps its tile number. Its rows take the form the disc uses
+  for a level without roads (empty box, count 0, first block = the next
+  number), and its level-4 unit in `ED722_4.b` (which holds every tile's
+  level-4 unit) becomes a native empty unit. Border slots that pointed into
+  removed tiles become empty slots, as at the edge of the map.
+- Unchanged: the LIT and GDB (not cut yet), `.ort`/`.plz`, and the XAH tables
+  that name tiles by number (`NACHBARN`, FE/L3 groups, `FE_MIX_INFO`,
+  `VIA-LISTE`, `L4 LOAD TABLE`, base `XAC-STRUKTUR`).
+- Software and GPS archives are carried unchanged (brick-risk rule).
+
+Checked on the desk: keeping every region gives byte-identical members; the
+Luxembourg-only subset reads back with 63 blocks, every block number matching
+its row, every border slot inside Luxembourg resolving to the same position,
+and the slots into Belgium, France and Germany empty (`tests/test_subset.py`,
+`subset.check`). Whether the unit accepts removed tiles that are still named
+in `NACHBARN` and the groups is for the `subset-west` disc below.
+
 ## Hardware test discs (prepared)
 
 ```sh
@@ -80,5 +135,8 @@ python3 -m ntg1 testdisc mbndvdca-entg1v19_valid.iso missing-country outputs/tes
 - `missing-tile`: `ED722_VA01_1.xac` (detailed Vatican tile) removed;
   its sparse `_2` tile, the GDB and LIT stay.
 - `missing-country`: all four `ED722_VA*` tiles removed.
+- `subset-west` (Dec 2): regions 0, 1, 2, 3, 5 and 14 (France with Monaco and
+  Andorra, Benelux, Switzerland with Liechtenstein, Germany), built with
+  `python3 -m ntg1 subset mbndvdca-entg1v19_valid.iso outputs/test-subset-west.iso 0,1,2,3,5,14`.
 
 Checklist entries are in [HARDWARE-TESTS.md](HARDWARE-TESTS.md).

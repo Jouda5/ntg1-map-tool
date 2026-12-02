@@ -403,6 +403,9 @@ not bit-exact.
       number disc-wide (block headers, layer rows, tile headers, border
       tails, global POIs, `.b`/`.v`; check `.tlt`). The same renumbering is
       needed for country subsets (M6b), which also free the numbers.
+      The renumbering pass exists now (`subset.renumbering` and the
+      `patch_*` functions, Dec 2); a growing tile needs it with gaps for
+      its extra blocks.
 
 ## M6 — Regions, hierarchy, scale
 
@@ -433,6 +436,17 @@ and builds a disc that fits.
       (cut cleanly at the selection border), XAH directory/groups, global
       indexes (`.ort`, `.plz`, `.b`/`.v` levels) and the GDB display data, all
       restricted to the selection.
+      - [x] **Region subsets** (Dec 2, `ntg1/subset.py`, CLI `regions` and
+        `subset`, [SUBSETS.md](SUBSETS.md)): whole regions of the 16; removed
+        tiles, `.b`/`.v`/`.poi` left out, global block numbers compacted in
+        every holder, border slots into removed tiles emptied. Test disc
+        `subset-west`.
+      - [ ] Country selection inside a region (eastern Europe, UK/Ireland,
+        Italy/Greece…): filter `.poi`, `.ort` and the region's `.b`/`.v`.
+      - [ ] Cut the LIT and blank the GDB for removed areas; rebuild
+        `NACHBARN` and the FE/L3 groups if the unit needs it.
+- [ ] Hardware test (user): the `subset-west` disc
+      ([HARDWARE-TESTS.md](HARDWARE-TESTS.md)).
 - [x] Early desk check: can the firmware cope with tiles **missing** from
       the disc? ([SUBSETS.md](SUBSETS.md), Dec 1): a missing XAC member is a
       logged load error that callers propagate, asserts only log, the GDB
