@@ -246,7 +246,7 @@ class AttributeDecoder:
                              pairWords=pair, listWords=listv, localTail=list(payload[i:]))
 
     @staticmethod
-    def attach(map_, dictionary: list, detailed_block_offsets: Optional[list] = None) -> None:
+    def attach(map_, dictionary: list, detailed_block_offsets: Optional[list] = None, suffix_words: int = 0) -> None:
         from .geometry import GeometryDecoder, PayloadReference
         parts: dict[int, PayloadParts] = {}
         sections: dict[int, int] = {}
@@ -306,7 +306,8 @@ class AttributeDecoder:
                 if detailed_block_offsets is not None and own.headerWord & 0x3000 != 0:
                     try:
                         mode = (own.headerWord >> 12) & 3
-                        references = LocalLinkTail.parse(own.localTail, mode)
+                        # higher levels: run length and cost precede the records
+                        references = LocalLinkTail.parse(own.localTail[suffix_words:], mode)
                         for ref in references:
                             t = ref.resolve(section, detailed_block_offsets)
                             target_section = (detailed_block_offsets[ref.explicitBlockOrdinal]

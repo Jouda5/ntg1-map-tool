@@ -360,8 +360,10 @@ not bit-exact.
 - [x] **Monaco's routing tile from OSM** (`monaco-osm-routing`, Dec 2): roads,
       attributes, routing records, level 2, and every reference moved
       ([XAC-WRITER.md](XAC-WRITER.md)), new street names appended to the
-      tile's name table. Open: OSM house numbers, new names in the search
-      trees, level-2 routing records, turn restrictions.
+      tile's name table in search order with every name ID renumbered
+      (`ntg1/name_order.py`), OSM house numbers added to the disc's own
+      (`ntg1/osm_house_numbers.py`), routing records at level 2. Open: turn
+      restrictions, `RASTERINFOS`, the level-2 summary speed rule.
 - [ ] **Semantic round-trip** (desk): compile the model back with our
       writers and compare. Needs the compilers: LIT and GDB generation
       first, then XAC road blocks (relationship records and costs are

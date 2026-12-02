@@ -1,0 +1,67 @@
+"""House numbers from OSM (ntg1/osm_house_numbers.py)."""
+from __future__ import annotations
+
+import unittest
+from struct import pack
+
+from ntg1 import osm_house_numbers as ohn
+from ntg1.core import Section
+from ntg1.house_numeric_codec import NumberRange
+from ntg1.housenumbers import HouseNumberDecoder
+
+
+def _section(records: list, entries: int = 3) -> bytes:
+    bounds = [0]
+    for r in records:
+        bounds.append(bounds[-1] + len(r))
+    table = b"".join(b.to_bytes(3, "big") for b in bounds)
+    p_off = (48 + len(table) + 3) & ~3
+    body = b"".join(records)
+    head = b"HAUSNUMMERN     " + pack(">IHH6I", 0, 5, 0, len(bounds), 48, len(table), entries, p_off, len(body))
+    out = bytearray(head + table + bytes(p_off - 48 - len(table)) + body)
+    out += bytes(-len(out) % 4)
+    out[16:20] = (len(out) - 20).to_bytes(4, "big")
+    return bytes(out)
+
+
+class RuleTests(unittest.TestCase):
+    def test_runs(self):
+        self.assertEqual(ohn.runs({1, 3, 5, 9, 10}),
+                         [NumberRange(1, 5, 2), NumberRange(9, 9), NumberRange(10, 10)])
+
+    def test_link_groups_pair_sides(self):
+        self.assertEqual(ohn.link_groups({1, 3}, {2, 4, 8}),
+                         [(NumberRange(1, 3, 2), NumberRange(2, 4, 2)), (None, NumberRange(8, 8))])
+
+    def test_place_side_and_duplicates(self):
+        nodes = {"a": (0, 0), "b": (1000, 0)}
+        links = {1: ("a", "b")}
+        pts = [((500, 20), "X", 1), ((500, -20), "X", 2), ((500, 10), "X", 1), ((500, 20), "Y", 5)]
+        found, unplaced = ohn.place(pts, nodes, links, {7: [1]}, lambda s: 7 if s == "X" else None)
+        self.assertEqual(found, {(7, 1): {"L": {1}, "R": {2}}})
+        self.assertEqual(unplaced, 1)
+
+    def test_append_groups_decodes(self):
+        rec0 = bytes([0x01, 5, 0x40, 0x10, 0x00])       # number 5 left, block 0 word 16
+        sec = _section([rec0, b""])
+        data, sides = ohn.encode_street([({7, 9}, {8}, (1, 32))])
+        self.assertEqual(sides, 2)
+        new = ohn.append_groups(sec, {1: data}, sides)
+        d = HouseNumberDecoder.decode(new, Section("HAUSNUMMERN", 0, len(new), 5, 0))
+        self.assertEqual([(g.left.numbers(), g.chain) for g in d["streets"][0]], [([5], [(0, 16)])])
+        g = d["streets"][1][0]
+        self.assertEqual((g.left.numbers(), g.right.numbers(), g.chain), ([7, 9], [8], [(1, 32)]))
+        self.assertEqual(d["entries"], 5)
+
+    def test_swap_sides(self):
+        from ntg1.xac_refs import swap_sides
+        # 1-9 odd left, right derived 2-8 (0x97) -> right 9-1 odd, left 8-2 even
+        head = bytes([0xD3, 1, 9, 0x97])
+        sec = _section([swap_sides(head) + bytes([0x40, 0, 0]), b""])
+        g = HouseNumberDecoder.decode(sec, Section("HAUSNUMMERN", 0, len(sec), 5, 0))["streets"][0][0]
+        self.assertEqual((g.left.numbers(), g.right.numbers()), ([8, 6, 4, 2], [9, 7, 5, 3, 1]))
+        self.assertEqual(swap_sides(bytes([0x10, 4])), bytes([0x01, 4]))
+
+
+if __name__ == "__main__":
+    unittest.main()

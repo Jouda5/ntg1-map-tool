@@ -125,6 +125,9 @@ def remap_house_numbers(section: bytes, remap: dict) -> bytes:
     old_prev = new_prev = None
     new_records = []
     for rec in records:
+        if rec[:1] == b"\0":                # alias of an earlier street: no links
+            new_records.append(rec)
+            continue
         out, p, n = bytearray(), 0, len(rec)
         try:
             while p < n:
@@ -331,17 +334,47 @@ def rebuild_names(payload: bytes, by_block: dict) -> bytes:
     return bytes(out)
 
 
+def swap_sides(head: bytes):
+    """Group head (flags and side bytes) for the same numbers on a link stored the other
+    way: left and right exchanged, each range reversed. None when a side form is not a
+    plain range (the firmware-checked reader's forms only; derived ranges are re-encoded,
+    as the firmware derives only the right side from the left)."""
+    from .house_numeric_codec import NumberRange, encode_group
+    from .house_numeric_reader import _Cursor
+    try:
+        cur = _Cursor(head, 1, len(head))
+        left = cur.side(head[0] & 15)
+        right = cur.side(head[0] >> 4, left)
+        if cur.position != len(head):
+            return None
+
+        def rng(s):
+            return None if s["first"] is None else NumberRange(s["last"], s["first"], s["step"])
+        new_left, new_right = rng(right), rng(left)
+        derive = (head[0] >> 4) in (12, 13) and new_left is not None and new_right is not None \
+            and new_left.step == new_right.step and new_right.first != new_right.last \
+            and -8 <= new_right.first - new_left.first <= 7 and -8 <= new_right.last - new_left.last <= 7
+        group = encode_group(new_left, new_right, [(0, 0)], derive_right=derive)
+        return group[:-3]
+    except (ValueError, Exception):
+        return None
+
+
 def rebuild_house_numbers(section: bytes, chain_fn) -> bytes:
     """HAUSNUMMERN section (with frame) with new link chains: ``chain_fn(name id, group
-    number, [(block, word)...])`` returns the new chain; groups left without links are
-    dropped. Chains are written in the shortest form (absolute at a record start and on a
-    block change)."""
+    number, [(block, word)...])`` returns the new chain, or (chain, flip) where ``flip``
+    means the links run the other way (sides swapped, ``swap_sides``); groups left without
+    links are dropped. Chains are written in the shortest form (absolute at a record start
+    and on a block change)."""
     count, t_off, t_size, entries, p_off, p_size = unpack_from(">6I", section, 24)
     bounds = [int.from_bytes(section[t_off + 3 * i:t_off + 3 * i + 3], "big") for i in range(count)]
     records = [section[p_off + bounds[i]:p_off + bounds[i + 1]] for i in range(count - 1)]
     prev = None
     new_records = []
     for name, rec in enumerate(records):
+        if rec[:1] == b"\0":                # alias of an earlier street: no links
+            new_records.append(rec)
+            continue
         out, p, n, gi = bytearray(), 0, len(rec), 0
         groups = []
         while p < n:
@@ -368,6 +401,10 @@ def rebuild_house_numbers(section: bytes, chain_fn) -> bytes:
         new_prev = None
         for gi, (head_bytes, chain) in enumerate(groups):
             new_chain = chain_fn(name, gi, chain)
+            if isinstance(new_chain, tuple):
+                new_chain, flip = new_chain
+                if flip and new_chain:
+                    head_bytes = swap_sides(head_bytes) or head_bytes
             if not new_chain:
                 continue
             out += head_bytes
@@ -389,10 +426,11 @@ def rebuild_house_numbers(section: bytes, chain_fn) -> bytes:
     return bytes(out)
 
 
-def rebuild_pois(payload: bytes, ref_fn) -> bytes:
+def rebuild_pois(payload: bytes, ref_fn, city_fn=None) -> bytes:
     """LOCAL POIS payload (without frame) with new link references: ``ref_fn(poi index,
-    reference number, block, byte offset)`` returns the new (block, byte offset). Offset
-    widths follow the new values; the record region, block table and sizes follow."""
+    reference number, block, byte offset)`` returns the new (block, byte offset);
+    ``city_fn(name ID)`` the new city name ID (renumbered names). Offset and city widths
+    follow the new values; the record region, block table and sizes follow."""
     from .pois import PoiDecoder
     h = PoiDecoder._header(payload)
     base = h["record_offset"]
@@ -411,7 +449,9 @@ def rebuild_pois(payload: bytes, ref_fn) -> bytes:
             p += 2 + (1 + (flags & 3)) + (1 + (flags >> 2 & 3)) + (1 + (flags >> 4 & 1))
             if flags & 0x80:
                 p += 1
-            p += 2 if link_flags & 1 else 1
+            city_at, cw = p, 2 if link_flags & 1 else 1
+            city = int.from_bytes(payload[p:p + cw], "big")
+            p += cw
             if link_flags & 2:
                 p += 2
             ow = 1 + (link_flags >> 4 & 1)
@@ -419,7 +459,14 @@ def rebuild_pois(payload: bytes, ref_fn) -> bytes:
             nb, no = ref_fn(poi, 0, blk, off)
             now = 1 if no < 256 else 2
             new_flags = (link_flags & ~0x10) | (0x10 if now == 2 else 0)
-            rec = bytearray(payload[start:p])
+            if city_fn is not None:
+                city = city_fn(city)
+                demand(0 <= city < 0x10000, "POI city name ID out of range")
+                ncw = 1 if city < 256 else 2
+                new_flags = (new_flags & ~1) | (1 if ncw == 2 else 0)
+                rec = bytearray(payload[start:city_at]) + city.to_bytes(ncw, "big") + payload[city_at + cw:p]
+            else:
+                rec = bytearray(payload[start:p])
             rec[1] = new_flags
             rec += bytes([nb]) + no.to_bytes(now, "big")
             p += 1 + ow

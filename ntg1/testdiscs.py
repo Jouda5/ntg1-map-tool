@@ -132,7 +132,8 @@ def monaco_routing(source: Disc) -> dict:
     """New bytes of the members that make Monaco's routing data come from OSM."""
     from .osm_pbf import read_osm
     from .osm_xac import build, tile_sides
-    osm = read_osm(os.path.expanduser(MONACO_OSM), ways=lambda t: "highway" in t)
+    osm = read_osm(os.path.expanduser(MONACO_OSM), ways=lambda t: "highway" in t or "addr:housenumber" in t,
+                   node_tags=lambda t: "addr:housenumber" in t)
     return build(source, "ED722_MO00", osm, tile_sides(source, "ED722_MO00"))
 
 

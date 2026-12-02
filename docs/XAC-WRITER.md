@@ -107,7 +107,9 @@ one-byte POI offsets point into it); attribute sharing is chosen again
 99.6 % of cases) and topped up with explicit records to the old size. For
 Monaco every reference resolves to the same road, node and coordinates
 before and after, on the built image too; the tile grows by 36 bytes
-(house-number deltas). Test disc `relayout-monaco`
+(house-number deltas). House-number alias records (`00 nn`) are copied
+unchanged; before Dec 2 evening the remap rewrote them as references, which
+pointed them at the wrong street (fixed in `relayout-monaco-v2`). Test disc `relayout-monaco`
 ([HARDWARE-TESTS.md](HARDWARE-TESTS.md)).
 
 ## A tile from OpenStreetMap (test disc `monaco-osm-routing`)
@@ -138,7 +140,8 @@ reference rebuilders in `ntg1/xac_refs.py`, tests `tests/test_osm_xac.py`.
 6. **Level 2.** The transit network between the level-2 border nodes
    (`higher_levels`), merged runs as level-2 links (word: the first link's,
    bits 14 and 11 set, 12, 16, 17, 29, 30 cleared, speed of the mean speed;
-   run length and cost as the two extra words), no routing records,
+   run length and cost as the two extra words), routing records by the
+   level-1 rules over the level-2 links ([XAC-ROUTING.md](XAC-ROUTING.md)),
    `LAYER 1 VERWEISE` with anchors where the continuation rule does not
    follow the run, block lists: the blocks of the path's nodes (class 01)
    and every other block (class 10, a superset). All old level-2 border
@@ -146,9 +149,13 @@ reference rebuilders in `ntg1/xac_refs.py`, tests `tests/test_osm_xac.py`.
 7. **References.** Street names: inherited from the disc link, else the
    disc name with the same text, else a **new name** appended to the
    tile's name table (`ntg1/street_names.py`, below). House
-   numbers: each group moves to the new links on its old link, else the
-   nearest new link. POIs: the nearest new link on the old one, else the
-   nearest link. Neighbours' border slots, global POIs and the `ED722.xah`
+   numbers: each group moves to the new links on its old link that carry
+   the street, else the nearest new link that carries it; where that link
+   runs the other way, left and right are exchanged and each range reversed.
+   A street with no road of its own (steps, footpaths) puts its numbers on
+   the nearest road, which then carries its name too. Then the OSM numbers
+   the street does not have yet are added (below). POIs: the nearest new
+   link on the old one, else the nearest link. Neighbours' border slots, global POIs and the `ED722.xah`
    rows (tile row, level-1 and level-2 rows) follow.
 
 Monaco from OSM 2026: 2,464 nodes, 2,710 links (1,708 inherited from the
@@ -158,25 +165,60 @@ number on a link, every level-2 path expands to its run and ends at its
 link's nodes, every neighbour border slot (53 at level 1, 50 at level 2)
 and global POI resolves to a node or link at the same place.
 
-**New street names.** `ZE-NAMEN` holds the names front-coded in sorted
-order, read by ID through one anchor per 16 names (8-byte folded key and
-stream offset; the first name of a block reuses nothing). New names are
-appended after the old ones (old IDs stay, so house-number records and the
-search trees of `ZE-NAMEN-MMI` stay valid): disc spelling (upper case, no
-accents, street type after a comma), compressed with the tile's own 250
-tokens (every disc name re-encodes to its text), anchors for new blocks,
-catalog row and trailer of the nearest old street. `ZE-NAMEN-MMI` gets the
-new name count and a per-name entry (3 bytes, copied from that street);
-`HAUSNUMMERN` an empty record per new name; the tile header (+144) the
-count. The new names are read by ID (guidance, current street) but are not
-in the text search trees.
+**New street names** (`ntg1/street_names.py`, `ntg1/name_order.py`).
+`ZE-NAMEN` holds the names front-coded in the firmware's collation order,
+read by ID through one anchor per 16 names (8-byte folded key and stream
+offset; the first name of a block reuses nothing). The search trees of
+`ZE-NAMEN-MMI` lead a typed prefix to a 16-name block, and the firmware
+scans forward from there, so a name that search should find has to be
+**sorted in**, and every name ID behind it changes. New names get the disc
+spelling (upper case, no accents, street type after a comma), the tile's
+own 250 tokens, and the catalog row, trailer and search parent of the
+nearest old street. Then all names are sorted and every holder of a name
+ID is renumbered:
 
-Not done: OSM house numbers (the disc's are moved, not replaced), routing
-records at level 2, `RASTERINFOS` (kept), turn restrictions.
+| Where | What |
+|---|---|
+| `ZE-NAMEN` | the order; tags (a place name's next variant, 2 bytes after the text); links per name |
+| `ZE-NAMEN-MMI` | parent per name (3 bytes: upper 6 bits kept, low 18 the parent); one tree per (group, root name), generated (`street_search_writer`); auxiliary rows (name, offset) and values ((0x8000 + tile number) << 16 + name ID: the same street here or in a neighbour) |
+| `HAUSNUMMERN` | record *i* is name *i*; alias records `00 nn` recomputed |
+| `LOCAL POIS` | each POI's city name ID (1 or 2 bytes) |
+| neighbour `ZE-NAMEN-MMI` | auxiliary values with our tile number (Monaco: 30 in `FR9E`) |
+
+Found by reading the formats and scanning the disc for Monaco's
+`0x8751xxxx` IDs: only `FR9E`'s MMI holds them (the other hits are chance,
+against a neighbouring control prefix). The LIT names towns by global u32
+IDs and global POIs carry city ID 3, so neither changes.
+
+Checks: the four tiles tried (Vatican, Monaco, Luxembourg, Nice) are in
+exactly this order; re-encoding them gives the same texts, tags, trailers,
+rows, anchor keys and even the vendor's reuse counts; the parent table
+regenerates byte for byte. The vendor's trees are about half the size of
+the generated ones, but both lead every prefix of every eligible name to a
+block at or before its first match (2,985 to 75,508 prefixes per tile, no
+failure), with the firmware's traversal (docs/archive/REA-FBB-TRAVERSAL.md).
+
+**House numbers from OSM** (`ntg1/osm_house_numbers.py`). A record per
+street name holds groups: a flags byte (low nibble the left side, high
+nibble the right, of the link's stored direction), the numbers, and a chain
+of link references ([archive/HOUSE-NUMBERS.md](archive/HOUSE-NUMBERS.md)).
+The disc's groups are kept; OSM adds the numbers a street does not have:
+address points (`addr:housenumber` with `addr:street`, on nodes and
+buildings; the leading digits, as the disc stores no letter suffixes) go to
+the nearest link carrying the street within 80 m, on its left or right;
+per link and side, steps of 2 become a run (nibble 3), other numbers stay
+single; one group per link, with an absolute reference. Records that start
+with `00` are **aliases** of an earlier street (`00 nn`: the street
+`nn + 1` names back; Monaco's two are duplicates of the name before them):
+they have no links and are copied unchanged. Header +36 has no known
+generation rule (the firmware only requires it to be positive); it grows
+by the number of sides added. Monaco: 450 OSM address points, 334 placed
+on a street, 88 numbers added; the side of a number matches the OSM point
+for 340 of 371 single-link groups (the original disc: 267 of 297).
+
+Not done: `RASTERINFOS` (kept), turn restrictions.
 
 ## What a tile rebuild still has to do
 
 For tiles that have level-3/4 units (Monaco's are empty), those units have
-to be generated from the hierarchy rules over the tile's group. OSM house
-numbers need a writer for house-number records, and new names a place in
-the search trees.
+to be generated from the hierarchy rules over the tile's group.

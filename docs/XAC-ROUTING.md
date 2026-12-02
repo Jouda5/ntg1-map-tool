@@ -148,7 +148,33 @@ really exists), and the router treats records as shortcuts.
    re-encode to the same words.
 
 Open: the list words of the attribute (bit 29), node records for turn
-restrictions, and the higher levels (`_2` tiles, `.b`/`.v`).
+restrictions, and the levels above 2 (`.b`/`.v`).
+
+**At level 2** (`_2` tiles) every link payload starts with two words, the
+run's length and cost (base 4), and the routing records follow them in the
+same format (the decoder reads them since Dec 2; before, it took the two
+words for records and found none). About one link in ten has records
+(Monaco 27 of 289). The level-1 rules applied to the level-2 links, with
+each link's stored length and cost, reproduce them:
+
+| Tile `_2` | Short on disc | generated, same code | Wide on disc | generated | length and cost close | summary equal |
+|---|---:|---:|---:|---:|---:|---:|
+| `MO00` | 34 | 34 | 6 | 4 | 4 | 2 |
+| `LU01` | 26 | 26 | 8 | 6 | 6 | 6 |
+| `CZ00` | 102 | 102 | 34 | 32 | 32 | 24 |
+| `BE0A` | 448 | 446 | 70 | 54 | 54 | 36 |
+| `FR9E` | 101 | 98 | 20 | 20 | 20 | 18 |
+
+A chain's cost at level 2 is the **sum of its runs' stored costs, without
+a bend penalty** (equal up to the base-4 rounding on all four tiles
+checked); its length the sum of the run lengths. Open: the speed category
+of the summary word (one category slower than the disc in a quarter of the
+cases; neither level-1 speeds under the runs, the fastest or the longest
+run explain it), the wide records the chain rule misses where neighbouring
+links differ in bit 25 or 30, and about 20 % extra short records (paths
+over internal links that the disc leaves out). The generator writes them
+anyway (`osm_xac.level2_tile`): routing records are shortcuts and junction
+hints, and plausible values are the target.
 
 ## The higher levels (`_2` tiles, `_3`/`_4` containers)
 

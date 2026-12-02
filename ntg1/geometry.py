@@ -631,11 +631,13 @@ class GeometryDecoder:
 
         from .attributes import AttributeDecoder, AttributeDictionary
         try:
-            # Local link/endpoint topology is only present in detailed (_1.xac) tiles.
+            # Local link/endpoint records: detailed (_1.xac) and level-2 (_2.xac) tiles; at
+            # level 2 every payload starts with the run's length and cost.
             detailed_block_offsets = ([s.offset for s in inspection.sections if s.name == "VEKTORBLOCK"]
-                                       if item.name.endswith("_1.xac") else None)
+                                       if item.name.endswith(("_1.xac", "_2.xac")) else None)
             AttributeDecoder.attach(output, AttributeDictionary.decode(disc).words,
-                                     detailed_block_offsets=detailed_block_offsets)
+                                     detailed_block_offsets=detailed_block_offsets,
+                                     suffix_words=2 if item.name.endswith("_2.xac") else 0)
         except Exception as e:
             output.notes.append(f"Attribute dictionary: {e}")
 

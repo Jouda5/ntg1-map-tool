@@ -65,7 +65,8 @@ class DiscTests(unittest.TestCase):
         from ntg1.geometry import GeometryDecoder
         from ntg1.osm_pbf import read_osm
         from ntg1 import higher_levels as hl, osm_xac as ox, xac_relayout as xr
-        osm = read_osm(OSM, ways=lambda t: "highway" in t)
+        osm = read_osm(OSM, ways=lambda t: "highway" in t or "addr:housenumber" in t,
+                       node_tags=lambda t: "addr:housenumber" in t)
         report = {}
         new = ox.build(self.disc, "ED722_MO00", osm, ox.tile_sides(self.disc, "ED722_MO00"), report=report)
         self.assertEqual(len(report["blocks"]), 3)
@@ -76,6 +77,11 @@ class DiscTests(unittest.TestCase):
         self.assertEqual((g.notes, len(g.edges)), ([], report["links"]))
         self.assertEqual(sum(1 for p in g.pois if p.get("linkRecordOffset")), len(g.pois))
         m2 = members["ED722_MO00_2.xac"]
+        g2 = GeometryDecoder.decode(v, m2)
+        self.assertEqual(g2.notes, [])
+        from ntg1 import local_records as lr
+        wide, short = lr.disc_records(g2)                  # routing records at level 2
+        self.assertGreater(len(short), 10)     # chains (wide) need 5 links through plain nodes: rare
         sec = next(s for s in v.inspect(m2).sections if s.name == "LAYER 1 VERWEISE")
         vo = [s.offset for s in v.inspect(members["ED722_MO00_1.xac"]).sections if s.name == "VEKTORBLOCK"]
         index = hl.DetailedIndex(g, vo)
@@ -87,6 +93,27 @@ class DiscTests(unittest.TestCase):
         for key in ("border ED722_FR9E_1.xac", "border ED722_FR9E_2.xac"):
             self.assertTrue(all(nxy == xy for xy, _, nxy in r[key]), key)
         self.assertTrue(all(x[1] is not None for x in r["global ED722_0.poi"]))
+        # house numbers: aliases kept, every reference on a road of its own street, OSM
+        # numbers added
+        from ntg1 import name_order
+        m1 = members["ED722_MO00_1.xac"]
+        ze = next(s for s in v.inspect(m1).sections if s.name == "ZE-NAMEN")
+        recs = name_order.read_names(v.read(m1.offset + ze.offset, ze.size)[20:])
+        self.assertEqual(len(recs), 286 + report["new_names"])
+        self.assertEqual(name_order.order(recs), list(range(len(recs))))      # search order
+        aliases = dict(r["house_aliases"])
+        self.assertEqual(len(aliases), 2)
+        for k, rec in aliases.items():
+            self.assertEqual(recs[k - 1 - rec[1]].text, recs[k].text)
+        self.assertEqual(report["neighbour_name_refs"], 1)                     # FR9E's MMI
+        from ntg1.housenumbers import HouseNumberDecoder
+        hn = HouseNumberDecoder.decode_item(v, m1, v.inspect(m1))
+        names = {e.recordOffset: e.nameIDs for e in g.edges}
+        refs = [(nid, ref["recordOffset"]) for nid, rows in hn["streets"].items() if nid not in aliases
+                for row in rows for ref in row["links"]]
+        self.assertGreater(len(refs), 1000)
+        self.assertEqual([x for x in refs if x[0] not in names.get(x[1], ())], [])
+        self.assertGreater(report["house_numbers_added"], 50)
 
 
 if __name__ == "__main__":

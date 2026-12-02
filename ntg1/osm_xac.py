@@ -142,7 +142,9 @@ def level2_selection(tile, tables) -> tuple:
 def level2_tile(tile, runs, graph, tables, old_level2, dictionary) -> tuple:
     """Vector block payload and LLinks of the new level-2 tile. ``old_level2``: the old
     ``_2`` member's decoded map and raw block (for the header and the border tails)."""
-    from .local_records import SPEED_KMH, SPEED_LIMITS, encode_base4, path_cost
+    from .local_records import (SPEED_KMH, SPEED_LIMITS, WIDE_CONTROL, GLink, Graph, encode_base4,
+                                short_records, wide_records, wide_words)
+    from .quantity_codec import decode_base4
     from .attributes import AttributeDictionary  # noqa: F401
     old_decoded, old_raw = old_level2
     pos = {p.recordOffset: i for i, p in enumerate(old_decoded.points)}
@@ -153,7 +155,7 @@ def level2_tile(tile, runs, graph, tables, old_level2, dictionary) -> tuple:
             if t:
                 p = old_decoded.points[r.pointIndex]
                 old_tails[(p.x, p.y)] = t
-    nodes, links, cache = {}, {}, {}
+    nodes, links, cache, payloads, glinks = {}, {}, {}, {}, {}
     for i, run in enumerate(runs):
         (s, se), (t, te) = run[0], run[-1]
         a = graph.links[s].node(se)
@@ -167,14 +169,32 @@ def level2_tile(tile, runs, graph, tables, old_level2, dictionary) -> tuple:
         w = ((w & ~LEVEL2_CLEAR) | LEVEL2_SET) & ~0xE0 | (speed << 5)
         cost = run_cost(graph, tables, tile, run)
         index, extra = xac_tile.attribute_entry(w, dictionary, cache)
-        payload = xv.LinkPayload(0, None, index, list(extra), [], [encode_base4(int(round(total))), encode_base4(int(cost))])
+        suffix = [encode_base4(int(round(total))), encode_base4(int(cost))]
+        payloads[i] = xv.LinkPayload(0, None, index, list(extra), [], suffix)
+        glinks[i] = GLink(i, a, b, w, (), (decode_base4(suffix[0]), decode_base4(suffix[1])))
         for n in (a, b):
             if n not in nodes:
                 x, y = tile.nodes[n]
                 nodes[n] = xv.LNode(n, x, y, [], tail=list(old_tails.get((x, y), [])))
         nodes[a].links.append(("fwd", i))
         nodes[b].links.append(("rev", i))
-        links[i] = xv.LLink(i, a, b, _L2Payload(i, payload, b))
+    # routing records over the level-2 links, by the level-1 rules with the runs' stored
+    # length and cost (docs/XAC-ROUTING.md)
+    from math import cos, radians
+    lat0 = next(iter(tile.nodes.values()))[1] * 0.000009
+    xy = {n: (v.x / 72000.0 * 111195.0 * cos(radians(lat0)), v.y * 0.000009 * 111195.0) for n, v in nodes.items()}
+    g2 = Graph(glinks, xy, {n for n, v in nodes.items() if v.tail})
+    tails = {}
+    for r in wide_records(g2):
+        tails.setdefault((r.source, r.source_end), []).append(
+            (WIDE_CONTROL, wide_words(g2, tables, r), r.target, 1 - r.target_end))
+    for r in short_records(g2):
+        tails.setdefault((r.source, r.source_end), []).append((r.control, [], r.target, 1 - r.target_end))
+    for i, p in payloads.items():
+        to_group, from_group = tails.get((i, 1), []), tails.get((i, 0), [])
+        p.mode = (1 if from_group else 0) | (2 if to_group else 0)
+        p.tail = to_group + from_group
+        links[i] = xv.LLink(i, glinks[i].a, glinks[i].b, _L2Payload(i, p, glinks[i].b))
     # every old level-2 border node stays (the neighbours point at it), joined or not
     present = {(v.x, v.y) for v in nodes.values()}
     for (x, y), tail in old_tails.items():
@@ -397,6 +417,8 @@ def build(disc, tile: str, osm, sides, include=None, report: Optional[dict] = No
 
     old_xy = {e.recordOffset: ((old.points[e.from_].x + old.points[e.to].x) // 2,
                                (old.points[e.from_].y + old.points[e.to].y) // 2) for e in old.edges}
+    old_dir = {e.recordOffset: (old.points[e.to].x - old.points[e.from_].x,
+                                old.points[e.to].y - old.points[e.from_].y) for e in old.edges}
 
     # street names
     ze_sec = next(s for s in old_secs if s.name == "ZE-NAMEN")
@@ -409,6 +431,7 @@ def build(disc, tile: str, osm, sides, include=None, report: Optional[dict] = No
     from . import street_names as sn
     link_names = {}
     wanted = {}                         # new disc text -> links that carry it
+    new_norm = {}                       # normalized OSM name -> new disc text
     for lid, i in nt.link_info.items():
         names = list(i["names"])
         if not names and i["tags"] and i["tags"].get("name"):
@@ -417,54 +440,107 @@ def build(disc, tile: str, osm, sides, include=None, report: Optional[dict] = No
                 names = [nid]
             else:
                 wanted.setdefault(sn.disc_text(i["tags"]["name"]), []).append(lid)
+                new_norm[normalize_name(i["tags"]["name"])] = sn.disc_text(i["tags"]["name"])
         link_names[lid] = names
-    # names that are new: appended to ZE-NAMEN, catalog row, trailer and MMI entry copied
-    # from the nearest old link that has a name
-    words = unpack_from(">%dH" % len(texts), ze, unpack_from(">I", ze, 40)[0])
+    # names that are new: catalog row, trailer and MMI parent copied from the nearest old
+    # link that has a name; numbered after the old ones here, sorted in at the end
+    from . import name_order
     mmi_sec = next(s for s in old_secs if s.name == "ZE-NAMEN-MMI")
     mmi = disc.read(m1.offset + mmi_sec.offset, mmi_sec.size)
+    old_recs = name_order.read_parents(mmi[20:], name_order.read_names(ze[20:]))
     named_old = [(e, e.nameIDs[0]) for e in old.edges if e.nameIDs]
-    additions, entries = [], []
+    additions = []
     for text in sorted(wanted):
         lid = wanted[text][0]
         (ax, ay), (bx, by) = pts[nt.tile.links[lid].a], pts[nt.tile.links[lid].b]
         x, y = (ax + bx) // 2, (ay + by) // 2
         near = min(named_old, key=lambda en: (old_xy[en[0].recordOffset][0] - x) ** 2 * 1.25
                    + (old_xy[en[0].recordOffset][1] - y) ** 2)[1] if named_old else 0
-        additions.append((text, words[near] >> 8, texts[near].get("trailer")))
-        entries.append(mmi[20 + 40 + 3 * near:20 + 40 + 3 * near + 3])
-    new_payload, first_new = sn.append_names(ze[20:], additions)
+        additions.append(name_order.NameRecord(text, old_recs[near].row, False, None, old_recs[near].trailer,
+                                               old_recs[near].parent))
+    first_new = len(old_recs)
     for k, text in enumerate(sorted(wanted)):
         for lid in wanted[text]:
             link_names[lid] = [first_new + k]
+
+    # house numbers: old link -> the new links on it that carry the street, else the
+    # nearest new link that carries it, else the nearest link
+    street_links = collections.defaultdict(list)
+    for lid, names in link_names.items():
+        for nid in names:
+            street_links[nid].append(lid)
+
+    def chain_fn(name, gi, chain):
+        out, along = [], 0
+        for b, w in chain:
+            ro = old_vo[b] + 2 * w if b is not None and b < len(old_vo) else None
+            new = [lid for lid in new_from_old.get(ro, ()) if name in link_names[lid]]
+            if not new and ro in old_xy:
+                lid = nearest_link(*old_xy[ro], street_links.get(name))
+                if name not in link_names[lid]:
+                    # a street with no road of its own (steps, footpaths): its numbers go
+                    # to the nearest road, which carries the street's name as well
+                    link_names[lid].append(name)
+                    street_links[name].append(lid)
+                new = [lid]
+            for lid in new:
+                l = nt.tile.links[lid]
+                (ax, ay), (bx, by) = pts[l.a], pts[l.b]
+                ox_, oy_ = old_dir.get(ro, (0, 0))
+                along += 1 if (bx - ax) * ox_ * 1.25 + (by - ay) * oy_ >= 0 else -1
+                bi, nw = link_of[lid]
+                if (bi, nw) not in out:
+                    out.append((bi, nw))
+        return out, along < 0
+    hn_sec = next(s for s in old_secs if s.name == "HAUSNUMMERN")
+    new_hn = xac_refs.rebuild_house_numbers(disc.read(m1.offset + hn_sec.offset, hn_sec.size), chain_fn)
+    new_hn = xac_refs.extend_house_numbers(new_hn, len(additions))
+
+    # house numbers from OSM that the street's record does not have yet
+    from . import osm_house_numbers as ohn
+    from .core import Section
+    from .housenumbers import HouseNumberDecoder
+    name_ids = dict(by_text)
+    for k, text in enumerate(sorted(wanted)):
+        for norm, t in new_norm.items():
+            if t == text:
+                name_ids.setdefault(norm, first_new + k)
+    placed, unplaced = ohn.place(ohn.address_points(osm), pts, {lid: (l.a, l.b) for lid, l in nt.tile.links.items()},
+                                 street_links, lambda s: name_ids.get(normalize_name(s)))
+    have = HouseNumberDecoder.decode(new_hn, Section("HAUSNUMMERN", 0, len(new_hn), 5, 0))["streets"]
+    per_street = collections.defaultdict(list)
+    added = 0
+    for (nid, lid), sides_ in sorted(placed.items(), key=lambda kv: (kv[0][0], link_of[kv[0][1]])):
+        known = ohn.covered(have.get(nid, ()))
+        left, right = sides_["L"] - known, sides_["R"] - known
+        if left or right:
+            per_street[nid].append((left, right, link_of[lid]))
+            added += len(left) + len(right)
+    extra, sides_added = {}, 0
+    for nid, items in per_street.items():
+        extra[nid], s = ohn.encode_street(items)
+        sides_added += s
+    new_hn = ohn.append_groups(new_hn, extra, sides_added)
+    report.update(osm_house_numbers=sum(len(s["L"]) + len(s["R"]) for s in placed.values()),
+                  house_numbers_added=added, house_numbers_unplaced=unplaced)
+
+    # every name in search order: renumber names, tags, parents, search trees, the
+    # auxiliary table, house-number records, links and POI cities (name_order)
+    all_recs = old_recs + additions
+    perm = name_order.order(all_recs)
+    recs = name_order.renumber(all_recs, perm)
+    tile_number = unpack_from(">H", old1[0][1], 76)[0]
     by_block = collections.defaultdict(lambda: collections.defaultdict(list))
     for lid, names in link_names.items():
         for nid in names:
             bi, off = link_ref(lid)
-            by_block[bi][nid].append(off)
+            by_block[bi][perm[nid]].append(off)
     report["named_links"] = sum(1 for v in link_names.values() if v)
     report["new_names"] = len(additions)
-    new_ze = _frame("ZE-NAMEN", xac_refs.rebuild_names(new_payload, by_block))
-    new_mmi = _frame("ZE-NAMEN-MMI", sn.append_mmi_entries(mmi[20:], entries))
-
-    # house numbers: old link -> the new links on it, else the nearest new link
-
-    def chain_fn(name, gi, chain):
-        out = []
-        for b, w in chain:
-            ro = old_vo[b] + 2 * w
-            new = new_from_old.get(ro)
-            if not new:
-                xy = old_xy.get(ro)
-                new = [nearest_link(*xy)] if xy else []
-            for lid in new:
-                bi, nw = link_of[lid]
-                if (bi, nw) not in out:
-                    out.append((bi, nw))
-        return out
-    hn_sec = next(s for s in old_secs if s.name == "HAUSNUMMERN")
-    new_hn = xac_refs.rebuild_house_numbers(disc.read(m1.offset + hn_sec.offset, hn_sec.size), chain_fn)
-    new_hn = xac_refs.extend_house_numbers(new_hn, len(additions))
+    new_ze = _frame("ZE-NAMEN", xac_refs.rebuild_names(name_order.write_names(ze[20:], recs), by_block))
+    new_mmi = _frame("ZE-NAMEN-MMI", name_order.write_mmi(mmi[20:], recs, name_order.catalog(ze[20:]), perm,
+                                                          tile_number))
+    new_hn = name_order.reorder_house_numbers(new_hn, perm)
 
     # POIs: nearest of the new links on the old one, else the nearest link
     po_sec = next(s for s in old_secs if s.name == "LOCAL POIS")
@@ -476,7 +552,7 @@ def build(disc, tile: str, osm, sides, include=None, report: Optional[dict] = No
         p = pois[i]
         lid = nearest_link(p["x"], p["y"], new_from_old.get(ro) or None)
         return link_ref(lid)
-    new_po = _frame("LOCAL POIS", xac_refs.rebuild_pois(po[20:], poi_fn))
+    new_po = _frame("LOCAL POIS", xac_refs.rebuild_pois(po[20:], poi_fn, lambda c: perm[c]))
 
     # assemble level 1
     sections = []
@@ -549,6 +625,13 @@ def build(disc, tile: str, osm, sides, include=None, report: Optional[dict] = No
                 new = xac_refs.remap_border_tails(new, ids2, remap2)
                 if new != raw[20:]:
                     rep[s.offset] = raw[:20] + new
+            elif s.name == "ZE-NAMEN-MMI":
+                # the same street in our tile, by our (renumbered) name ID
+                raw = disc.read(m.offset + s.offset, s.size)
+                new = name_order.remap_neighbour_mmi(raw[20:], tile_number, perm)
+                if new != raw[20:]:
+                    rep[s.offset] = raw[:20] + new
+                    report["neighbour_name_refs"] = report.get("neighbour_name_refs", 0) + 1
         if rep:
             from .xac_relayout import _rebuild
             out[m.name] = _rebuild(disc, m, rep)

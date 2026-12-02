@@ -247,8 +247,17 @@ def resolved(disc, tile: str, global_poi_members=()) -> dict:
     assoc = NameDecoder.associations(disc.read(m1.offset + ze.offset + 20, ze.size - 20), ze.offset, vo)
     out["names"] = sorted((l["nameID"], link_xy[l["linkOffset"]]) for l in assoc["links"])
     hn = HouseNumberDecoder.decode_item(disc, m1, disc.inspect(m1))
+    hs = next(s for s in secs if s.name == "HAUSNUMMERN")
+    raw = disc.read(m1.offset + hs.offset, hs.size)
+    count, t_off = unpack_from(">2I", raw, 24)
+    p_off = unpack_from(">I", raw, 40)[0]
+    bounds = [int.from_bytes(raw[t_off + 3 * i:t_off + 3 * i + 3], "big") for i in range(count)]
+    aliases = {i: raw[p_off + bounds[i]:p_off + bounds[i + 1]] for i in range(count - 1)
+               if raw[p_off + bounds[i]:p_off + bounds[i] + 1] == b"\0"}
+    out["house_aliases"] = sorted(aliases.items())          # records 00 nn: alias of an earlier street
     out["house"] = sorted((nid, i, tuple(link_xy.get(r["recordOffset"]) for r in row["links"]))
-                          for nid, rows in hn["streets"].items() for i, row in enumerate(rows))
+                          for nid, rows in hn["streets"].items() for i, row in enumerate(rows)
+                          if nid not in aliases)
     pois = PoiDecoder.decode_item(disc, m1, secs)
     out["pois"] = [(p["poiID"], link_xy.get(vo[p["linkBlock"]] + p["linkOffset"]) if p["linkBlock"] is not None
                     and p["linkBlock"] < len(vo) else None,

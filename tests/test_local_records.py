@@ -130,6 +130,21 @@ class DiscTests(unittest.TestCase):
         self.assertGreaterEqual(res["u_turn_both"], res["u_turn_disc"] - 2)
         self.assertLessEqual(res["u_turn_generated"], res["u_turn_disc"])
 
+    def test_level2_records(self):
+        # level 2: the run's length and cost come first in every payload; a chain's cost
+        # is the sum of the runs' costs
+        from tests.support import disc
+        from ntg1.geometry import GeometryDecoder
+        d = disc()
+        g = GeometryDecoder.decode(d, next(m for m in d.members if m.name == "ED722_MO00_2.xac"))
+        self.assertEqual(g.notes, [])
+        res = lr.compare(g, self.tables, level=2)
+        self.assertEqual((res["wide_disc"], res["short_disc"]), (6, 34))
+        self.assertEqual(res["short_both"], 34)
+        self.assertEqual(res["short_code_equal"], 34)
+        self.assertEqual(res["wide_cost_close"], res["wide_both"])
+        self.assertEqual(res["wide_length_close"], res["wide_both"])
+
     def test_disc_tails_re_encode(self):
         checked = 0
         for e in self.decoded.edges:

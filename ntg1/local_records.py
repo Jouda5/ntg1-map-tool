@@ -68,6 +68,7 @@ class GLink:
     b: object                           # node at the "to" end
     word: int                           # expanded attribute word
     pair: tuple = ()                    # pair words, when the attribute has them
+    run: tuple = ()                     # higher levels: (length in metres, cost) of the run
 
     @property
     def cls(self) -> int:
@@ -105,7 +106,7 @@ class Graph:
 
     def length(self, link_id) -> float:
         link = self.links[link_id]
-        return self.distance(link.a, link.b)
+        return link.run[0] if link.run else self.distance(link.a, link.b)
 
     def heading(self, link_id, entry_end: int) -> float:
         link = self.links[link_id]
@@ -113,8 +114,9 @@ class Graph:
         return math.degrees(math.atan2(x2 - x1, y2 - y1))
 
     @staticmethod
-    def from_decoded(decoded) -> "Graph":
-        """Graph of a tile read with ``GeometryDecoder.decode``."""
+    def from_decoded(decoded, level: int = 1) -> "Graph":
+        """Graph of a tile read with ``GeometryDecoder.decode``; at higher levels every link
+        carries its run's length and cost (the first two payload words)."""
         from .geometry import ED722Projection
         xy = {}
         lat0 = None
@@ -128,8 +130,11 @@ class Graph:
             ad = e.attributeDecoding
             if ad is None or ad.get("expandedDictionaryWord") is None:
                 continue
+            run = ()
+            if level > 1 and len(ad.get("localTail") or ()) >= 2:
+                run = tuple(decode_base4(w & 0x7FFF) for w in ad["localTail"][:2])
             links[e.recordOffset] = GLink(e.recordOffset, e.from_, e.to, ad["expandedDictionaryWord"],
-                                          tuple(ad.get("pairWords") or ()))
+                                          tuple(ad.get("pairWords") or ()), run)
         offsets = {p.recordOffset: i for i, p in enumerate(decoded.points)}
         border = {offsets[b.recordOffset] for b in decoded.boundaryNodes if b.recordOffset in offsets}
         return Graph(links, xy, border)
@@ -228,6 +233,10 @@ def path_cost(graph: Graph, tables: CostTables, source, interior, target) -> int
     """Cost of a chain as the disc stores it: cost per metre of each inner link plus a
     penalty per degree of bend, both from ETA-KOSTEN (docs/archive/LOCAL-COST-FORMULA.md).
     ``source`` and ``target`` are (link, entry end)."""
+    if interior and all(graph.links[i].run for i, _ in interior):
+        # higher levels: the sum of the runs' stored costs, no bend penalty between them
+        # (MO00, CZ00, BE0A, FR9E level 2: equal up to the base-4 rounding)
+        return int(round(sum(graph.links[i].run[1] for i, _ in interior)))
     linear = sum(graph.length(i) * tables.primaryValues[CostTables.primary_index(graph.links[i].word)]
                  for i, _ in interior)
     seq = [source] + list(interior) + [target]
@@ -439,9 +448,9 @@ def disc_records(decoded) -> tuple:
     return wide, short
 
 
-def compare(decoded, tables: Optional[CostTables] = None) -> dict:
+def compare(decoded, tables: Optional[CostTables] = None, level: int = 1) -> dict:
     """How well the generated records of a tile match the ones on the disc."""
-    graph = Graph.from_decoded(decoded)
+    graph = Graph.from_decoded(decoded, level)
     wide, short = disc_records(decoded)
     gen_wide = {r.key: r for r in wide_records(graph)}
     gen_short = {r.key: r for r in short_records(graph)}
