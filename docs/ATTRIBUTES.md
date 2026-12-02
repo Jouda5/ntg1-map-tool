@@ -40,12 +40,14 @@ high half is overridden by a payload word; bit 15: the low half).
 | 13 | **Multiply digitised** (separate carriageway) | motorways 95 %, one-way trunk/primary 29 %, two-way primary 0 % |
 | 16 | road carries both directions (this link or a parallel carriageway) | two-way 98 %, motorways 95 %, single one-way streets 0–13 %, ramps 10–17 % |
 | 17 | multi-lane | 3+ lanes 28 %, 1–2 lanes 1 % |
-| 19 | high-speed road | maxspeed ≥ 110: 58 %, 90: 7 % |
+| 19 | high-speed road | maxspeed ≥ 110: 58 %, 90: 7 %. The router can ask for chains made only of such links ([XAC-ROUTING.md](XAC-ROUTING.md)) |
+| 2–0 | **routing class** 0 (most important) … 7: the router ignores links above its current level | firmware `0x0c38442e`; chain records ([XAC-ROUTING.md](XAC-ROUTING.md)) |
+| 9, 8 | link **inside a junction** (short connecting piece of a large crossing) | the paths of the junction records run over these links and roundabout links |
 | 30 | two **pair words** follow (see below) | set on roundabouts 94 %, ramps 98 %, motorways 42 % |
 | 29 | a **list** follows (see below) | set on motorway / primary / secondary 87–99 %, tertiary 11 %, local roads 1–3 % |
 | 29, 25, 24 and 2, 1, 0 | **road class** (functional class), see the table | patterns below |
 | 31, 28, 27, 26, 23–20, 18, 15, 14 | always 0 in the expanded word (31 and 15 are the override flags) | all 86,703 links |
-| 11, 9, 8 | open (rarely set) | |
+| 11 | open (rarely set) | |
 
 Road-class patterns (Luxembourg, bits 29 25 24 · 2 1 0, most frequent):
 

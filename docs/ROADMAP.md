@@ -100,11 +100,11 @@ against, suited to the lighter model:
   builders per record type and per tile, checked by decoding the output.
 - OSM importer, attribute matching against OSM, the app.
 
-Steps that may need the stronger model again, if comparison with data
-doesn't settle them: the generation rule for XAC local relationship
-records (bit 8, modes), the path commands of the routing hierarchy
-(`_2`, `.b`/`.v`), and any other question that can only be answered by
-reading large firmware routines. `tools/sh/fwindex.py` (function table,
+The generation rule for XAC local relationship records was settled on
+Dec 2 with the stronger model (routing levels, [XAC-ROUTING.md](XAC-ROUTING.md)).
+Steps that may need it again, if comparison with data doesn't settle them:
+the path commands of the routing hierarchy (`_2`, `.b`/`.v`), and any other
+question that can only be answered by reading large firmware routines. `tools/sh/fwindex.py` (function table,
 callers, references) is the tool that found the LIT interpreter.
 
 A cross-reference validator (every reference between XAC, XAH, GDB and LIT
@@ -313,9 +313,15 @@ Built on the M2 builder and validated in the car:
       multiply digitised, multi-lane, class patterns; roundabout, tunnel,
       bridge, unpaved in the pair words. `ntg1/link_attributes.py`,
       `ntg1/osm_match.py`, `ntg1/osm_pbf.py`, CLI `ntg1 osm-match`.
-- [ ] Attribute leftovers: list words, bits 11/9/8, class semantics, turn
-      restrictions (not in the attribute words), a firmware check of the
-      one-way test.
+- [x] **Routing records** ([XAC-ROUTING.md](XAC-ROUTING.md), Dec 2): the
+      low three attribute bits are the routing class and the router works at
+      a level (checked in the firmware); wide records are chain shortcuts
+      per level, short records are ways through junctions; bit 8 and all
+      other fields explained. `ntg1/local_records.py` generates them (about
+      99 % of the disc's records reproduced), CLI `ntg1 local-records`.
+- [ ] Attribute leftovers: list words, bit 11, turn restrictions (in the
+      node records, not in the attribute words), a firmware check of the
+      one-way test. Bits 8 and 9 mark links inside a junction.
 - [ ] Renames at scale (any length; dictionary, search keys and MMI regenerated).
 - [ ] Attribute edits: one-way flips, road class or speed changes on existing
       links, with approximate cost recomputation.
@@ -337,8 +343,10 @@ not bit-exact.
       direction 93 %.
 - [ ] **Semantic round-trip** (desk): compile the model back with our
       writers and compare. Needs the compilers: LIT and GDB generation
-      first, then XAC road blocks (relationship records and costs still
-      open). Gives test disc 3 (Monaco recompiled from known-good data).
+      first, then XAC road blocks (relationship records and costs are
+      generated since Dec 2; left: lay out the vector blocks with the
+      records in them, names and house numbers per tile, then the `_2`
+      level). Gives test disc 3 (Monaco recompiled from known-good data).
 - [ ] Model leftovers: join XAC tiles at boundary nodes, places and
       postcodes, OSM turn restrictions and interpolation lines.
 - [ ] Data sources: OSM (Geofabrik extracts) for roads. Address coverage in

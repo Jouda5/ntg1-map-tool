@@ -24,6 +24,8 @@
   lit ISO country NAME [TOWN]    a country's record and towns; with TOWN its streets and house numbers
   osm-match ISO OSM.pbf TILE...  match XAC links to OSM highways; attribute bits per road class
   model ISO OSM.pbf TILE...      road model from XAC tiles and from OSM: summaries and comparison
+  local-records ISO TILE...      generate the routing shortcut records of detailed tiles and
+                                 compare them with the ones on the disc
 """
 from __future__ import annotations
 
@@ -170,6 +172,14 @@ def main(argv: list[str]) -> int:
         from .model_xac import from_xac
         xac, osm = from_xac(disc, rest[1:]), from_osm_file(rest[0])
         print(json.dumps({"xac": xac.summary(), "osm": osm.summary(), "compare": compare(xac, osm)}, indent=1))
+        return 0
+    elif command == "local-records":
+        from .costs import CostTables
+        from .geometry import GeometryDecoder
+        from .local_records import compare
+        tables = CostTables.decode(disc)
+        for name in rest:
+            print(name, json.dumps(compare(GeometryDecoder.decode(disc, _member(disc, name)), tables)))
         return 0
     elif command == "osm-match":
         from .osm_match import report

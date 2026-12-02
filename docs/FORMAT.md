@@ -108,9 +108,10 @@ Notes: [FORMAT-NOTES](archive/FORMAT-NOTES.md),
 - Link descriptors: forward/backward payload references, shared attribute
   records (dictionary in XAH `ATTRIBUTE`), a local tail, local link
   references, endpoint groups/modes and reference block lists.
-- Local summary records: attribute bits, a metre-scaled path length and a
-  cost-like quantity in a base-4 float-ish encoding, plus bit 8 / modes whose
-  generation rule is still unknown.
+- Local records ([XAC-ROUTING.md](XAC-ROUTING.md)): chain shortcuts per
+  routing level (level, direction, speed, cost and length in a base-4
+  number format) and ways through junctions (direction, length ratio).
+  `ntg1/local_records.py` generates them.
 - Sparse `_2` tiles and `.b`/`.v` hold the higher levels, linked through
   `LAYER 1 VERWEISE` path commands. Paths are partly decoded.
 - Attribute meanings (direction, speed category, ramp, class, roundabout,

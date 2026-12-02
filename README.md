@@ -30,8 +30,11 @@ eventually from OpenStreetMap, that can be burned and used in NTG1 cars.
   `ntg1/osm_pbf.py` reads OSM extracts.
 - **Road model** ([docs/MODEL.md](docs/MODEL.md)): filled from the disc or
   from OSM, with a comparison (`python3 -m ntg1 model`).
-- **Open:** generating GDB and LIT content from the model, and routing data
-  for new roads.
+- **Routing records** ([docs/XAC-ROUTING.md](docs/XAC-ROUTING.md)): the
+  shortcut and junction records of the routing tiles are understood and
+  generated from a road graph (`python3 -m ntg1 local-records`).
+- **Open:** writing whole routing tiles for new roads (vector blocks,
+  names, the higher levels), and GDB/LIT content beyond streets.
 
 Read [docs/STATUS.md](docs/STATUS.md) for the full assessment,
 [docs/ROADMAP.md](docs/ROADMAP.md) for the plan and
