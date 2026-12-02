@@ -147,5 +147,22 @@ really exists), and the router treats records as shortcuts.
    re-encode to the same words.
 
 Open: the list words of the attribute (bit 29), node records for turn
-restrictions, and the higher levels (`_2` tiles, `.b`/`.v`), which this
-note does not touch.
+restrictions, and the higher levels (`_2` tiles, `.b`/`.v`).
+
+## First look at the `_2` tiles
+
+Not a result yet, only where the next step starts (Monaco and Luxembourg
+`LU01`):
+
+- Every node of a `_2` tile is a node of the `_1` tile (same coordinates).
+  All tile-border nodes are kept, and mostly nodes where three or more
+  roads of class ≤ 4 meet.
+- 88 % of the `_2` links are a chain of `_1` links of the link's own class
+  between two kept nodes (1 to 10 and more links long). So a `_2` link is
+  a merged chain, and `LAYER 1 VERWEISE` names the links it stands for.
+- The `_2` tile is a selection, not a class cut: in `LU01` it covers all
+  links of classes 1 and 2, 68 % of class 3, 5 % of class 4 and none of
+  classes 6 and 7. Which roads are selected is the open rule (roads used
+  by through traffic would fit).
+- Most `_2` links carry two extra payload words (the quantities of the
+  merged chain); some have local tails of their own.
