@@ -188,7 +188,13 @@ ID is renumbered:
 Found by reading the formats and scanning the disc for Monaco's
 `0x8751xxxx` IDs: only `FR9E`'s MMI holds them (the other hits are chance,
 against a neighbouring control prefix). The LIT names towns by global u32
-IDs and global POIs carry city ID 3, so neither changes.
+IDs and global POIs carry city ID 3, so neither changes. The global place
+index (`ED722_n.ort`, `ORTSNAMEN`) names a place by its own global ID and
+lists the **tile numbers** where it has streets in the trailer (every
+`MONACO` record: 1873 = `0x751`), not tile name IDs, so it does not change
+either; it has to change only when tiles are added or left out (M6b). The
+`.plz` postcode indexes are empty on this disc (16 identical 104-byte
+members).
 
 Checks: the four tiles tried (Vatican, Monaco, Luxembourg, Nice) are in
 exactly this order; re-encoding them gives the same texts, tags, trailers,

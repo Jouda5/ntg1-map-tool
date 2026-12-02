@@ -387,12 +387,13 @@ not bit-exact.
 - [ ] Decide what OSM can't fill and is left empty or kept from the original:
       TMC (`.tlt`), signposts and road numbers (`ZF-NAMEN` rule text, OSM
       `destination`/`ref` tags), voice-entry lists in the LIT.
-- [ ] Compile one detailed tile (`_1`) and its sparse tile (`_2`) from OSM for
-      Monaco. Keep the tile ID, bounds and neighbour boundary nodes compatible
-      with the untouched surrounding tiles.
-- [ ] Regenerate the tile's search data (ZE-NAMEN, MMI, locality and house
-      numbers) and the global entries that reference it (XAH groups, `.ort`,
-      `.plz`).
+- [x] Compile one detailed tile (`_1`) and its sparse tile (`_2`) from OSM for
+      Monaco, compatible with the untouched surrounding tiles (done by
+      `monaco-osm-routing`, Dec 2).
+- [x] Regenerate the tile's search data (ZE-NAMEN, MMI, house numbers; Dec 2)
+      and the global entries that reference it: XAH rows rewritten, the
+      neighbour's MMI values renumbered; `.ort` names tiles only by tile
+      number and `.plz` is empty on this disc, so neither changes.
 - [ ] Hardware test: search for an OSM-only street, route through it, and
       route across the boundary to an original tile.
 
