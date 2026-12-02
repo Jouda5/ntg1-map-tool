@@ -286,7 +286,11 @@ levels 2, 3 and 4. The bands take 2, 1, 4, 1 and 9 blocks of 14–26 KB
 decoder notes; every path of levels 2–4 expands to its run inside the
 first bands; all 5,698 border slots of the tile and its seven neighbours,
 at all four levels, name a node at the same place; every POI, house-number
-row and global POI is on a link.
+row and global POI is on a link. Luxembourg `LU01` (4 blocks) builds the
+same way with shapes simplified to 5 m: its bands come out as on the disc
+(cutoffs 1, 2, 3, 3), levels 3 and 4 are identical as on the disc (148
+links), and 4,372 border slots resolve, including those of Belgian tiles
+in another region's containers. Test: `NTG1_SLOW_TESTS=1`.
 
 **New street names** (`ntg1/street_names.py`, `ntg1/name_order.py`).
 `ZE-NAMEN` holds the names front-coded in the firmware's collation order,

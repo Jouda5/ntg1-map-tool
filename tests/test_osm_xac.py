@@ -11,6 +11,8 @@ from tests.support import require_iso
 from ntg1 import osm_tile
 
 OSM = os.path.expanduser("~/.cache/ntg1/osm/monaco-latest.osm.pbf")
+OSM_LU = os.path.expanduser("~/.cache/ntg1/osm/luxembourg-latest.osm.pbf")
+SLOW = bool(os.environ.get("NTG1_SLOW_TESTS"))         # the Luxembourg tile takes about 3 minutes
 
 
 class RuleTests(unittest.TestCase):
@@ -106,6 +108,30 @@ class DiscTests(unittest.TestCase):
             b = link["blockOrdinal"]
             by.setdefault(b, {}).setdefault(link["nameID"], []).append(link["linkOffset"] - vo[b])
         self.assertEqual(xac_refs.rebuild_names(ze[20:], by), ze[20:])
+
+    @unittest.skipUnless(SLOW and os.path.exists(OSM_LU), "set NTG1_SLOW_TESTS=1 (needs the Luxembourg extract)")
+    def test_luxembourg_tile_with_levels_3_and_4(self):
+        """LU01 has level-3 and level-4 units and neighbours in another region."""
+        from ntg1.osm_pbf import read_osm
+        from ntg1 import osm_xac as ox, xac_relayout as xr
+        from ntg1.osm_tile import VEHICLE
+        from ntg1.subset import check, tile_table
+        osm = read_osm(OSM_LU, ways=lambda t: "highway" in t or "addr:housenumber" in t,
+                       relations=lambda t: t.get("type") == "restriction",
+                       node_tags=lambda t: "addr:housenumber" in t)
+        report = {}
+        new = ox.build(self.disc, "ED722_LU01", osm, ox.tile_sides(self.disc, "ED722_LU01"),
+                       include=VEHICLE - {"service", "track", "pedestrian"}, simplify_m=5.0, report=report)
+        self.assertEqual((report["border_level3"], report["border_level4"]), (14, 14))
+        for name in ("ED722_3_3.b", "ED722_3_3.v", "ED722_3_4.b", "ED722_3_4.v", "ED722_4.b", "ED722_1_3.b"):
+            self.assertIn(name, new)                        # its region's containers; Belgium's
+        v = xr.overlay(self.disc, new)
+        levels = ox.check_levels(v, "ED722_LU01")
+        self.assertEqual([levels[k]["paths"] for k in (2, 3, 4)], [report["level_links"][k] for k in (2, 3, 4)])
+        self.assertEqual(levels["cutoffs"], ([1, 2, 3, 3], [1, 3]))      # as on the disc
+        table = tile_table(v)
+        res = check(v, [table.codes.index(n[6:10]) for n in new if n.endswith("_1.xac")], table)
+        self.assertGreater(res["slots"], 4000)              # every border slot names its node
 
     @unittest.skipUnless(os.path.exists(OSM), "Monaco OSM extract not downloaded")
     def test_monaco_from_osm(self):
