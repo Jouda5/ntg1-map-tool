@@ -201,7 +201,10 @@ Andorra, 91 % in Luxembourg). The disc keeps more where a tile has few
 border crossings: in Andorra all of class 1, 99 % of class 2 and a third
 of class 3, including valley roads that end inside the tile. So there is a
 second rule that keeps important roads which are not through routes; it
-is not identified yet.
+is not identified yet. A plain distance rule was tried and does not fit:
+keeping every road that lies in the middle of a best route, at least R
+from both of its ends (R from 300 m to 8 km), finds most of the missing
+roads in Andorra but adds 1,000 to 6,700 that are not on the disc.
 
 **Which nodes stay.** Of the selected network: border nodes, nodes where
 it branches or ends, and nodes where the road class changes. Every node
