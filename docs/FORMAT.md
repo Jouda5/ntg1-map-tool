@@ -118,8 +118,10 @@ Notes: [FORMAT-NOTES](archive/FORMAT-NOTES.md),
   tunnel…): [ATTRIBUTES.md](ATTRIBUTES.md).
 
 Readers: `ntg1/geometry.py`, `attributes.py`, `layer_reference_paths.py`.
-Writers (prototype): `detailed_vector_writer.py`, `coarse_vector_writer.py`,
-`shared_vector_attributes.py`, `eta_weights_writer.py`.
+Writer: `xac_vector.py` (exact re-encoding and layout with symbolic
+references), `xac_tile.py` (a tile's blocks from a road graph), see
+[XAC-WRITER.md](XAC-WRITER.md). Older prototypes: `detailed_vector_writer.py`,
+`coarse_vector_writer.py`, `shared_vector_attributes.py`, `eta_weights_writer.py`.
 Notes: [PAYLOAD-REFERENCES](archive/PAYLOAD-REFERENCES.md),
 [SHARED-ATTRIBUTES](archive/SHARED-ATTRIBUTES.md),
 [LOCAL-LINK-REFERENCES](archive/LOCAL-LINK-REFERENCES.md),

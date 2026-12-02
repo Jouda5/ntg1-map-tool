@@ -345,6 +345,10 @@ not bit-exact.
       comparison (`model_compare`, CLI `ntg1 model`). Luxembourg: 94 % of
       the disc's roads are in OSM, class agreement 83 % (98 % within one),
       direction 93 %.
+- [x] **Vector-block writer** ([XAC-WRITER.md](XAC-WRITER.md), Dec 2):
+      exact re-encoding of every block checked (5,658 blocks), layout with
+      symbolic references, and a tile's blocks built from a road graph with
+      its routing records (Monaco, Luxembourg read back identically).
 - [ ] **Semantic round-trip** (desk): compile the model back with our
       writers and compare. Needs the compilers: LIT and GDB generation
       first, then XAC road blocks (relationship records and costs are
