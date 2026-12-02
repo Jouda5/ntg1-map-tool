@@ -196,9 +196,16 @@ python3 -m ntg1 testdisc mbndvdca-entg1v19_valid.iso missing-country outputs/tes
   (`DE17`/`DE2D` level 2, `FR8I`/`FRAM` level 3), so `check` allows a small gap.
   Built before the GDB and LIT cuts: map and destination entry are the
   original's.
-- `subset-west-v2` (Dec 2): the same regions, plus the GDB blanked and the
-  LIT country lists cut (`python3 -m ntg1 subset … outputs/test-subset-west-v2.iso 0,1,2,3,5,14`).
+- `subset-west-v3` (Dec 2): the same regions, plus the GDB blanked and the
+  LIT country lists cut (`python3 -m ntg1 subset … outputs/test-subset-west-v3.iso 0,1,2,3,5,14`).
+  2.40 GB (`subset-west` 3.16 GB, original 4.67 GB); sha256
+  `2011cd32…08c793`. Read back: every member besides the GDB and LIT is
+  identical to `subset-west`; 44,399 of 44,401 LIT blocks are unchanged and
+  blocks 0 and 1 list only the 9 kept countries; of the GDB's 137,132 tiles,
+  53,654 are the empty tile exactly where intended and the other 83,478 are
+  identical to the original.
   Test it after `subset-west`, so a problem can be put down to XAC or to
-  GDB/LIT.
+  GDB/LIT. (`test-subset-west-v2.iso`, built earlier the same day, blanked
+  layer 0 only: a bug skipped layer 1. Don't use it.)
 
 Checklist entries are in [HARDWARE-TESTS.md](HARDWARE-TESTS.md).

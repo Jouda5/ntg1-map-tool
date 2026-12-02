@@ -101,8 +101,8 @@ def blank_tiles(gdb, kept, removed, layers=LAYERS, box=None) -> tuple:
             for e in entries:
                 if e.size <= len(EMPTY_TILE):
                     continue
-                box = gdb.tile_bounds(L, e)
-                if _count(removed, gdb, box) and not _count(kept, gdb, box):
+                bounds = gdb.tile_bounds(L, e)
+                if _count(removed, gdb, bounds) and not _count(kept, gdb, bounds):
                     replace[(L.index, c.index, e.key)] = EMPTY_TILE
                     n += 1
                     size += e.size

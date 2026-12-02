@@ -446,11 +446,11 @@ and builds a disc that fits.
         Italy/Greece…): filter `.poi`, `.ort` and the region's `.b`/`.v`.
       - [x] Blank the GDB and cut the LIT country lists for removed
         countries (Dec 2, [SUBSETS.md](SUBSETS.md)); test disc
-        `subset-west-v2`.
+        `subset-west-v3`.
       - [ ] Shrink the LIT: drop left-out countries' blocks and POIs (needs
         the POI part rebuilt: spatial tree, category indexes, name links).
       - [ ] Rebuild `NACHBARN` and the FE/L3 groups if the unit needs it.
-- [ ] Hardware test (user): the `subset-west` and `subset-west-v2` discs
+- [ ] Hardware test (user): the `subset-west` and `subset-west-v3` discs
       ([HARDWARE-TESTS.md](HARDWARE-TESTS.md)).
 - [x] Early desk check: can the firmware cope with tiles **missing** from
       the disc? ([SUBSETS.md](SUBSETS.md), Dec 1): a missing XAC member is a

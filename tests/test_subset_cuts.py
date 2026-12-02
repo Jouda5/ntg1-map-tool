@@ -67,6 +67,7 @@ class GdbTests(unittest.TestCase):
         box = (x - 150000, y - 150000, x + 150000, y + 150000)
         replace, report = sg.blank_tiles(g, kept, removed, box=box)
         self.assertGreater(report["layer 0"]["tiles blanked"], 100)
+        self.assertGreater(report["layer 1"]["tiles blanked"], 10)
         L = g.layer(0)
         ci = g.cluster_index_at(L, x, y)
         for e in g.cluster(L, ci)[0]:           # the tile over Luxembourg city stays
