@@ -489,10 +489,15 @@ def _ordinals(header: bytes, sizes: list) -> tuple:
 
 
 def build(disc, tile: str, osm, sides, include=None, report: Optional[dict] = None,
-          simplify_m: Optional[float] = None) -> dict:
+          simplify_m: Optional[float] = None, spare: Optional[list] = None) -> dict:
     """New member bytes for the tile from OSM and for the members that refer to it.
     ``include`` (highway values) and ``simplify_m`` (shape tolerance) trade detail for size
-    when the OSM roads don't fit the tile's blocks."""
+    when the OSM roads don't fit the tile's blocks. ``spare``: block numbers no tile uses
+    (``subset.spare_blocks``); a tile that needs more blocks than the original takes them
+    for its extra blocks and names them in ``report["blocks_added"]``. Those numbers are
+    out of sequence: the result is complete only after ``subset.builder(...,
+    replaced=result, extra={(tile number, 1): report["blocks_added"]})`` has renumbered
+    the disc."""
     from .attributes import AttributeDictionary
     from .costs import CostTables
     from .geometry import GeometryDecoder
@@ -532,13 +537,14 @@ def build(disc, tile: str, osm, sides, include=None, report: Optional[dict] = No
     bands = block_bands(nt.tile, {lv: (s[0], level_border(nt.tile, lv)) for lv, s in selection.items()})
     banding = {}
     payloads, addr = xac_tile.build_blocks(nt.tile, [v[20:76] for v in old_vec], dictionary, tables,
-                                           bands=bands, layout=banding)
+                                           bands=bands, layout=banding, spare=spare)
     ends = banding["bounds"]            # block ordinal after each of the seven bands
     cuts, subs = [ends[1], ends[2], ends[4], ends[5]], [ends[0], ends[3]]
     report.update(nodes=len(nt.tile.nodes), links=len(nt.tile.links), inherited=sum(1 for i in nt.link_info.values() if i["old"]),
                   turn_restrictions=len(nt.tile.forbidden),
                   level2_links=len(runs), blocks=[len(p) for p in payloads], band_ends=ends,
                   band_bytes=banding["sizes"], level_links={lv: len(s[1]) for lv, s in selection.items()})
+    report["tile_number"], report["blocks_added"] = number, banding["added"]
 
     old = GeometryDecoder.decode(disc, m1)
     old_secs = disc.inspect(m1).sections
@@ -726,6 +732,7 @@ def build(disc, tile: str, osm, sides, include=None, report: Optional[dict] = No
     _, layout = _assemble(sections)
     header = bytearray(_patch_header(old1[0][1], payloads, layout, cuts, subs))
     pack_into(">I", header, 144, len(texts) + len(additions))
+    pack_into(">I", header, 148, unpack_from(">I", new_hn, 36)[0])     # mirrors HAUSNUMMERN +36
     sections[0] = ("XAC HEADER", bytes(header))
     new1, layout1 = _assemble(sections)
 
@@ -756,6 +763,7 @@ def build(disc, tile: str, osm, sides, include=None, report: Optional[dict] = No
 
     # neighbours' border tails: old border node addresses -> new ones, at both levels
     ids1, ids2 = block_ids(disc, m1), block_ids(disc, m2)
+    new_ids1 = ids1 + banding["added"]
     remap1 = {("N", (old_vo.index(old.points[old.points.index(p)].sectionOffset), (key - p.sectionOffset) // 2)):
               node_of[n] for n, key in nt.old_of_border.items()
               for p in [next(q for q in old.points if q.recordOffset == key)]}
@@ -796,7 +804,7 @@ def build(disc, tile: str, osm, sides, include=None, report: Optional[dict] = No
         for s in disc.inspect(m).sections:
             if s.name == "VEKTORBLOCK":
                 raw = disc.read(m.offset + s.offset, s.size)
-                new = xac_refs.remap_border_tails(raw[20:], ids1, remap1)
+                new = xac_refs.remap_border_tails(raw[20:], ids1, remap1, new_ids1)
                 new = xac_refs.remap_border_tails(new, ids2, remap2)
                 for ids, remap in higher:
                     new = xac_refs.remap_border_tails(new, ids, remap)
@@ -835,7 +843,7 @@ def build(disc, tile: str, osm, sides, include=None, report: Optional[dict] = No
                     if r["linkPrefix"] in ids1:
                         bi, off = link_ref(nearest_link(p["x"], p["y"]))
                         demand(off < 1 << (8 * ow), "Global POI offset does not fit")
-                        new[at:at + pw] = ids1[bi].to_bytes(pw, "big")
+                        new[at:at + pw] = new_ids1[bi].to_bytes(pw, "big")
                         new[at + pw:at + pw + ow] = off.to_bytes(ow, "big")
                         changed = True
             if changed:
@@ -875,9 +883,18 @@ def _read_back_at(payloads: list, dictionary: list, offsets: list):
     return out
 
 
+XACDB_MAXIMA = ((120, 140), (132, 144), (140, 152))     # XACDB HEADER (framed) <- tile header: the
+                                                        # most ZF names, street names and POIs of a tile
+
+
 def _patch_xah(disc, xah, header1: bytes, new1: bytes, layout1: list, new2: bytes, layout2: list, refs: bytes) -> bytes:
     data = bytearray(disc.read(xah.offset, xah.size))
     secs = {s.name: s for s in disc.inspect(xah).sections}
+    top = secs["XACDB HEADER"].offset
+    for at, field in XACDB_MAXIMA:                      # the disc-wide maxima cover the new tile
+        value = unpack_from(">I", new1, field)[0]
+        if value > unpack_from(">I", data, top + at)[0]:
+            pack_into(">I", data, top + at, value)
     tile_number = unpack_from(">H", header1, 76)[0]
     where = {n: (o, s) for n, o, s in layout1}
     h1 = new1[:196]
@@ -892,6 +909,7 @@ def _patch_xah(disc, xah, header1: bytes, new1: bytes, layout1: list, new2: byte
         h = new[:196]
         demand(unpack_from(">H", data, r + 18)[0] == unpack_from(">I", h, 108)[0], "Layer row of another tile")
         pack_into(">4i", data, r, *unpack_from(">4i", h, 84))
+        pack_into(">H", data, r + 16, unpack_from(">I", h, 112)[0])       # block count
         pack_into(">2I", data, r + 20, *unpack_from(">2I", h, 116))
         if level == 2:
             w = {n: (o, sz) for n, o, sz in layout}

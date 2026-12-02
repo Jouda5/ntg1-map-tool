@@ -90,13 +90,33 @@ every tile belongs to exactly one. `ED722_4.b` holds every tile's level-4
 unit. Vector blocks carry global u16 numbers, running tile by tile without
 gaps; `XACDB HEADER` holds the total (64,729) and the tile count (2,905).
 
+`XACDB HEADER` (framed offsets) also holds the **largest counts on the
+disc** (found Dec 2 by comparing with every tile and region; what the unit
+does with them is not known, sizing its buffers is the likely use):
+
+| At | Value | What |
+|---|---|---|
+| +72 | 2,905 | tiles |
+| +76 | 64,729 | vector blocks |
+| +80 | 16 | regions |
+| +120 | 6,385 | most `ZF-NAMEN` names of a tile (tile header +140) |
+| +132 | 13,411 | most street names of a tile (`ZE-NAMEN`, tile header +144) |
+| +140 | 28,198 | most `LOCAL POIS` of a tile (tile header +152) |
+| +144 | 79,988 | most `ORTSNAMEN` of a region |
+| +156 | 3,702 | most `GLOBAL POIS` of a region |
+
+There is no such field for the nodes, links or blocks of a tile (largest
+tile: 34 blocks) or for house numbers. +136 is 0 and probably counts
+`GR POSTLEITZAHL`, which is empty on this disc.
+
 ## 4. XAC header and coordinates
 
 - The version-9 XAC header has `ED722` at bytes 28–32 and the tile extents at
   84–96 (signed native minX/minY/maxX/maxY). The extents can overlap and are
   not the actual tile borders.
 - Header words +140/+144/+148 mirror the framed +36 words of
-  `ZF-NAMEN`/`ZE-NAMEN`/`HAUSNUMMERN`.
+  `ZF-NAMEN`/`ZE-NAMEN`/`HAUSNUMMERN`, +152 the POI count (framed +24 of
+  `LOCAL POIS`).
 - Coordinates are native integers. ED722 projection (empirical, checked
   against OSM in 6 regions, median error about 2–4 m on matched junctions):
   `lon = x / 72000`, `lat = y × 0.000009`.

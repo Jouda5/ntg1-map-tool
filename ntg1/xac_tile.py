@@ -23,6 +23,7 @@ to link addresses (``remap`` gives old -> new link addresses for a rebuild).
 from __future__ import annotations
 
 from dataclasses import dataclass, field
+from struct import pack
 from typing import Optional
 
 from .core import demand
@@ -32,6 +33,7 @@ from . import xac_vector as xv
 
 GROUP_NODES = 64
 BLOCK_BYTES = 30000          # target size; the format allows 32 KB
+MAX_TILE_BLOCKS = 34         # the largest tile of the disc (block lists step by up to 63)
 
 
 @dataclass
@@ -124,13 +126,14 @@ def tail_records(tile: TileInput, tables: CostTables) -> dict:
     return out
 
 
-def allot_blocks(sizes: list, k: int) -> list:
-    """Blocks per band for bands of these byte sizes, ``k`` in all: every band gets what
-    it needs at ``BLOCK_BYTES`` a block, spare blocks go to the fullest bands."""
+def allot_blocks(sizes: list, k: int, spare: int = 0) -> list:
+    """Blocks per band for bands of these byte sizes: every band gets what it needs at
+    ``BLOCK_BYTES`` a block. With fewer than ``k`` needed, the other blocks go to the
+    fullest bands; with more, up to ``spare`` extra blocks are taken (a tile that grows)."""
     total = sum(sizes)
     need = [-(-s // BLOCK_BYTES) if s else 0 for s in sizes]
-    demand(sum(need) <= k, "Too much data for %d blocks (about %d bytes in %d bands, %d per block fit)"
-           % (k, total, sum(1 for s in sizes if s), BLOCK_BYTES))
+    demand(sum(need) <= k + spare, "Too much data for %d blocks (about %d bytes in %d bands, %d per block fit)"
+           % (k + spare, total, sum(1 for s in sizes if s), BLOCK_BYTES))
     for _ in range(k - sum(need)):
         i = max((i for i in range(len(sizes)) if sizes[i]), key=lambda i: sizes[i] / need[i])
         need[i] += 1
@@ -139,9 +142,11 @@ def allot_blocks(sizes: list, k: int) -> list:
 
 def build_blocks(tile: TileInput, headers: list, dictionary: list, tables: CostTables,
                  records: bool = True, first: Optional[set] = None, bands: Optional[list] = None,
-                 layout: Optional[dict] = None) -> tuple:
+                 layout: Optional[dict] = None, spare: Optional[list] = None) -> tuple:
     """Vector block payloads for ``tile`` with one block per entry of ``headers`` (56-byte
     templates: block numbers and tile constants are kept, the rest is computed).
+    ``spare``: block numbers the tile may take when it needs more blocks than ``headers``
+    (at most ``MAX_TILE_BLOCKS`` in all); ``layout["added"]`` receives the numbers taken.
     ``bands``: node sets in block order (docs/XAC-WRITER.md, "Block bands"); every band
     starts a new block and nodes in no band go last. ``first`` is the short form for one
     band before the rest. ``layout["bounds"]`` receives the block ordinal after each band.
@@ -194,7 +199,10 @@ def build_blocks(tile: TileInput, headers: list, dictionary: list, tables: CostT
             out[-1].append(n)
             acc += sizes[n]
         return out
-    counts = allot_blocks([sum(sizes[n] for n in b) for b in banded], k)
+    room = max(0, min(len(spare or ()), MAX_TILE_BLOCKS - k))
+    counts = allot_blocks([sum(sizes[n] for n in b) for b in banded], k, room)
+    added = list(spare[:sum(counts) - k]) if sum(counts) > k else []
+    headers = list(headers) + [headers[-1][:32] + pack(">H", i) + headers[-1][34:] for i in added]
     blocks, bounds = [], []
     for nodes, parts in zip(banded, counts):
         got = split(nodes, parts) if parts else []
@@ -207,12 +215,17 @@ def build_blocks(tile: TileInput, headers: list, dictionary: list, tables: CostT
     if layout is not None:
         layout["bounds"] = bounds
         layout["sizes"] = [sum(sizes[n] for n in b) for b in banded]
+        layout["added"] = added
     lblocks = [xv.LBlock(h, [b[i:i + GROUP_NODES] for i in range(0, len(b), GROUP_NODES)])
                for h, b in zip(headers, blocks)]
     for blk in lblocks:                 # extended coordinates where compact ones do not fit
         members = [lnodes[n] for g in blk.groups for n in g]
-        xs, ys = [n.x for n in members], [n.y for n in members]
-        ox, oy = min(xs) + (max(xs) - min(xs) + 1) // 2, min(ys) + (max(ys) - min(ys) + 1) // 2
+        # the origin layout_blocks will use: the centre of the group boxes, which also
+        # cover the far ends of the groups' links
+        boxes = [xv.group_box(g, lnodes, llinks) for g in blk.groups]
+        x0, y0 = min(b[0] for b in boxes), min(b[1] for b in boxes)
+        x1, y1 = max(b[2] for b in boxes), max(b[3] for b in boxes)
+        ox, oy = x0 + (x1 - x0 + 1) // 2, y0 + (y1 - y0 + 1) // 2
         for n in members:
             if not (-16384 <= n.x - ox < 16384 and -32768 <= n.y - oy < 32768):
                 n.extended = True

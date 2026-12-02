@@ -21,6 +21,23 @@ class RuleTests(unittest.TestCase):
         self.assertEqual(rows[(0, 3)], (0, 4))
         self.assertEqual(rows[(2, 4)], (0, 6))
 
+    def test_renumbering_with_added_blocks(self):
+        table = ss.TileTable(["AA00", "BB00"],
+                             {(0, 1): (2, 0), (0, 2): (1, 2), (0, 3): (0, 3), (0, 4): (0, 3),
+                              (1, 1): (2, 3), (1, 2): (1, 5), (1, 3): (1, 6), (1, 4): (0, 7)},
+                             {0: 0, 1: 0})
+        self.assertEqual(ss.spare_blocks(table)[:2], [7, 8])
+        self.assertEqual(ss.spare_blocks(table)[-1], 0xFFFE)
+        rows, bmap = ss.renumbering(table, {0, 1}, {(0, 1): [7, 8]})     # tile 0 grew by two
+        self.assertEqual(bmap, {0: 0, 1: 1, 7: 2, 8: 3, 2: 4, 3: 5, 4: 6, 5: 7, 6: 8})
+        self.assertEqual(rows[(0, 1)], (4, 0))
+        self.assertEqual([rows[(1, lv)] for lv in (1, 2, 3, 4)], [(2, 5), (1, 7), (1, 8), (0, 9)])
+        from ntg1.core import InvalidError
+        with self.assertRaises(InvalidError):
+            ss.renumbering(table, {0, 1}, {(0, 1): [5]})                 # a number in use
+        with self.assertRaises(InvalidError):
+            ss.renumbering(table, {0}, {(1, 1): [7]})                    # a tile that is left out
+
 
 class DiscTests(unittest.TestCase):
     @classmethod

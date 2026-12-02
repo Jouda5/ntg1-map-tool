@@ -396,20 +396,30 @@ not bit-exact.
       number and `.plz` is empty on this disc, so neither changes.
 - [ ] Hardware test: search for an OSM-only street, route through it, and
       route across the boundary to an original tile.
-- [ ] **Tiles that grow** (found Dec 2, [XAC-WRITER.md](XAC-WRITER.md)): a
-      tile from OSM needs more vector blocks than the original (`LU01`: about
-      161 KB for 4 blocks of 30 KB). Block numbers are global u16 and 64,729
-      of 65,536 are used, so growing a tile means shifting every later block
-      number disc-wide (block headers, layer rows, tile headers, border
-      tails, global POIs, `.b`/`.v`; check `.tlt`). The same renumbering is
-      needed for country subsets (M6b), which also free the numbers.
-      The renumbering pass exists now (`subset.renumbering` and the
-      `patch_*` functions, Dec 2); a growing tile needs it with gaps for
-      its extra blocks. The sizes above came from an estimate that ran a
-      third too high (fixed Dec 2). Measured on a Czech suburban tile of 17
-      blocks (510 KB usable): 409 KB from OSM without service roads, tracks
-      and pedestrian streets (`build(include=…)`), so it fits; with all
-      vehicle ways it would need about 0.9 MB.
+- [x] **Tiles that grow** (Dec 2, [XAC-WRITER.md](XAC-WRITER.md), "A tile
+      that grows"): a tile from OSM can need more vector blocks than the
+      original. Block numbers are global u16, run without gaps and are
+      nearly used up (64,729), so the tile's extra blocks take their place
+      behind its own and every later block of the disc moves up
+      (`osm_xac.build(spare=…)`, then `subset.builder(replaced=…, extra=…)`,
+      the renumbering pass of the region subsets). Checked on Monaco with
+      small blocks and on a Czech suburban tile with service roads (20
+      blocks for 17; 33 with field tracks too), read back from a built
+      image. Open:
+  - [ ] a tile that needs more than 34 blocks (the largest on the disc;
+        the format allows 64): split the tile or drop detail;
+  - [ ] a level-2 tile that needs more blocks than the original;
+  - [ ] service roads and tracks get the class of small local roads from
+        the nearest original road; with tracks, 1,378 small roads end up
+        in the level-2 network (original 625). They need their own class
+        and speed before a whole country is built with them;
+  - [ ] hardware test of a disc with a grown tile (after the subset discs,
+        which test the renumbering alone).
+- [x] **Counters of a tile** (Dec 2): the tile header mirrors its sections'
+      counts and `XACDB HEADER` holds the largest counts of the disc
+      ([FORMAT.md](FORMAT.md)); `build` keeps both. Discs built earlier
+      the same day kept the original's house-number counter in the tile
+      header: `monaco-osm-routing` is rebuilt as v6.
 - [x] **Block bands and levels 3/4 of a tile** (Dec 2,
       [XAC-WRITER.md](XAC-WRITER.md), "Block bands"): the unit keeps only
       the first bands of a detailed tile along a route, so the higher

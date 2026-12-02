@@ -25,6 +25,7 @@ for nodes (``xac_tile.relayout_within_blocks`` returns ("L"|"N", old) -> new).
 from __future__ import annotations
 
 from struct import pack, pack_into, unpack_from
+from typing import Optional
 
 from .core import demand
 
@@ -267,9 +268,10 @@ def remap_layer_refs(section: bytes, remap: dict) -> bytes:
 
 # -- border tails of neighbouring tiles ---------------------------------------------------
 
-def remap_border_tails(raw_block: bytes, block_ids: list, remap: dict) -> bytes:
+def remap_border_tails(raw_block: bytes, block_ids: list, remap: dict, new_ids: Optional[list] = None) -> bytes:
     """A neighbour's vector block payload: border slots that name a node of the relaid tile
-    (global block id in ``block_ids``, by ordinal) get the node's new byte offset."""
+    (global block id in ``block_ids``, by ordinal) get the node's new byte offset.
+    ``new_ids``: the tile's block ids after the relayout, when it has more blocks now."""
     from . import xac_vector as xv
     _, nodes = _split(remap)
     ordinal_of = {g: i for i, g in enumerate(block_ids)}
@@ -290,7 +292,7 @@ def remap_border_tails(raw_block: bytes, block_ids: list, remap: dict) -> bytes:
                 old = (ordinal_of[bid], (word & 0x7FFF) // 2)
                 if old in nodes:
                     nb, nw = nodes[old]
-                    tail[1 + 2 * k] = block_ids[nb]          # the node may be in another block now
+                    tail[1 + 2 * k] = (new_ids or block_ids)[nb]     # the node may be in another block now
                     tail[2 + 2 * k] = (word & 0x8000) | (nw * 2)
                     changed = True
             if tail != f.tail:

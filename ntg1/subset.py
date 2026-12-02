@@ -41,6 +41,7 @@ EMPTY_BOX = pack(">4i", 0x7FFFFFFF, 0x7FFFFFFF, -0x80000000, -0x80000000)
 TOTAL_AT = 78               # XACDB HEADER (framed): number of vector blocks on the disc
 NEAR = 16                   # border pair tolerance in check(), native units
 TILE_FIRST_AT = 108         # XAC HEADER (framed): u32 first block of the tile's level
+LAST_BLOCK = 0xFFFE         # largest block number in use (0xFFFF: no block, in global POIs)
 
 
 def _sections_of(raw: bytes, start: int = 0) -> list:
@@ -121,20 +122,34 @@ def _unit_tiles(head: bytes, b: bool) -> list:
 
 # -- numbering ----------------------------------------------------------------------------
 
-def renumbering(table: TileTable, keep: set) -> tuple:
+def spare_blocks(table: TileTable) -> list:
+    """Block numbers no tile uses, for the extra blocks of tiles that grow
+    (``osm_xac.build(spare=…)``). The largest u16 stays free: 2-byte global POI references
+    use it for "no such block"."""
+    return list(range(table.total, LAST_BLOCK + 1))
+
+
+def renumbering(table: TileTable, keep: set, extra: Optional[dict] = None) -> tuple:
     """(new rows {(tile, level): (count, first)}, block map {old: new}) with the blocks of
-    the kept tiles numbered again from 0, tile by tile, levels 1-4."""
+    the kept tiles numbered again from 0, tile by tile, levels 1-4. ``extra`` maps (tile,
+    level) to the out-of-sequence numbers of blocks added to that level (a tile that
+    grew): they follow the level's own blocks."""
+    extra = extra or {}
     new_rows, bmap, nxt = {}, {}, 0
     for t in range(len(table.codes)):
         for lv in (1, 2, 3, 4):
             count, first = table.rows[(t, lv)]
             if t in keep and count:
-                for i in range(count):
-                    bmap[first + i] = nxt + i
-                new_rows[(t, lv)] = (count, nxt)
-                nxt += count
+                ids = [first + i for i in range(count)] + list(extra.get((t, lv), ()))
+                for i, old in enumerate(ids):
+                    demand(old not in bmap, "Block number %d is used twice" % old)
+                    bmap[old] = nxt + i
+                new_rows[(t, lv)] = (len(ids), nxt)
+                nxt += len(ids)
             else:
+                demand((t, lv) not in extra, "Extra blocks for a level that is left out or empty")
                 new_rows[(t, lv)] = (0, None)
+    demand(nxt - 1 <= LAST_BLOCK, "The disc has more vector blocks than block numbers (%d)" % nxt)
     # a row without blocks names the next number in sequence
     order = [(t, lv) for t in range(len(table.codes)) for lv in (1, 2, 3, 4)]
     following = nxt
@@ -304,10 +319,11 @@ class Subset:
     new_rows: dict = field(default_factory=dict)
     bmap: dict = field(default_factory=dict)
     report: dict = field(default_factory=dict)
+    extra: dict = field(default_factory=dict)       # (tile, level) -> numbers of added blocks
 
     def __post_init__(self):
         self.keep = set(self.table.tiles_of(self.keep_regions))
-        self.new_rows, self.bmap = renumbering(self.table, self.keep)
+        self.new_rows, self.bmap = renumbering(self.table, self.keep, self.extra)
 
     def country_codes(self) -> set:
         """NAVTEQ codes of the countries with kept tiles (the first two letters of a tile code)."""
@@ -356,32 +372,54 @@ class Subset:
 GDB_MEMBER, LIT_MEMBER = "ED722_15_v32a.gdb", "ED722a.LIT"
 
 
-def builder(disc, keep_regions, progress=None, gdb: bool = True, lit: bool = True):
-    """A ``DiscBuilder`` for the subset that keeps these regions. With ``gdb`` the detailed
-    map tiles of left-out areas are blanked (ntg1/subset_gdb.py), with ``lit`` the left-out
-    countries are cut from destination entry's country lists (ntg1/subset_lit.py); the
-    reports are in ``Subset.report``."""
+def builder(disc, keep_regions=None, progress=None, gdb: bool = True, lit: bool = True,
+            replaced: Optional[dict] = None, extra: Optional[dict] = None):
+    """A ``DiscBuilder`` for the subset that keeps these regions (None: all of them). With
+    ``gdb`` the detailed map tiles of left-out areas are blanked (ntg1/subset_gdb.py), with
+    ``lit`` the left-out countries are cut from destination entry's country lists
+    (ntg1/subset_lit.py); the reports are in ``Subset.report``.
+
+    ``replaced`` holds new bytes for members ({name: bytes}, e.g. from ``osm_xac.build``),
+    still in the disc's numbering; ``extra`` names the blocks that tiles in it gained
+    ({(tile, level): numbers from ``spare_blocks``}). They are renumbered with the rest, so
+    a tile that grew gets its place in the sequence and every later block moves up. A
+    member the renumbering leaves as it is on the disc is not touched."""
     from .build import DiscBuilder
-    s = Subset(set(keep_regions), tile_table(disc))
+    table = tile_table(disc)
+    everything = keep_regions is None or set(keep_regions) == set(table.region.values())
+    replaced = dict(replaced or {})
+    s = Subset(set(table.region.values()) if keep_regions is None else set(keep_regions), table, extra=dict(extra or {}))
     b = DiscBuilder(disc)
     members = {m.name: m for m in disc.members}
     rewrite, remove = s.member_plan(disc)
     big = members["ED722_4.b"]
     empty_names = empty_unit_names(disc.read(big.offset, big.size))
+    changed = 0
     for i, name in enumerate(rewrite):
         m = members[name]
-        b.replace_member(name, s.rewrite(name, disc.read(m.offset, m.size), empty_names))
+        original = disc.read(m.offset, m.size)
+        data = s.rewrite(name, replaced.pop(name, original), empty_names)
+        if data != original:
+            b.replace_member(name, data)
+            changed += 1
         if progress:
             progress(i + 1, len(rewrite), name)
+    s.report["members_rewritten"] = changed
     for name in remove:
+        demand(name not in replaced, "New data for %s, which the subset leaves out" % name)
         b.remove_member(name)
-    if gdb:
+    cut_gdb, cut_lit = gdb and not everything, lit and not everything
+    demand(not (cut_gdb and GDB_MEMBER in replaced) and not (cut_lit and LIT_MEMBER in replaced),
+           "A new GDB or LIT cannot be cut for a subset yet")
+    for name, data in replaced.items():                     # members without block numbers
+        b.replace_member(name, data)
+    if cut_gdb:
         from . import subset_gdb
         data, s.report["gdb"] = subset_gdb.cut(disc, s.table, s.keep)
         b.replace_member(GDB_MEMBER, data)
         if progress:
             progress(len(rewrite), len(rewrite), GDB_MEMBER)
-    if lit:
+    if cut_lit:
         from . import subset_lit
         from .lit import LitFile
         from .lit_writer import replace_blocks

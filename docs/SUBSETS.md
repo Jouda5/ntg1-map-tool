@@ -121,6 +121,12 @@ What a subset disc changes:
   base `XAC-STRUKTUR`).
 - Software and GPS archives are carried unchanged (brick-risk rule).
 
+The same pass places the extra blocks of tiles that grew
+(`subset.builder(disc, regions, replaced=…, extra=…)`, see
+[XAC-WRITER.md](XAC-WRITER.md), "A tile that grows"): tiles from OSM are
+built against the full disc first, then the subset is cut and numbered in
+one go. With every region kept it only renumbers.
+
 Checked on the desk: keeping every region gives byte-identical members; the
 Luxembourg-only subset reads back with 63 blocks, every block number matching
 its row, every border slot inside Luxembourg resolving to the same position,

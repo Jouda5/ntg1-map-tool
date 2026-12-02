@@ -117,13 +117,65 @@ tables (`FE_MIX_INFO`, `VIA-LISTE`, `NACHBARN`, the group tables, `L4 LOAD
 TABLE`) show no excess of block-number values at any level; the 11 TMC
 `.tlt` tables show no excess of Luxembourg's numbers.
 
-This matters for OSM: Luxembourg `LU01` from OSM (without tracks, driveways
-and parking aisles) needs about 161 KB of vector blocks, the original has 4
-blocks (74 KB used, about 120 KB usable). OSM is about twice as dense as
-NAVTEQ 2017, so a country from OSM needs more blocks than the original, and
-all of Europe would not fit the u16 numbering at all: a disc has to leave out
-the countries the user does not select (M6b), and its blocks are renumbered
-in any case.
+This matters for OSM, which is denser than NAVTEQ 2017: a Czech suburban
+tile has 29,760 nodes on the disc and 34,254 from OSM without field tracks
+(54,403 with them). A tile from OSM can need more blocks than the original,
+and all of Europe would not fit the u16 numbering at all: a disc has to
+leave out the countries the user does not select (M6b), and its blocks are
+renumbered in any case.
+
+**A tile that grows** (Dec 2; `xac_tile.build_blocks(spare=…)`,
+`osm_xac.build(spare=…)`, `subset.builder(replaced=…, extra=…)`). The
+numbering stays as the disc has it, without gaps and in tile order, so the
+tile's extra blocks take their place right behind its own and every later
+block of the disc moves up. Two steps:
+
+1. `build` lays the tile out in as many blocks as its bands need (at
+   `BLOCK_BYTES` a block). Extra blocks get numbers no tile uses
+   (`subset.spare_blocks`: from the disc's total up to 0xFFFE; 0xFFFF means
+   "no block" in 2-byte global POI references). The neighbours' border
+   slots and the global POIs already name them. The result is in the disc's
+   old numbering plus those out-of-sequence numbers
+   (`report["blocks_added"]`); it is not a valid disc yet.
+2. `subset.builder(disc, regions, replaced=members, extra={(tile, 1):
+   numbers})` renumbers: the same pass as for a region subset, with the
+   added blocks counted in their tile. It rewrites the block headers, tile
+   headers, layer rows, border slots and global POI references of the whole
+   disc and the block total. Members that come out as they are on the disc
+   are left alone (all tiles before the grown one whose border slots don't
+   reach behind it).
+
+Limits. A tile takes at most `MAX_TILE_BLOCKS` = 34 blocks, the largest
+tile of the disc (`SP4Y`); the format would allow 64 (block lists step by
+6 bits; house numbers and POIs name the block in a byte). The unmodified
+disc has 806 spare numbers; a subset has as many as it leaves out. Levels
+2–4 keep their one block each (a level-2 tile with more blocks than the
+original is not supported yet).
+
+Checked: Monaco built with 12 KB blocks (6 blocks for 3; test
+`test_monaco_with_more_blocks`) and the Czech suburban tile with service
+roads (driveways, car parks) but no field tracks: 34,254 nodes, 37,574
+links, 20 blocks for 17 (blocks of 16–29 KB), levels 2–4 with 631, 188 and
+120 links; the level-2 network has the original's mix of road classes.
+With field tracks too it takes 33 blocks (54,403 nodes), just inside the
+limit. Read back on the built image (20-block tile, 64,732 blocks on the
+disc): 5,535 members are the original with the block numbers moved (each
+one equals the original again after the inverse map) and 395 are
+untouched; the tile's rows read 20 blocks, with its levels 2–4 and the
+next tile right behind; every path of levels 2–4 expands; all 5,698 border
+slots of the tile and its seven neighbours name a node at the same place;
+every POI, house-number row and global POI is on a link; software and GPS
+archives unchanged. Not tested on the unit.
+
+**Counters the generator has to keep** (found Dec 2). The tile header
+mirrors its sections' counters: +140, +144, +148 are the framed +36 words
+of `ZF-NAMEN`, `ZE-NAMEN` and `HAUSNUMMERN`, +152 the POI count. `XACDB
+HEADER` in `ED722.xah` holds the largest of these on the disc (6,385 ZF
+names, 13,411 street names, 28,198 POIs in one tile; table in
+[FORMAT.md](FORMAT.md)), most likely to size the unit's buffers. `build`
+now mirrors +148 as well (it kept the original's value while adding house
+numbers; discs built before that, such as `monaco-osm-routing-v5`, have
+the mismatch) and raises a maximum when the new tile exceeds it.
 
 **Block bands** (Dec 2; what the unit does with them comes from the
 archived firmware runs, what they hold from the disc). The tile header

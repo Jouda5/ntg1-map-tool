@@ -34,6 +34,10 @@ class RuleTests(unittest.TestCase):
         self.assertEqual(xac_tile.allot_blocks([31000, 0, 20000], 3), [2, 0, 1])
         with self.assertRaises(InvalidError):
             xac_tile.allot_blocks([31000, 100, 20000], 3)
+        # a tile that grows takes spare blocks, and only as many as it needs
+        self.assertEqual(xac_tile.allot_blocks([31000, 100, 20000], 3, spare=5), [2, 1, 1])
+        with self.assertRaises(InvalidError):
+            xac_tile.allot_blocks([91000, 100, 20000], 3, spare=2)
 
     def test_block_bands(self):
         # a chain 0-1-2-3-4-5-6 of local roads; the level-2 network is link 0 (nodes 0, 1)
@@ -134,6 +138,52 @@ class DiscTests(unittest.TestCase):
         self.assertGreater(res["slots"], 4000)              # every border slot names its node
 
     @unittest.skipUnless(os.path.exists(OSM), "Monaco OSM extract not downloaded")
+    def test_monaco_with_more_blocks(self):
+        """A tile that needs more blocks than the original: the extra blocks get spare
+        numbers, and the renumbering gives them their place (every later block moves)."""
+        from unittest import mock
+        from ntg1.geometry import GeometryDecoder
+        from ntg1.osm_pbf import read_osm
+        from ntg1 import osm_xac as ox, subset as ss, xac_relayout as xr, xac_tile
+        osm = read_osm(OSM, ways=lambda t: "highway" in t or "addr:housenumber" in t,
+                       relations=lambda t: t.get("type") == "restriction",
+                       node_tags=lambda t: "addr:housenumber" in t)
+        table = ss.tile_table(self.disc)
+        report = {}
+        with mock.patch.object(xac_tile, "BLOCK_BYTES", 12000):           # small blocks: Monaco needs six
+            new = ox.build(self.disc, "ED722_MO00", osm, ox.tile_sides(self.disc, "ED722_MO00"), report=report,
+                           spare=ss.spare_blocks(table))
+        number = report["tile_number"]
+        self.assertEqual(report["blocks_added"], [64729, 64730, 64731])
+        self.assertEqual(len(report["blocks"]), 6)
+        s = ss.Subset(set(table.region.values()), table, extra={(number, 1): report["blocks_added"]})
+        rewrite, _ = s.member_plan(self.disc)
+        final = {name: s.rewrite(name, data) if name in rewrite else data for name, data in new.items()}
+        v = xr.overlay(self.disc, final)
+        after = ss.tile_table(v)
+        first = table.rows[(number, 1)][1]
+        self.assertEqual([after.rows[(number, lv)] for lv in (1, 2)], [(6, first), (1, first + 6)])
+        self.assertEqual(after.rows[(number + 1, 1)], (table.rows[(number + 1, 1)][0], table.rows[(number + 1, 1)][1] + 3))
+        self.assertEqual(after.total, table.total + 3)
+        self.assertEqual(after.rows[(number - 1, 1)], table.rows[(number - 1, 1)])     # earlier tiles stay
+        # block numbers match the rows and every border slot names its node (the tile and
+        # its neighbour; the rest of the disc is not rewritten in this test)
+        tiles = [after.codes.index(n[6:10]) for n in final if n.endswith("_1.xac")]
+        res = ss.check(v, tiles, after)
+        self.assertGreater(res["slots"], 1000)
+        members = {m.name: m for m in v.members}
+        g = GeometryDecoder.decode(v, members["ED722_MO00_1.xac"])
+        self.assertEqual((g.notes, len(g.edges)), ([], report["links"]))
+        self.assertEqual(sum(1 for p in g.pois if p.get("linkRecordOffset")), len(g.pois))
+        levels = ox.check_levels(v, "ED722_MO00")
+        self.assertEqual(levels[2]["paths"], report["level2_links"])
+        r = xr.resolved(v, "ED722_MO00", ["ED722_0.poi"])
+        for key in ("border ED722_FR9E_1.xac", "border ED722_FR9E_2.xac"):
+            self.assertTrue(all(nxy == xy for xy, _, nxy in r[key]), key)
+        self.assertTrue(all(x[1] is not None for x in r["global ED722_0.poi"]))
+        self.assertTrue(all(l is not None for _, _, links in r["house"] for l in links))
+
+    @unittest.skipUnless(os.path.exists(OSM), "Monaco OSM extract not downloaded")
     def test_monaco_from_osm(self):
         from ntg1.geometry import GeometryDecoder
         from ntg1.osm_pbf import read_osm
@@ -183,6 +233,15 @@ class DiscTests(unittest.TestCase):
         ze = next(s for s in v.inspect(m1).sections if s.name == "ZE-NAMEN")
         recs = name_order.read_names(v.read(m1.offset + ze.offset, ze.size)[20:])
         self.assertEqual(len(recs), 286 + report["new_names"])
+        # the tile header mirrors the sections' counters, and the disc-wide maxima cover them
+        from struct import unpack_from
+        head = v.read(m1.offset, 196)
+        hs = next(s for s in v.inspect(m1).sections if s.name == "HAUSNUMMERN")
+        self.assertEqual(unpack_from(">I", head, 144)[0], len(recs))
+        self.assertEqual(unpack_from(">I", head, 148)[0], unpack_from(">I", v.read(m1.offset + hs.offset, 40), 36)[0])
+        xah = members["ED722.xah"]
+        top = next(s for s in v.inspect(xah).sections if s.name == "XACDB HEADER")
+        self.assertEqual(unpack_from(">I", v.read(xah.offset + top.offset, 160), 132)[0], 13411)   # most names of a tile
         self.assertEqual(name_order.order(recs), list(range(len(recs))))      # search order
         aliases = dict(r["house_aliases"])
         self.assertEqual(len(aliases), 2)
