@@ -26,6 +26,8 @@
   model ISO OSM.pbf TILE...      road model from XAC tiles and from OSM: summaries and comparison
   local-records ISO TILE...      generate the routing shortcut records of detailed tiles and
                                  compare them with the ones on the disc
+  level2 ISO TILE_1...           select the level-2 network of detailed tiles (roads on best
+                                 routes between tile borders) and compare with the _2 tiles
 """
 from __future__ import annotations
 
@@ -180,6 +182,13 @@ def main(argv: list[str]) -> int:
         tables = CostTables.decode(disc)
         for name in rest:
             print(name, json.dumps(compare(GeometryDecoder.decode(disc, _member(disc, name)), tables)))
+        return 0
+    elif command == "level2":
+        from .costs import CostTables
+        from .higher_levels import compare_level2
+        tables = CostTables.decode(disc)
+        for name in rest:
+            print(name, json.dumps(compare_level2(disc, name, tables)))
         return 0
     elif command == "osm-match":
         from .osm_match import report

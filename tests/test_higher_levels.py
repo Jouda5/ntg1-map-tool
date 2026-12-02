@@ -1,0 +1,86 @@
+"""Higher routing levels: reference paths and the transit selection (ntg1/higher_levels.py)."""
+from __future__ import annotations
+
+import unittest
+from struct import pack
+
+from tests.support import require_iso
+
+from ntg1 import higher_levels as hl
+from ntg1.local_records import GLink, Graph
+
+LOCAL = 0x020110A4          # class 4, two-way
+MAIN = 0x000910A2           # class 2, two-way
+
+
+class Tables:
+    primaryValues = [50] * 512
+    auxiliaryValues = [77] * 8
+
+
+def grid_graph():
+    """A main road west-east through nodes 0..4 between two border nodes, a slower detour
+    over node 9 and a cul-de-sac at node 2."""
+    links = {i: GLink(i, i, i + 1, MAIN) for i in range(4)}
+    xy = {i: (1000.0 * i, 0.0) for i in range(5)}
+    links["up"] = GLink("up", 1, 9, LOCAL)
+    links["down"] = GLink("down", 9, 3, LOCAL)
+    links["stub"] = GLink("stub", 2, 8, LOCAL)
+    xy[9], xy[8] = (2000.0, 1500.0), (2000.0, -400.0)
+    return Graph(links, xy, border={0, 4})
+
+
+class RuleTests(unittest.TestCase):
+    def test_transit_is_the_through_route_only(self):
+        g = grid_graph()
+        self.assertEqual(hl.transit_links(g, Tables), {0, 1, 2, 3})
+
+    def test_one_way_blocks_a_route(self):
+        g = grid_graph()
+        g.links[1].word |= 0x10              # one-way to -> from: no way east over the main road
+        used = hl.transit_links(g, Tables)
+        self.assertIn("up", used)             # east goes over the detour
+        self.assertIn(1, used)                # west still uses the main road
+
+    def test_merging(self):
+        g = grid_graph()
+        runs = hl.merged_links(g, {0, 1, 2, 3})
+        self.assertEqual(runs, [[(0, 0), (1, 0), (2, 0), (3, 0)]])
+        self.assertEqual(hl.kept_nodes(g, {0, 1, 2, 3}), {0, 4})
+        g.links[3].word = (MAIN & ~7) | 1    # the class changes at node 3
+        self.assertEqual(hl.kept_nodes(g, {0, 1, 2, 3}), {0, 3, 4})
+        self.assertEqual(len(hl.merged_links(g, {0, 1, 2, 3})), 2)
+        self.assertEqual(hl.kept_nodes(g, {0, 1, 2, 3, "up", "down"}), {0, 1, 3, 4})
+
+    def test_read_references(self):
+        stream = pack(">BI", 2, (0 << 16) | 0x8000 | 0x4000 | 0x123) + b"\x81" \
+            + pack(">BI", 0, (1 << 16) | 0x4000 | 0x200) + pack(">BI", 5, 0x300) + b"\x42\x80"
+        stream += bytes(-len(stream) % 4)
+        index = pack(">HHI16s", 0, 104, 0, bytes([40]))
+        head = pack(">HH6I", 1, 0, 1, 48, len(index), 3, 48 + len(index), len(stream))
+        body = head + index + stream
+        paths = hl.read_references(b"LAYER 1 VERWEISE" + pack(">I", len(body)) + body)
+        self.assertEqual([(p.block, p.descriptor) for p in paths], [(0, 104), (0, 144)])
+        self.assertEqual(paths[0].commands, [(2, 0, 1, 0x246)])
+        self.assertEqual(paths[0].block_lists, [(2, 1)])
+        self.assertEqual(paths[1].commands, [(0, 1, 0, 0x400), (5, 0, 0, 0x600)])
+        self.assertEqual(paths[1].block_lists, [(1, 2), (2, 0)])
+
+
+class DiscTests(unittest.TestCase):
+    def test_monaco_level2(self):
+        require_iso()
+        from tests.support import disc
+        from ntg1.costs import CostTables
+        res = hl.compare_level2(disc(), "ED722_MO00_1.xac", CostTables.decode(disc()))
+        self.assertEqual((res["links_2"], res["paths"]), (289, 289))
+        self.assertEqual(res["transit_disc"], 1144)
+        self.assertGreaterEqual(res["transit_both"], 1080)
+        self.assertLessEqual(res["transit_generated"], 1115)
+        self.assertEqual(res["nodes_both"], res["nodes_from_disc_selection"])    # no node kept wrongly
+        self.assertGreaterEqual(res["nodes_both"], res["nodes_disc"] - 30)
+        self.assertLessEqual(abs(res["links_from_disc_selection"] - res["links_2"]), 30)
+
+
+if __name__ == "__main__":
+    unittest.main()

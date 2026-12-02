@@ -149,20 +149,73 @@ really exists), and the router treats records as shortcuts.
 Open: the list words of the attribute (bit 29), node records for turn
 restrictions, and the higher levels (`_2` tiles, `.b`/`.v`).
 
-## First look at the `_2` tiles
+## The higher levels (`_2` tiles, `_3`/`_4` containers)
 
-Not a result yet, only where the next step starts (Monaco and Luxembourg
-`LU01`):
+December 2, 2026, second pass. Code: `ntg1/higher_levels.py`, tests
+`tests/test_higher_levels.py`; compare with `python3 -m ntg1 level2 ISO
+ED722_MO00_1.xac`.
 
-- Every node of a `_2` tile is a node of the `_1` tile (same coordinates).
-  All tile-border nodes are kept, and mostly nodes where three or more
-  roads of class ≤ 4 meet.
-- 88 % of the `_2` links are a chain of `_1` links of the link's own class
-  between two kept nodes (1 to 10 and more links long). So a `_2` link is
-  a merged chain, and `LAYER 1 VERWEISE` names the links it stands for.
-- The `_2` tile is a selection, not a class cut: in `LU01` it covers all
-  links of classes 1 and 2, 68 % of class 3, 5 % of class 4 and none of
-  classes 6 and 7. Which roads are selected is the open rule (roads used
-  by through traffic would fit).
-- Most `_2` links carry two extra payload words (the quantities of the
-  merged chain); some have local tails of their own.
+**Every tile exists at four levels.** Level 1 is the detailed `_1.xac`,
+level 2 the `_2.xac`. Levels 3 and 4 are one unit per tile inside the
+containers `ED722_n_3.b` / `ED722_n_4.b` (links) and `.v` (references),
+n = 0…15 by region; `ED722_4.b` repeats all level-4 units in one file. The
+nodes are nested: every node of a level is a node of the level below, with
+the same coordinates (Andorra: 15,079 → 260 → 151 → 127 nodes).
+
+**A higher-level link is a merged run of links of the level below.**
+`LAYER 1 VERWEISE` in the `_2` tile lists the run for each link:
+
+- An index row gives a vector block, a first link address and up to 16
+  address steps; one path per link, in that order.
+- A path is a list of 5-byte anchors: the number of links that follow
+  without a choice (0–63), then `block << 16 | orientation << 15 |
+  path start << 14 | address / 2`. After an anchor, each further link is
+  the first link of the lowest class at the node (rule from the earlier
+  work, confirmed: all paths of the tiles checked expand, end at the nodes
+  of their link, and no detailed link is in two paths).
+- Single bytes ≥ 0x40 after a path name detailed vector blocks to load
+  with it (two top bits: list kind, low six bits: block number).
+
+The payload of a higher-level link has two extra words: the length of the
+run in metres and its cost, in the base-4 number format. Its attribute word
+keeps class, direction and speed of the detailed links; bits 14 and 11 are
+set and bits 12, 16, 17 and 30 cleared. Higher-level links carry junction
+records of the same form as level 1.
+
+**Which roads a level keeps.** Not a class cut: Luxembourg `LU01` level 2
+holds all links of classes 1 and 2, 82 % of class 3 and 13 % of class 4;
+levels 3 and 4 still hold some local roads. The main rule is the **transit
+network**: links on a best route between two border nodes of the tile,
+with the cost model of the chain records (cost per metre plus bend
+penalty, one-ways respected).
+
+| Tile | Links, level 1 | Level-2 roads on the disc | Generated | In both |
+|---|---:|---:|---:|---:|
+| Monaco `MO00` | 2,332 | 1,144 | 1,109 | 1,085 |
+| Luxembourg `LU01` | 4,999 | 2,090 | 2,114 | 1,926 |
+| Andorra `AN00` | 15,838 | 2,515 | 1,762 | 1,751 |
+| Vatican `VA01` | 178 | 45 | 8 | 8 |
+
+Nearly everything the rule selects is on the disc (98–99 % in Monaco and
+Andorra, 91 % in Luxembourg). The disc keeps more where a tile has few
+border crossings: in Andorra all of class 1, 99 % of class 2 and a third
+of class 3, including valley roads that end inside the tile. So there is a
+second rule that keeps important roads which are not through routes; it
+is not identified yet.
+
+**Which nodes stay.** Of the selected network: border nodes, nodes where
+it branches or ends, and nodes where the road class changes. Every node
+this rule keeps is a node on the disc (Monaco 208 of 235, Luxembourg 181
+of 193); the rest of the disc's nodes are not explained yet.
+
+**For a generator** the safe choice is a superset: the transit network
+plus all roads up to a class limit. Each level then stays consistent with
+the one below (every link is a run of real links with summed length and
+cost). What is still open before whole levels can be written:
+
+- the second selection rule, and the regions that levels 3 and 4 use as
+  their "tile" (the group tables in `ED722.xah`);
+- when the router changes level (not read in the firmware yet), which
+  decides how much a higher level must contain;
+- the block lists after each path, the tile tables `XAC-STRUKTUR L1–L4`,
+  `NACHBARN`, `VIA-LISTE` and `L4 LOAD TABLE` in `ED722.xah`.

@@ -368,6 +368,12 @@ not bit-exact.
 
 ## M6 — Regions, hierarchy, scale
 
+- [x] **How the hierarchy is built** ([XAC-ROUTING.md](XAC-ROUTING.md), Dec 2):
+      four nested levels per tile; a higher-level link is a merged run of
+      lower links; a level keeps the roads on best routes between the
+      tile's border nodes, plus some main roads. `ntg1/higher_levels.py`
+      reads the references and selects level 2 (Monaco: 95 % of the disc's
+      selection, 98 % of the selected roads are on the disc).
 - [ ] Generate the routing hierarchy (`_2`, `.b`/`.v` smart containers, XAH
       `XAC-STRUKTUR`, `MAJOR ROAD`, FE/L3 groups) from the detailed network.
 - [ ] Country, then Europe. Performance: streaming builds, local scratch disk

@@ -1,0 +1,234 @@
+"""Higher routing levels of a tile: what they hold and how to select them (ROADMAP M6).
+
+Every tile exists at four levels: the detailed ``_1.xac``, the sparse
+``_2.xac``, and one unit each in the ``_3``/``_4`` containers (``.b`` links,
+``.v`` references). docs/XAC-ROUTING.md has the evidence; in short:
+
+* A higher level is the **transit network** of a tile: the links that lie on
+  a best route between two of the tile's border nodes. Roads that only serve
+  the inside of the tile are left out, whatever their class.
+* Its nodes are nodes of the level below: the border nodes, the nodes where
+  the transit network branches or ends, and the nodes where the road class
+  changes. Each run of links between two kept nodes
+  becomes one link, with the summed length and cost in two payload words.
+* ``LAYER 1 VERWEISE`` lists, for each higher-level link, the links it stands
+  for (``read_references`` / ``expand_path``).
+
+``transit_links`` and ``merged_links`` generate level 2 from a detailed graph;
+``compare_level2`` measures them against a disc.
+"""
+from __future__ import annotations
+
+import heapq
+from dataclasses import dataclass, field
+from struct import unpack_from
+
+from .core import demand
+from .costs import CostTables
+from .local_records import Graph, travel
+
+
+# -- LAYER 1 VERWEISE ---------------------------------------------------------------
+
+@dataclass
+class ReferencePath:
+    block: int                          # vector block of the higher-level link
+    descriptor: int                     # its byte offset in that block
+    commands: list                      # (extra links, block, orientation, descriptor) per anchor
+    block_lists: list = field(default_factory=list)     # (class 1 or 2, detailed block ordinal)
+
+
+def read_references(section: bytes) -> list:
+    """Paths of a ``LAYER 1 VERWEISE`` section (the bytes of the whole section, with its
+    20-byte name and size). An anchor command is five bytes: the number of links that
+    follow it without a choice, then block << 16 | orientation << 15 | path start << 14 |
+    descriptor / 2. Single bytes >= 0x40 name detailed blocks to load with the path."""
+    demand(section[:16] == b"LAYER 1 VERWEISE" and unpack_from(">H", section, 20)[0] == 1,
+           "Unsupported layer reference section")
+    rows, index_at, _, _, stream_at, stream_len = unpack_from(">6I", section, 24)
+    keys = []
+    for r in range(rows):
+        block, descriptor, _, deltas = unpack_from(">HHI16s", section, index_at + r * 24)
+        keys.append((block, descriptor))
+        for delta in deltas:
+            if delta == 0:
+                break
+            descriptor += delta
+            keys.append((block, descriptor))
+    stream = section[stream_at:stream_at + stream_len]
+    paths, at = [], 0
+    while at < len(stream) and len(paths) <= len(keys):
+        op = stream[at]
+        if op < 0x40:
+            if at + 5 > len(stream):
+                break                   # padding
+            word = unpack_from(">I", stream, at + 1)[0]
+            if word & 0x4000 or not paths:
+                if len(paths) == len(keys):
+                    break
+                paths.append(ReferencePath(*keys[len(paths)], []))
+            paths[-1].commands.append((op, word >> 16, (word >> 15) & 1, (word & 0x3FFF) * 2))
+            at += 5
+        else:
+            demand(bool(paths), "Block list before the first path")
+            paths[-1].block_lists.append((op >> 6, op & 0x3F))
+            at += 1
+    demand(len(paths) == len(keys), "Layer reference index and command stream disagree")
+    return paths
+
+
+class DetailedIndex:
+    """Links of a decoded detailed tile by address, for following reference paths."""
+
+    def __init__(self, decoded, block_offsets):
+        self.blocks = list(block_offsets)
+        self.edges = {e.recordOffset: e for e in decoded.edges}
+        self.at = {}
+        for e in decoded.edges:
+            self.at.setdefault(e.from_, []).append((e.recordOffset, e.recordOffset, 1))
+            self.at.setdefault(e.to, []).append((e.reverseRecordOffset, e.recordOffset, 0))
+        for rows in self.at.values():
+            rows.sort()
+
+    def _class(self, link) -> int:
+        return self.edges[link].attributeDecoding["expandedDictionaryWord"] & 7
+
+    def expand_path(self, path: ReferencePath) -> list:
+        """The detailed links of a path as (record offset, orientation); orientation 1 walks
+        from -> to. After an anchor, each further link is the first one of the lowest class
+        at the node, other than the link just walked."""
+        out = []
+        for extra, block, orientation, descriptor in path.commands:
+            cur = (self.blocks[block] + descriptor, orientation)
+            demand(cur[0] in self.edges, "Reference path names no link")
+            out.append(cur)
+            for _ in range(extra):
+                e = self.edges[cur[0]]
+                rows = [r for r in self.at[e.to if cur[1] else e.from_] if r[1] != cur[0]]
+                demand(bool(rows), "Reference path runs into a dead end")
+                _, link, o = min(rows, key=lambda r: self._class(r[1]))
+                cur = (link, o)
+                out.append(cur)
+        return out
+
+
+# -- selection: the transit network ---------------------------------------------------
+
+def link_costs(graph: Graph, tables: CostTables) -> dict:
+    return {i: max(graph.length(i), 0.5) * tables.primaryValues[CostTables.primary_index(l.word)]
+            for i, l in graph.links.items()}
+
+
+def _best_routes(graph: Graph, cost: dict, bend: list, source) -> tuple:
+    """Cheapest way from a node to every (link, entry end), with the bend penalty of the
+    cost model. Returns (cost, predecessor) by state."""
+    dist, prev, queue, n = {}, {}, [], 0
+    for i, e in graph.at[source]:
+        if travel(graph.links[i].word, e) in (0, 1):
+            dist[(i, e)] = cost[i]
+            heapq.heappush(queue, (cost[i], n, (i, e)))
+            n += 1
+    while queue:
+        d, _, state = heapq.heappop(queue)
+        if d > dist[state]:
+            continue
+        i, e = state
+        heading = graph.heading(i, e)
+        per_degree = bend[graph.links[i].cls]
+        for j, f in graph.at[graph.links[i].node(1 - e)]:
+            if j == i or travel(graph.links[j].word, f) not in (0, 1):
+                continue
+            turn = abs((graph.heading(j, f) - heading + 180) % 360 - 180)
+            nd = d + cost[j] + per_degree * turn
+            if nd < dist.get((j, f), float("inf")):
+                dist[(j, f)] = nd
+                prev[(j, f)] = state
+                heapq.heappush(queue, (nd, n, (j, f)))
+                n += 1
+    return dist, prev
+
+
+def transit_links(graph: Graph, tables: CostTables) -> set:
+    """Links on a cheapest legal route between any two border nodes of the tile."""
+    cost = link_costs(graph, tables)
+    used = set()
+    border = sorted(graph.border, key=str)
+    for source in border:
+        dist, prev = _best_routes(graph, cost, tables.auxiliaryValues, source)
+        for target in border:
+            if target == source:
+                continue
+            arrivals = [(i, 1 - e) for i, e in graph.at[target] if (i, 1 - e) in dist]
+            state = min(arrivals, key=lambda s: dist[s]) if arrivals else None
+            while state is not None:
+                used.add(state[0])
+                state = prev.get(state)
+    return used
+
+
+def kept_nodes(graph: Graph, links: set) -> set:
+    """Nodes of a selected network that stay nodes one level up."""
+    near = {}
+    for i in links:
+        link = graph.links[i]
+        near.setdefault(link.a, []).append(link)
+        near.setdefault(link.b, []).append(link)
+    kept = set()
+    for node, inc in near.items():
+        if node in graph.border or len(inc) != 2 or inc[0].id == inc[1].id:
+            kept.add(node)
+        elif inc[0].cls != inc[1].cls:
+            kept.add(node)
+    return kept
+
+
+def merged_links(graph: Graph, links: set) -> list:
+    """The higher-level links: runs of selected links between kept nodes, each as a list of
+    (link, entry end)."""
+    kept = kept_nodes(graph, links)
+    seen, out = set(), []
+    for start in sorted(links, key=str):
+        if start in seen:
+            continue
+        link = graph.links[start]
+        for first_end in (0, 1):
+            if link.node(first_end) in kept:
+                break
+        else:
+            continue                    # inner link: reached from the run's end
+        run, cur, entry = [(start, first_end)], start, first_end
+        seen.add(start)
+        while graph.links[cur].node(1 - entry) not in kept:
+            node = graph.links[cur].node(1 - entry)
+            cur, entry = next((i, e) for i, e in graph.at[node] if i in links and i != cur)
+            run.append((cur, entry))
+            seen.add(cur)
+        out.append(run)
+    return out
+
+
+# -- comparison with a disc -----------------------------------------------------------
+
+def compare_level2(disc, name_1: str, tables: CostTables) -> dict:
+    """Generate the level-2 selection of a detailed tile and compare it with its ``_2`` tile."""
+    from .geometry import GeometryDecoder
+    members = {m.name: m for m in disc.members}
+    m1, m2 = members[name_1], members[name_1.replace("_1.xac", "_2.xac")]
+    d1, d2 = GeometryDecoder.decode(disc, m1), GeometryDecoder.decode(disc, m2)
+    blocks1 = [s.offset for s in disc.inspect(m1).sections if s.name == "VEKTORBLOCK"]
+    section = next(s for s in disc.inspect(m2).sections if s.name == "LAYER 1 VERWEISE")
+    paths = read_references(disc.read(m2.offset + section.offset, section.size))
+    index = DetailedIndex(d1, blocks1)
+    stored = [index.expand_path(p) for p in paths]
+    on_disc = {link for run in stored for link, _ in run}
+    graph = Graph.from_decoded(d1)
+    generated = transit_links(graph, tables)
+    position = {(p.x, p.y): i for i, p in enumerate(d1.points)}
+    disc_nodes = {position[(p.x, p.y)] for p in d2.points if (p.x, p.y) in position}
+    return {"links_1": len(graph.links), "border_nodes": len(graph.border),
+            "links_2": len(d2.edges), "paths": len(paths),
+            "transit_disc": len(on_disc), "transit_generated": len(generated),
+            "transit_both": len(on_disc & generated),
+            "nodes_disc": len(disc_nodes), "nodes_from_disc_selection": len(kept_nodes(graph, on_disc)),
+            "nodes_both": len(disc_nodes & kept_nodes(graph, on_disc)),
+            "links_from_disc_selection": len(merged_links(graph, on_disc))}
