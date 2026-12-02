@@ -396,6 +396,13 @@ not bit-exact.
       number and `.plz` is empty on this disc, so neither changes.
 - [ ] Hardware test: search for an OSM-only street, route through it, and
       route across the boundary to an original tile.
+- [ ] **Tiles that grow** (found Dec 2, [XAC-WRITER.md](XAC-WRITER.md)): a
+      tile from OSM needs more vector blocks than the original (`LU01`: about
+      161 KB for 4 blocks of 30 KB). Block numbers are global u16 and 64,729
+      of 65,536 are used, so growing a tile means shifting every later block
+      number disc-wide (block headers, layer rows, tile headers, border
+      tails, global POIs, `.b`/`.v`; check `.tlt`). The same renumbering is
+      needed for country subsets (M6b), which also free the numbers.
 
 ## M6 — Regions, hierarchy, scale
 

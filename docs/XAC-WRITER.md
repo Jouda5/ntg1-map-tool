@@ -92,6 +92,39 @@ Not found holding addresses: `RASTERINFOS` (the cells a tile owns), the LIT,
 the TMC tables `.tlt`): their counts of Monaco block numbers are at the
 level of chance.
 
+**Block numbers are global and nearly used up.** Each `XAC-STRUKTUR L1–L4`
+row holds the tile's block count and first global block number (u16 at +16,
++18; MO00: 3 blocks from 40457 at level 1, 1 block at 40460 at level 2).
+Numbering runs tile by tile, levels 1 to 4, with no gaps, and the disc uses
+**64,729 of the 65,536** u16 numbers (level 1: 56,765 blocks, level 2: 3,121,
+level 3: 2,772, level 4: 2,071). A tile can therefore only grow by shifting
+the numbers of every later block wherever they are stored. Each tile's
+levels are numbered together (LU01: level 1 blocks 40132–40135, level 2
+40136, level 3 40137, level 4 40138), so the tile's own higher levels move
+too. Holders found:
+
+| Where | Field |
+|---|---|
+| every vector block (`_1`, `_2`, `.b`) | header +32 (own number), +34 (the tile's first block) |
+| tile header (`XAC HEADER`) | u16 at framed +110: first block of this level |
+| `ED722.xah` `XAC-STRUKTUR L1–L4` | +16 count, +18 first block |
+| border tails, all tiles and levels | slot (global block number, byte offset) |
+| `ED722_n.poi` | global POI → (global block number, byte offset) |
+
+Not holders: the `_2` and `.v` references (`LAYER 1 VERWEISE`) use block
+ordinals inside the tile (0–15 seen at level 3); the other `ED722.xah`
+tables (`FE_MIX_INFO`, `VIA-LISTE`, `NACHBARN`, the group tables, `L4 LOAD
+TABLE`) show no excess of block-number values at any level; the 11 TMC
+`.tlt` tables show no excess of Luxembourg's numbers.
+
+This matters for OSM: Luxembourg `LU01` from OSM (without tracks, driveways
+and parking aisles) needs about 161 KB of vector blocks, the original has 4
+blocks (74 KB used, about 120 KB usable). OSM is about twice as dense as
+NAVTEQ 2017, so a country from OSM needs more blocks than the original, and
+all of Europe would not fit the u16 numbering at all: a disc has to leave out
+the countries the user does not select (M6b), and its blocks are renumbered
+in any case.
+
 **Blocks come in bands** (tile header bytes 124–136, 164, 168 and the
 `XAC-STRUKTUR` row): the first blocks hold every link of the level-2
 network (and the links near it), the later ones the rest (Monaco: block 0;

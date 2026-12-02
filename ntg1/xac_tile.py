@@ -165,7 +165,8 @@ def build_blocks(tile: TileInput, headers: list, dictionary: list, tables: CostT
     sizes = {n: _estimate(lnodes[n], llinks, tile) for n in order}
     total = sum(sizes.values())
     k = len(headers)
-    demand(total / k < BLOCK_BYTES, "Too much data for %d blocks" % k)
+    demand(total / k < BLOCK_BYTES, "Too much data for %d blocks (about %d bytes, %d per block fit)"
+           % (k, total, BLOCK_BYTES))
     def split(nodes, parts):
         out, acc, tot = [[]], 0, sum(sizes[n] for n in nodes)
         for n in nodes:
