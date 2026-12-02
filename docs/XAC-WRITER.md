@@ -87,7 +87,7 @@ formats and by scanning every member of the disc for Monaco's block numbers:
 | `ED722_n.poi` | global POI → link (global block number, byte offset) | none |
 | `ED722.xah` `XAC-STRUKTUR` | per tile: block-band byte offsets and the offsets and sizes of `ZE-NAMEN`, MMI, `HAUSNUMMERN`, `LOCAL POIS`, `RASTERINFOS` | rewritten |
 
-Not found holding addresses: `RASTERINFOS` (a coverage raster), the LIT,
+Not found holding addresses: `RASTERINFOS` (the cells a tile owns), the LIT,
 `ED722.ras`, `.ort`. Not proven for formats still opaque (`FE_MIX_INFO`,
 the TMC tables `.tlt`): their counts of Monaco block numbers are at the
 level of chance.
@@ -219,7 +219,15 @@ for 340 of 371 single-link groups (the original disc: 267 of 297).
 Turn restrictions from OSM are written into the node records at both levels
 ([XAC-ROUTING.md](XAC-ROUTING.md#turn-restrictions-node-records)).
 
-Not done: `RASTERINFOS` (kept), z-levels of new nodes.
+`RASTERINFOS` is decoded (Dec 2, `ntg1/rasterinfos.py`): the 1 km cells
+the tile owns, as column-wise runs over a grid; neighbouring tiles' cells do
+not overlap, so it partitions the map between tiles. Every tile re-encodes
+byte for byte. A tile whose roads come from OSM keeps its area, so the raster
+is kept (Monaco: 86 % of the old nodes and 78 % of the OSM nodes lie in owned
+cells; the rest are near the border). A writer for new tile areas exists
+(`encode`); the rule that assigns a cell to a tile is not known yet.
+
+Not done: z-levels of new nodes.
 
 ## What a tile rebuild still has to do
 

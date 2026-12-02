@@ -121,6 +121,7 @@ Validated by the previous agent, and spot-checked again in this review where mar
 | Search indexes (`ZE-NAMEN-MMI`, `.ort`, `.plz`) | MMI storage and lookup understood; a tile's names, parents, search trees and auxiliary table are regenerated after a re-sort (Dec 2, `ntg1/name_order.py`; every prefix of every eligible name found on four tiles). `.ort`/`.plz` generation only partly done | Destination entry |
 | General disc builder | **Done Dec 1** (`ntg1.build`): round-trips V19 and V16 byte-identically, re-lays out grown members, removes members | Hardware acceptance pending |
 | Subsets with tiles missing (M6b) | Desk check done ([SUBSETS.md](SUBSETS.md)): missing XAC members are logged load errors, asserts only log, GDB has native empty tiles; test discs `missing-tile`/`missing-country` built | Decides whether country subsets can reuse the original global structures |
+| Tile raster `RASTERINFOS` | **Decoded** (Dec 2, `ntg1/rasterinfos.py`): the 1 km cells a tile owns; tiles do not overlap; every tile re-encodes. Kept when a tile's roads are replaced | Which tile a position belongs to |
 | TMC `.tlt`, raster `.ras` | Untouched | Low priority |
 | POIs (writer) | Parked by user decision (Phase 7) | — |
 

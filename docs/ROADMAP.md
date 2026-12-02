@@ -367,8 +367,9 @@ not bit-exact.
       tile's name table in search order with every name ID renumbered
       (`ntg1/name_order.py`), OSM house numbers added to the disc's own
       (`ntg1/osm_house_numbers.py`), routing records at level 2, turn
-      restrictions from OSM at both levels. Open: `RASTERINFOS`, z-levels of
-      new nodes, the level-2 summary speed rule.
+      restrictions from OSM at both levels; `RASTERINFOS` decoded and kept
+      (the tile's area does not change). Open: z-levels of new nodes, the
+      level-2 summary speed rule.
 - [ ] **Semantic round-trip** (desk): compile the model back with our
       writers and compare. Needs the compilers: LIT and GDB generation
       first, then XAC road blocks (relationship records and costs are
