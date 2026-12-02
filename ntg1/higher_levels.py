@@ -198,6 +198,12 @@ def transit_links(graph: Graph, tables: CostTables, levels=(7,), avoid=()) -> se
 ALL_LEVELS = (7, 6, 5, 4, 3, 2, 1, 0)
 
 
+def restricted(graph: Graph, links: set) -> Graph:
+    """The graph with only these links (for the search of a level inside the level below)."""
+    return Graph({i: l for i, l in graph.links.items() if i in links}, graph.xy, set(graph.border),
+                 graph.forbidden)
+
+
 def kept_nodes(graph: Graph, links: set) -> set:
     """Nodes of a selected network that stay nodes one level up."""
     near = {}

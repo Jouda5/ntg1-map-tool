@@ -124,16 +124,38 @@ def tail_records(tile: TileInput, tables: CostTables) -> dict:
     return out
 
 
+def allot_blocks(sizes: list, k: int) -> list:
+    """Blocks per band for bands of these byte sizes, ``k`` in all: every band gets what
+    it needs at ``BLOCK_BYTES`` a block, spare blocks go to the fullest bands."""
+    total = sum(sizes)
+    need = [-(-s // BLOCK_BYTES) if s else 0 for s in sizes]
+    demand(sum(need) <= k, "Too much data for %d blocks (about %d bytes in %d bands, %d per block fit)"
+           % (k, total, sum(1 for s in sizes if s), BLOCK_BYTES))
+    for _ in range(k - sum(need)):
+        i = max((i for i in range(len(sizes)) if sizes[i]), key=lambda i: sizes[i] / need[i])
+        need[i] += 1
+    return need
+
+
 def build_blocks(tile: TileInput, headers: list, dictionary: list, tables: CostTables,
-                 records: bool = True, first: Optional[set] = None) -> tuple:
+                 records: bool = True, first: Optional[set] = None, bands: Optional[list] = None,
+                 layout: Optional[dict] = None) -> tuple:
     """Vector block payloads for ``tile`` with one block per entry of ``headers`` (56-byte
     templates: block numbers and tile constants are kept, the rest is computed).
-    ``first``: nodes that go into the first block(s) (the level-2 network, the first band).
+    ``bands``: node sets in block order (docs/XAC-WRITER.md, "Block bands"); every band
+    starts a new block and nodes in no band go last. ``first`` is the short form for one
+    band before the rest. ``layout["bounds"]`` receives the block ordinal after each band.
     Returns (payloads, addresses) where addresses maps ("N", node id) and ("L", link id)
     to (block ordinal, word address)."""
     order = tile.order or curve_order(tile.nodes)
-    if first:
-        order = [n for n in order if n in first] + [n for n in order if n not in first]
+    if bands is None:
+        bands = [first] if first else []
+    banded, seen = [], set()
+    for b in bands:
+        banded.append([n for n in order if n in b and n not in seen])
+        seen.update(banded[-1])
+    banded.append([n for n in order if n not in seen])
+    order = [n for b in banded for n in b]
     cache: dict = {}
     entry = {i: attribute_entry(l.word, dictionary, cache) for i, l in tile.links.items()}
     tails = tail_records(tile, tables) if records else {}
@@ -163,10 +185,7 @@ def build_blocks(tile: TileInput, headers: list, dictionary: list, tables: CostT
 
     # cut the curve order into blocks of about equal size, then groups
     sizes = {n: _estimate(lnodes[n], llinks, tile) for n in order}
-    total = sum(sizes.values())
     k = len(headers)
-    demand(total / k < BLOCK_BYTES, "Too much data for %d blocks (about %d bytes, %d per block fit)"
-           % (k, total, BLOCK_BYTES))
     def split(nodes, parts):
         out, acc, tot = [[]], 0, sum(sizes[n] for n in nodes)
         for n in nodes:
@@ -175,15 +194,19 @@ def build_blocks(tile: TileInput, headers: list, dictionary: list, tables: CostT
             out[-1].append(n)
             acc += sizes[n]
         return out
-    if first:
-        band = [n for n in order if n in first]
-        demand(sum(sizes[n] for n in band) < BLOCK_BYTES and k >= 2, "The first band needs more than one block")
-        blocks = [band] + split([n for n in order if n not in first], k - 1)
-    else:
-        blocks = split(order, k)
-    while len(blocks) < k:
-        demand(len(blocks[-1]) > 1, "Not enough nodes for the block count")
-        blocks.insert(len(blocks) - 1, [blocks[-1].pop(0)])
+    counts = allot_blocks([sum(sizes[n] for n in b) for b in banded], k)
+    blocks, bounds = [], []
+    for nodes, parts in zip(banded, counts):
+        got = split(nodes, parts) if parts else []
+        while len(got) < parts:         # fewer nodes than blocks: one-node blocks
+            big = max(got, key=len)
+            demand(len(big) > 1, "Not enough nodes for the block count")
+            got.insert(got.index(big) + 1, [big.pop()])
+        blocks += got
+        bounds.append(len(blocks))
+    if layout is not None:
+        layout["bounds"] = bounds
+        layout["sizes"] = [sum(sizes[n] for n in b) for b in banded]
     lblocks = [xv.LBlock(h, [b[i:i + GROUP_NODES] for i in range(0, len(b), GROUP_NODES)])
                for h, b in zip(headers, blocks)]
     for blk in lblocks:                 # extended coordinates where compact ones do not fit
@@ -199,14 +222,19 @@ def build_blocks(tile: TileInput, headers: list, dictionary: list, tables: CostT
 
 
 def _estimate(node: xv.LNode, links: dict, tile: TileInput) -> int:
-    size = 2 * (3 + len(node.metadata) + len(node.tail) + 1)
+    """Bytes of a node record with its link entries, before the layout: coordinates,
+    metadata, border tail and backlink; per forward link the entry word, the payload head,
+    its attribute words and its routing records; one word per reverse entry. Words that
+    depend on the layout (targets in another block, extended coordinates) and the group
+    headers are covered by a 4 % allowance."""
+    words = 2 + (1 if node.extended else 0) + len(node.metadata) + len(node.tail) + 1
     for kind, i in node.links:
         if kind == "fwd":
             p = links[i].payload.p
-            size += 2 * (3 + len(p.extra) + sum(2 + len(x) + 1 for _, x, _, _ in p.tail))
+            words += 2 + len(p.extra) + sum(2 + len(x) for _, x, _, _ in p.tail)
         else:
-            size += 4
-    return size
+            words += 1
+    return int(2 * words * 1.04) + 1
 
 
 class _payload:

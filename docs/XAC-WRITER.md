@@ -125,52 +125,91 @@ all of Europe would not fit the u16 numbering at all: a disc has to leave out
 the countries the user does not select (M6b), and its blocks are renumbered
 in any case.
 
-**Blocks come in bands** (tile header bytes 124–136, 164, 168 and the
-`XAC-STRUKTUR` row): the first blocks hold every link of the level-2
-network (and the links near it), the later ones the rest (Monaco: block 0;
-Luxembourg `LU01`: blocks 0–1; Czech `CZ00`: blocks 0–6). The block lists
-after each level-2 path name blocks of the path's nodes. A generator has to
-put the level-2 network first.
+**Block bands** (Dec 2; what the unit does with them comes from the
+archived firmware runs, what they hold from the disc). The tile header
+stores six block boundaries as byte offsets from the first vector block:
+`c0`–`c3` at 124–136 and `s0`, `s1` at 164 and 168, always
+`0 ≤ s0 ≤ c0 ≤ c1 ≤ s1 ≤ c2 ≤ c3 ≤ block count`. The tile's `XAC-STRUKTUR`
+row repeats them (+4…+16, +68, +72). They cut the blocks into seven bands,
+and each band starts a new block:
 
-**Five bands, by road class (observed Dec 2, open).** The four cutoffs at
-header 124–136 (block ordinals after `_ordinals`) split the vector blocks
-into five bands A–E; each band starts a new block, so the block before a
-cutoff is usually short. Across the disc 2,867 tiles have more than one
-block, and in 2,385 of them band A spans more than one block. Examples:
+| Band | Blocks | Holds |
+|---|---|---|
+| 1 | 0 … `s0` | the level-4 network and the nodes one link away from it |
+| 2 | `s0` … `c0` | the rest of the level-3 network, with its neighbours |
+| 3 | `c0` … `c1` | the rest of the level-2 network, with its neighbours |
+| 4, 5, 6 | `c1` … `s1` … `c2` … `c3` | the middle: local roads near those networks |
+| 7 | `c3` … end | every other local road |
 
-| Tile | Blocks | Cutoffs | Bands (A, B, C, D, E) |
-|---|---|---|---|
-| `MO00` | 3 | 0, 1, 1, 2 | none, 0, none, 1, 2 |
-| `LU01` | 4 | 1, 2, 3, 3 | 0, 1, 2, none, 3 |
-| `CZ00` | 20 | 3, 7, 9, 9 | 0–2, 3–6, 7–8, none, 9–19 |
-| a Czech suburban tile | 17 | 2, 7, 8, 10 | 0–1, 2–6, 7, 8–9, 10–16 |
+Checked on 12 tiles (`MO00`, `LU00`–`LU02`, `AN00`, `LI00`, `CZ00`, a Czech
+suburban tile, `FRDX`, `GR0V`, `NL01`, `DE17`):
+- Every detailed link under a level-4 path is in band 1, every level-3 one
+  in bands 1–2 and every level-2 one in bands 1–3.
+- Beyond the networks, these bands hold only nodes one link away (two
+  links for a handful).
+- In some tiles (`NL01`, `CZ00`) part of the level-3 network sits in band 1
+  and band 2 is empty.
+- Over the 2,880 tiles with roads, band 4 exists almost only where band 1
+  does, 5 where 2 does and 6 where 3 does: each network has its own part
+  of the middle.
 
-Content by the experimental `roadTier` of each block's links (same pattern
-in `LU01` and the suburban tile):
-- A is mostly tier 2 in its first block, then tier 3;
-- B is tiers 0, 1 and 3;
-- C and D are tiers 0 and 2 only;
-- E is almost only tier 0 (minor roads).
+**What the unit reads.** Only `c1` and `c3`: the `ED722.xah` reader copies
+row +8 and +16 and skips +4, +12, +68 and +72
+([REA-XAH-BASE-STRUCTURE](archive/REA-XAH-BASE-STRUCTURE.md),
+[GENERATED-VECTOR-LOADING-METADATA](archive/GENERATED-VECTOR-LOADING-METADATA.md)).
+Along a route corridor it keeps only part of a detailed tile in memory
+([REA-CORRIDOR-COMPACTION](archive/REA-CORRIDOR-COMPACTION.md)), by mode:
 
-The bands look like a road-class hierarchy that the unit may read
-selectively (only the first bands for coarse routing or drawing). The
-generator (`xac_tile.build_blocks`) knows only "level-2 network first":
-- it puts that network into block 0 and shares the rest out evenly;
-- it keeps the old cutoffs, so bands B–E hold arbitrary roads;
-- it refuses a first band larger than one block.
-This is harmless for Monaco (its routing band starts at block 0) but wrong
-for larger tiles.
+| Mode | Kept |
+|---|---|
+| 1 | blocks before `c1` that the path's anchors or class-01 list name |
+| 2 | all blocks before `c1` |
+| 3 | all blocks before `c1`, and blocks before `c3` that a list names (class 10 included) |
+| 4 | all blocks before `c3` |
 
-**Open:**
-1. Which link property puts a link into a band. Candidates: routing level
-   (`XAC-ROUTING.md`), the class bits behind `roadTier`, or both.
-2. How the firmware uses the cutoffs. Look for the reader of header
-   offsets 124–136 and 164/168 next to the `XAC-STRUKTUR` reader.
+The lists are the block lists after each path in `LAYER 1 VERWEISE`. The
+disc agrees: in the 12 tiles, anchors and class-01 lists only name blocks
+before `c1`, class-10 lists only blocks before `c3`, and nothing names the
+last band. So a generator must put every link of the higher networks and
+the side roads of their junctions before `c1` (guidance needs the side
+roads). The middle band is a choice of which local roads stay loaded along
+a route.
 
-Measured on the suburban tile from OSM 2026 (service roads, tracks and
-pedestrian streets left out, `simplify_m=5`): the total now fits the tile's
-17 blocks, but the level-2 band needs more than one block. It is not built
-until the band rule is known.
+**What the generator does** (`osm_xac.block_bands`, `xac_tile.build_blocks`):
+- Bands 1–3: the level-4, level-3 and level-2 networks it generates, each
+  with the nodes one link away.
+- Middle: nodes with a road of class 3 or better within 8 links of the
+  first bands, and their neighbours. On the disc 99 % of such nodes are in
+  the middle band, but the disc's middle band is about five times larger;
+  its rule was not found (class, link distance and node degree were tried).
+- Class 01 lists the first-band blocks of the path's nodes and of the
+  nodes one link away; class 10 the other blocks before `c3` within about
+  1 km of the path.
+- Each band gets the blocks its size needs; spare blocks go to the fullest
+  bands. The tile keeps its block count.
+
+Not known: the rule of the disc's middle band, why level-3 roads are
+sometimes in band 1, and whether anything reads `c0`, `c2`, `s0` or `s1`.
+
+**Levels 3 and 4** (`osm_xac.build`). A tile has one unit per level in its
+region's `ED722_n_3.b` / `_4.b` (a `SMART XAC HEADER`, the vector block and
+`ZF-NAMEN`) and `.v` (the header and `LAYER 1 VERWEISE`, which names
+detailed links); `ED722_4.b` holds a second copy of every level-4 block.
+The container directory (`VERYSMART XAC HD`: tile, offset, sizes) gives
+the place of each unit. The `XAC-STRUKTUR L3`/`L4` row gives the bounding
+box and the sizes, with offsets as if the unit were a member of its own
+(header 196, names, blocks, references). The generator builds both units
+like level 2:
+- the through routes between the border nodes that have a slot for the
+  level, searched inside the level below so the levels stay nested
+  (level 4 without the alternatives for route options);
+- the merged runs as links, with the old border tails by coordinates;
+- references and block lists as at level 2.
+It then replaces the units in the three containers (later units move, the
+directory follows), updates the rows, and moves the level-3 and level-4
+border slots of the neighbours. The selection inside one tile keeps more
+than the disc's group-wide one (suburban tile: 176 and 109 links against
+88 and 70), which costs space but loses no route.
 
 **Relayout test** (`relayout_within_blocks`): each block keeps its nodes,
 its group sizes and its byte size; the nodes after the first group of each
@@ -207,18 +246,18 @@ reference rebuilders in `ntg1/xac_refs.py`, tests `tests/test_osm_xac.py`.
    pair and road-number list), with OSM's explicit `oneway` and `maxspeed`
    applied; other pieces get template words learned from the tile's own
    matched links ([ATTRIBUTES.md](ATTRIBUTES.md)).
-5. **Blocks.** The tile keeps its block count; the level-2 network goes into
-   block 0 (the first band), the rest is shared out; routing records come
-   from `local_records`.
+5. **Blocks.** The tile keeps its block count; the nodes go into the block
+   bands described above ("Block bands"), the higher networks first;
+   routing records come from `local_records`.
 6. **Level 2.** The transit network between the level-2 border nodes
    (`higher_levels`), merged runs as level-2 links (word: the first link's,
    bits 14 and 11 set, 12, 16, 17, 29, 30 cleared, speed of the mean speed;
    run length and cost as the two extra words), routing records by the
    level-1 rules over the level-2 links ([XAC-ROUTING.md](XAC-ROUTING.md)),
    `LAYER 1 VERWEISE` with anchors where the continuation rule does not
-   follow the run, block lists: the blocks of the path's nodes (class 01)
-   and every other block (class 10, a superset). All old level-2 border
-   nodes stay.
+   follow the run, block lists as in "Block bands". All old level-2 border
+   nodes stay. Levels 3 and 4 are built the same way where the tile has
+   them ("Levels 3 and 4" above).
 7. **References.** Street names: inherited from the disc link, else the
    disc name with the same text, else a **new name** appended to the
    tile's name table (`ntg1/street_names.py`, below). House
@@ -237,6 +276,17 @@ Read back with the normal readers: no decoder notes, every POI and house
 number on a link, every level-2 path expands to its run and ends at its
 link's nodes, every neighbour border slot (53 at level 1, 50 at level 2)
 and global POI resolves to a node or link at the same place.
+
+A Czech suburban tile from OSM 2026 (17 blocks, with levels 3 and 4;
+service roads, tracks and pedestrian streets left out): 24,703 nodes and
+27,005 links (21,086 inherited), 160 new names, 551, 183 and 115 links at
+levels 2, 3 and 4. The bands take 2, 1, 4, 1 and 9 blocks of 14–26 KB
+(409 KB; the original fills its 17 blocks with 29,760 nodes). Read back
+(`osm_xac.check_levels`, `subset.check`, `xac_relayout.resolved`): no
+decoder notes; every path of levels 2–4 expands to its run inside the
+first bands; all 5,698 border slots of the tile and its seven neighbours,
+at all four levels, name a node at the same place; every POI, house-number
+row and global POI is on a link.
 
 **New street names** (`ntg1/street_names.py`, `ntg1/name_order.py`).
 `ZE-NAMEN` holds the names front-coded in the firmware's collation order,

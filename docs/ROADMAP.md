@@ -405,14 +405,19 @@ not bit-exact.
       needed for country subsets (M6b), which also free the numbers.
       The renumbering pass exists now (`subset.renumbering` and the
       `patch_*` functions, Dec 2); a growing tile needs it with gaps for
-      its extra blocks. Measured on a Czech suburban tile of 17 blocks
-      (Dec 2): from OSM it needs about 1.22 MB with all vehicle ways and
-      545 KB with service roads, tracks and pedestrian streets left out
-      (`build(include=…, simplify_m=…)`), against about 510 KB that fit;
-      at `simplify_m=5` it fits. Its level-2 band then needs two blocks,
-      and the tile header's five road-class bands are not understood yet
-      ([XAC-WRITER.md](XAC-WRITER.md), "Five bands"): **next step, needs
-      reverse engineering** before a larger tile can be generated.
+      its extra blocks. The sizes above came from an estimate that ran a
+      third too high (fixed Dec 2). Measured on a Czech suburban tile of 17
+      blocks (510 KB usable): 409 KB from OSM without service roads, tracks
+      and pedestrian streets (`build(include=…)`), so it fits; with all
+      vehicle ways it would need about 0.9 MB.
+- [x] **Block bands and levels 3/4 of a tile** (Dec 2,
+      [XAC-WRITER.md](XAC-WRITER.md), "Block bands"): the unit keeps only
+      the first bands of a detailed tile along a route, so the higher
+      networks and their side roads go first; the generator fills the bands,
+      writes both block lists, and rebuilds the tile's level-3 and level-4
+      units in the region containers. Read back on Monaco and on a Czech
+      suburban tile (all paths of levels 2–4, 5,698 border slots with seven
+      neighbours).
 
 ## M6 — Regions, hierarchy, scale
 
@@ -425,6 +430,9 @@ not bit-exact.
       the same rule over the 16 tile groups.
 - [ ] Generate the routing hierarchy (`_2`, `.b`/`.v` smart containers, XAH
       `XAC-STRUKTUR`, `MAJOR ROAD`, FE/L3 groups) from the detailed network.
+      Per tile, with the old border nodes of each level kept: done Dec 2
+      (`osm_xac.build`). Open: choosing the border nodes of levels 3 and 4
+      over a whole group of new tiles, `MAJOR ROAD`, the FE/L3 groups.
 - [ ] Country, then Europe. Performance: streaming builds, local scratch disk
       for temporaries, keep only final images on the network drive.
 - [ ] ODbL attribution and share-alike obligations for distributed images.

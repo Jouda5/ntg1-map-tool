@@ -25,6 +25,52 @@ class RuleTests(unittest.TestCase):
         self.assertFalse(s.inside((9000, 0)))
 
 
+    def test_blocks_per_band(self):
+        from ntg1 import xac_tile
+        from ntg1.core import InvalidError
+        self.assertEqual(xac_tile.allot_blocks([10000, 0, 50000], 4), [1, 0, 3])
+        self.assertEqual(xac_tile.allot_blocks([31000, 0, 20000], 3), [2, 0, 1])
+        with self.assertRaises(InvalidError):
+            xac_tile.allot_blocks([31000, 100, 20000], 3)
+
+    def test_block_bands(self):
+        # a chain 0-1-2-3-4-5-6 of local roads; the level-2 network is link 0 (nodes 0, 1)
+        from types import SimpleNamespace as NS
+        from ntg1 import osm_xac as ox
+        links = {i: NS(a=i, b=i + 1, word=4) for i in range(6)}
+        links[2].word = 3                                   # nodes 2, 3: a more important road
+        tile = NS(links=links, nodes={i: (i, 0) for i in range(7)})
+        bands = ox.block_bands(tile, {2: ({0}, {0})})
+        self.assertEqual(bands[:3], [set(), set(), {0, 1, 2}])       # the network and one link away
+        self.assertEqual(bands[3:], [set(), set(), {3, 4}])          # class 3 and its neighbours
+        bands = ox.block_bands(tile, {2: ({0, 1}, ()), 4: ({0}, ())})
+        self.assertEqual(bands[0], {0, 1, 2})
+        self.assertEqual(bands[2], {3})
+        links[3].word = 3                                   # node 4 too
+        bands = ox.block_bands(tile, {2: ({0, 1}, ()), 4: ({0}, ())})
+        self.assertEqual(bands[3:], [{4, 5}, set(), set()])          # the middle of the first network
+
+    def test_replace_unit(self):
+        from struct import pack, unpack_from
+        from ntg1 import osm_xac as ox
+        def container(units, b):
+            stride = 16 if b else 12
+            head_len = 24 + stride * len(units)
+            body, entries = b"", []
+            for tile, data in units:
+                smart = b"SMART XAC HEADER" + pack(">IHH", 4, 1, tile)
+                at = head_len + len(body) + len(smart)
+                entries.append(pack(">HHII", tile, 0, at, len(data)) + (pack(">I", 8) if b else b""))
+                body += smart + data + (b"ZFZFZFZF" if b else b"")
+            return b"VERYSMART XAC HD" + pack(">IHH", head_len - 20, 1, len(units)) + b"".join(entries) + body
+        for b in (True, False):
+            raw = container([(5, b"A" * 8), (7, b"B" * 12), (9, b"C" * 4)], b)
+            new = ox.replace_unit(raw, 7, b, b"N" * 20)
+            self.assertEqual(new, container([(5, b"A" * 8), (7, b"N" * 20), (9, b"C" * 4)], b))
+            self.assertEqual(ox.unit_entry(new, 9, b)[1], ox.unit_entry(raw, 9, b)[1] + 8)
+            self.assertIsNone(ox.unit_entry(raw, 6, b))
+
+
 class DiscTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
@@ -91,6 +137,15 @@ class DiscTests(unittest.TestCase):
         self.assertEqual(len(paths), report["level2_links"])
         for p in paths:
             index.expand_path(p)
+        # block bands: the level-2 network and its side roads first; lists stay in their bands
+        levels = ox.check_levels(v, "ED722_MO00")
+        self.assertEqual(levels[2]["paths"], report["level2_links"])
+        cuts, subs = levels["cutoffs"]
+        ends = report["band_ends"]
+        self.assertEqual((subs[0], cuts[0], cuts[1], subs[1], cuts[2], cuts[3]), tuple(ends[:6]))
+        self.assertEqual(ends[:2], [0, 0])                 # Monaco has no level 3 or 4
+        self.assertGreater(ends[2], 0)
+        self.assertEqual(ends[-1], 3)
         r = xr.resolved(v, "ED722_MO00", ["ED722_0.poi"])
         for key in ("border ED722_FR9E_1.xac", "border ED722_FR9E_2.xac"):
             self.assertTrue(all(nxy == xy for xy, _, nxy in r[key]), key)

@@ -128,20 +128,74 @@ LEVEL2_CLEAR = 0x1000 | 0x10000 | 0x20000 | 0x40000000 | 0x20000000
 LEVEL2_SET = 0x4800
 
 
+def level_border(tile, level: int) -> set:
+    """Border nodes that also exist at ``level`` (their tail has a slot for it)."""
+    at = 2 * level - 1
+    return {n for n, tail in tile.border.items() if tail[at] or tail[at + 1] & 0x7FFF}
+
+
 def level2_border(tile) -> set:
-    """Border nodes that also exist at level 2 (their tail has a level-2 slot)."""
-    return {n for n, tail in tile.border.items() if tail[3] or tail[4] & 0x7FFF}
+    return level_border(tile, 2)
 
 
-def level2_selection(tile, tables) -> tuple:
-    """(transit links, runs, kept nodes) of the new tile's level-2 network."""
+def level_selection(tile, tables, level: int = 2, within: Optional[set] = None) -> tuple:
+    """(transit links, runs, kept nodes, graph) of the new tile's network at ``level``:
+    the through routes between the border nodes of that level. Level 4 leaves out the
+    alternatives for route options (docs/XAC-ROUTING.md). ``within``: the links of the
+    level below; the search runs on those, so the levels stay nested."""
     from . import higher_levels as hl
     graph = xac_tile.routing_graph(tile)
-    graph.border = level2_border(tile)
-    transit = hl.transit_links(graph, tables, hl.ALL_LEVELS, (hl.is_tunnel,))
+    if within is not None:
+        graph = hl.restricted(graph, within)
+    graph.border = level_border(tile, level)
+    transit = hl.transit_links(graph, tables, hl.ALL_LEVELS, (hl.is_tunnel,) if level < 4 else ())
     runs = hl.merged_links(graph, transit)
     kept = hl.kept_nodes(graph, transit) | {n for n in graph.border if n in graph.at}
     return transit, runs, kept, graph
+
+
+def level2_selection(tile, tables) -> tuple:
+    return level_selection(tile, tables, 2)
+
+
+MIDDLE_CLASS, MIDDLE_HOPS = 3, 8
+
+
+def block_bands(tile, networks: dict) -> list:
+    """Node sets for the seven block bands of a detailed tile (docs/XAC-WRITER.md, "Block
+    bands"). ``networks``: {level: (links, border nodes)} for levels 2-4. The first three
+    bands hold the level-4, level-3 and level-2 networks, each with the nodes one link away
+    (the unit keeps only these blocks along a route corridor, and guidance needs the side
+    roads of every junction). The middle band holds the more important local roads near
+    them, with their neighbours; everything else goes last."""
+    near = collections.defaultdict(set)
+    best = {}
+    for l in tile.links.values():
+        near[l.a].add(l.b)
+        near[l.b].add(l.a)
+        for n in (l.a, l.b):
+            best[n] = min(best.get(n, 7), l.word & 7)
+    bands, seen = [], set()
+    for level in (4, 3, 2):
+        links, border = networks.get(level, ((), ()))
+        core = {n for i in links for n in (tile.links[i].a, tile.links[i].b)} | set(border)
+        band = (core | {m for n in core for m in near[n]}) - seen
+        bands.append(band)
+        seen |= band
+    hops, frontier = dict.fromkeys(seen, 0), list(seen)
+    for h in range(1, MIDDLE_HOPS + 1):
+        nxt = []
+        for n in frontier:
+            for m in near[n]:
+                if m not in hops:
+                    hops[m] = h
+                    nxt.append(m)
+        frontier = nxt
+    main = {n for n in hops if n not in seen and best.get(n, 7) <= MIDDLE_CLASS}
+    middle = (main | {m for n in main for m in near[n]}) - seen
+    slot = next((i for i in range(3) if bands[i]), 2)       # as on the disc: the middle band
+    bands += [middle if i == slot else set() for i in range(3)]     # of the first network
+    return bands
 
 
 def level2_tile(tile, runs, graph, tables, old_level2, dictionary) -> tuple:
@@ -257,17 +311,24 @@ class _L2Payload:
         return self.p.words(self.lid, addr, addr[("N", self.target)][0])
 
 
-def encode_references(runs, l2_addresses, l1_decoded, l1_block_offsets, l1_address_of) -> bytes:
-    """LAYER 1 VERWEISE for the level-2 links (``runs`` in link-id order): anchors where the
-    continuation rule of ``higher_levels.DetailedIndex`` would not follow the run, block
-    lists of the blocks the path's nodes are in (class 01) and every other detailed block
-    (class 10, a superset)."""
+LIST_MARGIN = 1000                      # native units (about a metre) around a path
+
+
+def encode_references(runs, l2_addresses, l1_decoded, l1_block_offsets, l1_address_of,
+                      cutoffs: Optional[tuple] = None, boxes: Optional[list] = None) -> bytes:
+    """LAYER 1 VERWEISE for the links of a higher level (``runs`` in link-id order): anchors
+    where the continuation rule of ``higher_levels.DetailedIndex`` would not follow the
+    run, then the two block lists. ``cutoffs`` = (end of the first bands, end of the middle
+    band) as block ordinals and ``boxes`` = the detailed blocks' bounding boxes: class 01
+    lists the first-band blocks of the path's nodes and of the nodes one link away, class
+    10 the other blocks before the second cutoff within ``LIST_MARGIN`` of the path (the
+    unit keeps listed blocks along a route corridor). Without ``cutoffs``: the blocks of
+    the path's nodes, and every other block."""
     from . import higher_levels as hl
     from .layer_reference_paths import IndexedPath, encode_layer1_references
     index = hl.DetailedIndex(l1_decoded, l1_block_offsets)
-    node_block = {}
-    for p in l1_decoded.points:
-        node_block[l1_decoded.points.index(p)] = l1_block_offsets.index(p.sectionOffset)
+    block_at = {off: i for i, off in enumerate(l1_block_offsets)}
+    node_block = {i: block_at[p.sectionOffset] for i, p in enumerate(l1_decoded.points)}
     paths = []
     nblocks = len(l1_block_offsets)
     for i, run in enumerate(runs):
@@ -292,13 +353,26 @@ def encode_references(runs, l2_addresses, l1_decoded, l1_block_offsets, l1_addre
             word = (block << 16) | (o << 15) | ((ro - l1_block_offsets[block]) // 2) | (0x4000 if at == 0 else 0)
             commands += pack(">BI", extra, word)
             at += 1 + extra
-        blocks = set()
+        blocks, on_path = set(), set()
         for ro, o in seq:
             e = index.edges[ro]
-            blocks.add(node_block[e.from_])
-            blocks.add(node_block[e.to])
-        k1 = sorted(blocks - anchors)
-        k2 = sorted(set(range(nblocks)) - anchors - set(k1))
+            on_path.update((e.from_, e.to))
+        for n in on_path:
+            blocks.add(node_block[n])
+        if cutoffs is None:
+            k1 = sorted(blocks - anchors)
+            k2 = sorted(set(range(nblocks)) - anchors - set(k1))
+        else:
+            for n in on_path:
+                for _, link, _ in index.at[n]:
+                    e = index.edges[link]
+                    blocks.update(b for b in (node_block[e.from_], node_block[e.to]) if b < cutoffs[0])
+            k1 = sorted(blocks - anchors)
+            xs = [l1_decoded.points[n].x for n in on_path]
+            ys = [l1_decoded.points[n].y for n in on_path]
+            x0, y0, x1, y1 = min(xs) - LIST_MARGIN, min(ys) - LIST_MARGIN, max(xs) + LIST_MARGIN, max(ys) + LIST_MARGIN
+            k2 = sorted(b for b in range(cutoffs[1]) if b not in anchors and b not in blocks
+                        and boxes[b][0] <= x1 and boxes[b][2] >= x0 and boxes[b][1] <= y1 and boxes[b][3] >= y0)
         for cls, lst in ((1, k1), (2, k2)):
             prev = 0
             for b in lst:
@@ -350,6 +424,33 @@ def _assemble(sections: list) -> tuple:
         offsets.append((name, len(out), len(data)))
         out += data
     return bytes(out), offsets
+
+
+def unit_entry(raw: bytes, tile_number: int, b: bool):
+    """(entry index, offset, size) of a tile's vector blocks in a ``.b`` container or of its
+    references in a ``.v`` container; None if the container has no such tile."""
+    stride = 16 if b else 12
+    for i in range(unpack_from(">H", raw, 22)[0]):
+        at = 24 + stride * i
+        if unpack_from(">H", raw, at)[0] == tile_number:
+            return (i,) + unpack_from(">2I", raw, at + 4)
+    return None
+
+
+def replace_unit(raw: bytes, tile_number: int, b: bool, section: bytes) -> bytes:
+    """A ``.b`` / ``.v`` container with the tile's vector block / references replaced by
+    ``section`` (framed); the later units move and the directory follows."""
+    i, off, size = unit_entry(raw, tile_number, b)
+    demand(size > 0, "The tile has no unit in this container")
+    out = bytearray(raw[:off] + section + raw[off + size:])
+    stride = 16 if b else 12
+    for j in range(unpack_from(">H", raw, 22)[0]):
+        at = 24 + stride * j + 4
+        o = unpack_from(">I", raw, at)[0]
+        if o > off:
+            pack_into(">I", out, at, o + len(section) - size)
+    pack_into(">I", out, 24 + stride * i + 8, len(section))
+    return bytes(out)
 
 
 def _union(payloads: list) -> tuple:
@@ -408,14 +509,36 @@ def build(disc, tile: str, osm, sides, include=None, report: Optional[dict] = No
 
     # roads, level-2 selection, blocks
     nt = new_tile_input(disc, m1.name, osm, sides, include=include, simplify_m=simplify_m)
-    transit, runs, kept, graph = level2_selection(nt.tile, tables)
-    first = {n for l in transit for n in (nt.tile.links[l].a, nt.tile.links[l].b)}
     old1 = _sections_of(disc, m1)
     old_vec = [d for n, d in old1 if n == "VEKTORBLOCK"]
-    payloads, addr = xac_tile.build_blocks(nt.tile, [v[20:76] for v in old_vec], dictionary, tables, first=first)
+    number = unpack_from(">H", old1[0][1], 76)[0]
+    from .subset import tile_table
+    table = tile_table(disc, strict=False)
+    units = {}                          # level 3/4 -> its container names and old vector block
+    for level in (3, 4):
+        count, first_id = table.rows[(number, level)]
+        if count:
+            demand(count == 1 and number in table.region, "Unsupported level-%d unit" % level)
+            names = ["ED722_%d_%d.b" % (table.region[number], level)] + (["ED722_4.b"] if level == 4 else [])
+            raw = disc.read(members[names[0]].offset, members[names[0]].size)
+            _, off, size = unit_entry(raw, number, True)
+            demand(unpack_from(">I", raw, off + 16)[0] + 20 == size, "Level-%d unit with several blocks" % level)
+            units[level] = {"b": names, "v": names[0][:-1] + "v", "block": raw[off:off + size], "id": first_id}
+    selection, within = {}, None        # level -> (transit links, runs, kept nodes, graph)
+    for level in [2] + sorted(units):
+        selection[level] = level_selection(nt.tile, tables, level, within)
+        within = selection[level][0]
+    transit, runs, kept, graph = selection[2]
+    bands = block_bands(nt.tile, {lv: (s[0], level_border(nt.tile, lv)) for lv, s in selection.items()})
+    banding = {}
+    payloads, addr = xac_tile.build_blocks(nt.tile, [v[20:76] for v in old_vec], dictionary, tables,
+                                           bands=bands, layout=banding)
+    ends = banding["bounds"]            # block ordinal after each of the seven bands
+    cuts, subs = [ends[1], ends[2], ends[4], ends[5]], [ends[0], ends[3]]
     report.update(nodes=len(nt.tile.nodes), links=len(nt.tile.links), inherited=sum(1 for i in nt.link_info.values() if i["old"]),
                   turn_restrictions=len(nt.tile.forbidden),
-                  level2_links=len(runs), blocks=[len(p) for p in payloads])
+                  level2_links=len(runs), blocks=[len(p) for p in payloads], band_ends=ends,
+                  band_bytes=banding["sizes"], level_links={lv: len(s[1]) for lv, s in selection.items()})
 
     old = GeometryDecoder.decode(disc, m1)
     old_secs = disc.inspect(m1).sections
@@ -600,7 +723,6 @@ def build(disc, tile: str, osm, sides, include=None, report: Optional[dict] = No
             sections.append((name, new_po))
         else:
             sections.append((name, data))
-    cuts, subs = _ordinals(old1[0][1], [len(d) for d in old_vec])
     _, layout = _assemble(sections)
     header = bytearray(_patch_header(old1[0][1], payloads, layout, cuts, subs))
     pack_into(">I", header, 144, len(texts) + len(additions))
@@ -616,7 +738,8 @@ def build(disc, tile: str, osm, sides, include=None, report: Optional[dict] = No
     back = _read_back_at(payloads, dictionary, offs)
     address_of = {lid: offs[bi] + 2 * w for lid, (bi, w) in link_of.items()}
     pay2, addr2, nodes2, links2 = level2_tile(nt.tile, runs, graph, tables, (g2, raw2), dictionary)
-    refs = encode_references(runs, addr2, back, offs, address_of)
+    lists = ((ends[2], ends[5]), [unpack_from(">4i", p, 4) for p in payloads])
+    refs = encode_references(runs, addr2, back, offs, address_of, *lists)
     records = unpack_from(">I", refs, 36)[0]
     sections2 = []
     for name, data in old2:
@@ -646,13 +769,37 @@ def build(disc, tile: str, osm, sides, include=None, report: Optional[dict] = No
             if p is not None and n.tail:
                 remap2[("N", (vo2.index(p.sectionOffset), (p.recordOffset - p.sectionOffset) // 2))] = v
     report["border_level1"], report["border_level2"] = len(remap1), len(remap2)
-    for m in neighbours(disc, m1, ids1 + ids2):
+
+    # levels 3 and 4: the tile's units in the region containers, built like level 2
+    higher = []                         # (block ids, border remap) per level
+    for level, unit in sorted(units.items()):
+        old_raw = unit["block"][20:]
+        old_dec = GeometryDecoder.block(old_raw, section_offset=0)
+        _, lruns, _, lgraph = selection[level]
+        pay, laddr, lnodes, _ = level2_tile(nt.tile, lruns, lgraph, tables, (old_dec, old_raw), dictionary)
+        demand(len(pay) < 0x8000, "Level-%d block too large" % level)
+        unit["new"] = _frame("VEKTORBLOCK", pay)
+        unit["refs"] = encode_references(lruns, laddr, back, offs, address_of, *lists)
+        unit["box"] = unpack_from(">4i", pay, 4)
+        old_at = {(q.x, q.y): q for q in old_dec.points}
+        remap = {}
+        for nid, v in laddr.items():
+            if nid[0] == "N" and isinstance(v, tuple):
+                n = lnodes[nid[1]]
+                q = old_at.get((n.x, n.y))
+                if q is not None and n.tail:
+                    remap[("N", (0, (q.recordOffset - q.sectionOffset) // 2))] = v
+        higher.append(([unit["id"]], remap))
+        report["border_level%d" % level] = len(remap)
+    for m in neighbours(disc, m1, ids1 + ids2 + [i for ids, _ in higher for i in ids]):
         rep = {}
         for s in disc.inspect(m).sections:
             if s.name == "VEKTORBLOCK":
                 raw = disc.read(m.offset + s.offset, s.size)
                 new = xac_refs.remap_border_tails(raw[20:], ids1, remap1)
                 new = xac_refs.remap_border_tails(new, ids2, remap2)
+                for ids, remap in higher:
+                    new = xac_refs.remap_border_tails(new, ids, remap)
                 if new != raw[20:]:
                     rep[s.offset] = raw[:20] + new
             elif s.name == "ZE-NAMEN-MMI":
@@ -695,8 +842,17 @@ def build(disc, tile: str, osm, sides, include=None, report: Optional[dict] = No
                 from .xac_relayout import _rebuild
                 out[m.name] = _rebuild(disc, m, {s.offset: raw[:20] + bytes(new)})
 
-    # ED722.xah: the tile row and the level-1/2 rows
-    out["ED722.xah"] = _patch_xah(disc, members["ED722.xah"], old1[0][1], new1, layout1, new2, layout2, refs)
+    # the level-3/4 containers: our unit, after the neighbours' units in them were patched
+    for level, unit in units.items():
+        for name in unit["b"]:
+            raw = out.get(name) or disc.read(members[name].offset, members[name].size)
+            out[name] = replace_unit(raw, number, True, unit["new"])
+        v = members[unit["v"]]
+        out[v.name] = replace_unit(disc.read(v.offset, v.size), number, False, unit["refs"])
+
+    # ED722.xah: the tile row and the level rows
+    xah = _patch_xah(disc, members["ED722.xah"], old1[0][1], new1, layout1, new2, layout2, refs)
+    out["ED722.xah"] = _patch_xah_units(disc, members["ED722.xah"], xah, number, units)
     return out
 
 
@@ -741,6 +897,91 @@ def _patch_xah(disc, xah, header1: bytes, new1: bytes, layout1: list, new2: byte
             w = {n: (o, sz) for n, o, sz in layout}
             pack_into(">2I", data, r + 36, *w["LAYER 1 VERWEISE"])
     return bytes(data)
+
+
+def _patch_xah_units(disc, xah, data: bytes, tile_number: int, units: dict) -> bytes:
+    """The level-3/4 rows: bounding box and the sizes of the vector block and references
+    (the offsets describe the unit as if it were a member: header, names, blocks,
+    references)."""
+    data = bytearray(data)
+    secs = {s.name: s for s in disc.inspect(xah).sections}
+    for level, unit in units.items():
+        r = secs["XAC-STRUKTUR L%d" % level].offset + 24 + 44 * tile_number
+        demand(unpack_from(">H", data, r + 18)[0] == unit["id"], "Layer row of another tile")
+        voff, vsize, zoff, zsize, roff, rsize = unpack_from(">6I", data, r + 20)
+        demand(vsize == len(unit["block"]) and roff == voff + vsize, "Unexpected level-%d row" % level)
+        pack_into(">4i", data, r, *unit["box"])
+        pack_into(">6I", data, r + 20, voff, len(unit["new"]), zoff, zsize, voff + len(unit["new"]), len(unit["refs"]))
+    return bytes(data)
+
+
+def check_levels(view, tile: str) -> dict:
+    """Read a tile's levels 2-4 back (``view``: a disc or ``xac_relayout.overlay``): every
+    path expands over detailed links from one end of its link to the other, all its links
+    lie in the first block bands, and its block lists stay inside the bands they may name.
+    Returns {level: {"paths", "links", "blocks 01", "blocks 10"}} and the band ends."""
+    from .attributes import AttributeDictionary
+    from .geometry import GeometryDecoder
+    from . import higher_levels as hl
+    from .subset import tile_table
+    members = {m.name: m for m in view.members}
+    m1, m2 = members[tile + "_1.xac"], members[tile + "_2.xac"]
+    dictionary = AttributeDictionary.decode(view).words
+    g1 = GeometryDecoder.decode(view, m1)
+    secs1 = _sections_of(view, m1)
+    vec = [len(d) for n, d in secs1 if n == "VEKTORBLOCK"]
+    cuts, subs = _ordinals(secs1[0][1], vec)
+    vo = [s.offset for s in view.inspect(m1).sections if s.name == "VEKTORBLOCK"]
+    index = hl.DetailedIndex(g1, vo)
+    block_of = lambda ro: max(b for b, off in enumerate(vo) if off <= ro)
+    number = unpack_from(">H", secs1[0][1], 76)[0]
+    table = tile_table(view, strict=False)
+    xah = members["ED722.xah"]
+    xs = {s.name: s for s in view.inspect(xah).sections}
+    row = view.read(xah.offset + xs["XAC-STRUKTUR"].offset + 24 + 84 * number, 84)
+    demand(unpack_from(">4I", row, 4) == unpack_from(">4I", secs1[0][1], 124)
+           and unpack_from(">2I", row, 68) == unpack_from(">2I", secs1[0][1], 164), "XAH row and tile header disagree on the bands")
+    units = {}
+    s2 = _sections_of(view, m2)
+    units[2] = (next(d for n, d in s2 if n == "VEKTORBLOCK")[20:], next(d for n, d in s2 if n == "LAYER 1 VERWEISE"))
+    for level in (3, 4):
+        if table.rows[(number, level)][0]:
+            parts = []
+            for ext, b in ((".b", True), (".v", False)):
+                m = members["ED722_%d_%d%s" % (table.region[number], level, ext)]
+                raw = view.read(m.offset, m.size)
+                _, off, size = unit_entry(raw, number, b)
+                parts.append(raw[off:off + size])
+            units[level] = (parts[0][20:], parts[1])
+            if level == 4:
+                m = members["ED722_4.b"]
+                raw = view.read(m.offset, m.size)
+                _, off, size = unit_entry(raw, number, True)
+                demand(raw[off:off + size] == parts[0], "ED722_4.b holds another level-4 block")
+    out = {"cutoffs": (cuts, subs)}
+    for level, (payload, refs) in units.items():
+        back = _read_back_at([payload], dictionary, [0])
+        edges = {e.recordOffset: e for e in back.edges}
+        stats = collections.Counter()
+        paths = hl.read_references(refs)
+        demand(len(paths) == len(edges), "Level %d: %d paths for %d links" % (level, len(paths), len(edges)))
+        for p in paths:
+            e = edges[p.descriptor]
+            run = index.expand_path(p)
+            first, last = index.edges[run[0][0]], index.edges[run[-1][0]]
+            a = g1.points[first.from_ if run[0][1] else first.to]
+            b = g1.points[last.to if run[-1][1] else last.from_]
+            ha, hb = back.points[e.from_], back.points[e.to]
+            demand((a.x, a.y, b.x, b.y) == (ha.x, ha.y, hb.x, hb.y), "Level %d path does not join its link's nodes" % level)
+            for ro, _ in run:
+                demand(block_of(ro) < cuts[1], "Level %d link outside the first bands" % level)
+            for kind, blk in p.block_lists:
+                demand(blk < (cuts[1] if kind == 1 else cuts[3]), "Block list names a block outside its band")
+                stats["blocks %02d" % (1 if kind == 1 else 10)] += 1
+            stats["paths"] += 1
+            stats["links"] += len(run)
+        out[level] = dict(stats)
+    return out
 
 
 def tile_sides(disc, tile: str):

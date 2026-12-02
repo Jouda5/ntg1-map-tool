@@ -327,5 +327,7 @@ length and cost. Still open before whole levels can be written:
 - when the router changes level (not read in the firmware yet);
 - the 27 of 235 level-2 nodes in Monaco that the node rule does not
   explain;
-- the block lists after each path, the tile tables `XAC-STRUKTUR L1–L4`,
-  `NACHBARN`, `VIA-LISTE` and `L4 LOAD TABLE` in `ED722.xah`.
+- `NACHBARN`, `VIA-LISTE` and `L4 LOAD TABLE` in `ED722.xah`. (The block
+  lists after each path and the `XAC-STRUKTUR L1–L4` rows are understood:
+  [XAC-WRITER.md](XAC-WRITER.md), "Block bands" and "Levels 3 and 4".
+  `osm_xac.build` writes levels 2–4 of one tile with its old border nodes.)
