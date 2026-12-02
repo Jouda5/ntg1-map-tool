@@ -49,6 +49,7 @@ python3 -m ntg1 testdisc mbndvdca-entg1v19_valid.iso missing-tile    outputs/tes
 python3 -m ntg1 testdisc mbndvdca-entg1v19_valid.iso missing-country outputs/test-missing-country.iso
 python3 -m ntg1 subset mbndvdca-entg1v19_valid.iso outputs/test-subset-west.iso 0,1,2,3,5,14 --keep-gdb --keep-lit
 python3 -m ntg1 subset mbndvdca-entg1v19_valid.iso outputs/test-subset-west-v3.iso 0,1,2,3,5,14
+python3 -m ntg1 subset mbndvdca-entg1v19_valid.iso outputs/test-subset-east.iso 6
 ```
 
 | Disc | What to check |
@@ -67,12 +68,24 @@ python3 -m ntg1 subset mbndvdca-entg1v19_valid.iso outputs/test-subset-west-v3.i
 | `missing-country` (M6b) | All Vatican tiles removed. Same checks; also: does Vatican still appear in the country list, and what happens when it is chosen? Remove the disc after the test. |
 | `subset-west` (M6b) | Only France (with Monaco, Andorra), Belgium, Netherlands, Luxembourg, Switzerland (with Liechtenstein) and Germany keep their routing data; every other region is removed, and the global block numbers are compacted. Run after `missing-country`. Check: boot and map; a long route inside the kept area (Paris → Munich, Amsterdam → Zurich), which uses the long-distance levels; a route **to the cut border** (Strasbourg → Vienna, Munich → Milan): does guidance stop at the border, route along it, or report no route? Destination entry of a town in a removed country (the LIT still lists them): message, hang or crash? The map of removed countries is still drawn (GDB unchanged). A POI search near Frankfurt (global POIs were renumbered). Remove the disc after the test. |
 | `subset-west-v3` (M6b) | `subset-west` plus the map and destination entry cut: map tiles of left-out areas are empty at scales up to 1:150,000, and only the 9 kept countries (France, Monaco, Andorra, Belgium, Netherlands, Luxembourg, Switzerland, Liechtenstein, Germany) are in the country lists. Run after `subset-west`. Check: the map at close zoom over Austria or Italy is empty (background only) and fills in again when zoomed out (overview layers kept); along the border (Strasbourg, Basel, Aachen) both sides are still drawn; zooming and scrolling across the cut doesn't hang. Destination entry → country: the list has the 9 countries, in two or three menu languages (German, English, French); typing a country name (`DEU…`, `SCHW…`, `S…`) offers only kept ones. The unit's current country when it is driven in a left-out country: what does destination entry preselect? A POI search near the border. Remove the disc after the test. |
+| `subset-east` (M6b) | Only region 6 (Czechia, Slovakia, Poland, Hungary, the Baltic states, the Balkans) is kept, with map and country lists cut as in `subset-west-v3`. For a tester based in that region: around home the unit must behave exactly as with the original disc; routes inside the region (motorways, other countries); a route to a border crossing towards Germany or Austria, then a destination beyond it (picked on the map); destination entry lists the 15 kept countries only. Remove the disc after the test. |
 
 `rename` is byte-identical to the earlier
 `outputs/restricted-rename-2026-10-27/…_vatican_rename.iso`. `rename-lit`
 takes about 4 minutes (it rewrites the 797 MB LIT archive), `rename-all`
 a few minutes more (also the 1.4 GB GDB archive). `monaco-osm` builds the
 LIT reference index first (about 5 minutes, cached in `~/.cache/ntg1/`).
+
+### Home-location tests
+
+The tester lives in region 6 on a street that is newer than the 2017 data: it
+is missing from routing (XAC), map (GDB) and destination entry (LIT) on the
+original disc (checked on the ISO). That makes home a fixed test spot: the
+original disc's behaviour on an unknown street is the baseline, `subset-east`
+keeps home, `subset-west` and `subset-west-v3` remove it, and a later disc
+adds the street from OpenStreetMap. The per-disc steps with place names are
+in `outputs/HOME-TESTS.md`, which is git-ignored on purpose (the repository
+is public).
 
 ## Log
 

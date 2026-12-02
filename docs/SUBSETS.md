@@ -207,5 +207,12 @@ python3 -m ntg1 testdisc mbndvdca-entg1v19_valid.iso missing-country outputs/tes
   Test it after `subset-west`, so a problem can be put down to XAC or to
   GDB/LIT. (`test-subset-west-v2.iso`, built earlier the same day, blanked
   layer 0 only: a bug skipped layer 1. Don't use it.)
+- `subset-east` (Dec 2): region 6 only (Czechia, Slovakia, Poland, Hungary,
+  the Baltic states, the Balkans), with map and country lists cut
+  (`python3 -m ntg1 subset mbndvdca-entg1v19_valid.iso outputs/test-subset-east.iso 6`).
+  487 tiles, 7,854 vector blocks, 15 countries; 58,678 layer-0 and 7,970
+  layer-1 map tiles blanked; 1.54 GB. Read back: every block number matches
+  its row, 158,756 border slots resolve, 122,600 are empty at the cut. For
+  home-location tests in that region (HARDWARE-TESTS.md).
 
 Checklist entries are in [HARDWARE-TESTS.md](HARDWARE-TESTS.md).

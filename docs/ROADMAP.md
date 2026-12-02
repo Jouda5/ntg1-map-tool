@@ -450,7 +450,8 @@ and builds a disc that fits.
       - [ ] Shrink the LIT: drop left-out countries' blocks and POIs (needs
         the POI part rebuilt: spatial tree, category indexes, name links).
       - [ ] Rebuild `NACHBARN` and the FE/L3 groups if the unit needs it.
-- [ ] Hardware test (user): the `subset-west` and `subset-west-v3` discs
+- [ ] Hardware test (user): the `subset-west`, `subset-west-v3` and
+      `subset-east` discs
       ([HARDWARE-TESTS.md](HARDWARE-TESTS.md)).
 - [x] Early desk check: can the firmware cope with tiles **missing** from
       the disc? ([SUBSETS.md](SUBSETS.md), Dec 1): a missing XAC member is a
