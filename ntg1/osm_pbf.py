@@ -124,7 +124,8 @@ class OsmData:
     relations: dict = field(default_factory=dict)    # id -> (tags, [(type, ref, role)])
 
 
-def _parse_block(data: bytes, want_nodes: Optional[set], node_tags, ways, relations, out: OsmData) -> None:
+def _parse_block(data: bytes, want_nodes: Optional[set], node_tags, ways, relations, out: OsmData,
+                 box: Optional[tuple] = None) -> None:
     strings: list[str] = []
     gran, lat_off, lon_off = 100, 0, 0
     groups = []
@@ -141,7 +142,7 @@ def _parse_block(data: bytes, want_nodes: Optional[set], node_tags, ways, relati
             lon_off = v
     for g in groups:
         for num, _, v in _fields(g):
-            if num == 2 and (want_nodes is not None or node_tags is not None):     # DenseNodes
+            if num == 2 and (want_nodes is not None or node_tags is not None or box is not None):     # DenseNodes
                 ids = lats = lons = kv = None
                 for n2, _, v2 in _fields(bytes(v)):
                     if n2 == 1:
@@ -163,12 +164,18 @@ def _parse_block(data: bytes, want_nodes: Optional[set], node_tags, ways, relati
                             k += 2
                         k += 1
                     keep = want_nodes is not None and nid in want_nodes
-                    if tags and node_tags is not None and node_tags(tags):
+                    if box is not None:
+                        lon, lat = 1e-9 * (lon_off + gran * lons[i]), 1e-9 * (lat_off + gran * lats[i])
+                        inside = box[0] <= lon <= box[2] and box[1] <= lat <= box[3]
+                        keep = keep or inside
+                        if inside and tags and node_tags is not None and node_tags(tags):
+                            out.node_tags[nid] = tags
+                    elif tags and node_tags is not None and node_tags(tags):
                         out.node_tags[nid] = tags
                         keep = True
                     if keep:
                         out.nodes[nid] = (1e-9 * (lon_off + gran * lons[i]), 1e-9 * (lat_off + gran * lats[i]))
-            elif num == 1 and (want_nodes is not None or node_tags is not None):   # plain Node
+            elif num == 1 and (want_nodes is not None or node_tags is not None or box is not None):   # plain Node
                 nid = lat = lon = 0
                 keys = vals = []
                 for n2, _, v2 in _fields(bytes(v)):
@@ -184,7 +191,13 @@ def _parse_block(data: bytes, want_nodes: Optional[set], node_tags, ways, relati
                         lon = _zz(v2)
                 tags = {strings[a]: strings[b] for a, b in zip(keys, vals)}
                 keep = want_nodes is not None and nid in want_nodes
-                if tags and node_tags is not None and node_tags(tags):
+                if box is not None:
+                    lo, la = 1e-9 * (lon_off + gran * lon), 1e-9 * (lat_off + gran * lat)
+                    inside = box[0] <= lo <= box[2] and box[1] <= la <= box[3]
+                    keep = keep or inside
+                    if inside and tags and node_tags is not None and node_tags(tags):
+                        out.node_tags[nid] = tags
+                elif tags and node_tags is not None and node_tags(tags):
                     out.node_tags[nid] = tags
                     keep = True
                 if keep:
@@ -238,4 +251,54 @@ def read_osm(path: str, ways: Optional[Callable[[dict], bool]] = None,
     want |= {m for _, members in out.relations.values() for t, m, _ in members if t == "node"}
     for data in blocks(path):
         _parse_block(data, want, node_tags, None, None, out)
+    return out
+
+
+def read_osm_box(path: str, box: tuple, ways: Optional[Callable[[dict], bool]] = None,
+                 relations: Optional[Callable[[dict], bool]] = None,
+                 node_tags: Optional[Callable[[dict], bool]] = None,
+                 cache: Optional[str] = None) -> OsmData:
+    """Like ``read_osm``, clipped to ``box`` (lon min, lat min, lon max, lat max): the
+    selected ways and relations that touch a node in the box, all their nodes (also
+    those outside), and the selected tagged nodes inside the box. Three passes over the
+    file; for a country extract use ``cache`` (a pickle file)."""
+    import os
+    import pickle
+    if cache and os.path.exists(cache):
+        with open(cache, "rb") as f:
+            return pickle.load(f)
+    out = OsmData()
+    for data in blocks(path):                       # nodes in the box
+        _parse_block(data, None, node_tags, None, None, out, box=box)
+    inside = set(out.nodes)
+    for data in blocks(path):                       # ways and relations, kept block by block
+        found = OsmData()
+        _parse_block(data, None, None, ways, relations, found)
+        out.ways.update((w, v) for w, v in found.ways.items() if any(n in inside for n in v[1]))
+        out.relations.update((r, v) for r, v in found.relations.items()
+                             if any((t == "way" and m in out.ways) or (t == "node" and m in inside)
+                                    for t, m, _ in v[1]))
+    want = {n for _, refs in out.ways.values() for n in refs} - inside
+    want |= {m for _, members in out.relations.values() for t, m, _ in members if t == "node"} - inside
+    for data in blocks(path):                       # the rest of their nodes
+        _parse_block(data, want, None, None, None, out)
+    if cache:
+        os.makedirs(os.path.dirname(cache), exist_ok=True)
+        with open(cache, "wb") as f:
+            pickle.dump(out, f)
+    return out
+
+
+def clip(osm: OsmData, box: tuple) -> OsmData:
+    """The part of ``osm`` around ``box`` (lon min, lat min, lon max, lat max): ways and
+    relations touching a node inside, all their nodes, and tagged nodes inside."""
+    inside = {n for n, (lo, la) in osm.nodes.items() if box[0] <= lo <= box[2] and box[1] <= la <= box[3]}
+    out = OsmData()
+    out.ways = {w: v for w, v in osm.ways.items() if any(n in inside for n in v[1])}
+    out.relations = {r: v for r, v in osm.relations.items()
+                     if any((t == "way" and m in out.ways) or (t == "node" and m in inside) for t, m, _ in v[1])}
+    need = inside | {n for _, refs in out.ways.values() for n in refs}
+    need |= {m for _, members in out.relations.values() for t, m, _ in members if t == "node"}
+    out.nodes = {n: osm.nodes[n] for n in need if n in osm.nodes}
+    out.node_tags = {n: t for n, t in osm.node_tags.items() if n in inside}
     return out

@@ -87,6 +87,16 @@ adds the street from OpenStreetMap. The per-disc steps with place names are
 in `outputs/HOME-TESTS.md`, which is git-ignored on purpose (the repository
 is public).
 
+Two home-area discs from OpenStreetMap, both built on the unmodified
+original (Dec 2):
+- **map only:** the four closest-zoom GDB tiles around the home village
+  regenerated from OSM (`gdb_generate.regenerate_area`, labels without
+  accents);
+- **map and destination entry:** the same, plus the street added to its
+  town's LIT street list (`lit_street.add_street`) with its crossing.
+Routing still uses the 2017 roads on both, so guidance should end on the
+nearest known road.
+
 ## Log
 
 | Date | Disc | Media / burner / speed | Read-back hash OK | Unit SW / HW | Result |

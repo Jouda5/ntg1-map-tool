@@ -132,6 +132,46 @@ Luxembourg `LU01`: blocks 0–1; Czech `CZ00`: blocks 0–6). The block lists
 after each level-2 path name blocks of the path's nodes. A generator has to
 put the level-2 network first.
 
+**Five bands, by road class (observed Dec 2, open).** The four cutoffs at
+header 124–136 (block ordinals after `_ordinals`) split the vector blocks
+into five bands A–E; each band starts a new block, so the block before a
+cutoff is usually short. Across the disc 2,867 tiles have more than one
+block, and in 2,385 of them band A spans more than one block. Examples:
+
+| Tile | Blocks | Cutoffs | Bands (A, B, C, D, E) |
+|---|---|---|---|
+| `MO00` | 3 | 0, 1, 1, 2 | none, 0, none, 1, 2 |
+| `LU01` | 4 | 1, 2, 3, 3 | 0, 1, 2, none, 3 |
+| `CZ00` | 20 | 3, 7, 9, 9 | 0–2, 3–6, 7–8, none, 9–19 |
+| a Czech suburban tile | 17 | 2, 7, 8, 10 | 0–1, 2–6, 7, 8–9, 10–16 |
+
+Content by the experimental `roadTier` of each block's links (same pattern
+in `LU01` and the suburban tile):
+- A is mostly tier 2 in its first block, then tier 3;
+- B is tiers 0, 1 and 3;
+- C and D are tiers 0 and 2 only;
+- E is almost only tier 0 (minor roads).
+
+The bands look like a road-class hierarchy that the unit may read
+selectively (only the first bands for coarse routing or drawing). The
+generator (`xac_tile.build_blocks`) knows only "level-2 network first":
+- it puts that network into block 0 and shares the rest out evenly;
+- it keeps the old cutoffs, so bands B–E hold arbitrary roads;
+- it refuses a first band larger than one block.
+This is harmless for Monaco (its routing band starts at block 0) but wrong
+for larger tiles.
+
+**Open:**
+1. Which link property puts a link into a band. Candidates: routing level
+   (`XAC-ROUTING.md`), the class bits behind `roadTier`, or both.
+2. How the firmware uses the cutoffs. Look for the reader of header
+   offsets 124–136 and 164/168 next to the `XAC-STRUKTUR` reader.
+
+Measured on the suburban tile from OSM 2026 (service roads, tracks and
+pedestrian streets left out, `simplify_m=5`): the total now fits the tile's
+17 blocks, but the level-2 band needs more than one block. It is not built
+until the band rule is known.
+
 **Relayout test** (`relayout_within_blocks`): each block keeps its nodes,
 its group sizes and its byte size; the nodes after the first group of each
 block are put in reverse order (the first group keeps its place, because

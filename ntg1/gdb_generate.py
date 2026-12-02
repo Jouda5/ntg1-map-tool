@@ -147,14 +147,18 @@ def road_polylines(model: RoadModel, box, origin, shift, bits, lengths: Optional
     return out
 
 
-def encode_label(text: str, dictionary: dict) -> bytes:
+def encode_label(text: str, dictionary: dict, ascii_only: bool = False) -> bytes:
     """Latin-1 label for a cluster: dictionary tokens used greedily; a letter whose byte is a
-    token code is written without its accent (the disc's French labels are unaccented)."""
+    token code is written without its accent (the disc's French labels are unaccented).
+    With ``ascii_only`` every accent is dropped, as in the disc's Czech labels (``PRAZSKA``)."""
     text = text.replace("\u2019", "'").replace("\u2018", "'").replace("\u2013", "-").replace("\u2014", "-")
     folded = []
     for ch in text:
         try:
-            ch.encode("latin-1")
+            if ascii_only:
+                ch.encode("ascii")
+            else:
+                ch.encode("latin-1")
             folded.append(ch)
         except UnicodeEncodeError:
             folded.append(unicodedata.normalize("NFKD", ch).encode("ascii", "ignore").decode())
@@ -217,7 +221,8 @@ class Coverage:
 
 
 def regenerate_tile(gdb, layer: int, entry, dictionary: dict, model: RoadModel,
-                    lengths: Optional[dict] = None, coverage: Optional[Coverage] = None) -> bytes:
+                    lengths: Optional[dict] = None, coverage: Optional[Coverage] = None,
+                    ascii_only: bool = False) -> bytes:
     """The tile with the road polylines the model covers rebuilt from the model.
 
     Original road polylines that the model doesn't cover (roads outside the
@@ -261,7 +266,7 @@ def regenerate_tile(gdb, layer: int, entry, dictionary: dict, model: RoadModel,
             out.append(Element(len(out), FORM_POLYLINE, e.klass, 0, old_ref(e), attr, pts, 0,
                                e.side_record, e.point_flags, e.stream_mode))
         else:
-            r = ref(encode_label(name, dictionary)) if name else ref(b"")
+            r = ref(encode_label(name, dictionary, ascii_only)) if name else ref(b"")
             out.append(Element(len(out), FORM_POLYLINE, 0xFFFF, 0, r, attr, pts, 0))
     for e in [e for e in keep if e.form == FORM_POINT]:
         out.append(Element(len(out), e.form, e.klass, 0, old_ref(e), e.attribute, e.points, 0))
@@ -270,8 +275,10 @@ def regenerate_tile(gdb, layer: int, entry, dictionary: dict, model: RoadModel,
     return encode_tile(out, strings, table, entry.bits)
 
 
-def regenerate_area(gdb, layer: int, box, model: RoadModel) -> dict:
-    """Replacement tiles (``build_gdb`` replace dict) for every tile of ``layer`` touching ``box``."""
+def regenerate_area(gdb, layer: int, box, model: RoadModel, ascii_only: bool = False) -> dict:
+    """Replacement tiles (``build_gdb`` replace dict) for every tile of ``layer`` touching ``box``.
+    ``ascii_only``: labels without accents (countries whose disc labels have none, such as
+    Czechia)."""
     L = gdb.layer(layer)
     lengths = street_lengths(model)
     coverage = Coverage(model)
@@ -282,7 +289,7 @@ def regenerate_area(gdb, layer: int, box, model: RoadModel) -> dict:
             x0, y0, x1, y1 = gdb.tile_bounds(L, e)
             if x1 < box[0] or x0 > box[2] or y1 < box[1] or y0 > box[3]:
                 continue
-            new = regenerate_tile(gdb, layer, e, dictionary, model, lengths, coverage)
+            new = regenerate_tile(gdb, layer, e, dictionary, model, lengths, coverage, ascii_only)
             if new != gdb.read(e.offset, e.size):
                 out[(layer, ci, e.key)] = new
     return out

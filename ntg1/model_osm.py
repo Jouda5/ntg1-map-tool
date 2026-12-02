@@ -238,7 +238,12 @@ def _project(a, b, p):
     return math.hypot(qx, qy), t, "left" if cross > 0 else "right"
 
 
-def from_osm_file(path: str) -> RoadModel:
+def from_osm_file(path: str, box: Optional[tuple] = None, cache: Optional[str] = None) -> RoadModel:
+    """The road model of an OSM extract; with ``box`` (lon/lat min, max) only the part
+    around it (see ``osm_pbf.read_osm_box``)."""
     want_way = lambda t: "highway" in t or ("addr:housenumber" in t and "addr:street" in t)
     want_node = lambda t: ("addr:housenumber" in t and "addr:street" in t) or "place" in t or poi_category(t) is not None
+    if box is not None:
+        from .osm_pbf import read_osm_box
+        return from_osm(read_osm_box(path, box, ways=want_way, node_tags=want_node, cache=cache))
     return from_osm(read_osm(path, ways=want_way, node_tags=want_node))

@@ -69,7 +69,7 @@ def _flip(word: int) -> int:
 
 
 def new_tile_input(disc, member_name: str, osm, sides, templates: Optional[ae.Templates] = None,
-                   include=None) -> NewTile:
+                   include=None, simplify_m: Optional[float] = None) -> NewTile:
     from .geometry import GeometryDecoder
     from .model_osm import link_from_tags
     from . import osm_tile
@@ -79,7 +79,10 @@ def new_tile_input(disc, member_name: str, osm, sides, templates: Optional[ae.Te
     records = {r.recordOffset: r for r in old.records}
     old_border = {b.recordOffset: (old.points[position[b.recordOffset]].x, old.points[position[b.recordOffset]].y)
                   for b in old.boundaryNodes}
-    graph = osm_tile.tile_graph_from_osm(osm, sides, old_border, **({"include": include} if include else {}))
+    options = {"include": include} if include else {}
+    if simplify_m is not None:
+        options["simplify_m"] = simplify_m
+    graph = osm_tile.tile_graph_from_osm(osm, sides, old_border, **options)
     templates = templates or learn_templates(disc, member_name, osm)
     segs = [(lid, graph.nodes[a], graph.nodes[b]) for lid, a, b, tags, wid in graph.links if wid is not None]
     matched = ae.match_segments(segs, old)
@@ -384,8 +387,11 @@ def _ordinals(header: bytes, sizes: list) -> tuple:
     return [starts.index(c) for c in cuts], [starts.index(c) for c in subs]
 
 
-def build(disc, tile: str, osm, sides, include=None, report: Optional[dict] = None) -> dict:
-    """New member bytes for the tile from OSM and for the members that refer to it."""
+def build(disc, tile: str, osm, sides, include=None, report: Optional[dict] = None,
+          simplify_m: Optional[float] = None) -> dict:
+    """New member bytes for the tile from OSM and for the members that refer to it.
+    ``include`` (highway values) and ``simplify_m`` (shape tolerance) trade detail for size
+    when the OSM roads don't fit the tile's blocks."""
     from .attributes import AttributeDictionary
     from .costs import CostTables
     from .geometry import GeometryDecoder
@@ -401,7 +407,7 @@ def build(disc, tile: str, osm, sides, include=None, report: Optional[dict] = No
     report = report if report is not None else {}
 
     # roads, level-2 selection, blocks
-    nt = new_tile_input(disc, m1.name, osm, sides, include=include)
+    nt = new_tile_input(disc, m1.name, osm, sides, include=include, simplify_m=simplify_m)
     transit, runs, kept, graph = level2_selection(nt.tile, tables)
     first = {n for l in transit for n in (nt.tile.links[l].a, nt.tile.links[l].b)}
     old1 = _sections_of(disc, m1)

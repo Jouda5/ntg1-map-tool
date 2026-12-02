@@ -405,7 +405,14 @@ not bit-exact.
       needed for country subsets (M6b), which also free the numbers.
       The renumbering pass exists now (`subset.renumbering` and the
       `patch_*` functions, Dec 2); a growing tile needs it with gaps for
-      its extra blocks.
+      its extra blocks. Measured on a Czech suburban tile of 17 blocks
+      (Dec 2): from OSM it needs about 1.22 MB with all vehicle ways and
+      545 KB with service roads, tracks and pedestrian streets left out
+      (`build(include=…, simplify_m=…)`), against about 510 KB that fit;
+      at `simplify_m=5` it fits. Its level-2 band then needs two blocks,
+      and the tile header's five road-class bands are not understood yet
+      ([XAC-WRITER.md](XAC-WRITER.md), "Five bands"): **next step, needs
+      reverse engineering** before a larger tile can be generated.
 
 ## M6 — Regions, hierarchy, scale
 

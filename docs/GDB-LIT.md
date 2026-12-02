@@ -213,7 +213,13 @@ the model: clipped to the tile, attribute and label by the rules above,
 label priority from the street's total length. Roads the model doesn't
 cover (across a border) stay. Labels use the cluster dictionary's tokens
 where they fit; a letter whose byte is a token is written without its
-accent.
+accent. `ascii_only=True` writes every label without accents
+(`PŘÍČNÁ` → `PRICNA`), as the disc's Czech labels are; `regenerate_area`
+passes it through. Small areas of a large country come from
+`model_osm.from_osm_file(path, box=…)`, which reads only that box of the
+extract (`osm_pbf.read_osm_box`: three passes, nodes in the box, then the
+ways and relations touching them, then their other nodes; about 10 minutes
+for the Czech extract, cached).
 
 Checked on Monaco's four layer-0 tiles, generated from the disc's own XAC
 tile: areas, other lines and points are unchanged, road length per

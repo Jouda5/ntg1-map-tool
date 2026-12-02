@@ -306,6 +306,28 @@ still correct. Test disc `monaco-osm`. Limits: single-block countries
 streets split over several records, not handled yet); POIs are not
 regenerated.
 
+### Adding one street (`ntg1/lit_street.py`)
+
+`add_street(lit, block, town_entry, name, native_point, crossings)` adds a
+single street to one town without regenerating the block, so it also works
+in multi-block countries whose lists `rebuild_streets` does not handle. A
+small town's street list is one name page (at most 50 names, no letter
+index), followed by its street records in name order; each record's items
+are its crossing streets (field 86 → a name on the same page). The function:
+- inserts the name at its sorted place and recomputes the front coding;
+- inserts a street record after the record of the name before it, copied
+  from a street of the same town (house-number fields 52, 61, 62 dropped,
+  position 34 set, 85 = 0);
+- lists each crossing both ways (the new street on the crossing's record
+  too);
+- renumbers the block and patches the blocks that point into it
+  (`incoming_index`). A Czech town: 12 other blocks, 1,142 references, all
+  checked to land on the same records.
+The postcode list of such a town points at the same page, so the street is
+found by postcode too. Refused: towns whose list is not a single page in
+the same block, full pages, and blocks that would pass 64 KB. Test:
+`tests/test_osm_area.py` (a street added to a Vatican town).
+
 ## Open
 
 - Meaning of the unnamed fields (table above), by comparing with XAC and
