@@ -1,0 +1,614 @@
+"""Replace a detailed XAC tile's roads with OpenStreetMap (ROADMAP M5, test disc
+``monaco-osm-routing``).
+
+``build(disc, tile, osm, sides)`` returns new member bytes for the tile and for every
+member that refers to it. What each part does:
+
+* roads: ``osm_tile.tile_graph_from_osm`` (clipped to the old tile area, border nodes
+  kept where the neighbours expect them);
+* attributes: the disc link under an OSM piece is inherited (``attribute_encode.inherit``,
+  including its pair and road-number list words), other pieces get template words learned
+  from the tile's own disc links matched to OSM;
+* vector blocks: ``xac_tile.build_blocks`` with the routing records; links of the level-2
+  network go into the first block band;
+* street names: inherited from the disc link, else the disc name with the same text;
+* house numbers and POIs: moved to the new link that covers the old one, or the nearest;
+* level 2: rebuilt from the new roads (``higher_levels``);
+* neighbours' border tails, global POIs, ``ED722.xah`` rows: moved like a relayout.
+"""
+from __future__ import annotations
+
+import collections
+import math
+from dataclasses import dataclass, field
+from struct import pack, pack_into, unpack_from
+from typing import Optional
+
+from .core import demand
+from . import attribute_encode as ae
+from . import xac_tile, xac_vector as xv
+
+
+@dataclass
+class NewTile:
+    tile: object                        # xac_tile.TileInput
+    link_info: dict                     # link id -> dict(tags, old (old edge record offset, same dir), names)
+    old_of_border: dict                 # node id -> old border node record offset
+    payloads: list = field(default_factory=list)
+    addresses: dict = field(default_factory=dict)
+
+
+def _old_tail(record) -> list:
+    from .geometry import GeometryDecoder
+    return list(GeometryDecoder.node_layout(record).tail)
+
+
+def learn_templates(disc, member_name: str, osm) -> ae.Templates:
+    """Templates from the tile's own links matched to OSM."""
+    from .model_osm import FUNCTIONAL_CLASS, link_from_tags
+    from .osm_match import build_index, match_tile
+    idx, cell = build_index(osm)
+    rows = []
+    for m in match_tile(disc, member_name, osm, idx, cell)[0]:
+        t = m["tags"]
+        if t.get("highway") not in FUNCTIONAL_CLASS:
+            continue
+        link = link_from_tags(0, 0, 1, [], t, 0)
+        if link.direction in ("forward", "backward") and not m["same_dir"]:
+            link.direction = {"forward": "backward", "backward": "forward"}[link.direction]
+        ad = m["edge"].attributeDecoding
+        rows.append((link, t, ad["expandedDictionaryWord"], tuple(ad["pairWords"] or ())))
+    return ae.Templates.learn(rows)
+
+
+def _flip(word: int) -> int:
+    """The same attribute for the opposite storage direction."""
+    d = word & 0x18
+    return (word & ~0x18) | {0: 0, 0x08: 0x10, 0x10: 0x08, 0x18: 0x18}[d]
+
+
+def new_tile_input(disc, member_name: str, osm, sides, templates: Optional[ae.Templates] = None,
+                   include=None) -> NewTile:
+    from .geometry import GeometryDecoder
+    from .model_osm import link_from_tags
+    from . import osm_tile
+    member = next(m for m in disc.members if m.name == member_name)
+    old = GeometryDecoder.decode(disc, member)
+    position = {p.recordOffset: i for i, p in enumerate(old.points)}
+    records = {r.recordOffset: r for r in old.records}
+    old_border = {b.recordOffset: (old.points[position[b.recordOffset]].x, old.points[position[b.recordOffset]].y)
+                  for b in old.boundaryNodes}
+    graph = osm_tile.tile_graph_from_osm(osm, sides, old_border, **({"include": include} if include else {}))
+    templates = templates or learn_templates(disc, member_name, osm)
+    segs = [(lid, graph.nodes[a], graph.nodes[b]) for lid, a, b, tags, wid in graph.links if wid is not None]
+    matched = ae.match_segments(segs, old)
+    old_edges = {e.recordOffset: e for e in old.edges}
+    edges_at = collections.defaultdict(list)
+    for e in old.edges:
+        edges_at[e.from_].append((e, 0))
+        edges_at[e.to].append((e, 1))
+
+    links, info = {}, {}
+    for lid, a, b, tags, wid in graph.links:
+        if wid is None:                 # connector to an unreached border node
+            key = graph.border[a]
+            e, end = edges_at[position[key]][0]
+            ad = e.attributeDecoding
+            word = ad["expandedDictionaryWord"] if end == 0 else _flip(ad["expandedDictionaryWord"])
+            links[lid] = xac_tile.TileLink(lid, a, b, word, tuple(ad["pairWords"] or ()),
+                                           tuple(ad["listWords"] or ()))
+            info[lid] = dict(tags=None, old=(e.recordOffset, end == 0), names=list(e.nameIDs))
+            continue
+        link = link_from_tags(lid, a, b, [], tags, wid)
+        if lid in matched:
+            e, same = matched[lid]
+            ad = e.attributeDecoding
+            word = ad["expandedDictionaryWord"] if same else _flip(ad["expandedDictionaryWord"])
+            word = ae.inherit(word, (), link, tags)
+            pair, lst = tuple(ad["pairWords"] or ()), tuple(ad["listWords"] or ())
+            info[lid] = dict(tags=tags, old=(e.recordOffset, same), names=list(e.nameIDs))
+        else:
+            word, pair, lst = ae.encode(link, tags, templates)
+            info[lid] = dict(tags=tags, old=None, names=[])
+        links[lid] = xac_tile.TileLink(lid, a, b, word, pair, lst)
+    border = {n: _old_tail(records[key]) for n, key in graph.border.items()}
+    tile = xac_tile.TileInput(dict(graph.nodes), links, border)
+    return NewTile(tile, info, dict(graph.border))
+
+
+# -- level 2 ---------------------------------------------------------------------------------
+
+LEVEL2_CLEAR = 0x1000 | 0x10000 | 0x20000 | 0x40000000 | 0x20000000
+LEVEL2_SET = 0x4800
+
+
+def level2_border(tile) -> set:
+    """Border nodes that also exist at level 2 (their tail has a level-2 slot)."""
+    return {n for n, tail in tile.border.items() if tail[3] or tail[4] & 0x7FFF}
+
+
+def level2_selection(tile, tables) -> tuple:
+    """(transit links, runs, kept nodes) of the new tile's level-2 network."""
+    from . import higher_levels as hl
+    graph = xac_tile.routing_graph(tile)
+    graph.border = level2_border(tile)
+    transit = hl.transit_links(graph, tables, hl.ALL_LEVELS, (hl.is_tunnel,))
+    runs = hl.merged_links(graph, transit)
+    kept = hl.kept_nodes(graph, transit) | {n for n in graph.border if n in graph.at}
+    return transit, runs, kept, graph
+
+
+def level2_tile(tile, runs, graph, tables, old_level2, dictionary) -> tuple:
+    """Vector block payload and LLinks of the new level-2 tile. ``old_level2``: the old
+    ``_2`` member's decoded map and raw block (for the header and the border tails)."""
+    from .local_records import SPEED_KMH, SPEED_LIMITS, encode_base4, path_cost
+    from .attributes import AttributeDictionary  # noqa: F401
+    old_decoded, old_raw = old_level2
+    pos = {p.recordOffset: i for i, p in enumerate(old_decoded.points)}
+    old_tails = {}
+    for r in old_decoded.records:
+        if r.pointIndex is not None:
+            t = _old_tail(r)
+            if t:
+                p = old_decoded.points[r.pointIndex]
+                old_tails[(p.x, p.y)] = t
+    nodes, links, cache = {}, {}, {}
+    for i, run in enumerate(runs):
+        (s, se), (t, te) = run[0], run[-1]
+        a = graph.links[s].node(se)
+        b = graph.links[t].node(1 - te)
+        w = tile.links[s].word if se == 0 else _flip(tile.links[s].word)
+        # speed of the run: mean speed over its links
+        total = sum(graph.length(l) for l, _ in run) or 1.0
+        hours = sum(graph.length(l) / SPEED_KMH[(tile.links[l].word >> 5) & 7] for l, _ in run)
+        mean = total / hours if hours else SPEED_KMH[(w >> 5) & 7]
+        speed = next((k for k, lim in enumerate(SPEED_LIMITS) if mean > lim), 7)
+        w = ((w & ~LEVEL2_CLEAR) | LEVEL2_SET) & ~0xE0 | (speed << 5)
+        cost = run_cost(graph, tables, tile, run)
+        index, extra = xac_tile.attribute_entry(w, dictionary, cache)
+        payload = xv.LinkPayload(0, None, index, list(extra), [], [encode_base4(int(round(total))), encode_base4(int(cost))])
+        for n in (a, b):
+            if n not in nodes:
+                x, y = tile.nodes[n]
+                nodes[n] = xv.LNode(n, x, y, [], tail=list(old_tails.get((x, y), [])))
+        nodes[a].links.append(("fwd", i))
+        nodes[b].links.append(("rev", i))
+        links[i] = xv.LLink(i, a, b, _L2Payload(i, payload, b))
+    # every old level-2 border node stays (the neighbours point at it), joined or not
+    present = {(v.x, v.y) for v in nodes.values()}
+    for (x, y), tail in old_tails.items():
+        if (x, y) not in present:
+            nodes[("border2", x, y)] = xv.LNode(("border2", x, y), x, y, [], tail=list(tail))
+    order = xac_tile.curve_order({n: (v.x, v.y) for n, v in nodes.items()})
+    blk = xv.LBlock(old_raw[:56], [order[i:i + xac_tile.GROUP_NODES] for i in range(0, len(order), xac_tile.GROUP_NODES)])
+    xs = [v.x for v in nodes.values()]
+    ys = [v.y for v in nodes.values()]
+    ox, oy = min(xs) + (max(xs) - min(xs) + 1) // 2, min(ys) + (max(ys) - min(ys) + 1) // 2
+    for v in nodes.values():
+        v.extended = not (-16384 <= v.x - ox < 16384 and -32768 <= v.y - oy < 32768)
+    addresses: dict = {}
+    payload = xv.layout_blocks([blk], nodes, links, addresses=addresses, share=True)[0]
+    return payload, addresses, nodes, links
+
+
+def run_cost(graph, tables, tile, run) -> float:
+    """Cost of a run of links as stored at level 2: length x cost per metre of every link
+    plus the bend penalty between them (a single 20 m class-4 link stores 20 x 100)."""
+    from .costs import CostTables
+    linear = sum(graph.length(l) * tables.primaryValues[CostTables.primary_index(tile.links[l].word)]
+                 for l, _ in run)
+    heads = [graph.heading(l, e) for l, e in run]
+    bend = sum(abs((b - a + 180) % 360 - 180) for a, b in zip(heads, heads[1:]))
+    return linear + tables.auxiliaryValues[tile.links[run[0][0]].word & 7] * bend
+
+
+class _L2Payload:
+    def __init__(self, lid, p, target):
+        self.lid, self.p, self.target = lid, p, target
+
+    def __call__(self, addr):
+        return self.p.words(self.lid, addr, addr[("N", self.target)][0])
+
+
+def encode_references(runs, l2_addresses, l1_decoded, l1_block_offsets, l1_address_of) -> bytes:
+    """LAYER 1 VERWEISE for the level-2 links (``runs`` in link-id order): anchors where the
+    continuation rule of ``higher_levels.DetailedIndex`` would not follow the run, block
+    lists of the blocks the path's nodes are in (class 01) and every other detailed block
+    (class 10, a superset)."""
+    from . import higher_levels as hl
+    from .layer_reference_paths import IndexedPath, encode_layer1_references
+    index = hl.DetailedIndex(l1_decoded, l1_block_offsets)
+    node_block = {}
+    for p in l1_decoded.points:
+        node_block[l1_decoded.points.index(p)] = l1_block_offsets.index(p.sectionOffset)
+    paths = []
+    nblocks = len(l1_block_offsets)
+    for i, run in enumerate(runs):
+        seq = [(l1_address_of[l], 1 if e == 0 else 0) for l, e in run]   # (record offset, orientation)
+        commands, at = bytearray(), 0
+        anchors = set()
+        while at < len(seq):
+            ro, o = seq[at]
+            block = max(b for b, off in enumerate(l1_block_offsets) if off <= ro)
+            anchors.add(block)
+            extra, cur = 0, (ro, o)
+            while at + 1 + extra < len(seq) and extra < 63:
+                e = index.edges[cur[0]]
+                rows = [r for r in index.at[e.to if cur[1] else e.from_] if r[1] != cur[0]]
+                if not rows or len(rows) > 7:
+                    break
+                _, link, orient = min(rows, key=lambda r: index._class(r[1]))
+                if (link, orient) != seq[at + 1 + extra]:
+                    break
+                extra += 1
+                cur = (link, orient)
+            word = (block << 16) | (o << 15) | ((ro - l1_block_offsets[block]) // 2) | (0x4000 if at == 0 else 0)
+            commands += pack(">BI", extra, word)
+            at += 1 + extra
+        blocks = set()
+        for ro, o in seq:
+            e = index.edges[ro]
+            blocks.add(node_block[e.from_])
+            blocks.add(node_block[e.to])
+        k1 = sorted(blocks - anchors)
+        k2 = sorted(set(range(nblocks)) - anchors - set(k1))
+        for cls, lst in ((1, k1), (2, k2)):
+            prev = 0
+            for b in lst:
+                commands += bytes([(cls << 6) | (b - prev)])
+                prev = b
+        bi, w = l2_addresses[("L", i)]
+        paths.append(IndexedPath(bi, w * 2, bytes(commands)))
+    return _encode_paths(paths)
+
+
+def _encode_paths(paths) -> bytes:
+    """``encode_layer1_references`` without its absolute-only restriction."""
+    rows, stream, count, previous = [], bytearray(), 0, None
+    paths = sorted(paths, key=lambda p: (p.block_ordinal, p.descriptor))
+    for p in paths:
+        delta = p.descriptor - previous.descriptor if previous else 0
+        if previous is None or p.block_ordinal != previous.block_ordinal or delta > 254 or len(rows[-1][3]) == 16:
+            rows.append([p.block_ordinal, p.descriptor, len(stream), []])
+        else:
+            rows[-1][3].append(delta)
+        stream += p.commands
+        previous = p
+    records = 0                         # anchors and block-list bytes
+    for p in paths:
+        at = 0
+        while at < len(p.commands):
+            records += 1
+            at += 5 if p.commands[at] < 0x40 else 1
+    index = b"".join(pack(">HHI16s", b, d, o, bytes(ds)) for b, d, o, ds in rows)
+    payload = pack(">HH6I", 1, 0, len(rows), 48, len(index), records, 48 + len(index), len(stream))
+    payload += index + stream + bytes(-len(stream) % 4)
+    return b"LAYER 1 VERWEISE" + pack(">I", len(payload)) + payload
+
+
+# -- the whole tile ----------------------------------------------------------------------
+
+def _frame(name: str, payload: bytes) -> bytes:
+    return name.encode("ascii").ljust(16, b" ") + pack(">I", len(payload)) + payload
+
+
+def _sections_of(disc, member) -> list:
+    return [(s.name, disc.read(member.offset + s.offset, s.size)) for s in disc.inspect(member).sections]
+
+
+def _assemble(sections: list) -> tuple:
+    """Member bytes and section offsets from [(name, framed bytes)]."""
+    out, offsets = bytearray(), []
+    for name, data in sections:
+        offsets.append((name, len(out), len(data)))
+        out += data
+    return bytes(out), offsets
+
+
+def _union(payloads: list) -> tuple:
+    boxes = [unpack_from(">4i", p, 4) for p in payloads]
+    return (min(b[0] for b in boxes), min(b[1] for b in boxes), max(b[2] for b in boxes), max(b[3] for b in boxes))
+
+
+def _patch_header(header: bytes, payloads: list, layout: list, cut_ordinals=None, sub_ordinals=None,
+                  refs_records: Optional[int] = None) -> bytes:
+    """XAC HEADER fields that follow the vector blocks."""
+    h = bytearray(header)
+    vec = [(o, s) for n, o, s in layout if n == "VEKTORBLOCK"]
+    starts = [0]
+    for _, s in vec:
+        starts.append(starts[-1] + s)
+    pack_into(">4i", h, 84, *_union(payloads))
+    pack_into(">I", h, 100, sum(unpack_from(">H", p, 30)[0] for p in payloads))
+    pack_into(">I", h, 104, sum(unpack_from(">H", p, 28)[0] for p in payloads))
+    pack_into(">3I", h, 112, len(vec), vec[0][0], starts[-1])
+    if cut_ordinals is not None:
+        pack_into(">4I", h, 124, *[starts[i] for i in cut_ordinals])
+        pack_into(">2I", h, 164, *[starts[i] for i in sub_ordinals])
+    if refs_records is not None:
+        pack_into(">I", h, 160, refs_records)
+    return bytes(h)
+
+
+def _ordinals(header: bytes, sizes: list) -> tuple:
+    """Old band cutoffs as block ordinals."""
+    starts = [0]
+    for s in sizes:
+        starts.append(starts[-1] + s)
+    cuts = unpack_from(">4I", header, 124)
+    subs = unpack_from(">2I", header, 164)
+    return [starts.index(c) for c in cuts], [starts.index(c) for c in subs]
+
+
+def build(disc, tile: str, osm, sides, include=None, report: Optional[dict] = None) -> dict:
+    """New member bytes for the tile from OSM and for the members that refer to it."""
+    from .attributes import AttributeDictionary
+    from .costs import CostTables
+    from .geometry import GeometryDecoder
+    from .names import NameDecoder
+    from .pois import PoiDecoder
+    from .model_osm import normalize_name
+    from . import xac_refs
+    from .xac_relayout import block_ids, neighbours
+    members = {m.name: m for m in disc.members}
+    m1, m2 = members[tile + "_1.xac"], members[tile + "_2.xac"]
+    dictionary = AttributeDictionary.decode(disc).words
+    tables = CostTables.decode(disc)
+    report = report if report is not None else {}
+
+    # roads, level-2 selection, blocks
+    nt = new_tile_input(disc, m1.name, osm, sides, include=include)
+    transit, runs, kept, graph = level2_selection(nt.tile, tables)
+    first = {n for l in transit for n in (nt.tile.links[l].a, nt.tile.links[l].b)}
+    old1 = _sections_of(disc, m1)
+    old_vec = [d for n, d in old1 if n == "VEKTORBLOCK"]
+    payloads, addr = xac_tile.build_blocks(nt.tile, [v[20:76] for v in old_vec], dictionary, tables, first=first)
+    report.update(nodes=len(nt.tile.nodes), links=len(nt.tile.links), inherited=sum(1 for i in nt.link_info.values() if i["old"]),
+                  level2_links=len(runs), blocks=[len(p) for p in payloads])
+
+    old = GeometryDecoder.decode(disc, m1)
+    old_secs = disc.inspect(m1).sections
+    old_vo = [s.offset for s in old_secs if s.name == "VEKTORBLOCK"]
+    link_of = {lid: v for (k, lid), v in addr.items() if k == "L" and isinstance(v, tuple)}
+    node_of = {nid: v for (k, nid), v in addr.items() if k == "N" and isinstance(v, tuple)}
+    new_from_old = collections.defaultdict(list)
+    for lid, i in nt.link_info.items():
+        if i["old"]:
+            new_from_old[i["old"][0]].append(lid)
+    pts = {n: xy for n, xy in nt.tile.nodes.items()}
+
+    def nearest_link(x, y, candidates=None):
+        best = None
+        for lid in (candidates or nt.tile.links):
+            l = nt.tile.links[lid]
+            (ax, ay), (bx, by) = pts[l.a], pts[l.b]
+            dx, dy = bx - ax, by - ay
+            L = dx * dx + dy * dy
+            t = 0 if L == 0 else max(0, min(1, ((x - ax) * dx + (y - ay) * dy) / L))
+            d = (ax + t * dx - x) ** 2 + (ay + t * dy - y) ** 2
+            if best is None or d < best[0]:
+                best = (d, lid)
+        return best[1]
+
+    def link_ref(lid):
+        bi, w = link_of[lid]
+        return bi, w * 2
+
+    # street names
+    ze_sec = next(s for s in old_secs if s.name == "ZE-NAMEN")
+    ze = disc.read(m1.offset + ze_sec.offset, ze_sec.size)
+    texts = NameDecoder.street_names_by_id(ze[20:], ze_sec)
+    by_text = {}
+    for nid, t in texts.items():
+        if t.get("text"):
+            by_text.setdefault(normalize_name(t["text"]), nid)
+    by_block = collections.defaultdict(lambda: collections.defaultdict(list))
+    named = 0
+    for lid, i in nt.link_info.items():
+        names = list(i["names"])
+        if not names and i["tags"] and i["tags"].get("name"):
+            nid = by_text.get(normalize_name(i["tags"]["name"]))
+            names = [nid] if nid is not None else []
+        for nid in names:
+            bi, off = link_ref(lid)
+            by_block[bi][nid].append(off)
+        named += bool(names)
+    report["named_links"] = named
+    new_ze = _frame("ZE-NAMEN", xac_refs.rebuild_names(ze[20:], by_block))
+
+    # house numbers: old link -> the new links on it, else the nearest new link
+    old_xy = {e.recordOffset: ((old.points[e.from_].x + old.points[e.to].x) // 2,
+                               (old.points[e.from_].y + old.points[e.to].y) // 2) for e in old.edges}
+
+    def chain_fn(name, gi, chain):
+        out = []
+        for b, w in chain:
+            ro = old_vo[b] + 2 * w
+            new = new_from_old.get(ro)
+            if not new:
+                xy = old_xy.get(ro)
+                new = [nearest_link(*xy)] if xy else []
+            for lid in new:
+                bi, nw = link_of[lid]
+                if (bi, nw) not in out:
+                    out.append((bi, nw))
+        return out
+    hn_sec = next(s for s in old_secs if s.name == "HAUSNUMMERN")
+    new_hn = xac_refs.rebuild_house_numbers(disc.read(m1.offset + hn_sec.offset, hn_sec.size), chain_fn)
+
+    # POIs: nearest of the new links on the old one, else the nearest link
+    po_sec = next(s for s in old_secs if s.name == "LOCAL POIS")
+    po = disc.read(m1.offset + po_sec.offset, po_sec.size)
+    pois = PoiDecoder.decode(po[20:])
+
+    def poi_fn(i, k, block, off):
+        ro = old_vo[block] + off if block < len(old_vo) else None
+        p = pois[i]
+        lid = nearest_link(p["x"], p["y"], new_from_old.get(ro) or None)
+        return link_ref(lid)
+    new_po = _frame("LOCAL POIS", xac_refs.rebuild_pois(po[20:], poi_fn))
+
+    # assemble level 1
+    sections = []
+    for name, data in old1:
+        if name == "VEKTORBLOCK":
+            if not any(n == "VEKTORBLOCK" for n, _ in sections):
+                sections += [("VEKTORBLOCK", _frame("VEKTORBLOCK", p)) for p in payloads]
+        elif name == "ZE-NAMEN":
+            sections.append((name, new_ze))
+        elif name == "HAUSNUMMERN":
+            sections.append((name, new_hn))
+        elif name == "LOCAL POIS":
+            sections.append((name, new_po))
+        else:
+            sections.append((name, data))
+    cuts, subs = _ordinals(old1[0][1], [len(d) for d in old_vec])
+    _, layout = _assemble(sections)
+    sections[0] = ("XAC HEADER", _patch_header(old1[0][1], payloads, layout, cuts, subs))
+    new1, layout1 = _assemble(sections)
+
+    # level 2
+    old2 = _sections_of(disc, m2)
+    g2 = GeometryDecoder.decode(disc, m2)
+    raw2 = next(d for n, d in old2 if n == "VEKTORBLOCK")[20:]
+    back = xac_tile.read_back(payloads, dictionary)
+    offs = [o for n, o, s in layout1 if n == "VEKTORBLOCK"]
+    back = _read_back_at(payloads, dictionary, offs)
+    address_of = {lid: offs[bi] + 2 * w for lid, (bi, w) in link_of.items()}
+    pay2, addr2, nodes2, links2 = level2_tile(nt.tile, runs, graph, tables, (g2, raw2), dictionary)
+    refs = encode_references(runs, addr2, back, offs, address_of)
+    records = unpack_from(">I", refs, 36)[0]
+    sections2 = []
+    for name, data in old2:
+        if name == "VEKTORBLOCK":
+            sections2.append((name, _frame("VEKTORBLOCK", pay2)))
+        elif name == "LAYER 1 VERWEISE":
+            sections2.append((name, refs))
+        else:
+            sections2.append((name, data))
+    _, layout2 = _assemble(sections2)
+    sections2[0] = ("XAC HEADER", _patch_header(old2[0][1], [pay2], layout2, refs_records=records))
+    new2, layout2 = _assemble(sections2)
+    out = {m1.name: new1, m2.name: new2}
+
+    # neighbours' border tails: old border node addresses -> new ones, at both levels
+    ids1, ids2 = block_ids(disc, m1), block_ids(disc, m2)
+    remap1 = {("N", (old_vo.index(old.points[old.points.index(p)].sectionOffset), (key - p.sectionOffset) // 2)):
+              node_of[n] for n, key in nt.old_of_border.items()
+              for p in [next(q for q in old.points if q.recordOffset == key)]}
+    pos2 = {(p.x, p.y): p for p in g2.points}
+    vo2 = [s.offset for s in disc.inspect(m2).sections if s.name == "VEKTORBLOCK"]
+    remap2 = {}
+    for nid, v in addr2.items():
+        if nid[0] == "N" and isinstance(v, tuple):
+            n = nodes2[nid[1]]
+            p = pos2.get((n.x, n.y))
+            if p is not None and n.tail:
+                remap2[("N", (vo2.index(p.sectionOffset), (p.recordOffset - p.sectionOffset) // 2))] = v
+    report["border_level1"], report["border_level2"] = len(remap1), len(remap2)
+    for m in neighbours(disc, m1, ids1 + ids2):
+        rep = {}
+        for s in disc.inspect(m).sections:
+            if s.name == "VEKTORBLOCK":
+                raw = disc.read(m.offset + s.offset, s.size)
+                new = xac_refs.remap_border_tails(raw[20:], ids1, remap1)
+                new = xac_refs.remap_border_tails(new, ids2, remap2)
+                if new != raw[20:]:
+                    rep[s.offset] = raw[:20] + new
+        if rep:
+            from .xac_relayout import _rebuild
+            out[m.name] = _rebuild(disc, m, rep)
+
+    # global POIs pointing into the tile: nearest new link (same widths)
+    for m in disc.members:
+        if not m.name.endswith(".poi"):
+            continue
+        for s in disc.inspect(m).sections:
+            if s.name != "GLOBAL POIS":
+                continue
+            raw = disc.read(m.offset + s.offset, s.size)
+            payload = raw[20:]
+            gp = PoiDecoder.decode(payload, global_references=True)
+            new = bytearray(payload)
+            changed = False
+            positions = xac_refs._poi_reference_positions(payload, True)
+            k = 0
+            for p in gp:
+                refs_here = [p] + list((p["referenceExtension"] or {}).get("references", []))
+                for r in refs_here:
+                    at, pw, ow = positions[k]
+                    k += 1
+                    if r["linkPrefix"] in ids1:
+                        bi, off = link_ref(nearest_link(p["x"], p["y"]))
+                        demand(off < 1 << (8 * ow), "Global POI offset does not fit")
+                        new[at:at + pw] = ids1[bi].to_bytes(pw, "big")
+                        new[at + pw:at + pw + ow] = off.to_bytes(ow, "big")
+                        changed = True
+            if changed:
+                from .xac_relayout import _rebuild
+                out[m.name] = _rebuild(disc, m, {s.offset: raw[:20] + bytes(new)})
+
+    # ED722.xah: the tile row and the level-1/2 rows
+    out["ED722.xah"] = _patch_xah(disc, members["ED722.xah"], old1[0][1], new1, layout1, new2, layout2, refs)
+    return out
+
+
+def _read_back_at(payloads: list, dictionary: list, offsets: list):
+    from .attributes import AttributeDecoder
+    from .geometry import DecodedMap, GeometryDecoder, MapRecord
+    out = DecodedMap()
+    for off, p in zip(offsets, payloads):
+        part = GeometryDecoder.block(p, section_offset=off)
+        base = len(out.points)
+        out.points.extend(part.points)
+        for r in part.records:
+            out.records.append(MapRecord(r.nodeIndex, r.sectionOffset, r.recordOffset, r.coordinateWords,
+                                         r.words, (r.pointIndex + base) if r.pointIndex is not None else None))
+        out.boundaryNodes.extend(part.boundaryNodes)
+        out.declaredNodes += part.declaredNodes
+        out.declaredLinks += part.declaredLinks
+    GeometryDecoder.topology(out, offsets)
+    AttributeDecoder.attach(out, dictionary, detailed_block_offsets=offsets)
+    return out
+
+
+def _patch_xah(disc, xah, header1: bytes, new1: bytes, layout1: list, new2: bytes, layout2: list, refs: bytes) -> bytes:
+    data = bytearray(disc.read(xah.offset, xah.size))
+    secs = {s.name: s for s in disc.inspect(xah).sections}
+    tile_number = unpack_from(">H", header1, 76)[0]
+    where = {n: (o, s) for n, o, s in layout1}
+    h1 = new1[:196]
+    row = secs["XAC-STRUKTUR"].offset + 24 + 84 * tile_number
+    pack_into(">4I", data, row + 4, *unpack_from(">4I", h1, 124))
+    for off, name in {20: "ZE-NAMEN", 28: "ZE-NAMEN-MMI", 36: "HAUSNUMMERN", 44: "LOCAL POIS", 60: "RASTERINFOS"}.items():
+        pack_into(">2I", data, row + off, *where[name])
+    pack_into(">2I", data, row + 68, *unpack_from(">2I", h1, 164))
+    for level, (new, layout) in ((1, (new1, layout1)), (2, (new2, layout2))):
+        s = secs["XAC-STRUKTUR L%d" % level]
+        r = s.offset + 24 + 44 * tile_number
+        h = new[:196]
+        demand(unpack_from(">H", data, r + 18)[0] == unpack_from(">I", h, 108)[0], "Layer row of another tile")
+        pack_into(">4i", data, r, *unpack_from(">4i", h, 84))
+        pack_into(">2I", data, r + 20, *unpack_from(">2I", h, 116))
+        if level == 2:
+            w = {n: (o, sz) for n, o, sz in layout}
+            pack_into(">2I", data, r + 36, *w["LAYER 1 VERWEISE"])
+    return bytes(data)
+
+
+def tile_sides(disc, tile: str):
+    """``osm_tile.Sides`` for a tile: its own road nodes against those of the neighbouring
+    detailed tiles (border nodes, which both share, left out)."""
+    from .geometry import GeometryDecoder
+    from .osm_tile import Sides
+    from .xac_relayout import block_ids, neighbours
+    members = {m.name: m for m in disc.members}
+    m1 = members[tile + "_1.xac"]
+    g = GeometryDecoder.decode(disc, m1)
+    pos = {p.recordOffset: p for p in g.points}
+    border = {(pos[b.recordOffset].x, pos[b.recordOffset].y) for b in g.boundaryNodes}
+    outside = []
+    for m in neighbours(disc, m1, block_ids(disc, m1)):
+        if m.name.endswith("_1.xac"):
+            outside += [(p.x, p.y) for p in GeometryDecoder.decode(disc, m).points if (p.x, p.y) not in border]
+    return Sides([(p.x, p.y) for p in g.points if (p.x, p.y) not in border], outside)

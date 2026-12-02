@@ -44,7 +44,8 @@ def read_references(section: bytes) -> list:
     """Paths of a ``LAYER 1 VERWEISE`` section (the bytes of the whole section, with its
     20-byte name and size). An anchor command is five bytes: the number of links that
     follow it without a choice, then block << 16 | orientation << 15 | path start << 14 |
-    descriptor / 2. Single bytes >= 0x40 name detailed blocks to load with the path."""
+    descriptor / 2. Single bytes >= 0x40 name detailed blocks to load with the path: two
+    lists (top bits 01, then 10), each a rising list of block ordinals stored as deltas."""
     demand(section[:16] == b"LAYER 1 VERWEISE" and unpack_from(">H", section, 20)[0] == 1,
            "Unsupported layer reference section")
     rows, index_at, _, _, stream_at, stream_len = unpack_from(">6I", section, 24)
@@ -73,7 +74,10 @@ def read_references(section: bytes) -> list:
             at += 5
         else:
             demand(bool(paths), "Block list before the first path")
-            paths[-1].block_lists.append((op >> 6, op & 0x3F))
+            lists = paths[-1].block_lists
+            kind = op >> 6
+            base = lists[-1][1] if lists and lists[-1][0] == kind else 0
+            lists.append((kind, base + (op & 0x3F)))   # deltas, from 0 in each list
             at += 1
     demand(len(paths) == len(keys), "Layer reference index and command stream disagree")
     return paths

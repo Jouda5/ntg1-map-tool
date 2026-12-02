@@ -287,10 +287,169 @@ def remap_border_tails(raw_block: bytes, block_ids: list, remap: dict) -> bytes:
                 old = (ordinal_of[bid], (word & 0x7FFF) // 2)
                 if old in nodes:
                     nb, nw = nodes[old]
-                    demand(nb == old[0], "A node changed block")
+                    tail[1 + 2 * k] = block_ids[nb]          # the node may be in another block now
                     tail[2 + 2 * k] = (word & 0x8000) | (nw * 2)
                     changed = True
             if tail != f.tail:
                 f.tail = tail
                 rn.words = xv.node_words(f, origin)
     return xv.encode_block(blk) if changed else raw_block
+
+
+# -- rebuilding references for a tile with new roads -----------------------------------------
+
+def rebuild_names(payload: bytes, by_block: dict) -> bytes:
+    """ZE-NAMEN payload (without frame) with new street-name links: ``by_block`` maps block
+    ordinal -> {name id: [link byte offsets]}. Block groups in block order, names in id
+    order, offsets ascending; the 32-byte trailing region (+72/+76) follows the groups."""
+    start = unpack_from(">I", payload, 60)[0] - 20
+    trail_at, trail_size = unpack_from(">2I", payload, 72)
+    trailing = payload[trail_at - 20:trail_at - 20 + trail_size]
+    demand(trail_at - 20 == start + unpack_from(">I", payload, 64)[0], "Unexpected ZE-NAMEN layout")
+    region = bytearray()
+    groups = links = 0
+    for block in sorted(by_block):
+        words = []
+        for name in sorted(by_block[block]):
+            offs = sorted(set(by_block[block][name]))
+            if not offs:
+                continue
+            words.append(0x8000 | name)
+            words += offs
+            groups += 1
+            links += len(offs)
+        if not words:
+            continue
+        body = pack(">%dH" % len(words), *words)
+        region += pack(">HHI", block, 0, len(body)) + body + bytes(-len(body) % 4)
+    region += b"\xff" * 8
+    out = bytearray(payload[:start]) + region + trailing
+    pack_into(">I", out, 52, groups)
+    pack_into(">I", out, 56, links)
+    pack_into(">I", out, 64, len(region))
+    pack_into(">I", out, 72, start + 20 + len(region))
+    return bytes(out)
+
+
+def rebuild_house_numbers(section: bytes, chain_fn) -> bytes:
+    """HAUSNUMMERN section (with frame) with new link chains: ``chain_fn(name id, group
+    number, [(block, word)...])`` returns the new chain; groups left without links are
+    dropped. Chains are written in the shortest form (absolute at a record start and on a
+    block change)."""
+    count, t_off, t_size, entries, p_off, p_size = unpack_from(">6I", section, 24)
+    bounds = [int.from_bytes(section[t_off + 3 * i:t_off + 3 * i + 3], "big") for i in range(count)]
+    records = [section[p_off + bounds[i]:p_off + bounds[i + 1]] for i in range(count - 1)]
+    prev = None
+    new_records = []
+    for name, rec in enumerate(records):
+        out, p, n, gi = bytearray(), 0, len(rec), 0
+        groups = []
+        while p < n:
+            flags = rec[p]
+            q = p + 1 + _SIDE_BYTES[flags & 15] + _SIDE_BYTES[flags >> 4]
+            head_bytes = rec[p:q]
+            chain = []
+            while True:
+                h = rec[q]
+                size = _CHAIN_LENGTH[h & 0x60]
+                item = rec[q:q + size]
+                if size == 3:
+                    prev = (item[2], ((item[0] & 0x3F) << 8) | item[1])
+                elif size == 2:
+                    prev = (prev[0], prev[1] + ((((item[0] & 0x1F) << 8) | item[1]) - 0x1000))
+                else:
+                    prev = (prev[0], prev[1] + (item[0] & 0x1F) - 0x10)
+                chain.append(prev)
+                q += size
+                if not h & 0x80:
+                    break
+            groups.append((head_bytes, chain))
+            p = q
+        new_prev = None
+        for gi, (head_bytes, chain) in enumerate(groups):
+            new_chain = chain_fn(name, gi, chain)
+            if not new_chain:
+                continue
+            out += head_bytes
+            for i, ref in enumerate(new_chain):
+                out += _chain_element(1, i + 1 < len(new_chain), new_prev, *ref)
+                new_prev = ref
+        new_records.append(bytes(out))
+    payload = b"".join(new_records)
+    new_bounds = [0]
+    for r in new_records:
+        new_bounds.append(new_bounds[-1] + len(r))
+    head = bytearray(section[:p_off])
+    for i, b in enumerate(new_bounds):
+        head[t_off + 3 * i:t_off + 3 * i + 3] = b.to_bytes(3, "big")
+    pack_into(">I", head, 44, len(payload))
+    body = bytes(head) + payload
+    out = bytearray(body + bytes(-len(body) % 4))
+    pack_into(">I", out, 16, len(out) - 20)
+    return bytes(out)
+
+
+def rebuild_pois(payload: bytes, ref_fn) -> bytes:
+    """LOCAL POIS payload (without frame) with new link references: ``ref_fn(poi index,
+    reference number, block, byte offset)`` returns the new (block, byte offset). Offset
+    widths follow the new values; the record region, block table and sizes follow."""
+    from .pois import PoiDecoder
+    h = PoiDecoder._header(payload)
+    base = h["record_offset"]
+    offsets = [int.from_bytes(payload[h["block_table_offset"] + 3 * i:h["block_table_offset"] + 3 * i + 3], "big")
+               for i in range(h["block_count"])] + [h["record_size"]]
+    new_blocks = []
+    poi = 0
+    for block in range(h["block_count"]):
+        p = base + offsets[block]
+        n = min(16, h["count"] - 16 * block)
+        out = bytearray(payload[p:p + n])
+        p += n
+        for _ in range(n):
+            start = p
+            flags, link_flags = payload[p], payload[p + 1]
+            p += 2 + (1 + (flags & 3)) + (1 + (flags >> 2 & 3)) + (1 + (flags >> 4 & 1))
+            if flags & 0x80:
+                p += 1
+            p += 2 if link_flags & 1 else 1
+            if link_flags & 2:
+                p += 2
+            ow = 1 + (link_flags >> 4 & 1)
+            blk, off = payload[p], int.from_bytes(payload[p + 1:p + 1 + ow], "big")
+            nb, no = ref_fn(poi, 0, blk, off)
+            now = 1 if no < 256 else 2
+            new_flags = (link_flags & ~0x10) | (0x10 if now == 2 else 0)
+            rec = bytearray(payload[start:p])
+            rec[1] = new_flags
+            rec += bytes([nb]) + no.to_bytes(now, "big")
+            p += 1 + ow
+            if link_flags & 0x80:
+                size = unpack_from(">H", payload, p)[0]
+                ext = PoiDecoder.reference_extension(payload[p:p + size])
+                demand(ext["status"] == "decoded", "Opaque POI reference extension")
+                refs = [ref_fn(poi, i + 1, r["linkPrefix"], r["linkOffset"]) for i, r in enumerate(ext["references"])]
+                body = bytearray()
+                for g in range(0, len(refs), 2):
+                    control, parts = 0, bytearray()
+                    for slot, (rb, ro) in enumerate(refs[g:g + 2]):
+                        w = 1 if ro < 256 else 2
+                        control |= ((w - 1) << 2) << (4 * slot)
+                        parts += bytes([rb]) + ro.to_bytes(w, "big")
+                    body += bytes([control]) + parts
+                rec += pack(">HH", 4 + len(body), len(refs)) + body
+                p += size
+            out += rec
+            poi += 1
+        demand(p == base + offsets[block + 1], "POI block not walked exactly")
+        new_blocks.append(bytes(out))
+    records = b"".join(new_blocks)
+    table = bytearray()
+    at = 0
+    for b in new_blocks:
+        table += at.to_bytes(3, "big")
+        at += len(b)
+    out = bytearray(payload[:base]) + records + table
+    out += bytes(-(len(out) + 20) % 4)
+    pack_into(">I", out, 60, len(records))
+    pack_into(">I", out, 68, base + len(records) + 20)
+    return bytes(out)

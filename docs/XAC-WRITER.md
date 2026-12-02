@@ -110,10 +110,60 @@ before and after, on the built image too; the tile grows by 36 bytes
 (house-number deltas). Test disc `relayout-monaco`
 ([HARDWARE-TESTS.md](HARDWARE-TESTS.md)).
 
+## A tile from OpenStreetMap (test disc `monaco-osm-routing`)
+
+Code: `ntg1/osm_tile.py` (road graph), `ntg1/osm_xac.py` (the whole tile),
+reference rebuilders in `ntg1/xac_refs.py`, tests `tests/test_osm_xac.py`.
+
+1. **Roads.** OSM ways of vehicle road types plus pedestrian streets
+   (footways, paths and steps are left out, as NAVTEQ mostly did; with them
+   Monaco would need three times the space). Shapes are simplified to 2 m;
+   every remaining shape point becomes a node, as on the disc.
+2. **Area.** A point belongs to the tile when the nearest old road node is
+   one of the tile's rather than a neighbour's, which follows the old tile
+   boundary (the OSM country boundary does not: only 4 of 53 border nodes
+   lay on it). Roads are cut where they leave.
+3. **Border nodes.** A cut within 25 m of an old border node ends exactly
+   on it and keeps its border tail, so the neighbours' roads still connect.
+   A border node no cut reaches is joined to the nearest new node within
+   60 m (a connector with the old link's attributes), else kept on its
+   own. Monaco: all 53 kept, 49 connected.
+4. **Attributes.** The disc link under an OSM piece is inherited (word,
+   pair and road-number list), with OSM's explicit `oneway` and `maxspeed`
+   applied; other pieces get template words learned from the tile's own
+   matched links ([ATTRIBUTES.md](ATTRIBUTES.md)).
+5. **Blocks.** The tile keeps its block count; the level-2 network goes into
+   block 0 (the first band), the rest is shared out; routing records come
+   from `local_records`.
+6. **Level 2.** The transit network between the level-2 border nodes
+   (`higher_levels`), merged runs as level-2 links (word: the first link's,
+   bits 14 and 11 set, 12, 16, 17, 29, 30 cleared, speed of the mean speed;
+   run length and cost as the two extra words), no routing records,
+   `LAYER 1 VERWEISE` with anchors where the continuation rule does not
+   follow the run, block lists: the blocks of the path's nodes (class 01)
+   and every other block (class 10, a superset). All old level-2 border
+   nodes stay.
+7. **References.** Street names: inherited from the disc link, else the
+   disc name with the same text (new OSM names are not added yet). House
+   numbers: each group moves to the new links on its old link, else the
+   nearest new link. POIs: the nearest new link on the old one, else the
+   nearest link. Neighbours' border slots, global POIs and the `ED722.xah`
+   rows (tile row, level-1 and level-2 rows) follow.
+
+Monaco from OSM 2026: 2,464 nodes, 2,710 links (1,708 inherited from the
+disc), 1,769 named, 310 level-2 links; blocks of 20.4, 10.7 and 11.1 KB.
+Read back with the normal readers: no decoder notes, every POI and house
+number on a link, every level-2 path expands to its run and ends at its
+link's nodes, every neighbour border slot (53 at level 1, 50 at level 2)
+and global POI resolves to a node or link at the same place.
+
+Not done: new OSM street names (they need entries in the tile's name
+table), OSM house numbers (the disc's are moved, not replaced), routing
+records at level 2, `RASTERINFOS` (kept), turn restrictions.
+
 ## What a tile rebuild still has to do
 
-For a tile with new roads the references above have to be generated rather
-than moved: street names, house numbers and POIs per link, the level-2
-tile and the level-3/4 units from the hierarchy rules, border nodes kept at
-the same coordinates so the neighbours' slots can be pointed at them, and
-the blocks ordered in bands.
+For tiles that have level-3/4 units (Monaco's are empty), those units have
+to be generated from the hierarchy rules over the tile's group. New street
+names and OSM house numbers need writers for the name table and for
+house-number records.

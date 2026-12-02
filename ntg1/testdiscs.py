@@ -24,6 +24,10 @@ Kinds (all keep the software and GPS archives byte-identical):
                   (names, house numbers, POIs, the level-2 tile, the French neighbour's
                   border nodes, global POIs, ED722.xah). Tests that no reference to
                   road addresses is missing (ntg1/xac_relayout.py)
+  monaco-osm-routing  monaco-osm plus Monaco's routing data from OpenStreetMap: the road
+                  tile (roads, attributes, routing records, street-name links, house
+                  numbers and POIs moved to the new roads), its level-2 tile, the French
+                  neighbour's border nodes, global POIs and ED722.xah (ntg1/osm_xac.py)
   bad-crc     the rename disc with the stored CRC of ED722_VA01_1.xac inverted
   bad-md5     the rename disc with the manifest MD5 of its XAC archive inverted
   missing-tile     ED722_VA01_1.xac (detailed Vatican tile) removed from its archive (M6b)
@@ -42,7 +46,7 @@ from .core import Disc
 RENAME_ISO = "outputs/restricted-rename-2026-10-27/mbndvdca-entg1v19_vatican_rename.iso"
 RENAME_MEMBER = "ED722_VA01_1.xac"
 KINDS = ("copy", "rename", "rename-lit", "rename-all", "gdb-monaco", "gdb-monaco-osm", "monaco-osm",
-         "relayout-monaco", "bad-crc", "bad-md5", "missing-tile", "missing-country")
+         "relayout-monaco", "monaco-osm-routing", "bad-crc", "bad-md5", "missing-tile", "missing-country")
 MONACO_BOX = (round(7.405 * 72000), round(43.723 / 0.000009), round(7.440 * 72000), round(43.752 / 0.000009))
 MONACO_OSM = "~/.cache/ntg1/osm/monaco-latest.osm.pbf"
 GDB_MEMBER = "ED722_15_v32a.gdb"
@@ -124,6 +128,14 @@ def monaco_lit(source: Disc) -> bytes:
     return replace_blocks(lit, blocks)
 
 
+def monaco_routing(source: Disc) -> dict:
+    """New bytes of the members that make Monaco's routing data come from OSM."""
+    from .osm_pbf import read_osm
+    from .osm_xac import build, tile_sides
+    osm = read_osm(os.path.expanduser(MONACO_OSM), ways=lambda t: "highway" in t)
+    return build(source, "ED722_MO00", osm, tile_sides(source, "ED722_MO00"))
+
+
 def relayout_monaco(source: Disc) -> dict:
     """New bytes of every member touched by relaying out Monaco's detailed tile."""
     from .xac_relayout import relayout_members
@@ -137,10 +149,13 @@ def builder(source: Disc, kind: str, repo_root: str = ".") -> DiscBuilder:
     b = DiscBuilder(source)
     if kind == "copy":
         return b
-    if kind in ("gdb-monaco", "gdb-monaco-osm", "monaco-osm"):
+    if kind in ("gdb-monaco", "gdb-monaco-osm", "monaco-osm", "monaco-osm-routing"):
         b.replace_member(GDB_MEMBER, monaco_gdb(source, kind != "gdb-monaco"))
-        if kind == "monaco-osm":
+        if kind in ("monaco-osm", "monaco-osm-routing"):
             b.replace_member(LIT_MEMBER, monaco_lit(source))
+        if kind == "monaco-osm-routing":
+            for name, data in monaco_routing(source).items():
+                b.replace_member(name, data)
         return b
     if kind == "relayout-monaco":
         for name, data in relayout_monaco(source).items():

@@ -124,12 +124,15 @@ def tail_records(tile: TileInput, tables: CostTables) -> dict:
 
 
 def build_blocks(tile: TileInput, headers: list, dictionary: list, tables: CostTables,
-                 records: bool = True) -> tuple:
+                 records: bool = True, first: Optional[set] = None) -> tuple:
     """Vector block payloads for ``tile`` with one block per entry of ``headers`` (56-byte
     templates: block numbers and tile constants are kept, the rest is computed).
+    ``first``: nodes that go into the first block(s) (the level-2 network, the first band).
     Returns (payloads, addresses) where addresses maps ("N", node id) and ("L", link id)
     to (block ordinal, word address)."""
     order = tile.order or curve_order(tile.nodes)
+    if first:
+        order = [n for n in order if n in first] + [n for n in order if n not in first]
     cache: dict = {}
     entry = {i: attribute_entry(l.word, dictionary, cache) for i, l in tile.links.items()}
     tails = tail_records(tile, tables) if records else {}
@@ -157,12 +160,20 @@ def build_blocks(tile: TileInput, headers: list, dictionary: list, tables: CostT
     total = sum(sizes.values())
     k = len(headers)
     demand(total / k < BLOCK_BYTES, "Too much data for %d blocks" % k)
-    blocks, cur, acc, target = [[]], 0, 0, total / k
-    for n in order:
-        if acc + sizes[n] > target * (len(blocks)) and len(blocks) < k and blocks[-1]:
-            blocks.append([])
-        blocks[-1].append(n)
-        acc += sizes[n]
+    def split(nodes, parts):
+        out, acc, tot = [[]], 0, sum(sizes[n] for n in nodes)
+        for n in nodes:
+            if acc + sizes[n] > tot / parts * len(out) and len(out) < parts and out[-1]:
+                out.append([])
+            out[-1].append(n)
+            acc += sizes[n]
+        return out
+    if first:
+        band = [n for n in order if n in first]
+        demand(sum(sizes[n] for n in band) < BLOCK_BYTES and k >= 2, "The first band needs more than one block")
+        blocks = [band] + split([n for n in order if n not in first], k - 1)
+    else:
+        blocks = split(order, k)
     while len(blocks) < k:
         demand(len(blocks[-1]) > 1, "Not enough nodes for the block count")
         blocks.insert(len(blocks) - 1, [blocks[-1].pop(0)])
