@@ -42,6 +42,23 @@ class RuleTests(unittest.TestCase):
         self.assertIn("up", used)             # east goes over the detour
         self.assertIn(1, used)                # west still uses the main road
 
+    def test_levels_and_options_add_alternatives(self):
+        g = grid_graph()
+        for i in range(4):
+            g.links[i].word = (g.links[i].word & ~0xE0) | 0xE0     # main road slowest speed class
+        tables = type("T", (), {"primaryValues": [10 if (k & 7) == 0 else 500 for k in range(512)],
+                                "auxiliaryValues": [0] * 8})
+        g.links["up"].word &= ~0xE0                                 # fast local detour
+        g.links["down"].word &= ~0xE0
+        plain = hl.transit_links(g, tables)
+        self.assertIn("up", plain)
+        self.assertNotIn(1, plain)                                  # the detour beats the main road
+        self.assertEqual(hl.transit_links(g, tables, hl.ALL_LEVELS), {0, 1, 2, 3, "up", "down"})
+        g2 = grid_graph()
+        g2.links[1].pair = (0x8800, 0)                              # a tunnel on the main road
+        self.assertEqual(hl.transit_links(g2, Tables), {0, 1, 2, 3})
+        self.assertEqual(hl.transit_links(g2, Tables, avoid=(hl.is_tunnel,)), {0, 1, 2, 3, "up", "down"})
+
     def test_merging(self):
         g = grid_graph()
         runs = hl.merged_links(g, {0, 1, 2, 3})
@@ -77,6 +94,8 @@ class DiscTests(unittest.TestCase):
         self.assertEqual(res["transit_disc"], 1144)
         self.assertGreaterEqual(res["transit_both"], 1080)
         self.assertLessEqual(res["transit_generated"], 1115)
+        self.assertGreaterEqual(res["options_both"], 1110)
+        self.assertLessEqual(res["options_generated"], 1180)
         self.assertEqual(res["nodes_both"], res["nodes_from_disc_selection"])    # no node kept wrongly
         self.assertGreaterEqual(res["nodes_both"], res["nodes_disc"] - 30)
         self.assertLessEqual(abs(res["links_from_disc_selection"] - res["links_2"]), 30)

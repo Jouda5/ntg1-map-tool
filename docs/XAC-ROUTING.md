@@ -20,10 +20,11 @@ the records are for, which ones a tile needs, and every field in them.
   0 is the most important road, 7 the least. Classes 0–3 are functional
   classes 1–4; 4 and 5 are local roads; 6 and 7 are local roads with
   restricted access.
-- The router has a current **level** and skips every link whose class is
-  above it. Far from start and destination the level is low, so only main
-  roads are searched. Firmware: the level is the word at `0x0c657918`;
-  the neighbour loop compares `attribute & 7` with it at `0x0c38442e`.
+- The router has a current **level** and works on the links whose class
+  is not above it. Far from start and destination the level is low, so
+  only main roads are searched. Firmware: the level is the word at
+  `0x0c657918`; the expansion loop combines it with `attribute & 7` at
+  `0x0c38442e`, and the record selector compares record levels with it.
 - A link end that has records is marked in its payload header (mode bits);
   only then the router reads them (`0x0c39c958`, called from the expansion
   loop at `0x0c3843e2`). Without a usable record it expands the node as
@@ -184,41 +185,70 @@ records of the same form as level 1.
 
 **Which roads a level keeps.** Not a class cut: Luxembourg `LU01` level 2
 holds all links of classes 1 and 2, 82 % of class 3 and 13 % of class 4;
-levels 3 and 4 still hold some local roads. The main rule is the **transit
-network**: links on a best route between two border nodes of the tile,
-with the cost model of the chain records (cost per metre plus bend
-penalty, one-ways respected).
+levels 3 and 4 still hold some local roads. A level is the **transit
+network** of the tile: every link on a best route between two of the
+tile's border nodes of that level, with the cost model of the chain
+records (cost per metre plus bend penalty, one-ways respected). The search
+is repeated
 
-| Tile | Links, level 1 | Level-2 roads on the disc | Generated | In both |
-|---|---:|---:|---:|---:|
-| Monaco `MO00` | 2,332 | 1,144 | 1,109 | 1,085 |
-| Luxembourg `LU01` | 4,999 | 2,090 | 2,114 | 1,926 |
-| Andorra `AN00` | 15,838 | 2,515 | 1,762 | 1,751 |
-| Vatican `VA01` | 178 | 45 | 8 | 8 |
+- for each routing level, using only the links of class ≤ level (the main
+  road stays in even where a local short cut is cheaper), and
+- without the links a route option can exclude. Tunnels (pair word 0 bit
+  11) are confirmed: in Andorra this adds the old pass road beside the
+  toll tunnel, 377 links, all but 21 on the disc.
 
-Nearly everything the rule selects is on the disc (98–99 % in Monaco and
-Andorra, 91 % in Luxembourg). The disc keeps more where a tile has few
-border crossings: in Andorra all of class 1, 99 % of class 2 and a third
-of class 3, including valley roads that end inside the tile. So there is a
-second rule that keeps important roads which are not through routes; it
-is not identified yet. A plain distance rule was tried and does not fit:
-keeping every road that lies in the middle of a best route, at least R
-from both of its ends (R from 300 m to 8 km), finds most of the missing
-roads in Andorra but adds 1,000 to 6,700 that are not on the disc.
+| Tile | Links, level 1 | Border nodes | Level-2 roads on the disc | Generated | In both |
+|---|---:|---:|---:|---:|---:|
+| Monaco `MO00` | 2,332 | 53 | 1,144 | 1,173 | 1,114 (97 %) |
+| Luxembourg `LU01` | 4,999 | 39 | 2,090 | 2,171 | 1,970 (94 %) |
+| Andorra `AN00` | 15,838 | 9 | 2,515 | 2,434 | 2,402 (96 %) |
+| Liechtenstein `LI00` | 10,365 | 15 | 1,235 | 1,290 | 1,168 (95 %) |
+
+The Vatican tile does not fit (8 of 45 links); it is 178 links large and
+mostly pedestrian. The roads the rule misses are alternatives that attach
+to the selected network at two points, so further options (ferries and
+car trains have flags in pair word 0, bits 10 and 9; toll and motorway
+are not identified) or small cost differences are the likely cause. A
+plain distance rule was tried and does not fit.
+
+**Levels 3 and 4 follow the same rule with fewer border nodes.** A border
+node record has four slots, one per level, with the address of the same
+node in the neighbouring tile; a slot is empty where the crossing road is
+not in that level. Andorra has 9 border nodes at levels 1 and 2, 5 at
+level 3 and 3 at level 4; Luxembourg `LU01` 39, 39, 14, 14. The references
+of levels 3 and 4 name detailed links directly, and every link of a level
+is also in the level below.
+
+| Level | Links of level 1 it covers | Through routes between its border nodes | In both |
+|---|---:|---:|---:|
+| Andorra, level 3 | 1,622 | 1,606 | 1,549 |
+| Andorra, level 4 | 1,111 | 1,087 | 1,085 |
+| Luxembourg `LU01`, level 3 | 1,009 | 1,464 | 999 |
+
+Which crossings survive at a level is decided over a larger region: a road
+is in level 3 if it is on a best route across the *group* of tiles.
+`L3 GRUPPEN` in `ED722.xah` holds 16 groups with 2,905 tile numbers in
+all, the same 16 groups as the `_3`/`_4` container files. In Luxembourg the
+tile-level search therefore selects too much (not every pair of its 14
+crossings is joined by a route across the group). The region of level 4
+is not identified.
 
 **Which nodes stay.** Of the selected network: border nodes, nodes where
 it branches or ends, and nodes where the road class changes. Every node
 this rule keeps is a node on the disc (Monaco 208 of 235, Luxembourg 181
 of 193); the rest of the disc's nodes are not explained yet.
 
-**For a generator** the safe choice is a superset: the transit network
-plus all roads up to a class limit. Each level then stays consistent with
-the one below (every link is a run of real links with summed length and
-cost). What is still open before whole levels can be written:
+**For a generator**: compute level 2 per tile with `transit_links(graph,
+tables, ALL_LEVELS, (is_tunnel,))`. For levels 3 and 4 join the tiles of a
+group at their border nodes, run the same search between the group's outer
+border nodes, and keep per tile what the routes use; the crossings they
+use become the border nodes of that level. Each level stays consistent
+with the one below because every link is a run of real links with summed
+length and cost. Still open before whole levels can be written:
 
-- the second selection rule, and the regions that levels 3 and 4 use as
-  their "tile" (the group tables in `ED722.xah`);
-- when the router changes level (not read in the firmware yet), which
-  decides how much a higher level must contain;
+- the region of level 4, and the other route options;
+- when the router changes level (not read in the firmware yet);
+- the 27 of 235 level-2 nodes in Monaco that the node rule does not
+  explain;
 - the block lists after each path, the tile tables `XAC-STRUKTUR L1–L4`,
   `NACHBARN`, `VIA-LISTE` and `L4 LOAD TABLE` in `ED722.xah`.

@@ -5,8 +5,10 @@ Every tile exists at four levels: the detailed ``_1.xac``, the sparse
 ``.v`` references). docs/XAC-ROUTING.md has the evidence; in short:
 
 * A higher level is the **transit network** of a tile: the links that lie on
-  a best route between two of the tile's border nodes. Roads that only serve
-  the inside of the tile are left out, whatever their class.
+  a best route between two of the tile's border nodes of that level, searched
+  once per routing level (class limit) and once more without the links a route
+  option can exclude (tunnels). Roads that only serve the inside of the tile
+  are left out, whatever their class.
 * Its nodes are nodes of the level below: the border nodes, the nodes where
   the transit network branches or ends, and the nodes where the road class
   changes. Each run of links between two kept nodes
@@ -25,7 +27,7 @@ from struct import unpack_from
 
 from .core import demand
 from .costs import CostTables
-from .local_records import Graph, travel
+from .local_records import PAIR_TUNNEL, Graph, travel
 
 
 # -- LAYER 1 VERWEISE ---------------------------------------------------------------
@@ -148,13 +150,11 @@ def _best_routes(graph: Graph, cost: dict, bend: list, source) -> tuple:
     return dist, prev
 
 
-def transit_links(graph: Graph, tables: CostTables) -> set:
-    """Links on a cheapest legal route between any two border nodes of the tile."""
-    cost = link_costs(graph, tables)
+def _through_routes(graph: Graph, cost: dict, bend: list) -> set:
     used = set()
     border = sorted(graph.border, key=str)
     for source in border:
-        dist, prev = _best_routes(graph, cost, tables.auxiliaryValues, source)
+        dist, prev = _best_routes(graph, cost, bend, source)
         for target in border:
             if target == source:
                 continue
@@ -164,6 +164,34 @@ def transit_links(graph: Graph, tables: CostTables) -> set:
                 used.add(state[0])
                 state = prev.get(state)
     return used
+
+
+def is_tunnel(link) -> bool:
+    return bool(link.pair and link.pair[0] & PAIR_TUNNEL)
+
+
+def transit_links(graph: Graph, tables: CostTables, levels=(7,), avoid=()) -> set:
+    """Links on a cheapest legal route between any two border nodes.
+
+    ``levels``: also search with only the links of class <= level, as the router does far
+    from start and destination. ``avoid``: tests for links a route option excludes (for
+    example ``is_tunnel``); each gives one more search without those links. The result is
+    the union. ``graph.border`` may hold the border nodes of any level."""
+    cost = link_costs(graph, tables)
+    used, done = set(), set()
+    for skip in (None,) + tuple(avoid):
+        for level in levels:
+            keep = frozenset(i for i, l in graph.links.items() if l.cls <= level and not (skip and skip(l)))
+            if not keep or keep in done:
+                continue
+            done.add(keep)
+            part = Graph({i: graph.links[i] for i in keep}, graph.xy)
+            part.border = {n for n in graph.border if n in part.at}
+            used |= _through_routes(part, cost, tables.auxiliaryValues)
+    return used
+
+
+ALL_LEVELS = (7, 6, 5, 4, 3, 2, 1, 0)
 
 
 def kept_nodes(graph: Graph, links: set) -> set:
@@ -223,12 +251,14 @@ def compare_level2(disc, name_1: str, tables: CostTables) -> dict:
     on_disc = {link for run in stored for link, _ in run}
     graph = Graph.from_decoded(d1)
     generated = transit_links(graph, tables)
+    full = transit_links(graph, tables, ALL_LEVELS, (is_tunnel,))
     position = {(p.x, p.y): i for i, p in enumerate(d1.points)}
     disc_nodes = {position[(p.x, p.y)] for p in d2.points if (p.x, p.y) in position}
     return {"links_1": len(graph.links), "border_nodes": len(graph.border),
             "links_2": len(d2.edges), "paths": len(paths),
             "transit_disc": len(on_disc), "transit_generated": len(generated),
             "transit_both": len(on_disc & generated),
+            "options_generated": len(full), "options_both": len(on_disc & full),
             "nodes_disc": len(disc_nodes), "nodes_from_disc_selection": len(kept_nodes(graph, on_disc)),
             "nodes_both": len(disc_nodes & kept_nodes(graph, on_disc)),
             "links_from_disc_selection": len(merged_links(graph, on_disc))}
