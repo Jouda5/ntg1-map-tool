@@ -144,26 +144,39 @@ reference rebuilders in `ntg1/xac_refs.py`, tests `tests/test_osm_xac.py`.
    and every other block (class 10, a superset). All old level-2 border
    nodes stay.
 7. **References.** Street names: inherited from the disc link, else the
-   disc name with the same text (new OSM names are not added yet). House
+   disc name with the same text, else a **new name** appended to the
+   tile's name table (`ntg1/street_names.py`, below). House
    numbers: each group moves to the new links on its old link, else the
    nearest new link. POIs: the nearest new link on the old one, else the
    nearest link. Neighbours' border slots, global POIs and the `ED722.xah`
    rows (tile row, level-1 and level-2 rows) follow.
 
 Monaco from OSM 2026: 2,464 nodes, 2,710 links (1,708 inherited from the
-disc), 1,769 named, 310 level-2 links; blocks of 20.4, 10.7 and 11.1 KB.
+disc), 1,973 named (55 new names), 310 level-2 links; blocks of 20.4, 10.7 and 11.1 KB.
 Read back with the normal readers: no decoder notes, every POI and house
 number on a link, every level-2 path expands to its run and ends at its
 link's nodes, every neighbour border slot (53 at level 1, 50 at level 2)
 and global POI resolves to a node or link at the same place.
 
-Not done: new OSM street names (they need entries in the tile's name
-table), OSM house numbers (the disc's are moved, not replaced), routing
+**New street names.** `ZE-NAMEN` holds the names front-coded in sorted
+order, read by ID through one anchor per 16 names (8-byte folded key and
+stream offset; the first name of a block reuses nothing). New names are
+appended after the old ones (old IDs stay, so house-number records and the
+search trees of `ZE-NAMEN-MMI` stay valid): disc spelling (upper case, no
+accents, street type after a comma), compressed with the tile's own 250
+tokens (every disc name re-encodes to its text), anchors for new blocks,
+catalog row and trailer of the nearest old street. `ZE-NAMEN-MMI` gets the
+new name count and a per-name entry (3 bytes, copied from that street);
+`HAUSNUMMERN` an empty record per new name; the tile header (+144) the
+count. The new names are read by ID (guidance, current street) but are not
+in the text search trees.
+
+Not done: OSM house numbers (the disc's are moved, not replaced), routing
 records at level 2, `RASTERINFOS` (kept), turn restrictions.
 
 ## What a tile rebuild still has to do
 
 For tiles that have level-3/4 units (Monaco's are empty), those units have
-to be generated from the hierarchy rules over the tile's group. New street
-names and OSM house numbers need writers for the name table and for
-house-number records.
+to be generated from the hierarchy rules over the tile's group. OSM house
+numbers need a writer for house-number records, and new names a place in
+the search trees.

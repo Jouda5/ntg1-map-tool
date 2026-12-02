@@ -453,3 +453,22 @@ def rebuild_pois(payload: bytes, ref_fn) -> bytes:
     pack_into(">I", out, 60, len(records))
     pack_into(">I", out, 68, base + len(records) + 20)
     return bytes(out)
+
+
+def extend_house_numbers(section: bytes, extra: int) -> bytes:
+    """HAUSNUMMERN section with ``extra`` empty records appended (one record per street
+    name: names added to ZE-NAMEN get one each)."""
+    if not extra:
+        return section
+    count, t_off, t_size, entries, p_off, p_size = unpack_from(">6I", section, 24)
+    table = section[t_off:t_off + t_size] + section[t_off + t_size - 3:t_off + t_size] * extra
+    head = bytearray(section[:t_off]) + table
+    head += bytes(-len(head) % 4)
+    new_p_off = len(head)
+    body = head + section[p_off:p_off + p_size]
+    out = bytearray(body + bytes(-len(body) % 4))
+    pack_into(">I", out, 24, count + extra)
+    pack_into(">I", out, 32, len(table))
+    pack_into(">I", out, 40, new_p_off)
+    pack_into(">I", out, 16, len(out) - 20)
+    return bytes(out)

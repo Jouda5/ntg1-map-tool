@@ -11,7 +11,8 @@ member that refers to it. What each part does:
   from the tile's own disc links matched to OSM;
 * vector blocks: ``xac_tile.build_blocks`` with the routing records; links of the level-2
   network go into the first block band;
-* street names: inherited from the disc link, else the disc name with the same text;
+* street names: inherited from the disc link, else the disc name with the same text, else
+  a new name appended to the tile's name table (``street_names``);
 * house numbers and POIs: moved to the new link that covers the old one, or the nearest;
 * level 2: rebuilt from the new roads (``higher_levels``);
 * neighbours' border tails, global POIs, ``ED722.xah`` rows: moved like a relayout.
@@ -394,6 +395,9 @@ def build(disc, tile: str, osm, sides, include=None, report: Optional[dict] = No
         bi, w = link_of[lid]
         return bi, w * 2
 
+    old_xy = {e.recordOffset: ((old.points[e.from_].x + old.points[e.to].x) // 2,
+                               (old.points[e.from_].y + old.points[e.to].y) // 2) for e in old.edges}
+
     # street names
     ze_sec = next(s for s in old_secs if s.name == "ZE-NAMEN")
     ze = disc.read(m1.offset + ze_sec.offset, ze_sec.size)
@@ -402,23 +406,48 @@ def build(disc, tile: str, osm, sides, include=None, report: Optional[dict] = No
     for nid, t in texts.items():
         if t.get("text"):
             by_text.setdefault(normalize_name(t["text"]), nid)
-    by_block = collections.defaultdict(lambda: collections.defaultdict(list))
-    named = 0
+    from . import street_names as sn
+    link_names = {}
+    wanted = {}                         # new disc text -> links that carry it
     for lid, i in nt.link_info.items():
         names = list(i["names"])
         if not names and i["tags"] and i["tags"].get("name"):
             nid = by_text.get(normalize_name(i["tags"]["name"]))
-            names = [nid] if nid is not None else []
+            if nid is not None:
+                names = [nid]
+            else:
+                wanted.setdefault(sn.disc_text(i["tags"]["name"]), []).append(lid)
+        link_names[lid] = names
+    # names that are new: appended to ZE-NAMEN, catalog row, trailer and MMI entry copied
+    # from the nearest old link that has a name
+    words = unpack_from(">%dH" % len(texts), ze, unpack_from(">I", ze, 40)[0])
+    mmi_sec = next(s for s in old_secs if s.name == "ZE-NAMEN-MMI")
+    mmi = disc.read(m1.offset + mmi_sec.offset, mmi_sec.size)
+    named_old = [(e, e.nameIDs[0]) for e in old.edges if e.nameIDs]
+    additions, entries = [], []
+    for text in sorted(wanted):
+        lid = wanted[text][0]
+        (ax, ay), (bx, by) = pts[nt.tile.links[lid].a], pts[nt.tile.links[lid].b]
+        x, y = (ax + bx) // 2, (ay + by) // 2
+        near = min(named_old, key=lambda en: (old_xy[en[0].recordOffset][0] - x) ** 2 * 1.25
+                   + (old_xy[en[0].recordOffset][1] - y) ** 2)[1] if named_old else 0
+        additions.append((text, words[near] >> 8, texts[near].get("trailer")))
+        entries.append(mmi[20 + 40 + 3 * near:20 + 40 + 3 * near + 3])
+    new_payload, first_new = sn.append_names(ze[20:], additions)
+    for k, text in enumerate(sorted(wanted)):
+        for lid in wanted[text]:
+            link_names[lid] = [first_new + k]
+    by_block = collections.defaultdict(lambda: collections.defaultdict(list))
+    for lid, names in link_names.items():
         for nid in names:
             bi, off = link_ref(lid)
             by_block[bi][nid].append(off)
-        named += bool(names)
-    report["named_links"] = named
-    new_ze = _frame("ZE-NAMEN", xac_refs.rebuild_names(ze[20:], by_block))
+    report["named_links"] = sum(1 for v in link_names.values() if v)
+    report["new_names"] = len(additions)
+    new_ze = _frame("ZE-NAMEN", xac_refs.rebuild_names(new_payload, by_block))
+    new_mmi = _frame("ZE-NAMEN-MMI", sn.append_mmi_entries(mmi[20:], entries))
 
     # house numbers: old link -> the new links on it, else the nearest new link
-    old_xy = {e.recordOffset: ((old.points[e.from_].x + old.points[e.to].x) // 2,
-                               (old.points[e.from_].y + old.points[e.to].y) // 2) for e in old.edges}
 
     def chain_fn(name, gi, chain):
         out = []
@@ -435,6 +464,7 @@ def build(disc, tile: str, osm, sides, include=None, report: Optional[dict] = No
         return out
     hn_sec = next(s for s in old_secs if s.name == "HAUSNUMMERN")
     new_hn = xac_refs.rebuild_house_numbers(disc.read(m1.offset + hn_sec.offset, hn_sec.size), chain_fn)
+    new_hn = xac_refs.extend_house_numbers(new_hn, len(additions))
 
     # POIs: nearest of the new links on the old one, else the nearest link
     po_sec = next(s for s in old_secs if s.name == "LOCAL POIS")
@@ -456,6 +486,8 @@ def build(disc, tile: str, osm, sides, include=None, report: Optional[dict] = No
                 sections += [("VEKTORBLOCK", _frame("VEKTORBLOCK", p)) for p in payloads]
         elif name == "ZE-NAMEN":
             sections.append((name, new_ze))
+        elif name == "ZE-NAMEN-MMI":
+            sections.append((name, new_mmi))
         elif name == "HAUSNUMMERN":
             sections.append((name, new_hn))
         elif name == "LOCAL POIS":
@@ -464,7 +496,9 @@ def build(disc, tile: str, osm, sides, include=None, report: Optional[dict] = No
             sections.append((name, data))
     cuts, subs = _ordinals(old1[0][1], [len(d) for d in old_vec])
     _, layout = _assemble(sections)
-    sections[0] = ("XAC HEADER", _patch_header(old1[0][1], payloads, layout, cuts, subs))
+    header = bytearray(_patch_header(old1[0][1], payloads, layout, cuts, subs))
+    pack_into(">I", header, 144, len(texts) + len(additions))
+    sections[0] = ("XAC HEADER", bytes(header))
     new1, layout1 = _assemble(sections)
 
     # level 2

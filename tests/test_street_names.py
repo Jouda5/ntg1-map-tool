@@ -1,0 +1,59 @@
+"""Adding street names to ZE-NAMEN (ntg1/street_names.py)."""
+from __future__ import annotations
+
+import struct
+import unittest
+
+from tests.support import require_iso
+
+from ntg1 import street_names as sn
+
+
+class RuleTests(unittest.TestCase):
+    def test_disc_text(self):
+        self.assertEqual(sn.disc_text("Avenue de l'Annonciade"), "ANNONCIADE, AVENUE DE L")
+        self.assertEqual(sn.disc_text("Boulevard du Larvotto"), "LARVOTTO, BOULEVARD DU")
+        self.assertEqual(sn.disc_text("Allée Lazare-Sauvaigo"), "LAZARE SAUVAIGO, ALLEE")
+
+    def test_anchor_key(self):
+        self.assertEqual(sn.anchor_key("ABBAYE, RUE DE L"), b"ABBAYE R")
+        self.assertEqual(sn.anchor_key("1ER MAI"), bytes([0xE1]) + b"ER MAI\0")
+
+    def test_encode_text(self):
+        tokens = [b"RUE", b"DE\x02", b"AB"] + [b""] * 247
+        self.assertEqual(sn.encode_text(b"RUE DE\x02", tokens), bytes([6, 3, 1, 32, 7]))
+        self.assertEqual(sn.encode_text(b"\xc9\x02", tokens), bytes([1, 0xC9, 2]))
+
+
+class DiscTests(unittest.TestCase):
+    def test_append_to_monaco(self):
+        require_iso()
+        from tests.support import disc
+        from ntg1.names import NameDecoder
+        d = disc()
+        m = next(x for x in d.members if x.name == "ED722_MO00_1.xac")
+        secs = {s.name: s for s in d.inspect(m).sections}
+        ze = d.read(m.offset + secs["ZE-NAMEN"].offset + 20, secs["ZE-NAMEN"].size - 20)
+        old = NameDecoder.decode_all(ze, secs["ZE-NAMEN"])
+        tokens = sn.tokens_of(ze)
+        for n in old:                                   # every disc name re-encodes
+            enc = sn.encode_text(n["text"].encode("latin-1") + b"\x02", tokens)
+            self.assertEqual(NameDecoder._decode_from(enc, tokens, 0), n["text"])
+        for i in range(struct.unpack_from(">I", ze, 4)[0]):
+            self.assertEqual(ze[80 + 12 * i:88 + 12 * i], sn.anchor_key(old[16 * i]["text"]))
+        names = sorted((sn.disc_text("Rue Test %d" % i), 0, 1) for i in range(40))
+        new, first = sn.append_names(ze, names)
+        back = NameDecoder.decode_all(new, secs["ZE-NAMEN"])
+        self.assertEqual(first, len(old))
+        self.assertEqual([n["text"] for n in back[:first]], [n["text"] for n in old])
+        self.assertEqual([n["text"] for n in back[first:]], [t for t, _, _ in names])
+        self.assertEqual(struct.unpack_from(">I", new, 4)[0], (len(back) + 15) // 16)
+        mmi = d.read(m.offset + secs["ZE-NAMEN-MMI"].offset + 20, secs["ZE-NAMEN-MMI"].size - 20)
+        new_mmi = sn.append_mmi_entries(mmi, [b"\xc0\x00\xa0"] * 40)
+        self.assertEqual(struct.unpack_from(">I", new_mmi, 4)[0], len(back))
+        at_old, at_new = struct.unpack_from(">I", mmi, 16)[0] - 20, struct.unpack_from(">I", new_mmi, 16)[0] - 20
+        self.assertEqual(new_mmi[at_new:], mmi[at_old:])
+
+
+if __name__ == "__main__":
+    unittest.main()
