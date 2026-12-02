@@ -138,5 +138,11 @@ python3 -m ntg1 testdisc mbndvdca-entg1v19_valid.iso missing-country outputs/tes
 - `subset-west` (Dec 2): regions 0, 1, 2, 3, 5 and 14 (France with Monaco and
   Andorra, Benelux, Switzerland with Liechtenstein, Germany), built with
   `python3 -m ntg1 subset mbndvdca-entg1v19_valid.iso outputs/test-subset-west.iso 0,1,2,3,5,14`.
+  941 tiles, 22,340 of 64,729 vector blocks, 3.16 GB (original 4.67 GB);
+  sha256 `b820ca09…5b11fe`. Read back from the written image with
+  `subset.check` (33 min): every block number matches its row, 643,184
+  border slots name a node at the same position, 451,824 are empty. Four slots
+  name a node 5–6 units away; the original disc has the same four
+  (`DE17`/`DE2D` level 2, `FR8I`/`FRAM` level 3), so `check` allows a small gap.
 
 Checklist entries are in [HARDWARE-TESTS.md](HARDWARE-TESTS.md).

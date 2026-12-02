@@ -39,6 +39,7 @@ from .core import demand
 
 EMPTY_BOX = pack(">4i", 0x7FFFFFFF, 0x7FFFFFFF, -0x80000000, -0x80000000)
 TOTAL_AT = 78               # XACDB HEADER (framed): number of vector blocks on the disc
+NEAR = 16                   # border pair tolerance in check(), native units
 TILE_FIRST_AT = 108         # XAC HEADER (framed): u32 first block of the tile's level
 
 
@@ -70,7 +71,10 @@ class TileTable:
         return sorted(t for t, r in self.region.items() if r in set(regions))
 
 
-def tile_table(disc) -> TileTable:
+def tile_table(disc, strict: bool = True) -> TileTable:
+    """The tile table of ``ED722.xah`` and each tile's region (from the per-region
+    ``.b``/``.v``). On a subset disc the removed regions' members are gone, so their tiles
+    have no region: pass ``strict=False`` there."""
     xah = next(m for m in disc.members if m.name == "ED722.xah")
     data = disc.read(xah.offset, xah.size)
     secs = {s.name: s for s in disc.inspect(xah).sections}
@@ -92,7 +96,7 @@ def tile_table(disc) -> TileTable:
         if m.name.endswith((".b", ".v")) and len(parts) == 3:
             for t in _unit_tiles(disc.read(m.offset, min(m.size, 24 + 16 * 4096)), m.name.endswith(".b")):
                 region[t] = int(parts[1])
-    demand(len(region) == n, "A tile is in no region")
+    demand(not strict or len(region) == n, "A tile is in no region")
     return TileTable(codes, rows, region, tail)
 
 
@@ -382,7 +386,8 @@ def node_offsets(payload: bytes) -> dict:
 
 def check(view, tiles, table: Optional[TileTable] = None) -> collections.Counter:
     """Read a (subset) disc back: every vector block of these tiles carries the number its
-    row says, and every border tail slot names a node with the same coordinates."""
+    row says, and every border tail slot names a node with the same coordinates (within
+    ``NEAR`` units)."""
     from . import xac_vector as xv
     table = table or tile_table(view)
     members = {m.name: m for m in view.members}
@@ -432,7 +437,11 @@ def check(view, tiles, table: Optional[TileTable] = None) -> collections.Counter
                             demand(bid in owner, "Border slot names block %d, which no tile has" % bid)
                             ot, olv, oi = owner[bid]
                             target = node_offsets(blocks_of(ot, olv)[oi]).get(word & 0x7FFF)
-                            demand(target == (f.x, f.y), "Border slot names another node")
-                            res["slots"] += 1
+                            demand(target is not None, "Border slot names no node")
+                            # a few border pairs of the original are a few units apart
+                            # (DE17/DE2D at level 2, FR8I/FRAM at level 3)
+                            gap = abs(target[0] - f.x) + abs(target[1] - f.y)
+                            demand(gap <= NEAR, "Border slot names another node")
+                            res["slots" if not gap else "near slots"] += 1
                 res["blocks"] += 1
     return res
