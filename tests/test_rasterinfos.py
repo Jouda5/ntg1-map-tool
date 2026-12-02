@@ -33,12 +33,13 @@ class DiscTests(unittest.TestCase):
 
     def test_tiles_re_encode_and_do_not_overlap(self):
         owned = {}
-        for t in ("MO00", "VA01", "LU00", "LU01", "LU02"):
+        for t in ("MO00", "VA01", "LU00", "LU01", "LU02", "PO00"):
             p = self.raster_payload("ED722_%s_1.xac" % t)
             r = ri.decode(p)
             self.assertEqual(ri.encode(r), p)
             owned[t] = {(r.box[0] + 1000 * c, r.box[1] + 1000 * row) for c, row in r.owned}
         self.assertEqual(len(owned["MO00"]), 11)
+        self.assertLess(ri.decode(self.raster_payload("ED722_PO00_1.xac")).box[0], 0)   # west of Greenwich
         for a in ("LU00", "LU01", "LU02"):
             for b in ("LU00", "LU01", "LU02"):
                 if a < b:

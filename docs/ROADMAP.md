@@ -430,8 +430,9 @@ and builds a disc that fits.
 - [ ] Per-country size estimates, and a selector that shows the remaining
       capacity (single layer 4,700,372,992 B; dual layer only if shown to work
       in the unit).
-- [ ] GDB subset (desk): replace the tiles of unselected areas with the
-      native empty 8-byte tiles, keeping the layer and cluster grid.
+- [x] GDB subset (desk, Dec 2, `ntg1/subset_gdb.py`): tiles of layers 0–1
+      over ground owned only by left-out tiles (from `RASTERINFOS`) replaced
+      with the native empty 8-byte tile; layer and cluster grid kept.
 - [ ] Build subsets consistently: tile set, neighbour/boundary references
       (cut cleanly at the selection border), XAH directory/groups, global
       indexes (`.ort`, `.plz`, `.b`/`.v` levels) and the GDB display data, all
@@ -443,9 +444,13 @@ and builds a disc that fits.
         `subset-west`.
       - [ ] Country selection inside a region (eastern Europe, UK/Ireland,
         Italy/Greece…): filter `.poi`, `.ort` and the region's `.b`/`.v`.
-      - [ ] Cut the LIT and blank the GDB for removed areas; rebuild
-        `NACHBARN` and the FE/L3 groups if the unit needs it.
-- [ ] Hardware test (user): the `subset-west` disc
+      - [x] Blank the GDB and cut the LIT country lists for removed
+        countries (Dec 2, [SUBSETS.md](SUBSETS.md)); test disc
+        `subset-west-v2`.
+      - [ ] Shrink the LIT: drop left-out countries' blocks and POIs (needs
+        the POI part rebuilt: spatial tree, category indexes, name links).
+      - [ ] Rebuild `NACHBARN` and the FE/L3 groups if the unit needs it.
+- [ ] Hardware test (user): the `subset-west` and `subset-west-v2` discs
       ([HARDWARE-TESTS.md](HARDWARE-TESTS.md)).
 - [x] Early desk check: can the firmware cope with tiles **missing** from
       the disc? ([SUBSETS.md](SUBSETS.md), Dec 1): a missing XAC member is a

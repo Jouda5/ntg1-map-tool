@@ -303,10 +303,15 @@ class Subset:
     keep: set = field(default_factory=set)          # tile numbers
     new_rows: dict = field(default_factory=dict)
     bmap: dict = field(default_factory=dict)
+    report: dict = field(default_factory=dict)
 
     def __post_init__(self):
         self.keep = set(self.table.tiles_of(self.keep_regions))
         self.new_rows, self.bmap = renumbering(self.table, self.keep)
+
+    def country_codes(self) -> set:
+        """NAVTEQ codes of the countries with kept tiles (the first two letters of a tile code)."""
+        return {self.table.codes[t][:2] for t in self.keep}
 
     def member_plan(self, disc) -> tuple:
         """(members to rewrite, members to remove)."""
@@ -348,8 +353,14 @@ class Subset:
         raise ValueError(name)
 
 
-def builder(disc, keep_regions, progress=None):
-    """A ``DiscBuilder`` for the subset that keeps these regions."""
+GDB_MEMBER, LIT_MEMBER = "ED722_15_v32a.gdb", "ED722a.LIT"
+
+
+def builder(disc, keep_regions, progress=None, gdb: bool = True, lit: bool = True):
+    """A ``DiscBuilder`` for the subset that keeps these regions. With ``gdb`` the detailed
+    map tiles of left-out areas are blanked (ntg1/subset_gdb.py), with ``lit`` the left-out
+    countries are cut from destination entry's country lists (ntg1/subset_lit.py); the
+    reports are in ``Subset.report``."""
     from .build import DiscBuilder
     s = Subset(set(keep_regions), tile_table(disc))
     b = DiscBuilder(disc)
@@ -364,6 +375,19 @@ def builder(disc, keep_regions, progress=None):
             progress(i + 1, len(rewrite), name)
     for name in remove:
         b.remove_member(name)
+    if gdb:
+        from . import subset_gdb
+        data, s.report["gdb"] = subset_gdb.cut(disc, s.table, s.keep)
+        b.replace_member(GDB_MEMBER, data)
+        if progress:
+            progress(len(rewrite), len(rewrite), GDB_MEMBER)
+    if lit:
+        from . import subset_lit
+        from .lit import LitFile
+        from .lit_writer import replace_blocks
+        f = LitFile.from_disc(disc)
+        blocks, s.report["lit"] = subset_lit.cut_countries(f, s.country_codes())
+        b.replace_member(LIT_MEMBER, replace_blocks(f, blocks))
     return b, s
 
 

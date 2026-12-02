@@ -14,8 +14,10 @@
                                  write a new image with replaced members (new CRCs, layout, MD5s)
   testdisc ISO KIND OUT          hardware test discs (see ntg1/testdiscs.py)
   regions ISO                    the 16 map regions: countries, tiles, XAC size
-  subset ISO OUT REGION,...      a disc with only these regions' road data (block numbers
-                                 compacted; LIT and GDB kept; see ntg1/subset.py)
+  subset ISO OUT REGION,... [--keep-gdb] [--keep-lit]
+                                 a disc with only these regions: road data (block numbers
+                                 compacted), detailed map tiles of other areas blanked, other
+                                 countries cut from destination entry (ntg1/subset*.py)
   gdb ISO                        map-display DB: header and layers
   gdb ISO at LON LAT [LAYER]     cluster and tiles covering a position (layer 0 = most detailed)
   gdb ISO geojson LAYER MINLON MINLAT MAXLON MAXLAT OUT
@@ -176,8 +178,12 @@ def main(argv: list[str]) -> int:
     elif command == "subset":
         from .subset import builder as subset_builder
         out, keep = rest[0], {int(x) for x in rest[1].split(",")}
-        builder, s = subset_builder(disc, keep, progress=lambda i, n, name: print(f"  {i}/{n} {name}", end="\r"))
-        print(f"\nkept {len(s.keep)} tiles, {len(s.bmap)} vector blocks (of {s.table.total})")
+        builder, s = subset_builder(disc, keep, progress=lambda i, n, name: print(f"  {i}/{n} {name}", end="\r"),
+                                    gdb="--keep-gdb" not in rest, lit="--keep-lit" not in rest)
+        print(f"\nkept {len(s.keep)} tiles, {len(s.bmap)} vector blocks (of {s.table.total}), "
+              f"countries {' '.join(sorted(s.country_codes()))}")
+        for k, v in s.report.items():
+            print(f"  {k}: {v}")
         sha = builder.write(out, keep_trailing="--no-trailing" not in rest)
         print(f"wrote {out}  sha256 {sha}")
         check = Disc(out, require_full_integrity=False)

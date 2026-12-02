@@ -5,7 +5,7 @@ Payload (big-endian):
 | Offset | Content |
 |---|---|
 | 0 | u32 ``0x00020000`` (version) |
-| 4-16 | u32 x min, y min, x max, y max (native units); the box is two cells wider and higher than the grid |
+| 4-16 | s32 x min, y min, x max, y max (native units, negative west of Greenwich); the box is two cells wider and higher than the grid |
 | 20, 24 | u32 columns, rows |
 | 28, 32 | u32 cell width and height, 1000 in every tile |
 | 36 | runs: u16 per run, bit 15 set for a run of cells the tile does not own, bits 14-0 the length |
@@ -45,7 +45,7 @@ class Raster:
 
 
 def decode(payload: bytes) -> Raster:
-    version, x0, y0, x1, y1, cols, rows, cw, ch = unpack_from(">9I", payload)
+    version, x0, y0, x1, y1, cols, rows, cw, ch = unpack_from(">I4i4I", payload)
     demand(version == VERSION and cw == CELL and ch == CELL, "Unsupported RASTERINFOS header")
     owned, i = set(), 0
     for (w,) in (unpack_from(">H", payload, p) for p in range(36, len(payload), 2)):
@@ -72,4 +72,4 @@ def encode(r: Raster) -> bytes:
             words.append(run if state else 0x8000 | run)
     if len(words) % 2:
         words.append(0)
-    return pack(">9I", VERSION, *r.box, r.cols, r.rows, CELL, CELL) + pack(">%dH" % len(words), *words)
+    return pack(">I4i4I", VERSION, *r.box, r.cols, r.rows, CELL, CELL) + pack(">%dH" % len(words), *words)

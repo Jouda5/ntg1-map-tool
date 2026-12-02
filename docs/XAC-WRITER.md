@@ -264,7 +264,10 @@ not overlap, so it partitions the map between tiles. Every tile re-encodes
 byte for byte. A tile whose roads come from OSM keeps its area, so the raster
 is kept (Monaco: 86 % of the old nodes and 78 % of the OSM nodes lie in owned
 cells; the rest are near the border). A writer for new tile areas exists
-(`encode`); the rule that assigns a cell to a tile is not known yet.
+(`encode`); the rule that assigns a cell to a tile is not known yet. The box
+is signed (negative west of Greenwich; read as unsigned before Dec 2, which
+went unnoticed because the values still re-encode). Region subsets use the
+rasters to decide which map tiles to blank ([SUBSETS.md](SUBSETS.md)).
 
 Not done: z-levels of new nodes.
 

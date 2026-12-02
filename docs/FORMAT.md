@@ -114,7 +114,8 @@ Notes: [FORMAT-NOTES](archive/FORMAT-NOTES.md),
   (`(16 + level) << 8`); see [XAC-ROUTING.md](XAC-ROUTING.md#turn-restrictions-node-records).
 - `RASTERINFOS` (end of every detailed tile): the 1 km cells the tile owns,
   column-wise runs (bit 15 = not owned) over a grid two cells smaller than its
-  box; tiles do not overlap (`ntg1/rasterinfos.py`).
+  box (signed coordinates, negative west of Greenwich); tiles do not overlap
+  (`ntg1/rasterinfos.py`).
 - Link descriptors: forward/backward payload references, shared attribute
   records (dictionary in XAH `ATTRIBUTE`), a local tail, local link
   references, endpoint groups/modes and reference block lists.

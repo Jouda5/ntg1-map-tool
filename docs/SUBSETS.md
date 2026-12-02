@@ -113,9 +113,12 @@ What a subset disc changes:
   number), and its level-4 unit in `ED722_4.b` (which holds every tile's
   level-4 unit) becomes a native empty unit. Border slots that pointed into
   removed tiles become empty slots, as at the edge of the map.
-- Unchanged: the LIT and GDB (not cut yet), `.ort`/`.plz`, and the XAH tables
-  that name tiles by number (`NACHBARN`, FE/L3 groups, `FE_MIX_INFO`,
-  `VIA-LISTE`, `L4 LOAD TABLE`, base `XAC-STRUKTUR`).
+- Blanks the detailed map tiles of left-out areas in the GDB and cuts the
+  left-out countries from destination entry's country lists (both below;
+  `--keep-gdb`, `--keep-lit` skip them).
+- Unchanged: `.ort`/`.plz`, and the XAH tables that name tiles by number
+  (`NACHBARN`, FE/L3 groups, `FE_MIX_INFO`, `VIA-LISTE`, `L4 LOAD TABLE`,
+  base `XAC-STRUKTUR`).
 - Software and GPS archives are carried unchanged (brick-risk rule).
 
 Checked on the desk: keeping every region gives byte-identical members; the
@@ -124,6 +127,53 @@ its row, every border slot inside Luxembourg resolving to the same position,
 and the slots into Belgium, France and Germany empty (`tests/test_subset.py`,
 `subset.check`). Whether the unit accepts removed tiles that are still named
 in `NACHBARN` and the groups is for the `subset-west` disc below.
+
+### Map display (GDB), `ntg1/subset_gdb.py`
+
+Clusters must stay completely covered by tiles (finding 3), so a tile of a
+left-out area becomes the native empty tile (`0006 0008 0000 0000`, 786 of
+them on the original, all in layer 0). Ownership of the ground comes from the
+`RASTERINFOS` of every detailed XAC tile: the 1 km cells they own partition
+the map. A GDB tile is blanked when it touches cells owned by left-out tiles
+and none owned by kept tiles (kept ground widened by 1 km), so tiles along the
+cut keep both sides and open sea stays. Only layers 0 and 1 (map scales to
+1:150,000) are blanked: they hold 98 % of the 1.17 GB of tiles; the overview
+layers 2–6 (22 MB) still show all of Europe when zoomed out.
+
+`subset-west`: 46,937 of 123,736 layer-0 tiles and 6,717 of 11,146 layer-1
+tiles blanked (756 MB of tile data). Keeping every region blanks nothing.
+Layer 1 never had empty tiles on the original disc; the unit's tile parser
+is the same for every layer, so this is a small risk, for the hardware test.
+
+### Destination entry (LIT), `ntg1/subset_lit.py`
+
+A country's towns, streets and names sit in its own run of blocks (Albania
+23, Andorra 24, … Vatican 20265), and the POI part (blocks 20266–44400, 358 MB)
+follows. From outside the POI part only blocks 0 and 1 point into a country's
+run: the **country-name lists**. Block 0 holds the root record, whose 117
+language items each point at that language's list (field 60.2) and give its
+length (field 64: 38, or 0 for 29 lists that are not counted), 68 of the
+38-name pages and the all-language list (505 names, a letter index and a
+second-level index for `S`, by second letter); block 1 holds 48 more pages and
+the country table (raw tables with id 7000, one row per country: first LIT
+block, vehicle code, NAVTEQ code at byte 14, ISO codes, native name).
+
+The cut removes the names of left-out countries from every page, drops pages
+left empty, points each letter item at the first remaining name whose letter
+(at its depth) matches (the page when that name opens a page), drops letter
+items left without names, updates the counts, and renumbers the entries of
+both blocks. Names are sorted without accents, so an index item stands for
+the names with exactly its letter (`Í` names lie among the `I` names), not
+for a range of the list. Keeping every country rebuilds both blocks byte for
+byte; `subset-west` keeps 9 countries (1,147 names).
+
+Not cut: the country table, the root's other fields (64 = 3388, 134 = 37,
+535 = 350, meanings open), the left-out countries' blocks and their POIs.
+POI records point back at their names in the country blocks and 9,000 POI
+blocks (spatial tree, category indexes) span countries, so removing those
+blocks needs the POI part rebuilt. Until then the LIT keeps its size, and a
+POI near the route in a left-out country can still be found (its record is
+intact; routing to it ends at the cut, as at any unreachable destination).
 
 ## Hardware test discs (prepared)
 
@@ -137,12 +187,18 @@ python3 -m ntg1 testdisc mbndvdca-entg1v19_valid.iso missing-country outputs/tes
 - `missing-country`: all four `ED722_VA*` tiles removed.
 - `subset-west` (Dec 2): regions 0, 1, 2, 3, 5 and 14 (France with Monaco and
   Andorra, Benelux, Switzerland with Liechtenstein, Germany), built with
-  `python3 -m ntg1 subset mbndvdca-entg1v19_valid.iso outputs/test-subset-west.iso 0,1,2,3,5,14`.
+  `python3 -m ntg1 subset mbndvdca-entg1v19_valid.iso outputs/test-subset-west.iso 0,1,2,3,5,14 --keep-gdb --keep-lit`.
   941 tiles, 22,340 of 64,729 vector blocks, 3.16 GB (original 4.67 GB);
   sha256 `b820ca09…5b11fe`. Read back from the written image with
   `subset.check` (33 min): every block number matches its row, 643,184
   border slots name a node at the same position, 451,824 are empty. Four slots
   name a node 5–6 units away; the original disc has the same four
   (`DE17`/`DE2D` level 2, `FR8I`/`FRAM` level 3), so `check` allows a small gap.
+  Built before the GDB and LIT cuts: map and destination entry are the
+  original's.
+- `subset-west-v2` (Dec 2): the same regions, plus the GDB blanked and the
+  LIT country lists cut (`python3 -m ntg1 subset … outputs/test-subset-west-v2.iso 0,1,2,3,5,14`).
+  Test it after `subset-west`, so a problem can be put down to XAC or to
+  GDB/LIT.
 
 Checklist entries are in [HARDWARE-TESTS.md](HARDWARE-TESTS.md).
