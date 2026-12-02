@@ -102,9 +102,13 @@ against, suited to the lighter model:
 
 The generation rule for XAC local relationship records was settled on
 Dec 2 with the stronger model (routing levels, [XAC-ROUTING.md](XAC-ROUTING.md)).
-Steps that may need it again, if comparison with data doesn't settle them:
-the path commands of the routing hierarchy (`_2`, `.b`/`.v`), and any other
-question that can only be answered by reading large firmware routines. `tools/sh/fwindex.py` (function table,
+The build rule of the routing hierarchy (`_2`, `.b`/`.v`) was settled the
+same day. What is left there is engineering with a compare-against-disc
+test: assembling detailed tiles, running the level selection over tile
+groups, the block lists and the tile tables in `ED722.xah`. Steps that may
+need the stronger model again: when the router changes level (firmware),
+the remaining route-option flags, and any other question that can only be
+answered by reading large firmware routines. `tools/sh/fwindex.py` (function table,
 callers, references) is the tool that found the LIT interpreter.
 
 A cross-reference validator (every reference between XAC, XAH, GDB and LIT
