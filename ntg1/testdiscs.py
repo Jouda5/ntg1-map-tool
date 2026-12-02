@@ -15,6 +15,9 @@ Kinds (all keep the software and GPS archives byte-identical):
                   disc's own road data (XAC tile ED722_MO00_1) by ntg1/gdb_generate.py
   gdb-monaco-osm  the same from OpenStreetMap
                   (~/.cache/ntg1/osm/monaco-latest.osm.pbf, ODbL)
+  monaco-osm      gdb-monaco-osm plus Monaco's destination-entry streets (LIT)
+                  updated from OpenStreetMap: new streets added, positions,
+                  house numbers and crossings updated (ntg1/lit_country.py)
   bad-crc     the rename disc with the stored CRC of ED722_VA01_1.xac inverted
   bad-md5     the rename disc with the manifest MD5 of its XAC archive inverted
   missing-tile     ED722_VA01_1.xac (detailed Vatican tile) removed from its archive (M6b)
@@ -32,7 +35,7 @@ from .core import Disc
 
 RENAME_ISO = "outputs/restricted-rename-2026-10-27/mbndvdca-entg1v19_vatican_rename.iso"
 RENAME_MEMBER = "ED722_VA01_1.xac"
-KINDS = ("copy", "rename", "rename-lit", "rename-all", "gdb-monaco", "gdb-monaco-osm",
+KINDS = ("copy", "rename", "rename-lit", "rename-all", "gdb-monaco", "gdb-monaco-osm", "monaco-osm",
          "bad-crc", "bad-md5", "missing-tile", "missing-country")
 MONACO_BOX = (round(7.405 * 72000), round(43.723 / 0.000009), round(7.440 * 72000), round(43.752 / 0.000009))
 MONACO_OSM = "~/.cache/ntg1/osm/monaco-latest.osm.pbf"
@@ -93,14 +96,38 @@ def monaco_gdb(source: Disc, from_osm: bool) -> bytes:
     return b"".join(build_gdb(gdb, replace))
 
 
+MONACO_LIT_BLOCK = 12916
+
+
+def _lit_from_iso(path: str):
+    from .lit import LitFile
+    return LitFile.from_disc(Disc(path, require_full_integrity=False))
+
+
+def monaco_lit(source: Disc) -> bytes:
+    """The source LIT with Monaco's streets updated from OpenStreetMap."""
+    import functools
+    from .lit import LitFile
+    from .lit_country import default_index_cache, incoming_index, rebuild_country
+    from .lit_writer import replace_blocks
+    from .model_osm import from_osm_file
+    lit = LitFile.from_disc(source)
+    incoming = incoming_index(functools.partial(_lit_from_iso, source.path), cache=default_index_cache(lit))
+    model = from_osm_file(os.path.expanduser(MONACO_OSM))
+    blocks, _ = rebuild_country(lit, MONACO_LIT_BLOCK, model, incoming)
+    return replace_blocks(lit, blocks)
+
+
 def builder(source: Disc, kind: str, repo_root: str = ".") -> DiscBuilder:
     if kind not in KINDS:
         raise ValueError(f"unknown test disc kind {kind!r}; choose from {', '.join(KINDS)}")
     b = DiscBuilder(source)
     if kind == "copy":
         return b
-    if kind in ("gdb-monaco", "gdb-monaco-osm"):
-        b.replace_member(GDB_MEMBER, monaco_gdb(source, kind == "gdb-monaco-osm"))
+    if kind in ("gdb-monaco", "gdb-monaco-osm", "monaco-osm"):
+        b.replace_member(GDB_MEMBER, monaco_gdb(source, kind != "gdb-monaco"))
+        if kind == "monaco-osm":
+            b.replace_member(LIT_MEMBER, monaco_lit(source))
         return b
     if kind == "missing-tile":
         b.remove_member(RENAME_MEMBER)

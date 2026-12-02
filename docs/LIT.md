@@ -260,6 +260,52 @@ pages), a token-table builder (pick frequent substrings, assign unused
 byte values), and a block packer (records into blocks under 64 KB, with
 entry numbering and references across blocks).
 
+## Building records and country blocks
+
+`ntg1/lit_build.py`: `controls_for(record)` computes a record's control
+bytes (type byte, flag bytes, counts, lengths) from its fields, following
+the schema: one flag bit per optional field present, counts from items,
+lengths from byte strings. Type-byte bits that no field reflects are taken
+from the record's existing type byte (or a default for new records).
+Checked: 280,794 records of every 97th block match the decoder's controls
+exactly; not covered are the POI spatial-tree types (34, 35, 52) and the
+root (1).
+
+`ntg1/lit_country.py` rebuilds a country block with new street lists:
+- `extract_streets` reads every town's streets as content: names (raw),
+  position, house numbers (structure 4098), crossing streets.
+- `rebuild_streets` regenerates each town's street list (letter index when
+  needed, name pages of up to 50 names broken at first letters, front
+  coding) and its street records; every other record (country, towns,
+  postcode areas, places, POI name pages and POI target sets) is kept, and
+  all references inside the block are renumbered. The town's "last name"
+  references (fields 43.7 / 42.7) point at the last name of the new list.
+  A letter-index entry points at a page when its letter starts the page,
+  else at the name (as the original does).
+- `patch_references` renumbers references from other blocks;
+  `incoming_index` (all blocks, parallel, about 5 minutes, cached in
+  `~/.cache/ntg1/`) says which blocks point into which. For Monaco:
+  blocks 0 and 1 (country lists, to the country record), the POI blocks
+  23444–23450, 30502, 30850, 31310, 32781 (POI records point back to their
+  names) and 36372 (the global POI index, to town names).
+- `streets_from_model` merges a road model's streets into the towns: same
+  display name (or a close spelling within 500 m) → update position,
+  crossings, union of house numbers; otherwise add to the town of the
+  nearest street (within 150 m of the country's streets; bare street types
+  and car-park entrances skipped); disc streets the model lacks stay.
+  Display names are matched to the disc's inverted form
+  (`invert_name("Boulevard du Larvotto")` = `LARVOTTO, BOULEVARD DU`).
+
+Checked on Monaco: rebuilt from its own content, every street comes back
+with the same names, position, house numbers and crossings; all 1,355
+other internal references and all 754 references from outside land on the
+same records and names. The Vatican rebuilds to the same size. With OSM
+2026: 134 streets matched, 63 added, 129 kept; 754 outside references
+still correct. Test disc `monaco-osm`. Limits: single-block countries
+(larger countries use street lists that start with a target set and
+streets split over several records, not handled yet); POIs are not
+regenerated.
+
 ## Open
 
 - Meaning of the unnamed fields (table above), by comparing with XAC and
@@ -269,4 +315,6 @@ entry numbering and references across blocks).
   (`CISGdbLitLocDescTransform`), and whether house numbers are matched
   against XAC `HAUSNUMMERN`.
 - The voice-entry (SDS) lists.
-- Generating blocks for new data (see "Writer").
+- Generating blocks for new data: streets of single-block countries done
+  (see "Building records and country blocks"); multi-block countries,
+  POIs and postcode areas open.

@@ -52,7 +52,7 @@ burn as soon as the drive works:
 | 2 | `rename`, `bad-crc`, `bad-md5`, `missing-tile`, `missing-country` (M1c, M6b) | — | ready |
 | 3 | Monaco tile recompiled from decoded NAVTEQ data through our writers | M5 model + semantic round-trip | open |
 | 4 | Monaco GDB road tiles regenerated (`gdb-monaco`, `gdb-monaco-osm`) | GDB meanings + GDB writer | ready |
-| 5 | Monaco from OSM: XAC, GDB and LIT entries | LIT, attribute meanings, OSM importer | open |
+| 5 | Monaco from OSM: XAC, GDB and LIT entries | LIT, attribute meanings, OSM importer | GDB and LIT streets ready (`monaco-osm`); XAC open |
 | 6 | One small country subset from OSM | hierarchy and global writers, M6b | open |
 
 ### Order of desk work
@@ -274,8 +274,17 @@ path for an updated map.
       block re-encodes byte-identically, the whole file rebuilds with the
       same SHA-256; name pages can be rewritten and names renamed.
       *Done Dec 1.*
-- [ ] LIT generation for new data: per-type builders that compute
-      controls from content, a token-table builder, a block packer.
+- [x] LIT records from content (`ntg1/lit_build.py`, Dec 2): controls
+      computed from fields for every country-block record type (280,794
+      records checked).
+- [x] LIT country streets from the road model (`ntg1/lit_country.py`,
+      Dec 2): street lists and records regenerated, other records kept and
+      renumbered, referring blocks patched (reverse index); Monaco
+      round-trip exact in content, OSM merge (63 streets added) with all
+      outside references intact. Test disc `monaco-osm`.
+- [ ] LIT, rest: multi-block countries, postcode areas and places from
+      the model, POIs (spatial trees, category sets), a token-table builder
+      for new blocks.
 - [x] GDB writer, re-encoding and edits (`ntg1/gdb_writer.py`, GDB-LIT.md
       "Writer"): tiles (elements, point streams, strings), whole file with
       tiles replaced, label renames; 1,137 of 1,139 sampled tiles

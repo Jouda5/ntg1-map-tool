@@ -356,12 +356,22 @@ NAME_PAGE = 48
 _NAME_PREFIX, _NAME_TEXT = 53, 59
 
 
-def encode_text(tokens: TokenTable, text: str) -> bytes:
+def encode_text(tokens: TokenTable, text: str, strict: bool = False) -> bytes:
     """Latin-1 text for a block: existing tokens are used greedily (longest
-    first), the rest stays literal. A literal byte that is a token code of the
-    block can't be written; that is an error (the block would need a new
-    token table)."""
-    raw = text.encode("latin-1")
+    first), the rest stays literal. Characters outside Latin-1 are folded to
+    plain letters; a letter whose byte is a token code of the block is written
+    without its accent (``strict``: that is an error instead). A character
+    with no usable form is left out."""
+    import unicodedata
+    text = text.replace("\u2019", "'").replace("\u2018", "'").replace("\u2013", "-").replace("\u2014", "-")
+    chars = []
+    for ch in text:
+        try:
+            ch.encode("latin-1")
+            chars.append(ch)
+        except UnicodeEncodeError:
+            chars.append(unicodedata.normalize("NFKD", ch).encode("ascii", "ignore").decode())
+    raw = "".join(chars).encode("latin-1")
     expansions = sorted(((tokens.expand(bytes((c,))), c) for c in tokens.codes), key=lambda e: -len(e[0]))
     out = bytearray()
     i = 0
@@ -372,9 +382,16 @@ def encode_text(tokens: TokenTable, text: str) -> bytes:
                 i += len(exp)
                 break
         else:
-            if raw[i] in tokens.codes:
-                raise LitError(f"character {chr(raw[i])!r} is a token code in this block")
-            out.append(raw[i])
+            c = raw[i]
+            if c in tokens.codes:
+                if strict:
+                    raise LitError(f"character {chr(c)!r} is a token code in this block")
+                plain = unicodedata.normalize("NFKD", chr(c)).encode("ascii", "ignore")
+                if not plain or plain[0] in tokens.codes:
+                    i += 1
+                    continue
+                c = plain[0]
+            out.append(c)
             i += 1
     return bytes(out)
 

@@ -40,6 +40,7 @@ python3 -m ntg1 testdisc mbndvdca-entg1v19_valid.iso rename-lit outputs/test-ren
 python3 -m ntg1 testdisc mbndvdca-entg1v19_valid.iso rename-all outputs/test-rename-all.iso
 python3 -m ntg1 testdisc mbndvdca-entg1v19_valid.iso gdb-monaco outputs/test-gdb-monaco.iso
 python3 -m ntg1 testdisc mbndvdca-entg1v19_valid.iso gdb-monaco-osm outputs/test-gdb-monaco-osm.iso
+python3 -m ntg1 testdisc mbndvdca-entg1v19_valid.iso monaco-osm outputs/test-monaco-osm.iso
 python3 -m ntg1 testdisc mbndvdca-entg1v19_valid.iso bad-crc outputs/test-bad-crc.iso
 python3 -m ntg1 testdisc mbndvdca-entg1v19_valid.iso bad-md5 outputs/test-bad-md5.iso
 python3 -m ntg1 testdisc mbndvdca-entg1v19_valid.iso missing-tile    outputs/test-missing-tile.iso
@@ -53,6 +54,7 @@ python3 -m ntg1 testdisc mbndvdca-entg1v19_valid.iso missing-country outputs/tes
 | `rename-all` | `rename-lit` plus the map label in the display database (GDB): the label `VIALE CENTRO DEL BOSCO` in the Vatican Gardens reads `VIALE CENTRO DEL BOSCO EXTENSION` at the most detailed zoom. Expected: the map shows the new label; destination entry and guidance as with `rename-lit`. Together the three rename discs show which screen reads which database, and that edited GDB and LIT files are accepted. |
 | `gdb-monaco` | Monaco's map roads at the most detailed zoom are generated from the disc's own road data. Expected: the map looks as with the original disc (same roads, labels, colours, one-way arrows if shown). Confirms that generated map tiles are accepted. |
 | `gdb-monaco-osm` | The same from OpenStreetMap 2026 (needs `~/.cache/ntg1/osm/monaco-latest.osm.pbf`). Expected: newer roads and many more footpaths on the map at the closest zoom; zoomed out the map is unchanged; routing and destination entry are unchanged (they still use the 2017 data). |
+| `monaco-osm` | `gdb-monaco-osm` plus Monaco's streets in destination entry updated from OSM 2026 (63 streets added, positions, house numbers and crossings updated). Check: destination entry → Monaco → town MONACO or MONTE-CARLO → street list includes new names (for example `CANTON, TUNNEL`, `JEAN BOUIN, RUE`); choosing one shows it on the map and starts guidance (routing still uses the 2017 roads, so the unit snaps to the nearest old road). Also check that Monaco POIs (restaurants, petrol stations) are still found: their records were renumbered. |
 | `bad-crc` | Does the unit complain, skip the Vatican tile, show no streets there, or crash? Remove the disc after the test. |
 | `bad-md5` | Does it boot normally (manifest unchecked) or refuse/complain? |
 | `missing-tile` (M6b) | Detailed Vatican tile removed. Does the unit boot and show the map (the map comes from the GDB, so the Vatican streets should still be drawn)? Enter a Vatican street as destination (the LIT still lists it): is there an error message, a fallback to the sparse tile, a hang? Route from Rome into the Vatican: does guidance stop at the border? See [SUBSETS.md](SUBSETS.md). |
@@ -61,7 +63,8 @@ python3 -m ntg1 testdisc mbndvdca-entg1v19_valid.iso missing-country outputs/tes
 `rename` is byte-identical to the earlier
 `outputs/restricted-rename-2026-10-27/…_vatican_rename.iso`. `rename-lit`
 takes about 4 minutes (it rewrites the 797 MB LIT archive), `rename-all`
-a few minutes more (also the 1.4 GB GDB archive).
+a few minutes more (also the 1.4 GB GDB archive). `monaco-osm` builds the
+LIT reference index first (about 5 minutes, cached in `~/.cache/ntg1/`).
 
 ## Log
 
