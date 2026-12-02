@@ -225,13 +225,28 @@ is also in the level below.
 | Andorra, level 4 | 1,111 | 1,087 | 1,085 |
 | Luxembourg `LU01`, level 3 | 1,009 | 1,464 | 999 |
 
+A slot holds the global number of the neighbour's vector block and the
+byte offset of the node in it (checked for Andorra → `FR00`: block 17729
+at level 1 and 17749 at level 2 both hold the same node). Vector blocks
+are numbered through the whole disc, tile after tile, levels 1 to 4 in
+turn (Andorra: 77–86 level 1, 87 level 2).
+
 Which crossings survive at a level is decided over a larger region: a road
 is in level 3 if it is on a best route across the *group* of tiles.
-`L3 GRUPPEN` in `ED722.xah` holds 16 groups with 2,905 tile numbers in
-all, the same 16 groups as the `_3`/`_4` container files. In Luxembourg the
-tile-level search therefore selects too much (not every pair of its 14
-crossings is joined by a route across the group). The region of level 4
-is not identified.
+`L3 GRUPPEN` in `ED722.xah` lists the 16 groups by tile number, 2,905
+tiles in all; they are countries or sets of countries (Luxembourg's three
+tiles are group 3, Andorra is in group 0 with Spain) and match the 16
+`_3`/`_4` container files. So in Luxembourg the search inside one tile
+selects too much: not every pair of its 14 crossings is joined by a route
+across the country.
+
+Level 4 looks like level 3 without the alternatives for route options. In
+Andorra, through routes between the three level-4 crossings give 1,087
+links (1,085 on the disc) with or without the per-level searches, and
+adding the no-tunnel search adds 318 links that level 4 does not have. In
+Luxembourg, where no option applies, levels 3 and 4 are identical. Level 3
+of Andorra is best matched with all levels and the no-tunnel search
+(1,585 of 1,622, 63 extra). This rests on two tiles.
 
 **Which nodes stay.** Of the selected network: border nodes, nodes where
 it branches or ends, and nodes where the road class changes. Every node
@@ -246,7 +261,7 @@ use become the border nodes of that level. Each level stays consistent
 with the one below because every link is a run of real links with summed
 length and cost. Still open before whole levels can be written:
 
-- the region of level 4, and the other route options;
+- the other route options, and a check of the level-4 rule on more tiles;
 - when the router changes level (not read in the firmware yet);
 - the 27 of 235 level-2 nodes in Monaco that the node rule does not
   explain;
