@@ -216,7 +216,10 @@ by the number of sides added. Monaco: 450 OSM address points, 334 placed
 on a street, 88 numbers added; the side of a number matches the OSM point
 for 340 of 371 single-link groups (the original disc: 267 of 297).
 
-Not done: `RASTERINFOS` (kept), turn restrictions.
+Turn restrictions from OSM are written into the node records at both levels
+([XAC-ROUTING.md](XAC-ROUTING.md#turn-restrictions-node-records)).
+
+Not done: `RASTERINFOS` (kept), z-levels of new nodes.
 
 ## What a tile rebuild still has to do
 

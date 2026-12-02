@@ -2,6 +2,7 @@
 (ntg1/xac_refs.py)."""
 from __future__ import annotations
 
+import collections
 import os
 import unittest
 
@@ -66,6 +67,7 @@ class DiscTests(unittest.TestCase):
         from ntg1.osm_pbf import read_osm
         from ntg1 import higher_levels as hl, osm_xac as ox, xac_relayout as xr
         osm = read_osm(OSM, ways=lambda t: "highway" in t or "addr:housenumber" in t,
+                       relations=lambda t: t.get("type") == "restriction",
                        node_tags=lambda t: "addr:housenumber" in t)
         report = {}
         new = ox.build(self.disc, "ED722_MO00", osm, ox.tile_sides(self.disc, "ED722_MO00"), report=report)
@@ -114,6 +116,30 @@ class DiscTests(unittest.TestCase):
         self.assertGreater(len(refs), 1000)
         self.assertEqual([x for x in refs if x[0] not in names.get(x[1], ())], [])
         self.assertGreater(report["house_numbers_added"], 50)
+        # turn restrictions: every one stored names the via node and the from and to ways of
+        # an OSM relation
+        from ntg1 import turn_restrictions as tr
+        from ntg1.osm_tile import native
+        ways_at = collections.defaultdict(set)
+        for wid, (tags, refs) in osm.ways.items():
+            for n in refs:
+                if n in osm.nodes:
+                    ways_at[native(*osm.nodes[n])].add(wid)
+        rel_at = collections.defaultdict(list)
+        for tags, mem in osm.relations.values():
+            via = [m for t, m, role in mem if role == "via" and t == "node"]
+            if via and via[0] in osm.nodes:
+                rel_at[native(*osm.nodes[via[0]])].append(
+                    (tags.get("restriction", ""), {m for t, m, role in mem if role == "from"},
+                     {m for t, m, role in mem if role == "to"}))
+        xy = lambda i: (g.points[i].x, g.points[i].y)
+        edge = {e.recordOffset: e for e in g.edges}
+        ways = lambda e: ways_at[xy(edge[e].from_)] & ways_at[xy(edge[e].to)]
+        stored = tr.from_decoded(g)
+        self.assertEqual(len(stored), report["turn_restrictions"])
+        for node, f, t in stored:
+            self.assertTrue(any(fr & ways(f) and (bool(to & ways(t)) == kind.startswith("no_"))
+                                for kind, fr, to in rel_at[xy(node)]), (node, f, t))
 
 
 if __name__ == "__main__":

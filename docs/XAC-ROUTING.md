@@ -128,9 +128,9 @@ direction fields.
 
 The misses and extras are small groups that the rules do not cover yet:
 some chains the disc does not store (about 5 % of the generated ones),
-junction paths the disc leaves out (about 6 %, probably turn restrictions,
-which are stored in the node records and not read here), U-turn records at
-junctions that are not roundabouts, and the direction fields that differ.
+junction paths the disc leaves out (about 6 %; most are turn restrictions,
+see below), U-turn records at junctions that are not roundabouts, and the
+direction fields that differ.
 
 For a new map this is enough: every generated record is true for the
 generated graph (a chain really has no branch at its level, a junction path
@@ -147,8 +147,44 @@ really exists), and the router treats records as shortcuts.
    payload mode says which ends have records. All stored tails of Monaco
    re-encode to the same words.
 
-Open: the list words of the attribute (bit 29), node records for turn
-restrictions, and the levels above 2 (`.b`/`.v`).
+Open: the list words of the attribute (bit 29) and the levels above 2
+(`.b`/`.v`).
+
+## Turn restrictions (node records)
+
+Forbidden turns are stored in the node record (found Dec 2,
+`ntg1/turn_restrictions.py`). An extended node (`0x8000` prefix word) has
+metadata words after its coordinates: bits 11–8 of the prefix word count
+**restriction words**, bit 12 adds one **z-level word** after them.
+
+| Word | Content |
+|---|---|
+| restriction | one byte per forbidden turn, `(to << 4) \| from`; `from` and `to` index the node's link entries in stored order (forward and reverse entries alike); `0xFF` pads the last word |
+| z-level | `(16 + level) << 8`: `0x1100` on bridges (OSM layer 1), `0x0F00`/`0x0E00` in tunnels (layers −1, −2) |
+
+No byte names a U-turn, and turns that a one-way forbids anyway are left
+out (under 1 % of the stored ones are redundant). Bytes are mostly, not
+always, sorted. Five tiles checked: no index out of range, `0xFF` only as
+padding. Level-2 tiles have them too, with the indices of the level-2 node's
+entries (MO00_2: 34).
+
+Matched against OSM `type=restriction` relations in Luxembourg: at nodes
+with restriction words, `no_*` relations are found for 151 of 196, and
+`only_*` relations forbid the other exits (the one-way exits are left out).
+About half of the disc's restrictions sit inside junctions (internal links).
+
+The short-record rule must not route through a forbidden turn: with the
+disc's own restrictions, generated junction paths drop from 5,090 to 4,866
+in LU02 while the matches rise (4,725 to 4,731); LU00 2,480 to 2,376, MO00 492
+to 486, matches unchanged. `Graph.forbidden` holds them, `short_records`
+skips such paths.
+
+For an OSM tile, `turn_restrictions.from_osm` reads the relations with a via
+node (via ways and `except=motorcar` are skipped); `node_metadata` writes the
+words in the entry order `xac_tile.build_blocks` uses. At level 2 a run
+stands for its first and last level-1 link at the run's end nodes. Monaco:
+45 relations, 40 forbidden turns stored at level 1, 21 at level 2, each read
+back and checked against its relation's via node and ways.
 
 **At level 2** (`_2` tiles) every link payload starts with two words, the
 run's length and cost (base 4), and the routing records follow them in the

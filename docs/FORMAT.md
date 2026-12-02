@@ -105,6 +105,9 @@ Notes: [FORMAT-NOTES](archive/FORMAT-NOTES.md),
 - Node records are read **backwards** from the block end, with explicit
   metadata length, compact or extended coordinates relative to the block
   origin, and boundary peer-node slots for links across tiles.
+- Extended nodes carry turn restrictions (one byte per forbidden turn,
+  `(to << 4) | from` over the node's link entries) and a z-level word
+  (`(16 + level) << 8`); see [XAC-ROUTING.md](XAC-ROUTING.md#turn-restrictions-node-records).
 - Link descriptors: forward/backward payload references, shared attribute
   records (dictionary in XAH `ATTRIBUTE`), a local tail, local link
   references, endpoint groups/modes and reference block lists.

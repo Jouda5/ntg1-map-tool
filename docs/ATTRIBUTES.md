@@ -138,7 +138,7 @@ roads NAVTEQ left out).
 
 - The list words (road-number records in `ZF-NAMEN`), bit 11, and the exact class semantics (what
   separates `100·010` from `110·011` on primaries).
-- Turn restrictions (the OSM extract has 1,700 in Luxembourg): not in
-  these words; candidates are the local relationship records.
+- ~~Turn restrictions~~: in the node records, not in these words (Dec 2,
+  [XAC-ROUTING.md](XAC-ROUTING.md#turn-restrictions-node-records)).
 - Whether the router reads these bits as found here (a targeted firmware
   check of the one-way test would confirm bits 3/4).

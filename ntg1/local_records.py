@@ -93,6 +93,7 @@ class Graph:
     links: dict
     xy: dict
     border: set = field(default_factory=set)
+    forbidden: set = field(default_factory=set)     # turn restrictions: (node, from link, to link)
 
     def __post_init__(self):
         self.at = {}
@@ -114,7 +115,7 @@ class Graph:
         return math.degrees(math.atan2(x2 - x1, y2 - y1))
 
     @staticmethod
-    def from_decoded(decoded, level: int = 1) -> "Graph":
+    def from_decoded(decoded, level: int = 1, restrictions: bool = False) -> "Graph":
         """Graph of a tile read with ``GeometryDecoder.decode``; at higher levels every link
         carries its run's length and cost (the first two payload words)."""
         from .geometry import ED722Projection
@@ -137,7 +138,11 @@ class Graph:
                                           tuple(ad.get("pairWords") or ()), run)
         offsets = {p.recordOffset: i for i, p in enumerate(decoded.points)}
         border = {offsets[b.recordOffset] for b in decoded.boundaryNodes if b.recordOffset in offsets}
-        return Graph(links, xy, border)
+        forbidden = set()
+        if restrictions:
+            from .turn_restrictions import from_decoded as forbidden_turns
+            forbidden = {t for t in forbidden_turns(decoded) if t[1] in links and t[2] in links}
+        return Graph(links, xy, border, forbidden)
 
 
 # -- wide records: chains ---------------------------------------------------------
@@ -350,6 +355,18 @@ def _paths(graph: Graph, group: set, start):
                 stack.append((nxt, path + [i], visited | {nxt}))
 
 
+def _uses_forbidden(graph: Graph, source, start, path: list, target) -> bool:
+    """Whether driving source -> path -> target makes a forbidden turn."""
+    node, prev = start, source
+    for i in path + [target]:
+        if (node, prev, i) in graph.forbidden:
+            return True
+        link = graph.links[i]
+        node = link.b if link.a == node else link.a
+        prev = i
+    return False
+
+
 def short_records(graph: Graph) -> list:
     """Two records (one at each link) for every legal way through a junction."""
     best = {}
@@ -371,6 +388,8 @@ def short_records(graph: Graph) -> list:
                         if end == start and (s, s_end) != (t, t_end):
                             continue                # a full circle is only stored as a U-turn
                         key = (s, s_end, t, t_end)
+                        if graph.forbidden and _uses_forbidden(graph, s, start, path, t):
+                            continue
                         if key not in best or length < best[key][0]:
                             best[key] = (length, path)
     out = []
@@ -448,9 +467,9 @@ def disc_records(decoded) -> tuple:
     return wide, short
 
 
-def compare(decoded, tables: Optional[CostTables] = None, level: int = 1) -> dict:
+def compare(decoded, tables: Optional[CostTables] = None, level: int = 1, restrictions: bool = False) -> dict:
     """How well the generated records of a tile match the ones on the disc."""
-    graph = Graph.from_decoded(decoded, level)
+    graph = Graph.from_decoded(decoded, level, restrictions)
     wide, short = disc_records(decoded)
     gen_wide = {r.key: r for r in wide_records(graph)}
     gen_short = {r.key: r for r in short_records(graph)}

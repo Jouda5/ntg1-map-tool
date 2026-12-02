@@ -64,7 +64,7 @@ burn as soon as the drive works:
      street to XAC, and a writer.
    - ~~Road attribute meanings~~ (M4): *done Dec 1* for direction, speed,
      ramp, class and the physical flags ([ATTRIBUTES.md](ATTRIBUTES.md));
-     turn restrictions and some bits open.
+     some bits open; turn restrictions found in the node records (Dec 2).
    Method for the attributes, and for GDB codes, POI categories and the
    open LIT fields: **match against OSM**. The projection is accurate to 2–4 m, so XAC links, GDB elements and
    LIT strings can be matched to OSM over whole regions and NAVTEQ bit fields
@@ -328,9 +328,13 @@ Built on the M2 builder and validated in the car:
       and pair words from OSM tags with templates learned from matched disc
       links (class 77 %, speed 78 %, direction 97 % within Luxembourg),
       or inherited from the disc link under an OSM road.
-- [ ] Attribute leftovers: list words, bit 11, turn restrictions (in the
-      node records, not in the attribute words), a firmware check of the
-      one-way test. Bits 8 and 9 mark links inside a junction.
+- [x] **Turn restrictions** (Dec 2, [XAC-ROUTING.md](XAC-ROUTING.md#turn-restrictions-node-records)):
+      node-record metadata, one byte `(to << 4) | from` per forbidden turn,
+      plus a z-level word; `ntg1/turn_restrictions.py` reads them and writes
+      them from OSM relations, and the junction-path rule respects them.
+- [ ] Attribute leftovers: list words, bit 11, a firmware check of the
+      one-way test and of the restriction reader. Bits 8 and 9 mark links
+      inside a junction.
 - [ ] Renames at scale (any length; dictionary, search keys and MMI regenerated).
 - [ ] Attribute edits: one-way flips, road class or speed changes on existing
       links, with approximate cost recomputation.
@@ -362,8 +366,9 @@ not bit-exact.
       ([XAC-WRITER.md](XAC-WRITER.md)), new street names appended to the
       tile's name table in search order with every name ID renumbered
       (`ntg1/name_order.py`), OSM house numbers added to the disc's own
-      (`ntg1/osm_house_numbers.py`), routing records at level 2. Open: turn
-      restrictions, `RASTERINFOS`, the level-2 summary speed rule.
+      (`ntg1/osm_house_numbers.py`), routing records at level 2, turn
+      restrictions from OSM at both levels. Open: `RASTERINFOS`, z-levels of
+      new nodes, the level-2 summary speed rule.
 - [ ] **Semantic round-trip** (desk): compile the model back with our
       writers and compare. Needs the compilers: LIT and GDB generation
       first, then XAC road blocks (relationship records and costs are
@@ -371,7 +376,8 @@ not bit-exact.
       records in them, names and house numbers per tile, then the `_2`
       level). Gives test disc 3 (Monaco recompiled from known-good data).
 - [ ] Model leftovers: join XAC tiles at boundary nodes, places and
-      postcodes, OSM turn restrictions and interpolation lines.
+      postcodes, interpolation lines (OSM turn restrictions: done in the
+      tile writer).
 - [ ] Data sources: OSM (Geofabrik extracts) for roads. Address coverage in
       OSM varies by country; evaluate supplements (Overture Maps,
       OpenAddresses, national open registers such as RÚIAN, BAN, BAG) and

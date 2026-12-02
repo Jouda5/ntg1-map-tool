@@ -100,12 +100,9 @@ class MapPoint:
     y: int
     sectionOffset: int
     recordOffset: int
-    # Experimental: for extended-coordinate (6-byte) nodes, the first metadata
-    # word after the coordinates. Two constant values recur identically across
-    # independent tiles (Belgrade + Nice/Monaco) and correlate with real OSM
-    # `layer` tag sign: 0x1100 with mean layer +0.51 (elevated/bridge-like),
-    # 0x0f00 with mean layer -0.50 (depressed/tunnel-like) -- see
-    # webapp/analysis/ (removed; see git history before 2026-12)node_metadata*.py. Not a confirmed vendor field.
+    # The node's z-level word (prefix bit 12, after the turn-restriction words):
+    # (16 + level) << 8, "elevated" above 0 (bridges), "depressed" below (tunnels).
+    # See ntg1/turn_restrictions.py.
     gradeHint: Optional[str] = None
 
     def to_json(self) -> dict:
@@ -457,11 +454,12 @@ class GeometryDecoder:
             if r.point is not None and r.coordinateBytes == 6:
                 try:
                     layout = GeometryDecoder.node_layout(result.records[-1])
-                    if layout.metadata:
-                        high_byte = (layout.metadata[0] >> 8) & 0xff
-                        if high_byte == 0x11:
+                    flags = (result.records[-1].words[0] >> 8) & 0x3F
+                    if layout.metadata and flags & 0x10 and flags & 15 != 15:
+                        z = (layout.metadata[flags & 15] >> 8) - 16
+                        if z > 0:
                             result.points[lookup[r.index]].gradeHint = "elevated"
-                        elif high_byte == 0x0f:
+                        elif z < 0:
                             result.points[lookup[r.index]].gradeHint = "depressed"
                 except Exception:
                     pass

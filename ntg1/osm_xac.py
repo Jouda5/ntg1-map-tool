@@ -113,7 +113,9 @@ def new_tile_input(disc, member_name: str, osm, sides, templates: Optional[ae.Te
             info[lid] = dict(tags=tags, old=None, names=[])
         links[lid] = xac_tile.TileLink(lid, a, b, word, pair, lst)
     border = {n: _old_tail(records[key]) for n, key in graph.border.items()}
-    tile = xac_tile.TileInput(dict(graph.nodes), links, border)
+    from .turn_restrictions import from_osm
+    forbidden, _ = from_osm(osm, {lid: (a, b, wid, links[lid].word) for lid, a, b, tags, wid in graph.links})
+    tile = xac_tile.TileInput(dict(graph.nodes), links, border, forbidden=forbidden)
     return NewTile(tile, info, dict(graph.border))
 
 
@@ -183,7 +185,19 @@ def level2_tile(tile, runs, graph, tables, old_level2, dictionary) -> tuple:
     from math import cos, radians
     lat0 = next(iter(tile.nodes.values()))[1] * 0.000009
     xy = {n: (v.x / 72000.0 * 111195.0 * cos(radians(lat0)), v.y * 0.000009 * 111195.0) for n, v in nodes.items()}
-    g2 = Graph(glinks, xy, {n for n, v in nodes.items() if v.tail})
+    # turn restrictions at the ends of runs: a run stands for its first and last level-1 link
+    ends = {}
+    for i, run in enumerate(runs):
+        ends[(glinks[i].a, i)] = run[0][0]
+        ends[(glinks[i].b, i)] = run[-1][0]
+    forbidden2 = set()
+    for n, v in nodes.items():
+        here = [i for _, i in v.links]
+        for f in here:
+            for t in here:
+                if f != t and (n, ends[(n, f)], ends[(n, t)]) in tile.forbidden:
+                    forbidden2.add((n, f, t))
+    g2 = Graph(glinks, xy, {n for n, v in nodes.items() if v.tail}, forbidden2)
     tails = {}
     for r in wide_records(g2):
         tails.setdefault((r.source, r.source_end), []).append(
@@ -207,6 +221,15 @@ def level2_tile(tile, runs, graph, tables, old_level2, dictionary) -> tuple:
     ox, oy = min(xs) + (max(xs) - min(xs) + 1) // 2, min(ys) + (max(ys) - min(ys) + 1) // 2
     for v in nodes.values():
         v.extended = not (-16384 <= v.x - ox < 16384 and -32768 <= v.y - oy < 32768)
+    from .turn_restrictions import encode
+    per_node = {}
+    for n, f, t in forbidden2:
+        here = [i for _, i in nodes[n].links]
+        if here.count(f) == 1 and here.count(t) == 1:
+            per_node.setdefault(n, []).append((here.index(f), here.index(t)))
+    for n, turns in per_node.items():
+        nodes[n].extended = True
+        nodes[n].flags, nodes[n].metadata = encode(turns)
     addresses: dict = {}
     payload = xv.layout_blocks([blk], nodes, links, addresses=addresses, share=True)[0]
     return payload, addresses, nodes, links
@@ -385,6 +408,7 @@ def build(disc, tile: str, osm, sides, include=None, report: Optional[dict] = No
     old_vec = [d for n, d in old1 if n == "VEKTORBLOCK"]
     payloads, addr = xac_tile.build_blocks(nt.tile, [v[20:76] for v in old_vec], dictionary, tables, first=first)
     report.update(nodes=len(nt.tile.nodes), links=len(nt.tile.links), inherited=sum(1 for i in nt.link_info.values() if i["old"]),
+                  turn_restrictions=len(nt.tile.forbidden),
                   level2_links=len(runs), blocks=[len(p) for p in payloads])
 
     old = GeometryDecoder.decode(disc, m1)

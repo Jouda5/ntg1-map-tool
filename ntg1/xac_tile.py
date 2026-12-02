@@ -50,6 +50,7 @@ class TileInput:
     links: dict                     # id -> TileLink
     border: dict = field(default_factory=dict)      # node id -> boundary tail words (9 words)
     metadata: dict = field(default_factory=dict)    # node id -> (flags, metadata words), extended nodes
+    forbidden: set = field(default_factory=set)     # turn restrictions: (node, from link, to link)
     order: Optional[list] = None    # node order; default: space-filling curve
 
 
@@ -107,7 +108,7 @@ def routing_graph(tile: TileInput) -> Graph:
     k = 111195.0
     xy = {n: (x / 72000.0 * k * cos(radians(lat0)), y * 0.000009 * k) for n, (x, y) in tile.nodes.items()}
     links = {i: GLink(i, l.a, l.b, l.word, tuple(l.pair)) for i, l in tile.links.items()}
-    return Graph(links, xy, set(tile.border))
+    return Graph(links, xy, set(tile.border), set(tile.forbidden))
 
 
 def tail_records(tile: TileInput, tables: CostTables) -> dict:
@@ -143,6 +144,11 @@ def build_blocks(tile: TileInput, headers: list, dictionary: list, tables: CostT
         lnodes[l.b].links.append(("rev", i))
     for n, words in tile.border.items():
         lnodes[n].tail = list(words)
+    if tile.forbidden:                  # turn restrictions, unless the node's words are given
+        from .turn_restrictions import node_metadata
+        for n, (flags, meta) in node_metadata(tile, tile.forbidden).items():
+            if n not in tile.metadata:
+                lnodes[n].extended, lnodes[n].flags, lnodes[n].metadata = True, flags, list(meta)
     for n, (flags, meta) in tile.metadata.items():
         lnodes[n].extended, lnodes[n].flags, lnodes[n].metadata = True, flags, list(meta)
 
