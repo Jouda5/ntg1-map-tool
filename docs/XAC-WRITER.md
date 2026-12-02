@@ -68,12 +68,52 @@ routing records.
   the same attribute words, all border nodes, and every routing record
   where the rules put it.
 
+## References into a tile and the relayout test disc
+
+Code: `ntg1/xac_refs.py` (one function per kind of reference),
+`ntg1/xac_relayout.py` (relayout a tile and move every reference; read
+everything back), tests `tests/test_xac_relayout.py`.
+
+What points at a detailed tile's link and node addresses, found from the
+formats and by scanning every member of the disc for Monaco's block numbers:
+
+| Where | What | Change in size |
+|---|---|---|
+| tile `ZE-NAMEN` | street name → links: per block, name words followed by the links' byte offsets in ascending order | none (re-sorted) |
+| tile `HAUSNUMMERN` | house-number group → links: (block, word) front-coded across the section (1-byte delta, 2-byte delta, 3-byte absolute) | grows where a delta no longer fits |
+| tile `LOCAL POIS` | POI → link (block, byte offset; 1- or 2-byte offset) and extension lists | none while offsets fit their width |
+| `_2` tile, `.v` units | higher-level link → anchors (block, orientation, word) | none: the continuation rule follows the order of entries inside a node, which the relayout keeps |
+| neighbour tiles, all levels | border tail slot → our border node (global block number, byte offset) | none |
+| `ED722_n.poi` | global POI → link (global block number, byte offset) | none |
+| `ED722.xah` `XAC-STRUKTUR` | per tile: block-band byte offsets and the offsets and sizes of `ZE-NAMEN`, MMI, `HAUSNUMMERN`, `LOCAL POIS`, `RASTERINFOS` | rewritten |
+
+Not found holding addresses: `RASTERINFOS` (a coverage raster), the LIT,
+`ED722.ras`, `.ort`. Not proven for formats still opaque (`FE_MIX_INFO`,
+the TMC tables `.tlt`): their counts of Monaco block numbers are at the
+level of chance.
+
+**Blocks come in bands** (tile header bytes 124–136, 164, 168 and the
+`XAC-STRUKTUR` row): the first blocks hold every link of the level-2
+network (and the links near it), the later ones the rest (Monaco: block 0;
+Luxembourg `LU01`: blocks 0–1; Czech `CZ00`: blocks 0–6). The block lists
+after each level-2 path name blocks of the path's nodes. A generator has to
+put the level-2 network first.
+
+**Relayout test** (`relayout_within_blocks`): each block keeps its nodes,
+its group sizes and its byte size; the nodes after the first group of each
+block are put in reverse order (the first group keeps its place, because
+one-byte POI offsets point into it); attribute sharing is chosen again
+(nearest earlier identical record within 0x7FF words, the disc's rule in
+99.6 % of cases) and topped up with explicit records to the old size. For
+Monaco every reference resolves to the same road, node and coordinates
+before and after, on the built image too; the tile grows by 36 bytes
+(house-number deltas). Test disc `relayout-monaco`
+([HARDWARE-TESTS.md](HARDWARE-TESTS.md)).
+
 ## What a tile rebuild still has to do
 
-Other data refers to link and node addresses, which change in a new layout
-(`build_blocks` returns the new addresses):
-
-- inside the tile: street names (`ZE-NAMEN`), house numbers, POIs, MMI;
-- the tile's `_2` level (`LAYER 1 VERWEISE`) and its level-3/4 units;
-- the border tails of the neighbouring tiles, which name our border nodes
-  by block number and offset.
+For a tile with new roads the references above have to be generated rather
+than moved: street names, house numbers and POIs per link, the level-2
+tile and the level-3/4 units from the hierarchy rules, border nodes kept at
+the same coordinates so the neighbours' slots can be pointed at them, and
+the blocks ordered in bands.

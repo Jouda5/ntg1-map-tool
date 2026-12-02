@@ -52,6 +52,7 @@ burn as soon as the drive works:
 | 2 | `rename`, `bad-crc`, `bad-md5`, `missing-tile`, `missing-country` (M1c, M6b) | — | ready |
 | 3 | Monaco tile recompiled from decoded NAVTEQ data through our writers | M5 model + semantic round-trip | open |
 | 4 | Monaco GDB road tiles regenerated (`gdb-monaco`, `gdb-monaco-osm`) | GDB meanings + GDB writer | ready |
+| 4b | Monaco's road tile laid out again, all references moved (`relayout-monaco`) | XAC writer, reference inventory | ready |
 | 5 | Monaco from OSM: XAC, GDB and LIT entries | LIT, attribute meanings, OSM importer | GDB and LIT streets ready (`monaco-osm`); XAC open |
 | 6 | One small country subset from OSM | hierarchy and global writers, M6b | open |
 
@@ -349,6 +350,9 @@ not bit-exact.
       exact re-encoding of every block checked (5,658 blocks), layout with
       symbolic references, and a tile's blocks built from a road graph with
       its routing records (Monaco, Luxembourg read back identically).
+- [x] **Relayout test disc** (`relayout-monaco`, Dec 2): Monaco's road tile
+      laid out again with every reference moved ([XAC-WRITER.md](XAC-WRITER.md));
+      checks in the car that no reference to road addresses is missing.
 - [ ] **Semantic round-trip** (desk): compile the model back with our
       writers and compare. Needs the compilers: LIT and GDB generation
       first, then XAC road blocks (relationship records and costs are

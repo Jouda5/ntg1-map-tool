@@ -251,11 +251,39 @@ def group_box(group: list, nodes: dict, links: dict) -> tuple:
     return (min(xs), min(ys), max(xs), max(ys))
 
 
+def _choose_sharing(blocks: list, nodes: dict, links: dict, addr: dict, explicit=frozenset()) -> dict:
+    """Share an attribute record (with extra words) with the nearest earlier forward entry
+    of the same block that stores it explicitly, at most 0x7FF words back."""
+    out = {}
+    for bi, blk in enumerate(blocks):
+        last = {}
+        for group in blk.groups:
+            for nid in group:
+                for kind, lid in nodes[nid].links:
+                    if kind != "fwd":
+                        continue
+                    rec = links[lid].payload.p.record(links)
+                    out[("R", lid)] = rec
+                    w = addr[("L", lid)][1]
+                    holder = last.get(rec)
+                    if rec[1] and holder is not None and lid not in explicit \
+                            and 0 < w - addr[("L", holder)][1] <= 0x7FF:
+                        out[("S", lid)] = holder
+                    else:
+                        out[("S", lid)] = False
+                        last[rec] = lid
+    return out
+
+
 def layout_blocks(blocks: list, nodes: dict, links: dict, origins: Optional[list] = None,
-                  max_passes: int = 8, addresses: Optional[dict] = None) -> list:
+                  max_passes: int = 8, addresses: Optional[dict] = None, share: bool = False,
+                  explicit=frozenset()) -> list:
     """Assign word addresses and encode. ``blocks`` holds the node grouping, ``nodes`` and
     ``links`` the graph. Payload sizes can depend on addresses (cross-block words, shared
-    attributes, local tails), so the layout is repeated until it is stable. Returns the
+    attributes, local tails), so the layout is repeated until it is stable. With
+    ``share`` the layout chooses which links share an attribute record (the rule
+    of the disc, except for the links in ``explicit``); otherwise each payload's own
+    choice is kept. Returns the
     block payloads (without frames); ``addresses``, if given, is filled with the final
     word addresses keyed ("N", node id) and ("L", link id)."""
     where = {}
@@ -283,6 +311,8 @@ def layout_blocks(blocks: list, nodes: dict, links: dict, origins: Optional[list
                             pos += 1 if where[links[lid].a] == bi else 2
                     at += pos - at + len(n.tail) + 1
             demand(at * 2 <= 32768, "Vector block exceeds 32 KB")
+        if share:
+            new_addr.update(_choose_sharing(blocks, nodes, links, new_addr, explicit))
         sizes = {lid: len(link.payload(new_addr)) for lid, link in links.items()}
         if new_addr == addr and sizes == payload_len:
             break
@@ -366,10 +396,20 @@ class LinkPayload:
     tail: list = field(default_factory=list)   # (control, extra words, target link id, target low bit)
     suffix: list = field(default_factory=list)  # higher levels: run length and cost (no local tail)
 
+    def record(self, links: Optional[dict] = None) -> tuple:
+        """(dictionary index, extra words), following a shared reference."""
+        p = self
+        while p.shared is not None and p.dictionary_index is None:
+            p = links[p.shared].payload.p
+        return p.dictionary_index, tuple(p.extra)
+
     def words(self, own_id, addr: dict, target_block: Optional[int]) -> list:
         bi, own = addr[("L", own_id)]
         shared = None
-        if self.shared is not None:
+        auto = addr.get(("S", own_id))
+        if auto is not None:                # chosen by the layout (share=True)
+            shared = own - addr[("L", auto)][1] if auto is not False else None
+        elif self.shared is not None:
             sb, sw = addr[("L", self.shared)]
             demand(sb == bi and sw < own, "Shared attribute must be earlier in the same block")
             shared = own - sw
@@ -378,9 +418,12 @@ class LinkPayload:
             tb, tw = addr[("L", target)]
             head = control | (0x2000 if tb != bi else 0) | (0x4000 if n + 1 < len(self.tail) else 0)
             tail += [head] + list(extra) + [tw * 2 | low] + ([tb] if tb != bi else [])
+        index, extra = (self.dictionary_index, self.extra)
+        if shared is None and index is None:
+            index, extra = addr[("R", own_id)]
         return payload_words(cross_block=target_block if target_block != bi else None, mode=self.mode,
-                             shared_distance=shared, dictionary_index=self.dictionary_index,
-                             extra=self.extra, tail=list(self.suffix) + tail)
+                             shared_distance=shared, dictionary_index=index,
+                             extra=[] if shared is not None else extra, tail=list(self.suffix) + tail)
 
 
 def _split_attribute(words: list, dictionary: list) -> tuple:

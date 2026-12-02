@@ -222,3 +222,112 @@ def read_back(payloads: list, dictionary: list):
     GeometryDecoder.topology(out, offsets)
     AttributeDecoder.attach(out, dictionary, detailed_block_offsets=offsets)
     return out
+
+
+# -- relayout of an existing tile ---------------------------------------------------------
+
+def relayout(raw_blocks: list, dictionary: list, level: int = 1, order: Optional[list] = None) -> tuple:
+    """Lay out a tile's existing blocks again in a new node order (default: curve order),
+    keeping every payload (attributes, routing records) and the block count.
+    Returns (payloads, remap) where remap maps old ("N"|"L", (block, word)) addresses to
+    new (block, word) addresses."""
+    blocks, nodes, links, origins = xv.tile_graph(raw_blocks, dictionary, level)
+    # shared attributes may not survive a new order: store them explicitly
+    for lid, link in links.items():
+        p = link.payload.p
+        seen = set()
+        while p.shared is not None:
+            demand(p.shared not in seen, "Shared attribute loop")
+            seen.add(p.shared)
+            target = links[p.shared].payload.p
+            p.dictionary_index, p.extra, p.shared = target.dictionary_index, list(target.extra), target.shared
+    coords = {n: (v.x, v.y) for n, v in nodes.items()}
+    order = order or curve_order(coords)
+    sizes = {n: 2 * (len(_words_estimate(nodes[n], links)) + 1) for n in order}
+    k = len(blocks)
+    total = sum(sizes.values())
+    parts, acc = [[]], 0
+    for n in order:
+        if acc + sizes[n] > total / k * len(parts) and len(parts) < k and parts[-1]:
+            parts.append([])
+        parts[-1].append(n)
+        acc += sizes[n]
+    demand(len(parts) == k, "Could not keep the block count")
+    new_blocks = [xv.LBlock(b.header, [p[i:i + GROUP_NODES] for i in range(0, len(p), GROUP_NODES)])
+                  for b, p in zip(blocks, parts)]
+    for blk in new_blocks:
+        members = [nodes[n] for g in blk.groups for n in g]
+        xs, ys = [n.x for n in members], [n.y for n in members]
+        ox, oy = min(xs) + (max(xs) - min(xs) + 1) // 2, min(ys) + (max(ys) - min(ys) + 1) // 2
+        for n in members:
+            if not n.metadata and not n.flags:
+                n.extended = not (-16384 <= n.x - ox < 16384 and -32768 <= n.y - oy < 32768)
+    addresses: dict = {}
+    payloads = xv.layout_blocks(new_blocks, nodes, links, addresses=addresses)
+    return payloads, addresses
+
+
+def _words_estimate(node: xv.LNode, links: dict) -> list:
+    n = (3 if node.extended else 2) + len(node.metadata) + len(node.tail)
+    for kind, lid in node.links:
+        if kind == "fwd":
+            p = links[lid].payload.p
+            n += 3 + len(p.extra) + len(p.suffix) + sum(3 + len(x) for _, x, _, _ in p.tail)
+        else:
+            n += 2
+    return [0] * n
+
+
+def relayout_within_blocks(raw_blocks: list, dictionary: list, level: int = 1) -> tuple:
+    """New addresses for the nodes and links of a tile while each block keeps its nodes,
+    its group sizes and its byte size: the nodes after the first group of each block in
+    reverse order (the first group keeps its addresses), attribute sharing chosen
+    again and topped up with explicit records to the old size. Everything outside the
+    blocks that holds block offsets or sizes (tile header, ``ED722.xah``) stays valid.
+    Returns (payloads, remap) with remap old ("N"|"L", (block, word)) -> new (block, word)."""
+    blocks, nodes, links, origins = xv.tile_graph(raw_blocks, dictionary, level)
+    new_blocks = []
+    for blk in blocks:
+        # the first group stays where it is (one-byte POI offsets point into it)
+        order = list(blk.groups[0]) + [n for g in blk.groups[1:] for n in g][::-1]
+        groups, at = [], 0
+        for g in blk.groups:
+            groups.append(order[at:at + len(g)])
+            at += len(g)
+        new_blocks.append(xv.LBlock(blk.header, groups, [], None, None))
+    explicit: set = set()
+    for _ in range(12):
+        addresses: dict = {}
+        payloads = xv.layout_blocks(new_blocks, nodes, links, origins, addresses=addresses, share=True,
+                                    explicit=frozenset(explicit))
+        short = [len(r) - len(p) for r, p in zip(raw_blocks, payloads)]
+        if not any(short):
+            break
+        demand(all(d >= 0 for d in short), "Relayout grew a block")
+        for bi, missing in enumerate(short):
+            if not missing:
+                continue
+            # make shared links explicit until the block is back to its size
+            want = missing // 2
+            candidates = sorted((len(addresses[("R", lid)][1]), lid) for lid in links
+                                if addresses[("L", lid)][0] == bi and addresses.get(("S", lid)) not in (None, False))
+            for size, lid in candidates:
+                if size <= want:
+                    explicit.add(lid)
+                    want -= size
+                if want == 0:
+                    break
+            if want:                        # one word left: toggle the alignment pad
+                new_blocks[bi].pad = not (new_blocks[bi].pad or False)
+    else:
+        raise ValueError("Could not keep the block sizes")
+    remap = {}
+    for key, old in _old_addresses(raw_blocks, dictionary, level).items():
+        remap[(key[0], old)] = addresses[key]
+    return payloads, remap
+
+
+def _old_addresses(raw_blocks: list, dictionary: list, level: int) -> dict:
+    blocks, nodes, links, origins = xv.tile_graph(raw_blocks, dictionary, level)
+    return {("N", n): n for n in nodes} | {("L", l): l for l in links} if False else \
+        {**{("N", n): n for n in nodes}, **{("L", l): l for l in links}}

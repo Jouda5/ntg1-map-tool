@@ -18,6 +18,12 @@ Kinds (all keep the software and GPS archives byte-identical):
   monaco-osm      gdb-monaco-osm plus Monaco's destination-entry streets (LIT)
                   updated from OpenStreetMap: new streets added, positions,
                   house numbers and crossings updated (ntg1/lit_country.py)
+  relayout-monaco  Monaco's detailed road tile laid out again: every node and link
+                  after the first group of each block gets a new address, with the
+                  same roads, attributes and routing records; every reference follows
+                  (names, house numbers, POIs, the level-2 tile, the French neighbour's
+                  border nodes, global POIs, ED722.xah). Tests that no reference to
+                  road addresses is missing (ntg1/xac_relayout.py)
   bad-crc     the rename disc with the stored CRC of ED722_VA01_1.xac inverted
   bad-md5     the rename disc with the manifest MD5 of its XAC archive inverted
   missing-tile     ED722_VA01_1.xac (detailed Vatican tile) removed from its archive (M6b)
@@ -36,7 +42,7 @@ from .core import Disc
 RENAME_ISO = "outputs/restricted-rename-2026-10-27/mbndvdca-entg1v19_vatican_rename.iso"
 RENAME_MEMBER = "ED722_VA01_1.xac"
 KINDS = ("copy", "rename", "rename-lit", "rename-all", "gdb-monaco", "gdb-monaco-osm", "monaco-osm",
-         "bad-crc", "bad-md5", "missing-tile", "missing-country")
+         "relayout-monaco", "bad-crc", "bad-md5", "missing-tile", "missing-country")
 MONACO_BOX = (round(7.405 * 72000), round(43.723 / 0.000009), round(7.440 * 72000), round(43.752 / 0.000009))
 MONACO_OSM = "~/.cache/ntg1/osm/monaco-latest.osm.pbf"
 GDB_MEMBER = "ED722_15_v32a.gdb"
@@ -118,6 +124,13 @@ def monaco_lit(source: Disc) -> bytes:
     return replace_blocks(lit, blocks)
 
 
+def relayout_monaco(source: Disc) -> dict:
+    """New bytes of every member touched by relaying out Monaco's detailed tile."""
+    from .xac_relayout import relayout_members
+    global_pois = [m.name for m in source.members if m.name.endswith(".poi")]
+    return relayout_members(source, "ED722_MO00", extra_members=global_pois)
+
+
 def builder(source: Disc, kind: str, repo_root: str = ".") -> DiscBuilder:
     if kind not in KINDS:
         raise ValueError(f"unknown test disc kind {kind!r}; choose from {', '.join(KINDS)}")
@@ -128,6 +141,10 @@ def builder(source: Disc, kind: str, repo_root: str = ".") -> DiscBuilder:
         b.replace_member(GDB_MEMBER, monaco_gdb(source, kind != "gdb-monaco"))
         if kind == "monaco-osm":
             b.replace_member(LIT_MEMBER, monaco_lit(source))
+        return b
+    if kind == "relayout-monaco":
+        for name, data in relayout_monaco(source).items():
+            b.replace_member(name, data)
         return b
     if kind == "missing-tile":
         b.remove_member(RENAME_MEMBER)
