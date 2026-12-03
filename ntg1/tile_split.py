@@ -230,50 +230,74 @@ def split(disc, parent: str, code: str, osm, include=None, simplify_m: Optional[
     other. ``line``: (axis, coordinate), else ``choose_line``. ``with_tiles``: other tiles
     (names like ``ED722_LU01``) built along with them, so that levels 3 and 4 are chosen
     over the group. See docs/TILES.md for what a split does not do yet."""
+    report = report if report is not None else {}
+    out = split_tiles(disc, [(parent, code)], osm, include, simplify_m, with_tiles, {parent: line} if line else None,
+                      report, progress)
+    report.update(report["splits"][code])
+    return out
+
+
+def split_tiles(disc, pairs: list, osm, include=None, simplify_m: Optional[float] = None, with_tiles=(),
+                lines: Optional[dict] = None, report: Optional[dict] = None, progress=None) -> tuple:
+    """``split`` for several tiles at once: ``pairs`` is [(parent code, new code)], each
+    parent split once; all halves and ``with_tiles`` are built together. ``lines``:
+    {parent code: (axis, coordinate)}. ``report["splits"][new code]`` holds what ``split``
+    reports for one tile."""
     from . import osm_tile, osm_xac
     from .xac_relayout import overlay
     report = report if report is not None else {}
     table = tile_table(disc)
     spare = spare_blocks(table)
-    ptile, ntile = "ED722_" + parent, "ED722_" + code
-    replaced, added = tile_add.add_empty_tile(disc, code, parent, report)
-    clone = tile_add.clone_tile(overlay(disc, replaced, added), parent, code, spare, report)
-    for name, data in clone.items():
-        if name in added:
-            added[name] = (data, added[name][1])
-        else:
-            replaced[name] = data
-    used = {i for ids in report["clone_ids"].values() for i in ids}
-    spare = [i for i in spare if i not in used]
-    # the line, and the cells of each half
     members = {m.name: m for m in disc.members}
-    pm = members[ptile + "_1.xac"]
-    raster = tile_add.tile_raster(disc.read(pm.offset, pm.size))
-    base = osm_xac.tile_sides(disc, ptile)
-    if line is None:
-        border, inward = osm_xac.old_border_nodes(disc, ptile + "_1.xac")
-        options = {"include": include} if include else {}
-        if simplify_m is not None:
-            options["simplify_m"] = simplify_m
-        line = choose_line(osm_tile.tile_graph_from_osm(osm, base, border, inward=inward, **options), raster.box[:2])
-    axis, at = line
-    points = tile_add.owned_points(raster)
-    high = {p for p in points if p[axis] >= at}
-    demand(high and points - high, "The line leaves one half without cells")
-    replaced[ptile + "_1.xac"] = tile_add.with_raster(disc.read(pm.offset, pm.size), tile_add.raster_of(points - high))
-    added[ntile + "_1.xac"] = (tile_add.with_raster(added[ntile + "_1.xac"][0], tile_add.raster_of(high)),
-                               added[ntile + "_1.xac"][1])
-    ras = members["ED722.ras"]
-    replaced["ED722.ras"] = tile_add.ras_with_cells(disc.read(ras.offset, ras.size), high, report["number"])
-    report.update(line=line, cells=(len(points - high), len(high)))
-    if progress:
-        progress("line: axis %d at %d; cells %d / %d" % (axis, at, len(points - high), len(high)))
-    # both halves, the new tile first (it takes over its share of the neighbours' slots
-    # while they still hold the parent's old addresses)
+    replaced, added, halves, order = {}, {}, {}, []
+    parts = report["splits"] = {}
+    lines = dict(lines or {})
+
+    def current(name):
+        return replaced.get(name) or disc.read(members[name].offset, members[name].size)
+    for parent, code in pairs:
+        rep = parts[code] = {}
+        ptile, ntile = "ED722_" + parent, "ED722_" + code
+        r, a = tile_add.add_empty_tile(overlay(disc, replaced, added) if replaced else disc, code, parent, rep)
+        replaced.update(r)
+        added.update(a)
+        clone = tile_add.clone_tile(overlay(disc, replaced, added), parent, code, spare, rep)
+        for name, data in clone.items():
+            if name in added:
+                added[name] = (data, added[name][1])
+            else:
+                replaced[name] = data
+        used = {i for ids in rep["clone_ids"].values() for i in ids}
+        spare = [i for i in spare if i not in used]
+        # the line, and the cells of each half
+        pm = members[ptile + "_1.xac"]
+        raster = tile_add.tile_raster(disc.read(pm.offset, pm.size))
+        base = osm_xac.tile_sides(disc, ptile)
+        line = lines.get(parent)
+        if line is None:
+            border, inward = osm_xac.old_border_nodes(disc, ptile + "_1.xac")
+            options = {"include": include} if include else {}
+            if simplify_m is not None:
+                options["simplify_m"] = simplify_m
+            line = choose_line(osm_tile.tile_graph_from_osm(osm, base, border, inward=inward, **options), raster.box[:2])
+        axis, at = line
+        points = tile_add.owned_points(raster)
+        high = {p for p in points if p[axis] >= at}
+        demand(high and points - high, "The line leaves one half without cells")
+        replaced[ptile + "_1.xac"] = tile_add.with_raster(disc.read(pm.offset, pm.size), tile_add.raster_of(points - high))
+        added[ntile + "_1.xac"] = (tile_add.with_raster(added[ntile + "_1.xac"][0], tile_add.raster_of(high)),
+                                   added[ntile + "_1.xac"][1])
+        replaced["ED722.ras"] = tile_add.ras_with_cells(current("ED722.ras"), high, rep["number"])
+        rep.update(line=line, cells=(len(points - high), len(high)))
+        if progress:
+            progress("%s: line on axis %d at %d; cells %d / %d" % (parent, axis, at, len(points - high), len(high)))
+        # the new tile first (it takes over its share of the neighbours' slots while they
+        # still hold the parent's old addresses)
+        halves[ntile] = {"parent": parent, "sides": osm_tile.HalfSides(base, axis, at, False), "takes_over": rep["parent_ids"]}
+        halves[ptile] = {"parent": parent, "sides": osm_tile.HalfSides(base, axis, at, True)}
+        order += [ntile, ptile]
     view = overlay(disc, replaced, added)
-    halves = {ntile: {"parent": parent, "sides": osm_tile.HalfSides(base, axis, at, False), "takes_over": report["parent_ids"]},
-              ptile: {"parent": parent, "sides": osm_tile.HalfSides(base, axis, at, True)}}
-    built = osm_xac.build_group(view, [ntile, ptile] + list(with_tiles), osm, include=include, simplify_m=simplify_m,
+    built = osm_xac.build_group(view, order + list(with_tiles), osm, include=include, simplify_m=simplify_m,
                                 report=report, spare=spare, progress=progress, halves=halves)
     for name, data in built.items():
         if name in added:
@@ -283,53 +307,72 @@ def split(disc, parent: str, code: str, osm, include=None, simplify_m: Optional[
     # the neighbour table: the tiles each tile's border nodes lead to now
     final = overlay(disc, replaced, added)
     owner = block_owner(tile_table(final), report["extra_blocks"])
+    new_tiles = {parts[code]["number"]: "ED722_" + code for _, code in pairs}
+
+    def tile_name(t):
+        return new_tiles.get(t) or "ED722_" + table.codes[t]
     xah = bytearray(replaced["ED722.xah"])
     name, sec_at, size = next(s for s in _sections_of(bytes(xah)) if s[0] == "NACHBARN")
     section = bytes(xah[sec_at:sec_at + size])
-    rows = neighbour_rows(section)
-    number, pnumber = report["number"], report["parent_number"]
-    for t in [number, pnumber] + rows[pnumber]:
-        now = slot_tiles(final, "ED722_" + table.codes[t] if t != number else ntile, owner)
+    before, rows = neighbour_rows(section), neighbour_rows(section)
+    touched = []
+    for _, code in pairs:
+        number, pnumber = parts[code]["number"], parts[code]["parent_number"]
+        touched += [t for t in [number, pnumber] + before[pnumber] if t not in touched]
+    for t in touched:
+        now = slot_tiles(final, tile_name(t), owner)
         rows[t] = [x for x in rows.get(t, []) if x in now] + sorted(x for x in now if x not in rows.get(t, []))
     new_section = neighbours_section(section, rows)
     replaced["ED722.xah"] = bytes(xah[:sec_at]) + new_section + bytes(xah[sec_at + size:])
-    report["neighbours"] = {number: rows[number], pnumber: rows[pnumber]}
-    # the same street in both halves, in several places or in a tile around: its pieces
-    # name each other (the halves were built with their own names only)
-    def member(t):
-        name = (ntile if t == number else "ED722_" + table.codes[t]) + "_1.xac"
-        return name, added[name][0] if name in added else replaced.get(name) or disc.read(members[name].offset, members[name].size)
-    pm_raw = disc.read(pm.offset, pm.size)
-    old_mmi = next(pm_raw[at + 20:at + size] for name, at, size in _sections_of(pm_raw) if name == "ZE-NAMEN-MMI")
-    around = [t for t in neighbour_rows(section).get(pnumber, []) if t != number]
-    linked, report["streets_in_both"] = link_streets(
-        pnumber, old_mmi, {number: (member(number)[1], report[ntile]["names"]), pnumber: (member(pnumber)[1], report[ptile]["names"])},
-        {t: member(t)[1] for t in around})
-    for t, data in linked.items():
-        name = member(t)[0]
-        if name in added:
-            added[name] = (data, added[name][1])
-        else:
-            replaced[name] = data
-        replaced["ED722.xah"] = _row_offsets(replaced["ED722.xah"], t, data)
-    report["street_links_changed"] = sorted(table.codes[t] if t != number else code for t in linked)
-    # the place index: a place lists the half (or halves) where it has streets now, which
-    # is where it has a street search tree (in the original every town and district of a
-    # tile has one); the places above towns are in both halves' tables
-    places = {}
-    for t in (number, pnumber):
-        records, classes, mmi = _names_of(member(t)[1])
-        at, size = unpack_from(">2I", mmi, 16)
-        roots = {root for _, root in name_order._envelope(mmi[at - 20:at - 20 + size])}
-        listed = [(r.text, classes[r.row] & 255) for i, r in enumerate(records)
-                  if classes[r.row] & 255 < TOWN_CLASS or (classes[r.row] & 255 < 10 and i in roots)]
-        places[t] = set(listed) | {text for text, _ in listed}
 
-    def which(r):
-        found = [(r.text, r.identity.class_code & 255) in places[t] for t in (pnumber, number)]
-        if not any(found):
-            found = [r.text in places[t] for t in (pnumber, number)]
-        return tuple(found) if any(found) else (True, True)
-    ort = members["ED722_%d.ort" % report["region"]]
-    replaced[ort.name], report["places"] = tile_add.ort_with_tile(disc.read(ort.offset, ort.size), report["region"], pnumber, number, which)
+    def member(t):
+        name = tile_name(t) + "_1.xac"
+        return name, added[name][0] if name in added else current(name)
+    for parent, code in pairs:
+        rep = parts[code]
+        number, pnumber = rep["number"], rep["parent_number"]
+        ptile, ntile = "ED722_" + parent, "ED722_" + code
+        rep["neighbours"] = {number: rows[number], pnumber: rows[pnumber]}
+        # the same street in both halves, in several places or in a tile around: its pieces
+        # name each other (the halves were built with their own names only). The tiles
+        # around include the halves of the other tiles split here.
+        pm = members[ptile + "_1.xac"]
+        pm_raw = disc.read(pm.offset, pm.size)
+        old_mmi = next(pm_raw[at + 20:at + size] for name, at, size in _sections_of(pm_raw) if name == "ZE-NAMEN-MMI")
+        around = [t for t in before.get(pnumber, []) if t != number]
+        around += [t for _, other in pairs if other != code
+                   for t in (parts[other]["number"], parts[other]["parent_number"]) if t not in around]
+        linked, rep["streets_in_both"] = link_streets(
+            pnumber, old_mmi, {number: (member(number)[1], report[ntile]["names"]), pnumber: (member(pnumber)[1], report[ptile]["names"])},
+            {t: member(t)[1] for t in around})
+        for t, data in linked.items():
+            name = member(t)[0]
+            if name in added:
+                added[name] = (data, added[name][1])
+            else:
+                replaced[name] = data
+            replaced["ED722.xah"] = _row_offsets(replaced["ED722.xah"], t, data)
+        rep["street_links_changed"] = sorted(tile_name(t)[6:] for t in linked)
+    for parent, code in pairs:
+        rep = parts[code]
+        number, pnumber = rep["number"], rep["parent_number"]
+        # the place index: a place lists the half (or halves) where it has streets now, which
+        # is where it has a street search tree (in the original every town and district of a
+        # tile has one); the places above towns are in both halves' tables
+        places = {}
+        for t in (number, pnumber):
+            records, classes, mmi = _names_of(member(t)[1])
+            at, size = unpack_from(">2I", mmi, 16)
+            roots = {root for _, root in name_order._envelope(mmi[at - 20:at - 20 + size])}
+            listed = [(r.text, classes[r.row] & 255) for i, r in enumerate(records)
+                      if classes[r.row] & 255 < TOWN_CLASS or (classes[r.row] & 255 < 10 and i in roots)]
+            places[t] = set(listed) | {text for text, _ in listed}
+
+        def which(r, places=places, number=number, pnumber=pnumber):
+            found = [(r.text, r.identity.class_code & 255) in places[t] for t in (pnumber, number)]
+            if not any(found):
+                found = [r.text in places[t] for t in (pnumber, number)]
+            return tuple(found) if any(found) else (True, True)
+        ort = "ED722_%d.ort" % rep["region"]
+        replaced[ort], rep["places"] = tile_add.ort_with_tile(current(ort), rep["region"], pnumber, number, which)
     return replaced, added, report["extra_blocks"]

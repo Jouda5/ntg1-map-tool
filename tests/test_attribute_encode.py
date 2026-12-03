@@ -33,6 +33,17 @@ class RuleTests(unittest.TestCase):
         self.assertEqual(ae.routing_class({"highway": "residential", "access": "private"}), 6)
         self.assertEqual(ae.routing_class({"highway": "steps"}), 7)
 
+    def test_service_roads_and_tracks_the_disc_lacks_are_restricted_and_slow(self):
+        # whatever the disc's own links under such ways are, a new one is no short cut
+        rows = [(link(speed_category=4), {"highway": "track"}, 0x02011064, ())] * 5
+        t = ae.Templates.learn(rows)
+        for tags in ({"highway": "track", "tracktype": "grade1"}, {"highway": "service"}):
+            word, _, _ = ae.encode(link(speed_category=4), tags, t)
+            self.assertEqual((word & 7, ((word >> 5) & 7) + 1), (ae.MINOR_CLASS, ae.MINOR_SPEED))
+        word, _, _ = ae.encode(link(speed_category=6), {"highway": "service", "maxspeed": "50"}, t)
+        self.assertEqual(((word >> 5) & 7) + 1, 6)                  # a signed speed stands
+        self.assertEqual(ae.routing_class({"highway": "service"}), 6)
+
     def test_templates_supply_class_speed_and_other_bits(self):
         rows = [(link(), {"highway": "residential"}, 0x02011086, ())] * 3 + \
                [(link(), {"highway": "residential"}, 0x020110A4, ())]

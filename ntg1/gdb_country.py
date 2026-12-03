@@ -137,7 +137,11 @@ class Area:
     and none of another tile within three."""
 
     def __init__(self, sides: list):
-        self.sides = list(sides)
+        self.sides = []                     # the halves of a split tile are the tile's whole area
+        for s in sides:
+            s = getattr(s, "base", s)
+            if not any(s is x for x in self.sides):
+                self.sides.append(s)
         self.cache = {}
         self.cells = []                     # per tile: cell -> 1 own roads, 2 other roads
         self.around = [{} for _ in self.sides]
@@ -217,21 +221,23 @@ def _even_categories(segs: list) -> list:
     return out
 
 
-def left_out_segments(osm, area: Area) -> list:
+def left_out_segments(osm, area: Area, taken=None) -> list:
     """Roads of the extract inside the area that the routing tiles leave out and the map
     still draws: pedestrian streets (category 7), and as restricted local roads (category
     6) the service roads other than parking aisles and driveways and the paved tracks
-    (``tracktype`` grade 1), which the original map has as roads."""
+    (``osm_tile.minor_roads``), which the original map has as roads. ``taken``: the test
+    for the ways the routing tiles were built with (their ``include``); those are not
+    drawn a second time."""
     from .model import native
+    from .osm_tile import minor_roads
     out = []
     for tags, refs in osm.ways.values():
         kind = tags.get("highway")
-        if tags.get("area") == "yes":
+        if tags.get("area") == "yes" or (taken is not None and taken(tags)):
             continue
         if kind == "pedestrian":
             cat = 7
-        elif (kind == "service" and tags.get("service") not in ("parking_aisle", "driveway")) \
-                or (kind == "track" and tags.get("tracktype") == "grade1"):
+        elif minor_roads(tags):
             cat = 6
         else:
             continue
@@ -247,9 +253,10 @@ def left_out_segments(osm, area: Area) -> list:
 
 def chains(segs: list, with_direction: bool) -> list:
     """Join segments end to end: [(category, bits, sign, name, numbers, [points], extra)].
-    A line runs on through a node where exactly two ends of its kind (category, tunnel or
-    bridge, name, road numbers) meet, whatever else joins there: a street is one line
-    across its side streets."""
+    A line runs on through a node where two ends of its kind (category, tunnel or bridge,
+    name, road numbers) meet, whatever else joins there: a street is one line across its
+    side streets. Where more than two of a kind meet (a fork), the straightest pairs run
+    on, if they are within 60 degrees of straight."""
     key = [(s[2], s[3], s[5], s[6], s[9]) for s in segs]
     at = defaultdict(list)
     for i, s in enumerate(segs):
@@ -260,17 +267,34 @@ def chains(segs: list, with_direction: bool) -> list:
         kinds = defaultdict(list)
         for i in ends:
             kinds[key[i]].append(i)
-        for pair in kinds.values():
-            if len(pair) != 2 or pair[0] == pair[1]:
+        for group in kinds.values():
+            if len(group) < 2 or len(set(group)) != len(group):
                 continue
-            i, j = pair
-            if with_direction:
+
+            def agree(i, j):
                 # one runs into n, the other out of it: the signs agree when both run the same way
                 di = segs[i][4] if segs[i][1] == n else -segs[i][4]
                 dj = segs[j][4] if segs[j][0] == n else -segs[j][4]
-                if di != dj:
-                    continue
-            partner[(i, n)], partner[(j, n)] = j, i
+                return not with_direction or di == dj
+            if len(group) == 2:
+                pairs = [tuple(group)] if agree(*group) else []
+            else:
+                def away(i):            # unit vector from n along the segment
+                    o = segs[i][1] if segs[i][0] == n else segs[i][0]
+                    d = math.hypot(o[0] - n[0], o[1] - n[1]) or 1.0
+                    return (o[0] - n[0]) / d, (o[1] - n[1]) / d
+                dirs = {i: away(i) for i in group}
+                ranked = sorted((dirs[i][0] * dirs[j][0] + dirs[i][1] * dirs[j][1], i, j)
+                                for a, i in enumerate(group) for j in group[a + 1:] if agree(i, j))
+                pairs, taken = [], set()
+                for cos, i, j in ranked:
+                    if cos > -0.5:
+                        break
+                    if i not in taken and j not in taken:
+                        pairs.append((i, j))
+                        taken.update((i, j))
+            for i, j in pairs:
+                partner[(i, n)], partner[(j, n)] = j, i
 
     used = [False] * len(segs)
     out = []
@@ -514,15 +538,21 @@ def rebuild_tile(gdb, layer: int, entry, dictionary: dict, index: _Index, area: 
         return encode_tile(out, strings, table, entry.bits), len(out)
 
     data, count = assemble(new)
-    # a tile holds no more than the original's largest: the roads only the map has give way,
-    # unnamed and short ones first
-    spare = sorted((x for x in new if x[3]), key=lambda x: (x[1] is not None, x[4]))
+    # a tile holds no more than the original's largest. Where it would, the least of the
+    # roads give way: those only the map has, then restricted local roads, then unnamed
+    # local roads (on an overview layer, unnamed roads of its lowest category); unnamed
+    # before named and short before long
+    rank = lambda x: 0 if x[3] else (1 if x[0] & 0xFF == 6 else 2)
+    least = LAYER_CATEGORIES[layer] if layer > 0 else 4      # an overview layer: its lowest category, unnamed
+    spare = sorted((x for x in new if x[3] or x[0] & 0xFF == 6 or (x[0] & 0xFF == least and x[1] is None)),
+                   key=lambda x: (rank(x), x[1] is not None, x[4]))
     while (len(data) > TILE_BYTES or count > TILE_ELEMENTS) and spare:
         over = max(len(data) - TILE_BYTES, 0) // 12 + max(count - TILE_ELEMENTS, 0) + 8
         gone, spare = spare[:over], spare[over:]
         gone_ids = {id(x) for x in gone}
         new = [x for x in new if id(x) not in gone_ids]
-        stats["map_only_left_out"] += len(gone)
+        stats["map_only_left_out"] += sum(1 for x in gone if x[3])
+        stats["roads_left_out"] += sum(1 for x in gone if not x[3])
         data, count = assemble(new)
     if len(data) > TILE_BYTES or count > TILE_ELEMENTS:
         raise GdbError("layer %d tile %08x: %d bytes and %d elements, more than a tile holds (%d, %d)"
@@ -581,17 +611,18 @@ def built_roads(report: dict) -> list:
     return [r for v in report.values() if isinstance(v, dict) and "roads" in v for r in v["roads"]]
 
 
-def gdb_for_tiles(gdb, report: dict, osm=None, progress=None) -> dict:
+def gdb_for_tiles(gdb, report: dict, osm=None, progress=None, include=None) -> dict:
     """Replacement map tiles for the area of the tiles of a ``build_group`` report
     (``osm``: the extract, for the roads the tiles leave out and the map draws:
-    ``left_out_segments``). ``report["map"]`` gets the counts per layer."""
+    ``left_out_segments``; ``include``: the selection the tiles were built with).
+    ``report["map"]`` gets the counts per layer."""
     area = Area(list(report["sides"].values()))
     box = area_box(area)
     shields = shield_letters(gdb, box, area)
     segs = segments(built_roads(report), shields)
     if osm is not None:
-        have = {(a, b) for a, b, *_ in segs} | {(b, a) for a, b, *_ in segs}
-        segs += [x for x in left_out_segments(osm, area) if (x[0], x[1]) not in have]
+        from .osm_tile import wanted
+        segs += left_out_segments(osm, area, wanted(include) if include is not None else None)
     stats = report.setdefault("map", {})
     stats["shields"] = shields
     return rebuild_area(gdb, segs, area, box, report=stats, progress=progress)

@@ -49,6 +49,15 @@ class MapRuleTests(unittest.TestCase):
         self.assertEqual(sorted((l[2], len(l[5])) for l in lines), [(0, 2), (1, 3)])
         self.assertEqual(len(gc.chains(segs, with_direction=False)), 1)
 
+    def test_at_a_fork_the_straightest_pair_runs_on(self):
+        seg = lambda a, b: (a, b, 4, 0, 0, None, (), False, False, False)
+        fork = [seg((0, 0), (100, 0)), seg((100, 0), (200, 5)), seg((100, 0), (100, 80))]
+        lines = gc.chains(fork, with_direction=False)
+        self.assertEqual(sorted(len(l[5]) for l in lines), [2, 3])
+        self.assertIn([(0, 0), (100, 0), (200, 5)], [l[5] for l in lines] + [l[5][::-1] for l in lines])
+        cross = [seg((0, 0), (100, 0)), seg((0, 0), (-100, 3)), seg((0, 0), (2, 100)), seg((0, 0), (0, -100))]
+        self.assertEqual(sorted(len(l[5]) for l in gc.chains(cross, with_direction=False)), [3, 3])
+
     def test_simplify_and_cut(self):
         line = [(0, 0), (50, 3), (100, 0), (150, 40), (200, 0)]
         self.assertEqual(gc.simplify(line, 8), [(0, 0), (100, 0), (150, 40), (200, 0)])
@@ -62,6 +71,24 @@ class MapRuleTests(unittest.TestCase):
         self.assertEqual(sorted(l[1] for l in gc.layer_lines(segs, 0, 0)), ["ROUTE~W§N7", "RUE"])
         self.assertEqual([l[1] for l in gc.layer_lines(segs, 2, 5)], ["W§N7"])     # no names, no local roads
         self.assertEqual(gc.layer_lines(segs, 2, 5)[0][0] & 0xFF, 1)
+
+
+class SelectionTests(unittest.TestCase):
+    def test_a_selection_is_a_set_of_kinds_or_a_test_of_the_tags(self):
+        from ntg1 import osm_tile
+        by_kind = osm_tile.wanted({"residential", "primary"})
+        self.assertTrue(by_kind({"highway": "primary"}))
+        self.assertFalse(by_kind({"highway": "service"}))
+        chosen = lambda tags: tags.get("highway") == "residential" or osm_tile.minor_roads(tags)
+        self.assertIs(osm_tile.wanted(chosen), chosen)
+        self.assertTrue(osm_tile.minor_roads({"highway": "track", "tracktype": "grade1"}))
+        self.assertTrue(osm_tile.minor_roads({"highway": "service"}))
+        self.assertFalse(osm_tile.minor_roads({"highway": "track", "tracktype": "grade3"}))
+        self.assertFalse(osm_tile.minor_roads({"highway": "service", "service": "driveway"}))
+        out = osm_tile.left_out(chosen)
+        self.assertTrue(out({"highway": "track"}))                  # a vehicle way the selection leaves out
+        self.assertFalse(out({"highway": "service"}))
+        self.assertFalse(out({"highway": "footway"}))               # not a vehicle way at all
 
 
 class EntryRuleTests(unittest.TestCase):

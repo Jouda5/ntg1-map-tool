@@ -44,10 +44,15 @@ ROUTING_CLASS = {
     "motorway": 0, "motorway_link": 1, "trunk": 1, "trunk_link": 1,
     "primary": 2, "primary_link": 2, "secondary": 3, "secondary_link": 3,
     "tertiary": 4, "tertiary_link": 4, "unclassified": 4, "residential": 4, "living_street": 4,
-    "service": 4, "track": 4, "road": 4,
+    "service": 6, "track": 6, "road": 4,
     "pedestrian": 6, "footway": 6, "path": 6, "cycleway": 6, "bridleway": 6, "steps": 7,
 }
 RESTRICTED = ("private", "no", "destination")
+# A service road or a track that the disc does not have: a restricted local road, slow.
+# The disc's own (57 % of its links under paved tracks are class 4 at 71-90 km/h) keep
+# their word through ``inherit``; a new one must not become a short cut through fields
+# and yards, for the router or for the long-distance levels.
+MINOR, MINOR_CLASS, MINOR_SPEED = ("service", "track"), 6, 7
 
 
 def _kmh(tags: dict) -> Optional[int]:
@@ -154,11 +159,15 @@ class Templates:
         return t
 
     def routing_class(self, tags: dict) -> int:
+        if (tags or {}).get("highway") in MINOR:
+            return MINOR_CLASS
         return self.classes.get(_road(tags), routing_class(tags))
 
     def speed_category(self, link, tags: dict) -> int:
         if _kmh(tags) is not None:
             return link.speed_category
+        if (tags or {}).get("highway") in MINOR:
+            return MINOR_SPEED
         return self.speeds.get(_road(tags) + (link.direction,), link.speed_category)
 
 

@@ -38,11 +38,14 @@ Kinds (all keep the software and GPS archives byte-identical):
               number 2905) in Luxembourg's region and country, in the form the disc's own
               25 empty tiles have. Tile table, group and neighbour tables, containers and
               two new members; nothing else changes (ntg1/tile_add.py)
-  luxembourg-osm  luxembourg-osm-routing plus the country's map and destination entry from
-                  the same roads: the road lines of map layers 0-4 (GDB) and the streets,
-                  house numbers and crossings of destination entry (LIT, 24 blocks updated in
-                  place); docs/GDB-LIT.md "A country's roads", docs/LIT.md "A country in many
-                  blocks"
+  luxembourg-osm  a whole country from OpenStreetMap in all three databases. Routing: as
+                  luxembourg-osm-routing, and with the service roads and paved tracks that
+                  one leaves out; the two large tiles LU00 and LU02 are split for them (new
+                  tiles ZZ00 and ZZ01, ntg1/tile_split.split_tiles). Map and destination
+                  entry from the same roads: the road lines of map layers 0-4 (GDB) and the
+                  streets, house numbers and crossings of destination entry (LIT, 24 blocks
+                  updated in place); docs/GDB-LIT.md "A country's roads", docs/LIT.md "A
+                  country in many blocks"
   luxembourg-split  luxembourg-osm-routing at full shape detail (2 m), which needs more
               blocks than a tile can have: Luxembourg's main tile LU00 is split in two along
               a north-south line, the eastern half as a new tile ZZ00 (number 2905). New
@@ -75,6 +78,7 @@ LUXEMBOURG_OSM = "~/.cache/ntg1/osm/luxembourg-latest.osm.pbf"
 LUXEMBOURG_TILES = ("ED722_LU00", "ED722_LU01", "ED722_LU02")
 LUXEMBOURG_LEFT_OUT = {"service", "track", "pedestrian"}    # driveways, field tracks, pedestrian streets
 LUXEMBOURG_SIMPLIFY_M = 3.0                                 # LU00 needs more than 34 blocks at 2 m
+LUXEMBOURG_SPLITS = (("LU00", "ZZ00"), ("LU02", "ZZ01"))    # with service roads and paved tracks: 53 and 36 blocks
 MONACO_BOX = (round(7.405 * 72000), round(43.723 / 0.000009), round(7.440 * 72000), round(43.752 / 0.000009))
 MONACO_OSM = "~/.cache/ntg1/osm/monaco-latest.osm.pbf"
 GDB_MEMBER = "ED722_15_v32a.gdb"
@@ -187,9 +191,26 @@ def luxembourg_routing(source: Disc, report=None, progress=None, osm=None) -> tu
     return members, report["extra_blocks"]
 
 
-def luxembourg_map_and_entry(source: Disc, report: dict, osm, progress=None) -> dict:
-    """The GDB and the LIT with Luxembourg's roads from a ``luxembourg_routing`` report:
-    the map's road layers 0-4 and the streets of destination entry."""
+def luxembourg_selection(tags: dict) -> bool:
+    """The roads of the ``luxembourg-osm`` disc: the street network, service roads other
+    than parking aisles and driveways, and paved tracks."""
+    from .osm_tile import VEHICLE, minor_roads
+    return tags.get("highway") in VEHICLE - LUXEMBOURG_LEFT_OUT or minor_roads(tags)
+
+
+def luxembourg_with_minor_roads(source: Disc, report: dict, progress=None, osm=None) -> tuple:
+    """(replaced members, added members, extra block numbers) for ``subset.builder``:
+    Luxembourg's routing data with service roads and paved tracks, the two large tiles
+    split in two each."""
+    from .tile_split import split_tiles
+    return split_tiles(source, list(LUXEMBOURG_SPLITS), osm or luxembourg_extract(), include=luxembourg_selection,
+                       simplify_m=LUXEMBOURG_SIMPLIFY_M, with_tiles=["ED722_LU01"], report=report, progress=progress)
+
+
+def luxembourg_map_and_entry(source: Disc, report: dict, osm, progress=None, include=None) -> dict:
+    """The GDB and the LIT with Luxembourg's roads from a build report (``build_group``'s,
+    also through ``split_tiles``): the map's road layers 0-4 and the streets of
+    destination entry. ``include``: the selection the tiles were built with."""
     import functools
     from .gdb import GdbFile
     from .gdb_country import gdb_for_tiles
@@ -199,7 +220,7 @@ def luxembourg_map_and_entry(source: Disc, report: dict, osm, progress=None) -> 
     from .lit_update import lit_for_tiles
     from .lit_writer import replace_blocks
     gdb = GdbFile.from_disc(source)
-    tiles = gdb_for_tiles(gdb, report, osm, progress)
+    tiles = gdb_for_tiles(gdb, report, osm, progress, include)
     lit = LitFile.from_disc(source)
     incoming = incoming_index(functools.partial(_lit_from_iso, source.path), cache=default_index_cache(lit))
     blocks = lit_for_tiles(lit, "LUXEMBOURG", report, osm, incoming)
@@ -255,9 +276,9 @@ def builder(source: Disc, kind: str, repo_root: str = ".") -> DiscBuilder:
     if kind == "luxembourg-osm":
         from .subset import builder as renumbered
         osm, report = luxembourg_extract(), {}
-        members, extra = luxembourg_routing(source, report, progress=print, osm=osm)
-        b = renumbered(source, None, replaced=members, extra=extra)[0]
-        for name, data in luxembourg_map_and_entry(source, report, osm, progress=print).items():
+        replaced, added, extra = luxembourg_with_minor_roads(source, report, progress=print, osm=osm)
+        b = renumbered(source, None, replaced=replaced, extra=extra, added=added)[0]
+        for name, data in luxembourg_map_and_entry(source, report, osm, print, luxembourg_selection).items():
             b.replace_member(name, data)
         return b
     if kind == "relayout-monaco":

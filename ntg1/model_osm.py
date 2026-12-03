@@ -114,7 +114,7 @@ def link_from_tags(lid, start, end, shape, tags: dict, way_id: int) -> Link:
         speed_category=speed_category_for_kmh(_kmh(tags) or DEFAULT_KMH[fc]),
         ramp=tags["highway"].endswith("_link"), roundabout=tags.get("junction") in ("roundabout", "circular"),
         tunnel=tags.get("tunnel") not in (None, "no"), bridge=tags.get("bridge") not in (None, "no"),
-        unpaved=tags.get("surface") in UNPAVED or tags["highway"] == "track",
+        unpaved=tags.get("surface") in UNPAVED or (tags["highway"] == "track" and tags.get("tracktype") != "grade1"),
         controlled_access=tags["highway"] in ("motorway", "motorway_link") or tags.get("motorroad") == "yes",
         dual_carriageway=tags["highway"] == "motorway", restricted=access,
         names=[tags["name"]] if "name" in tags else [], source={"osm_way": way_id})

@@ -218,6 +218,41 @@ are its own in `ED722.ras`; the `NACHBARN` rows of all eleven tiles equal
 the tiles their border slots name; software and GPS archives, the GDB and
 the LIT unchanged. Not tested on the unit.
 
+**Several tiles at once** (`split_tiles`, Dec 3 afternoon). With service
+roads and paved tracks Luxembourg's `LU00` needs about 53 blocks and `LU02`
+about 36, so both are split in one build (test disc `luxembourg-osm`):
+
+- The scaffold (steps 1 and 2) is made tile after tile, each on the view
+  the one before left: `ZZ00` (number 2905) beside `LU00`, `ZZ01` (2906)
+  beside `LU02`; each clone takes its own spare block numbers.
+- All four halves and `LU01` are one `build_group`. Each parent's two
+  halves are searched as the one tile they were at every level; levels 3
+  and 4 are chosen over the five tiles.
+- The neighbour table is written again for every tile that had a parent as
+  a neighbour. The street cross-references are tied parent after parent;
+  the "tiles around" of one parent include the halves of the other, which
+  still name it by its old name IDs at that point. (Luxembourg's three
+  original tiles do not name each other's streets at all, only their own
+  and those of the foreign tiles around.)
+- The place index takes one new tile after the other.
+
+| Tile | Blocks, level 1 | Links | Names (new from OSM) | POIs | Paths of levels 2, 3, 4 |
+|---|---:|---:|---:|---:|---|
+| `ZZ00` (east of `LU00`) | 26 | 45,126 | 3,170 (338) | 760 | 1,023, 691, 554 |
+| `LU00` | 28 (original 29) | 49,130 | 3,241 (414) | 561 | 1,222, 817, 777 |
+| `ZZ01` (north of `LU02`) | 17 | 27,720 | 2,405 (218) | 1,546 | 955, 420, 177 |
+| `LU02` | 18 (original 20) | 30,061 | 2,475 (250) | 932 | 1,120, 713, 565 |
+| `LU01` | 8 (original 4) | 8,587 | 538 (64) | 112 | 261, 121, 121 |
+
+The three old tiles together take as many blocks as before (63 with their
+level-2 to level-4 blocks), so on this disc no other tile's block numbers
+move: the 49 blocks of the two new tiles follow the original's last.
+
+`LU00` is cut along x = 442,091 (cells 1,004 / 802), `LU02` along
+y = 5,509,900 (cells 294 / 319). 202 new border node pairs join the halves:
+140 at level 1 only, 17 up to level 2, 16 up to level 3, 29 up to level 4.
+195 street names are in both halves of `LU00`, 207 in both of `LU02`.
+
 **Not done, and what is not known:**
 
 - What the unit reads from these tables. Destination entry lists towns,

@@ -134,6 +134,34 @@ of 2,274 OSM vehicle roads lie on disc links over their whole length and
 469 in part; 667 are not on the disc (new roads, and service and private
 roads NAVTEQ left out).
 
+## Service roads and tracks (Dec 3)
+
+The disc has many of the roads OSM tags as tracks and service roads. Its
+links under them, Luxembourg (class, speed category; the most frequent):
+
+| OSM way | Links | On the disc |
+|---|---:|---|
+| `track`, `tracktype=grade1` (paved) | 11,271 | class 4 at 71–90 km/h 55 %, class 6 at 71–90 km/h 11 %, class 4 at 11–30 km/h 8 % |
+| `track`, `grade2` | 863 | class 4 at 71–90 km/h 56 % |
+| `service` (no kind) | 2,398 | class 4 at 31–50 km/h 26 %, class 4 at 71–90 km/h 19 %, class 6 about 25 % |
+| `service=driveway` | 877 | class 4 at 31–50 km/h 35 %, at 71–90 km/h 23 % |
+| `service=parking_aisle` | 645 | class 4 at 31–50 km/h 27 %, class 6 at up to 10 km/h 22 % |
+
+So NAVTEQ has paved farm roads as ordinary rural local roads. A rebuilt
+tile keeps them that way where the road is on the disc (`inherit`). A
+service road or track **the disc lacks** gets class 6 (local road with
+restricted access) and speed category 7 (11–30 km/h) unless a `maxspeed` is
+tagged (`attribute_encode.MINOR_CLASS`, `MINOR_SPEED`): with the class and
+speed of the disc's own, every new farm track would be a short cut for the
+router and for the long-distance levels (a tile with all tracks at class 4
+put 1,378 small roads into level 2 where the original has 625). Paved
+tracks are not marked unpaved.
+
+`osm_tile.minor_roads` is the selection the Luxembourg disc adds to the
+street network: service roads other than parking aisles and driveways, and
+`tracktype=grade1` tracks. A selection can be a set of `highway` values or
+any test of a way's tags (`osm_tile.wanted`).
+
 ## Open
 
 - The list words (road-number records in `ZF-NAMEN`), bit 11, and the exact class semantics (what

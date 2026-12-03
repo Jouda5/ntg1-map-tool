@@ -424,17 +424,18 @@ with indexes that follow the rule, each town's last-name reference is
 right, a locality's streets and a record's crossings are in list order,
 and no street record lost a house number or a crossing.
 
-Luxembourg from OSM (test disc `luxembourg-osm`; the roads of the three
-rebuilt tiles give 8,547 streets):
+Luxembourg from OSM (test disc `luxembourg-osm`, image v2; the roads of the
+five rebuilt tiles, with service roads and paved tracks, give 8,916
+streets):
 
 | | |
 |---|---|
-| Streets the data has | 6,733 (178 records moved onto the road) |
-| House numbers added | 17,655, to 3,880 records (164,353 → 182,008) |
-| Streets added | 1,645 (1,175 with house numbers), 816 members in locality sets, 2,509 crossings |
-| Not added | 157 same name elsewhere in the commune, 30 locality sets full, 5 names not spellable, 4 outside the block's range, 2 far from any street, 1 not an address |
-| Street names | 7,846 → 9,491; street records 9,538 → 11,183 |
-| Blocks | all 24 of the country change (the largest 28,099 bytes), and 33 outside it that point into them (4,040 references); 93,119 old entries are found again at their new numbers |
+| Streets the data has | 6,815 (44 records moved onto the road) |
+| House numbers added | 17,766, to 3,914 records (164,353 → 182,119) |
+| Streets added | 1,893 (1,230 with house numbers), 915 members in locality sets, 2,761 crossings |
+| Not added | 187 same name elsewhere in the commune, 33 locality sets full, 9 names not spellable, 8 outside the block's range, 2 far from any street, 2 not an address |
+| Street names | 7,846 → 9,739; street records 9,538 → 11,431 |
+| Blocks | all 24 of the country change (the largest 28,098 bytes), and 33 outside it that point into them (4,040 references); 93,119 old entries are found again at their new numbers |
 
 Not done: postcodes of new streets (a new street is found by town, not by
 postcode), new places, POIs, the voice-entry lists, streets that OSM no

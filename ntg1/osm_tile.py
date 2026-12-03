@@ -49,6 +49,26 @@ VEHICLE = {"motorway", "motorway_link", "trunk", "trunk_link", "primary", "prima
            "service", "track", "road", "pedestrian"}
 
 
+def wanted(include):
+    """The test of a way's tags for a selection: a set of ``highway`` values, or a
+    function of the tags (for a finer choice, such as paved tracks only)."""
+    return include if callable(include) else (lambda tags: tags.get("highway") in include)
+
+
+def left_out(include):
+    """The test for the vehicle ways a selection leaves out."""
+    want = wanted(include)
+    return lambda tags: tags.get("highway") in VEHICLE and not want(tags)
+
+
+def minor_roads(tags: dict) -> bool:
+    """Roads below the street network that the original disc has as roads: service roads
+    other than parking aisles and driveways, and paved tracks (``tracktype=grade1``)."""
+    kind = tags.get("highway")
+    return (kind == "service" and tags.get("service") not in ("parking_aisle", "driveway")) or \
+        (kind == "track" and tags.get("tracktype") == "grade1")
+
+
 @dataclass
 class OsmTileGraph:
     nodes: dict = field(default_factory=dict)       # id -> (x, y) native
@@ -378,8 +398,8 @@ def _ways_to_main_part(osm, g: OsmTileGraph, include, have: set) -> set:
     """Left-out vehicle ways that join the pieces holding a border node to the largest
     connected part of the graph: the shortest chain of such ways (at most ``JOIN_WAYS``
     looked at), per piece."""
-    left_out = VEHICLE - set(include)
-    if not left_out or not g.border:
+    not_taken = left_out(include)
+    if not g.border:
         return set()
     near = {}
     for _, a, b, _, _ in g.links:
@@ -403,7 +423,7 @@ def _ways_to_main_part(osm, g: OsmTileGraph, include, have: set) -> set:
     if not loose:
         return set()
     others = {wid: [n for n in refs if n in osm.nodes] for wid, (t, refs) in osm.ways.items()
-              if t.get("highway") in left_out and t.get("area") != "yes" and wid not in have}
+              if not_taken(t) and t.get("area") != "yes" and wid not in have}
     at_node = {}
     for wid, refs in others.items():
         for n in refs:
@@ -436,9 +456,9 @@ def _graph_once(osm, sides: Sides, old_border: dict, include, simplify_m: float,
                 extra_ways: set, estimate: dict) -> OsmTileGraph:
     """The graph with the ways of ``include`` and ``extra_ways`` (ids of left-out ways);
     ``estimate`` caches the sides of nodes between calls."""
-    def ways_of(kinds, ids=()):
+    def ways_of(test, ids=()):
         return {wid: (t, [n for n in refs if n in osm.nodes]) for wid, (t, refs) in osm.ways.items()
-                if (t.get("highway") in kinds or wid in ids) and t.get("area") != "yes"}
+                if (test(t) or wid in ids) and t.get("area") != "yes"}
 
     def count_uses(ways):
         uses = {}
@@ -446,7 +466,7 @@ def _graph_once(osm, sides: Sides, old_border: dict, include, simplify_m: float,
             for i, n in enumerate(refs):
                 uses[n] = uses.get(n, 0) + (2 if i in (0, len(refs) - 1) else 1)
         return uses
-    roads = ways_of(include, extra_ways)
+    roads = ways_of(wanted(include), extra_ways)
     uses = count_uses(roads)
     lat0 = sum(osm.nodes[r[0]][1] for _, r in roads.values() if r) / max(1, len(roads))
     k = _metres(lat0)
@@ -509,7 +529,7 @@ def _graph_once(osm, sides: Sides, old_border: dict, include, simplify_m: float,
     # 0. An old border node on a way the selection leaves out (a field track that the old
     #    disc has as a road): that way joins the roads, with the left-out ways that lead
     #    from it to the nearest road, so the crossing stays connected.
-    others = {wid: v for wid, v in ways_of(VEHICLE - set(include)).items() if wid not in roads}
+    others = {wid: v for wid, v in ways_of(left_out(include)).items() if wid not in roads}
     if others and old_border:
         def keys_of(found):
             return {key for entry in found.values() for j, rows in entry.items() if j != "drop" for _, key, _ in rows}

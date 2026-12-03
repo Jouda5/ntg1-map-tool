@@ -321,10 +321,12 @@ path for an updated map.
 - [ ] GDB generation, rest: areas, labels and POI points from the model;
       layers 5 and 6; a map tile that needs more than the original's
       largest (32,117 bytes, 1,418 elements: found Dec 3 over all 103,540
-      tiles) has to be divided, which needs the cluster's cell table; until
-      then roads that only the map has (service roads, paved tracks) give
-      way in a full tile; the 225 MB region after the layer headers (not
-      decoded; kept as is).
+      tiles) has to be divided, which needs the part of a cluster header
+      that is not decoded (73 % of the clusters hold more than the tile
+      list and the dictionary; the cell table is the likely content);
+      until then the least roads give way in a full tile (pedestrian
+      streets the routing lacks first); the 225 MB region after the layer
+      headers (not decoded; kept as is).
 - [x] Test discs `rename-lit` and `rename-all`: the Vatican rename also in
       the LIT, and also on the map label ([HARDWARE-TESTS.md](HARDWARE-TESTS.md)).
 - [ ] Decide with the M1c results: rebuild GDB/LIT from OSM, patch them
@@ -431,10 +433,14 @@ not bit-exact.
         the format allows 64): split the tile or drop detail;
   - [x] a level-2 tile that needs more blocks than the original (Dec 3,
         `LU02`: 2 for 1); levels 3 and 4 keep their one block;
-  - [ ] service roads and tracks get the class of small local roads from
-        the nearest original road; with tracks, 1,378 small roads end up
-        in the level-2 network (original 625). They need their own class
-        and speed before a whole country is built with them;
+  - [x] service roads and tracks (Dec 3 afternoon,
+        [ATTRIBUTES.md](ATTRIBUTES.md) "Service roads and tracks"): the
+        disc has the paved ones as ordinary local roads, and a rebuilt tile
+        keeps those; one the disc lacks is a restricted local road (class
+        6) at 11–30 km/h, so it is no short cut for the router or for the
+        long-distance levels. Before, such roads took the class of small
+        local roads, and a tile with all tracks put 1,378 small roads into
+        level 2 (original 625);
   - [ ] hardware test of a disc with a grown tile (after the subset discs,
         which test the renumbering alone).
 - [x] **Counters of a tile** (Dec 2): the tile header mirrors its sections'
@@ -508,6 +514,12 @@ not bit-exact.
           fixed, and the test images with a tile from OSM built again
           (`monaco-osm-routing` v8, `luxembourg-osm-routing` v2, the home
           discs; [HARDWARE-TESTS.md](HARDWARE-TESTS.md));
+    - [x] several tiles split in one build (Dec 3 afternoon,
+          `tile_split.split_tiles`): Luxembourg with service roads and
+          paved tracks needs 53 and 36 blocks for `LU00` and `LU02`; both
+          are split (new tiles `ZZ00`, `ZZ01`: 26, 28, 17 and 18 blocks,
+          `LU01` 8), 202 new border node pairs, test disc `luxembourg-osm`
+          (image v2);
     - [ ] more than one split per tile; a tile split along something
           other than a straight cell line; hardware test;
   - [ ] roads that cross towards a tile that is not rebuilt end at the
@@ -516,14 +528,18 @@ not bit-exact.
   - [x] the LIT streets of a country with more than one block, and its
         GDB tiles on layers 0–4, from the roads the tiles were built with
         (Dec 3, `lit_update`, `gdb_country`, test disc `luxembourg-osm`):
-        1,645 streets added to destination entry, 17,655 house numbers,
+        1,893 streets added to destination entry, 17,766 house numbers,
         157 map tiles; M3 has the details and what is left;
+  - [x] the roads the first whole-country build left out (Dec 3
+        afternoon): without service roads and tracks the rebuilt tiles
+        held 3,127 km of local roads for the original's 5,416 km, which has
+        paved farm roads and yard roads that OSM tags as tracks and service
+        roads. With service roads (no parking aisles, no driveways) and
+        paved tracks (`osm_tile.minor_roads`) they hold 6,410 km, 160,624
+        links in five tiles;
   - [ ] found on the way: the class of a rebuilt road changes along its
         length where a piece has no old road under it (the map evens a
-        numbered road out; the routing levels should get the same), and
-        the rebuilt tiles hold 2,300 km fewer local roads than the
-        original (3,127 km for 5,416 km), which has paved farm roads and
-        driveways that OSM tags as tracks and service roads;
+        numbered road out; the routing levels should get the same);
   - [ ] hardware test.
 - [x] **Border nodes of a tile from OSM** (Dec 2 night; a fault in every
       OSM routing tile built before): the old border nodes were matched
