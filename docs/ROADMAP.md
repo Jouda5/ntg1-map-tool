@@ -563,6 +563,17 @@ not bit-exact.
       built before are replaced (`monaco-osm-routing` v7, the home discs).
 - [ ] Country, then Europe. Performance: streaming builds, local scratch disk
       for temporaries, keep only final images on the network drive.
+  - [x] Czechia measured (Dec 4, [CZECHIA.md](CZECHIA.md)): 66 tiles; two
+        dense tiles built from OSM stay within 34 blocks (32 and 27), the
+        whole country needs about 120–250 of the disc's 806 spare block
+        numbers and 8–16 MB of its 29.7 MB free; destination entry has the
+        layout `lit_update` writes. Found: a build in one process takes
+        about a day (levels 3/4 over the group alone 6–8 h), Czech house
+        numbers `1234/5` are read as the conscription number, and 1.41 M
+        village addresses without a street are not used;
+  - [ ] Czechia from OSM, steps 1–5 of [CZECHIA.md](CZECHIA.md): address
+        rules, a parallel build, routing, map and entry, test disc
+        `czechia-osm`;
 - [ ] ODbL attribution and share-alike obligations for distributed images.
 
 ## M6b — Country selection and disc budget
