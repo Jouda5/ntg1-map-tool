@@ -547,7 +547,9 @@ not bit-exact.
         road takes the class of the nearest piece of that road that has
         the disc's (`even_classes`), and every stray part of a class
         network is joined over a short gap or sinks to the class around it
-        (`connect_classes`). Test disc `luxembourg-osm`, image v3;
+        (`connect_classes`). Test disc `luxembourg-osm`, image v3; the
+        Monaco and home discs built again with the rules (Dec 3 night:
+        `monaco-osm-routing` v9 and the home discs);
   - [ ] hardware test.
 - [x] **Border nodes of a tile from OSM** (Dec 2 night; a fault in every
       OSM routing tile built before): the old border nodes were matched

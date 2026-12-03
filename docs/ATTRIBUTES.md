@@ -211,6 +211,24 @@ changes along a numbered road fall from 702 to 212 (the original's own
 are among those left), and the long-distance levels get shorter lists
 (level-2 paths 4,581 → 4,197, level 3 2,762 → 2,424).
 
+The single tiles built before the rules show the same fault, read from
+the images (pieces inside the one tile; a piece that holds a border node
+may go on in the next tile, one without is cut off):
+
+| Tile, links of class | Original | Built before the rules | With them |
+|---|---|---|---|
+| Monaco, ≤ 2 | 2 pieces, none cut off | 19, 15 cut off with 32 % of the length | 3, none cut off |
+| Monaco, ≤ 3 | 2, none cut off | 16, 13 cut off (6 %) | 3, none cut off |
+| Czech suburban tile, 0 (motorway) | 2, none cut off | 4, 1 cut off (2 % of the motorway) | 3, none cut off |
+| the same, ≤ 1 | 2, none cut off | 5, 2 cut off | 3, 1 cut off (0.1 %) |
+| the same, ≤ 2 | 3, none cut off | 17, 13 cut off | 4, 1 cut off (0.06 %) |
+| the same, ≤ 3 | 3, none cut off | 14, 8 cut off | 7, 1 cut off (0.02 %) |
+
+(Monaco has no roads of class 0 or 1. The Czech tile is the one without
+service roads; with them the counts are the same within one piece.) In the
+Czech tile the rules set 23 pieces and change 11; the long-distance level 2
+of the tile gets 660 paths instead of 683.
+
 ## Open
 
 - The list words (road-number records in `ZF-NAMEN`), bit 11, and the exact class semantics (what
