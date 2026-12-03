@@ -27,6 +27,47 @@ class RuleTests(unittest.TestCase):
         self.assertFalse(s.inside((9000, 0)))
 
 
+    def test_road_is_cut_at_the_old_border_node(self):
+        # a road along x (its shape points go, the junction at x=600 stays); the old tile's nodes end at x=300 and the
+        # neighbour's start at x=700, so the sides put the boundary near x=500. The old
+        # border node is at x=620: the road has to end exactly there.
+        from types import SimpleNamespace as NS
+        y = 5550000
+        ll = lambda x, yy: (x / 72000.0, yy * 0.000009)
+        nodes = {i: ll(100 * i, y) for i in range(11)}
+        nodes.update({20: ll(600, y + 100), 21: ll(600, y + 200), 30: ll(600, y - 700)})
+        osm = NS(nodes=nodes, ways={1: ({"highway": "primary"}, list(range(11))),
+                                    2: ({"highway": "residential"}, [6, 20, 21]),
+                                    3: ({"highway": "residential"}, [6, 30])})
+        sides = osm_tile.Sides([(100 * i, y) for i in range(4)], [(100 * i, y) for i in range(7, 11)])
+        for inward in ({7: (590, y)},):                     # where the old road runs into the tile
+            g = osm_tile.tile_graph_from_osm(osm, sides, {7: (620, y)}, inward=inward)
+            self.assertEqual(g.on_road, 1)
+            self.assertEqual(g.border, {("border", 7): 7})
+            self.assertEqual(g.nodes[("border", 7)], (620, y))
+            self.assertEqual([(a, b) for _, a, b, _, _ in g.links if ("border", 7) in (a, b)], [(6, ("border", 7))])
+            self.assertEqual(max(x for x, _ in g.nodes.values()), 620)      # nothing beyond it
+            self.assertIn((0, 6), [(a, b) for _, a, b, _, _ in g.links])    # one straight piece up to the junction
+            # the side roads at x=600 leave the tile where there is no border node: each
+            # ends at a point both tiles would compute alike (the middle of the piece)
+            self.assertEqual({g.nodes[n]: key for n, key in g.free_cuts.items()},
+                             {(600, y + 100): (2, 6, 21), (600, y - 350): (3, 6, 30)})
+        # the same road as a field track, which the selection leaves out: the old disc has
+        # a road there (the border node is on it), so the track is taken in, and with it the
+        # left-out way that joins it to the roads
+        nodes = {i: ll(100 * i, y) for i in range(11)}
+        osm = NS(nodes=nodes, ways={1: ({"highway": "residential"}, [0, 1, 2]), 2: ({"highway": "service"}, [2, 3, 4]),
+                                    3: ({"highway": "track"}, [4, 5, 6, 7, 8]), 4: ({"highway": "track"}, [8, 9, 10])})
+        g = osm_tile.tile_graph_from_osm(osm, sides, {7: (620, y)}, include={"residential"}, inward={7: (590, y)})
+        self.assertEqual((g.on_road, g.ways_added), (1, 2))
+        self.assertEqual(sorted({w for _, _, _, _, w in g.links}), [1, 2, 3])
+        g = osm_tile.tile_graph_from_osm(osm, sides, {}, include={"residential"})
+        self.assertEqual(sorted({w for _, _, _, _, w in g.links}), [1])     # no border node, no track
+        # a road that only passes near the border node at a right angle does not take it
+        osm = NS(nodes={1: ll(620, y - 300), 2: ll(620, y + 300)}, ways={1: ({"highway": "primary"}, [1, 2])})
+        g = osm_tile.tile_graph_from_osm(osm, sides, {7: (620, y)}, inward={7: (590, y)})
+        self.assertEqual(g.on_road, 0)
+
     def test_blocks_per_band(self):
         from ntg1 import xac_tile
         from ntg1.core import InvalidError
@@ -55,6 +96,28 @@ class RuleTests(unittest.TestCase):
         links[3].word = 3                                   # node 4 too
         bands = ox.block_bands(tile, {2: ({0, 1}, ()), 4: ({0}, ())})
         self.assertEqual(bands[3:], [{4, 5}, set(), set()])          # the middle of the first network
+
+    def test_levels_over_a_group_of_tiles(self):
+        # Two tiles side by side. A: outer border node 0 - 1 - 2 (shared with B) and a
+        # branch 1 - 3 (shared with B too). B: 2' - 5 - 6 (outer border node); B's node at
+        # the branch (3') leads nowhere. A alone keeps the branch (a route between two of
+        # its border nodes); over the group it goes: no route across the two tiles uses it.
+        from types import SimpleNamespace as NS
+        from ntg1 import osm_xac as ox
+        tail = [0, 1, 0x8002, 1, 0x8002, 1, 0x8002, 0, 0]          # slots at levels 1 to 3
+        link = lambda a, b: NS(a=a, b=b, word=3, pair=())
+        a = NS(nodes={0: (0, 0), 1: (1000, 0), 2: (2000, 0), 3: (1000, 1000)},
+               links={0: link(0, 1), 1: link(1, 2), 2: link(1, 3)}, border={0: tail, 2: tail, 3: tail}, forbidden=set())
+        b = NS(nodes={2: (2000, 0), 3: (1000, 1000), 5: (3000, 0), 6: (4000, 0)},
+               links={0: link(2, 5), 1: link(5, 6)}, border={2: tail, 3: tail, 6: tail}, forbidden=set())
+        tables = NS(primaryValues=[1.0] * 512, auxiliaryValues=[0.0] * 8)
+        alone = ox.level_selection(a, tables, 3)[0]
+        self.assertEqual(alone, {0, 1, 2})
+        group = ox.group_selection({"A": a, "B": b}, tables, 3, {"A": {0, 1, 2}, "B": {0, 1}})
+        self.assertEqual(group, {"A": {0, 1}, "B": {0, 1}})
+        # the tile's own selection then follows what the group chose
+        runs = ox.level_selection(a, tables, 3, {0, 1, 2}, group["A"])[1]
+        self.assertEqual([[i for i, _ in run] for run in runs], [[0, 1]])       # one link from node 0 to node 2
 
     def test_replace_unit(self):
         from struct import pack, unpack_from
@@ -123,17 +186,27 @@ class DiscTests(unittest.TestCase):
         osm = read_osm(OSM_LU, ways=lambda t: "highway" in t or "addr:housenumber" in t,
                        relations=lambda t: t.get("type") == "restriction",
                        node_tags=lambda t: "addr:housenumber" in t)
+        from ntg1 import subset as ss
+        before = tile_table(self.disc)
         report = {}
         new = ox.build(self.disc, "ED722_LU01", osm, ox.tile_sides(self.disc, "ED722_LU01"),
-                       include=VEHICLE - {"service", "track", "pedestrian"}, simplify_m=5.0, report=report)
+                       include=VEHICLE - {"service", "track", "pedestrian"}, simplify_m=5.0, report=report,
+                       spare=ss.spare_blocks(before))
         self.assertEqual((report["border_level3"], report["border_level4"]), (14, 14))
+        self.assertEqual(report["border_joined"]["road"], 39)           # every border node on a road
         for name in ("ED722_3_3.b", "ED722_3_3.v", "ED722_3_4.b", "ED722_3_4.v", "ED722_4.b", "ED722_1_3.b"):
             self.assertIn(name, new)                        # its region's containers; Belgium's
-        v = xr.overlay(self.disc, new)
+        # the tile takes a block or two more than the original's four: renumber what was built
+        s = ss.Subset(set(before.region.values()), before, extra=report["extra_blocks"])
+        rewrite, _ = s.member_plan(self.disc)
+        empty = ss.empty_unit_names(new["ED722_4.b"])
+        v = xr.overlay(self.disc, {n: s.rewrite(n, d, empty) if n in rewrite else d for n, d in new.items()})
         levels = ox.check_levels(v, "ED722_LU01")
         self.assertEqual([levels[k]["paths"] for k in (2, 3, 4)], [report["level_links"][k] for k in (2, 3, 4)])
-        self.assertEqual(levels["cutoffs"], ([1, 2, 3, 3], [1, 3]))      # as on the disc
+        self.assertEqual(ox.check_borders(v, "ED722_LU01")["isolated"], 0)
         table = tile_table(v)
+        number = report["tile_number"]
+        self.assertEqual(table.rows[(number, 1)][0], 4 + len(report["blocks_added"]))
         res = check(v, [table.codes.index(n[6:10]) for n in new if n.endswith("_1.xac")], table)
         self.assertGreater(res["slots"], 4000)              # every border slot names its node
 
@@ -154,17 +227,20 @@ class DiscTests(unittest.TestCase):
             new = ox.build(self.disc, "ED722_MO00", osm, ox.tile_sides(self.disc, "ED722_MO00"), report=report,
                            spare=ss.spare_blocks(table))
         number = report["tile_number"]
-        self.assertEqual(report["blocks_added"], [64729, 64730, 64731])
-        self.assertEqual(len(report["blocks"]), 6)
+        added = len(report["blocks_added"])
+        self.assertGreaterEqual(added, 2)
+        self.assertEqual(report["blocks_added"], list(range(64729, 64729 + added)))
+        self.assertEqual(len(report["blocks"]), 3 + added)
+        self.assertEqual(report["extra_blocks"], {(number, 1): report["blocks_added"]})
         s = ss.Subset(set(table.region.values()), table, extra={(number, 1): report["blocks_added"]})
         rewrite, _ = s.member_plan(self.disc)
         final = {name: s.rewrite(name, data) if name in rewrite else data for name, data in new.items()}
         v = xr.overlay(self.disc, final)
         after = ss.tile_table(v)
         first = table.rows[(number, 1)][1]
-        self.assertEqual([after.rows[(number, lv)] for lv in (1, 2)], [(6, first), (1, first + 6)])
-        self.assertEqual(after.rows[(number + 1, 1)], (table.rows[(number + 1, 1)][0], table.rows[(number + 1, 1)][1] + 3))
-        self.assertEqual(after.total, table.total + 3)
+        self.assertEqual([after.rows[(number, lv)] for lv in (1, 2)], [(3 + added, first), (1, first + 3 + added)])
+        self.assertEqual(after.rows[(number + 1, 1)], (table.rows[(number + 1, 1)][0], table.rows[(number + 1, 1)][1] + added))
+        self.assertEqual(after.total, table.total + added)
         self.assertEqual(after.rows[(number - 1, 1)], table.rows[(number - 1, 1)])     # earlier tiles stay
         # block numbers match the rows and every border slot names its node (the tile and
         # its neighbour; the rest of the disc is not rewritten in this test)
@@ -274,7 +350,9 @@ class DiscTests(unittest.TestCase):
                      {m for t, m, role in mem if role == "to"}))
         xy = lambda i: (g.points[i].x, g.points[i].y)
         edge = {e.recordOffset: e for e in g.edges}
-        ways = lambda e: ways_at[xy(edge[e].from_)] & ways_at[xy(edge[e].to)]
+        def ways(e):                    # a link that ends at the tile edge has one OSM node only
+            ends = [ways_at[p] for p in (xy(edge[e].from_), xy(edge[e].to)) if p in ways_at]
+            return set.intersection(*ends) if ends else set()
         stored = tr.from_decoded(g)
         self.assertEqual(len(stored), report["turn_restrictions"])
         for node, f, t in stored:

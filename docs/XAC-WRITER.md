@@ -152,20 +152,20 @@ disc has 806 spare numbers; a subset has as many as it leaves out. Levels
 2–4 keep their one block each (a level-2 tile with more blocks than the
 original is not supported yet).
 
-Checked: Monaco built with 12 KB blocks (6 blocks for 3; test
-`test_monaco_with_more_blocks`) and the Czech suburban tile with service
-roads (driveways, car parks) but no field tracks: 34,254 nodes, 37,574
-links, 20 blocks for 17 (blocks of 16–29 KB), levels 2–4 with 631, 188 and
-120 links; the level-2 network has the original's mix of road classes.
-With field tracks too it takes 33 blocks (54,403 nodes), just inside the
-limit. Read back on the built image (20-block tile, 64,732 blocks on the
-disc): 5,535 members are the original with the block numbers moved (each
-one equals the original again after the inverse map) and 395 are
-untouched; the tile's rows read 20 blocks, with its levels 2–4 and the
-next tile right behind; every path of levels 2–4 expands; all 5,698 border
-slots of the tile and its seven neighbours name a node at the same place;
-every POI, house-number row and global POI is on a link; software and GPS
-archives unchanged. Not tested on the unit.
+Checked: Monaco built with 12 KB blocks (5 or 6 blocks for 3; test
+`test_monaco_with_more_blocks`), the three Luxembourg tiles (9 extra
+blocks, "Several tiles" below) and the Czech suburban tile with service
+roads (driveways, car parks) but no field tracks: 34,607 nodes, 37,967
+links, 21 blocks for 17 (blocks of up to 29.5 KB), levels 2–4 with 733,
+267 and 187 links. With field tracks too it takes about 33 blocks (54,000
+nodes), just inside the limit. Read back on the built image (21-block
+tile, 64,733 blocks on the disc): 5,535 members are the original with the
+block numbers moved (each one equals the original again after the inverse
+map) and 395 are untouched; the tile's rows read 21 blocks, with its
+levels 2–4 and the next tile right behind; every path of levels 2–4
+expands; all 5,698 border slots of the tile and its seven neighbours name
+a node at the same place; every POI, house-number row and global POI is on
+a link; software and GPS archives unchanged. Not tested on the unit.
 
 **Counters the generator has to keep** (found Dec 2). The tile header
 mirrors its sections' counters: +140, +144, +148 are the framed +36 words
@@ -285,20 +285,57 @@ reference rebuilders in `ntg1/xac_refs.py`, tests `tests/test_osm_xac.py`.
    (footways, paths and steps are left out, as NAVTEQ mostly did; with them
    Monaco would need three times the space). Shapes are simplified to 2 m;
    every remaining shape point becomes a node, as on the disc.
-2. **Area.** A point belongs to the tile when the nearest old road node is
-   one of the tile's rather than a neighbour's, which follows the old tile
-   boundary (the OSM country boundary does not: only 4 of 53 border nodes
-   lay on it). Roads are cut where they leave.
-3. **Border nodes.** A cut within 25 m of an old border node ends exactly
-   on it and keeps its border tail, so the neighbours' roads still connect.
-   A border node no cut reaches is joined to the nearest new node within
-   60 m (a connector with the old link's attributes), else kept on its
-   own. Monaco: all 53 kept, 49 connected.
+2. **Area.** A point belongs to the tile when the nearest old road is one
+   of the tile's rather than a neighbour's (`osm_xac.tile_sides`: the old
+   nodes and points every 40 units along the old links), which follows the
+   old tile boundary (the OSM country boundary does not: only 4 of 53
+   border nodes lay on it). It is an estimate; with the nodes alone, as
+   until Dec 2 night, it sat up to a few hundred metres off between sparse
+   nodes (a motorway).
+3. **Border nodes** (rewritten Dec 2 night, `osm_tile._border_splits`).
+   Each old border node looks for the road through it: the nearest OSM way
+   within 25 m that runs into the tile as the old road did (the direction
+   of the old link at the border node, read 30 m along; the two have to
+   agree to cos 0.7). That road is **cut exactly at the border node**, and
+   its nodes near it take their side from it instead of from the estimate
+   (at least the first node each way, then up to 150 m or the first
+   junction, going on where two OSM ways meet end to end). The border node
+   keeps its tail, so the neighbours still connect.
+   - A border node on a way the selection leaves out (a field track that
+     the old disc has as a road) takes that way in, with the left-out ways
+     that lead from it to the nearest road. The same for a border node
+     whose piece of the network is cut off from the main part: the shortest
+     chain of left-out ways that joins them is taken in
+     (`_ways_to_main_part`). The old disc has roads there, and a crossing
+     that leads nowhere is of no use to the neighbour.
+   - A road that leaves the area where there is no border node is cut at
+     the estimate (a cut within 25 m of a border node still unmatched ends
+     on it). Where the forced sides contradict the estimate, the cut is the
+     middle of the piece, so two tiles built together find the same point.
+   - A border node no road reaches is joined to the nearest new node within
+     60 m (a connector with the old link's attributes), else kept on its
+     own.
+
+   Until this rewrite only the cut-and-snap step existed. It joined 34 of
+   the 120 border nodes of a Czech suburban tile and left 61 without any
+   road, two motorway and three primary crossings among them: the tile
+   read back clean, because every reference resolved, but routes could not
+   leave it there. Now 114 join a road, 2 hang on a connector and 4 stand
+   alone (none of them on a road OSM has). `report["border_joined"]` gives
+   these counts for every build, and `osm_xac.check_borders` reads them
+   back from a built tile (the original tile: no border node without a
+   link).
 4. **Attributes.** The disc link under an OSM piece is inherited (word,
    pair and road-number list), with OSM's explicit `oneway` and `maxspeed`
-   applied; other pieces get template words learned from the tile's own
-   matched links ([ATTRIBUTES.md](ATTRIBUTES.md)).
-5. **Blocks.** The tile keeps its block count; the nodes go into the block
+   applied. A piece without a disc link, on an OSM way that has one
+   elsewhere, takes the attributes of the nearest matched piece along the
+   way; only the rest get template words learned from the tile's own
+   matched links ([ATTRIBUTES.md](ATTRIBUTES.md)). (Until Dec 2 night
+   every unmatched piece got the template: the road class then changed
+   back and forth along one road, 88 of 97 class changes in the level-2
+   network of `LU01`, each of which ends a long-distance link.)
+5. **Blocks.** The tile keeps its block count, or takes more when the
+   data needs them ("A tile that grows"); the nodes go into the block
    bands described above ("Block bands"), the higher networks first;
    routing records come from `local_records`.
 6. **Level 2.** The transit network between the level-2 border nodes
@@ -322,27 +359,106 @@ reference rebuilders in `ntg1/xac_refs.py`, tests `tests/test_osm_xac.py`.
    link on the old one, else the nearest link. Neighbours' border slots, global POIs and the `ED722.xah`
    rows (tile row, level-1 and level-2 rows) follow.
 
-Monaco from OSM 2026: 2,464 nodes, 2,710 links (1,708 inherited from the
-disc), 1,973 named (55 new names), 310 level-2 links; blocks of 20.4, 10.7 and 11.1 KB.
-Read back with the normal readers: no decoder notes, every POI and house
-number on a link, every level-2 path expands to its run and ends at its
-link's nodes, every neighbour border slot (53 at level 1, 50 at level 2)
-and global POI resolves to a node or link at the same place.
+Monaco from OSM 2026: 2,460 nodes, 2,694 links (1,695 inherited from the
+disc), 1,955 named (55 new names), 237 level-2 links (the original: 289);
+blocks of 23.5, 3.1 and 15.6 KB. Of the 53 border nodes 49 are on a road,
+3 hang on a connector and 1 stands alone; 38 are in the main connected
+part of the tile (the original: 47; the missing ones are joined by
+footways and steps, which the rule leaves out). Read back with the normal
+readers: no decoder notes, every POI and house number on a link, every
+level-2 path expands to its run and ends at its link's nodes, every
+neighbour border slot (53 at level 1, 50 at level 2) and global POI
+resolves to a node or link at the same place.
 
 A Czech suburban tile from OSM 2026 (17 blocks, with levels 3 and 4;
-service roads, tracks and pedestrian streets left out): 24,703 nodes and
-27,005 links (21,086 inherited), 160 new names, 551, 183 and 115 links at
-levels 2, 3 and 4. The bands take 2, 1, 4, 1 and 9 blocks of 14–26 KB
-(409 KB; the original fills its 17 blocks with 29,760 nodes). Read back
+service roads, tracks and pedestrian streets left out, 89 of them taken
+in again for the border nodes): 25,092 nodes and 27,437 links (21,348
+inherited), 160 new names, 683, 252 and 181 links at levels 2, 3 and 4
+(the original: 757, 88 and 70; levels 3 and 4 of a single tile are chosen
+inside the tile and come out larger, see "Several tiles" below). The
+level-2 network has the original's mix of road classes. The bands take 3,
+1, 4, 1 and 8 blocks of up to 27 KB (the original fills its 17 blocks with
+29,760 nodes). 114 of 120 border nodes are on a road and 96 in the main
+connected part (the original: 95). Read back from the built image
 (`osm_xac.check_levels`, `subset.check`, `xac_relayout.resolved`): no
 decoder notes; every path of levels 2–4 expands to its run inside the
 first bands; all 5,698 border slots of the tile and its seven neighbours,
 at all four levels, name a node at the same place; every POI, house-number
-row and global POI is on a link. Luxembourg `LU01` (4 blocks) builds the
-same way with shapes simplified to 5 m: its bands come out as on the disc
-(cutoffs 1, 2, 3, 3), levels 3 and 4 are identical as on the disc (148
-links), and 4,372 border slots resolve, including those of Belgian tiles
-in another region's containers. Test: `NTG1_SLOW_TESTS=1`.
+row and global POI is on a link. Luxembourg `LU01` alone (opt-in test,
+`NTG1_SLOW_TESTS=1`) builds the same way with shapes simplified to 5 m.
+
+## Several tiles: a country (test disc `luxembourg-osm-routing`)
+
+Code: `osm_xac.build_group`, `group_selection`, `set_border_slots`.
+Luxembourg's three tiles (`LU00`, `LU01`, `LU02`) are one group of the
+disc's level-3/4 hierarchy (`L3 GRUPPEN`, region 3), so it is the smallest
+whole country that exercises everything.
+
+- **Order.** The tile areas and road graphs come from the original disc for
+  all tiles first; then each tile is built against the result so far
+  (`xac_relayout.overlay`), so the tiles name each other's new border node
+  addresses, level by level. One renumbering at the end places the extra
+  blocks of all tiles ("A tile that grows").
+- **New border nodes.** Where a road crosses between two of the tiles at a
+  place without a border node, both tiles cut it at the same point (the
+  same search from the same end of the same piece) and the two ends become
+  a border node pair: degree 1, a 9-word tail with the level-1 slot only,
+  as 3–6 native border nodes per tile have it (`Xh -h -h -l`). The slots
+  are filled when both tiles are laid out. Towards tiles outside the group
+  only the original border nodes are used. Luxembourg without service
+  roads and tracks: 2 new pairs (almost every crossing has an old border
+  node once those are matched properly).
+- **Levels 3 and 4 over the group.** The disc chooses these levels over the
+  group, not per tile ([XAC-ROUTING.md](XAC-ROUTING.md)). `group_selection`
+  joins the tiles at the border nodes they share at the level and keeps
+  the links on best routes between the group's outer border nodes of that
+  level; each tile then merges its part into runs. Checked on the original
+  Luxembourg tiles (search inside the disc's own level below):
+
+  | Level 3 | On the disc | Per tile | In both | Over the group | In both |
+  |---|---:|---:|---:|---:|---:|
+  | `LU00` | 9,625 | 12,586 | 9,402 | 11,133 | 9,352 |
+  | `LU01` | 1,009 | 1,310 | 999 | 1,000 | 999 |
+  | `LU02` | 5,871 | 6,940 | 5,695 | 6,372 | 5,557 |
+
+  (detailed links covered). Level 4 inside the disc's level 3: `LU00`
+  9,241 of 9,625, `LU01` 1,003 of 1,009, `LU02` 4,392 against 5,087. The
+  group rule is the better one and exact for `LU01`; the excess in the
+  two large tiles is not explained yet.
+- **A level-2 tile with several blocks** (`LU00` has 2): `level2_tile`
+  cuts the curve order into as many blocks as the old tile has, or more
+  from the spare numbers. Levels 3 and 4 have one block each on the whole
+  disc and keep it (a level-3 network that does not fit 32 KB is an
+  error; `LU00` needed the group rule and consistent road classes to fit).
+
+Result (OSM 2026, without service roads, tracks and pedestrian streets,
+shapes simplified to 3 m: at 2 m `LU00` needs 36 blocks, more than any
+tile of the disc has):
+
+| Tile | Nodes (disc) | Blocks (disc) | Level 2 | Level 3 | Level 4 | Border nodes on a road |
+|---|---:|---:|---:|---:|---:|---:|
+| `LU00` | 53,582 (52,895) | 32 (29) | 2,072 (1,795) | 1,381 (844) | 1,236 (844) | 180 of 181 |
+| `LU01` | 5,566 (4,731) | 6 (4) | 238 (248) | 117 (72) | 117 (72) | 39 of 39 |
+| `LU02` | 33,567 (32,736) | 23 (20) | 1,976 (1,688) | 1,109 (673) | 717 (560) | 87 of 87 |
+
+`LU02`'s level-2 tile takes a second block. Read back from the built
+image (64,738 blocks): 2,469 members are the original with the block
+numbers moved and 3,453 untouched (the country sits late in the
+numbering); every path of levels 2–4 of the three tiles expands to its
+run; all 9,641 border slots of the three tiles and their seven neighbours
+in Belgium, Germany and France name a node at the same place, the two new
+pairs included; every POI, house-number row and global POI is on a link;
+as many border nodes are in the main connected part of each tile as on
+the original (167, 35 and 84; the original: 166, 35 and 82); software and
+GPS archives, the GDB and the LIT unchanged. The reader's note about
+house-number records it does not decode names alias records with a long
+distance, which the original `LU00` has too. Not tested on the unit.
+
+The higher levels hold about 1.5 times the original's links. Part is the
+group rule's excess, part the denser OSM geometry; the long-distance
+searches should behave the same with more links, only slower. It is the
+first thing to look at if the unit is slow or short of memory on this
+disc.
 
 **New street names** (`ntg1/street_names.py`, `ntg1/name_order.py`).
 `ZE-NAMEN` holds the names front-coded in the firmware's collation order,

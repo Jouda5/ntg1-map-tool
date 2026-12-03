@@ -405,10 +405,11 @@ not bit-exact.
       the renumbering pass of the region subsets). Checked on Monaco with
       small blocks and on a Czech suburban tile with service roads (20
       blocks for 17; 33 with field tracks too), read back from a built
-      image. Open:
+      image; Luxembourg's three tiles together (Dec 3). Open:
   - [ ] a tile that needs more than 34 blocks (the largest on the disc;
         the format allows 64): split the tile or drop detail;
-  - [ ] a level-2 tile that needs more blocks than the original;
+  - [x] a level-2 tile that needs more blocks than the original (Dec 3,
+        `LU02`: 2 for 1); levels 3 and 4 keep their one block;
   - [ ] service roads and tracks get the class of small local roads from
         the nearest original road; with tracks, 1,378 small roads end up
         in the level-2 network (original 625). They need their own class
@@ -441,8 +442,40 @@ not bit-exact.
 - [ ] Generate the routing hierarchy (`_2`, `.b`/`.v` smart containers, XAH
       `XAC-STRUKTUR`, `MAJOR ROAD`, FE/L3 groups) from the detailed network.
       Per tile, with the old border nodes of each level kept: done Dec 2
-      (`osm_xac.build`). Open: choosing the border nodes of levels 3 and 4
-      over a whole group of new tiles, `MAJOR ROAD`, the FE/L3 groups.
+      (`osm_xac.build`). Levels 3 and 4 chosen over all tiles built together:
+      done Dec 3 (`osm_xac.group_selection`; on the original Luxembourg
+      tiles it is exact for one tile and 9–16 % over for the other two).
+      Open: new border nodes at levels 2–4 (the crossings of each level
+      stay the original's), the excess of the group rule, `MAJOR ROAD`, the
+      FE/L3 groups.
+- [x] **A whole country** (Dec 3, [XAC-WRITER.md](XAC-WRITER.md), "Several
+      tiles"): Luxembourg's three routing tiles from OSM, built together
+      (`osm_xac.build_group`, test disc `luxembourg-osm-routing`): new
+      border node pairs where a road crosses between rebuilt tiles at a new
+      place, levels 3 and 4 over the group, a level-2 tile with several
+      blocks, 9 extra blocks placed by one renumbering. Routing data only:
+      map (GDB) and destination entry (LIT) of the country are the
+      original's. Open before larger countries:
+  - [ ] the largest tile needs shapes simplified to 3 m to stay within 34
+        blocks, and that is without service roads: tiles have to be split
+        (new tile numbers, `RASTERINFOS`, `NACHBARN`, the groups) before a
+        country can carry everything OSM has;
+  - [ ] roads that cross towards a tile that is not rebuilt end at the
+        tile edge unless the original has a border node there (a new
+        border node needs the neighbour laid out again);
+  - [ ] the LIT street lists of a country with more than one block, and
+        its GDB tiles, from the same road model;
+  - [ ] hardware test.
+- [x] **Border nodes of a tile from OSM** (Dec 2 night; a fault in every
+      OSM routing tile built before): the old border nodes were matched
+      only where the estimated tile edge happened to cut the road within
+      25 m of them, which left half of them without a road (a Czech
+      suburban tile: 61 of 120, with both motorway crossings). They now
+      take the road through them, by the old road's direction
+      ([XAC-WRITER.md](XAC-WRITER.md), recipe step 3): 114 of 120 there,
+      all 87 in `LU02`. `report["border_joined"]` and
+      `osm_xac.check_borders` show it for every build. The routing discs
+      built before are replaced (`monaco-osm-routing` v7, the home discs).
 - [ ] Country, then Europe. Performance: streaming builds, local scratch disk
       for temporaries, keep only final images on the network drive.
 - [ ] ODbL attribution and share-alike obligations for distributed images.

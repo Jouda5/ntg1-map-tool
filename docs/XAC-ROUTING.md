@@ -315,6 +315,17 @@ it branches or ends, and nodes where the road class changes. Every node
 this rule keeps is a node on the disc (Monaco 208 of 235, Luxembourg 181
 of 193); the rest of the disc's nodes are not explained yet.
 
+**The group rule, checked** (Dec 3, `osm_xac.group_selection`). Luxembourg's
+three tiles joined at the border nodes they share at level 3, through
+routes between the group's outer level-3 border nodes, searched inside the
+disc's own level 2: `LU01` 1,000 detailed links against 1,009 on the disc
+(999 in both; the search inside the tile alone gives 1,310), `LU00` 11,133
+against 9,625 (9,352 in both; alone 12,586), `LU02` 6,372 against 5,871
+(5,557 in both; alone 6,940). Level 4 inside the disc's level 3, without
+the tunnel alternative: 9,241 of 9,625, 1,003 of 1,009, and 4,392 against
+5,087 (4,381 in both). So the rule is right in kind; what trims the two
+large tiles further (or adds the 700 level-4 links in `LU02`) is open.
+
 **For a generator**: compute level 2 per tile with `transit_links(graph,
 tables, ALL_LEVELS, (is_tunnel,))`. For levels 3 and 4 join the tiles of a
 group at their border nodes, run the same search between the group's outer

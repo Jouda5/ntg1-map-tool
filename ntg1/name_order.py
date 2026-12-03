@@ -266,6 +266,24 @@ def remap_neighbour_mmi(mmi_payload: bytes, tile_number: int, perm: list) -> byt
     return bytes(out)
 
 
+def house_aliases(section: bytes) -> dict:
+    """{name id: name id of the street whose house numbers it shares} from a HAUSNUMMERN
+    section (with frame): the alias records ``00 nn``, followed to a street with records."""
+    count, t_off, t_size, entries, p_off, p_size = unpack_from(">6I", section, 24)
+    bounds = [int.from_bytes(section[t_off + 3 * i:t_off + 3 * i + 3], "big") for i in range(count)]
+    out = {}
+    for i in range(count - 1):
+        rec = section[p_off + bounds[i]:p_off + bounds[i + 1]]
+        if rec[:1] == b"\0":
+            distance = 0
+            for byte in rec[1:]:
+                distance = (distance << 7) | (byte & 127)
+            target = i - 1 - distance
+            demand(0 <= target < i, "House-number alias points nowhere")
+            out[i] = out.get(target, target)
+    return out
+
+
 def reorder_house_numbers(section: bytes, perm: list) -> bytes:
     """HAUSNUMMERN section (with frame) with record *i* moved to ``perm[i]`` and alias
     distances recomputed. Records must start with an absolute reference

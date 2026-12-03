@@ -6,14 +6,20 @@ Steps, for one tile that is replaced as a whole (Monaco):
    paths and steps are left out, as NAVTEQ mostly did), shapes simplified to
    ``SIMPLIFY_M`` (the disc stores straight links between nodes, so every remaining
    shape point becomes a node).
-2. Clip to the tile's area: a point belongs to the tile when the nearest road node of
-   the old disc is one of the tile's rather than a neighbour's (``Sides``), which follows
-   the old tile boundary; a road leaving the area ends where it crosses it.
-3. Border nodes: where a clipped road ends within ``BORDER_SNAP_M`` of a border node of
-   the old tile, it ends exactly on it and the node keeps its border tail (the slots that
-   name the same node in the neighbouring tiles, whose own slots point back at us).
-   A border node no road reaches is joined to the nearest node within ``CONNECT_M``
-   by a connector link (attributes from the old link at that node), else kept alone.
+2. Clip to the tile's area: a point belongs to the tile when the nearest road of the old
+   disc is one of the tile's rather than a neighbour's (``Sides``, fed with the old nodes
+   and points along the old links), which follows the old tile boundary. It is an
+   estimate.
+3. Border nodes: each old border node takes the road through it, the nearest way within
+   ``BORDER_SNAP_M`` that runs into the tile as the old road did. The road is cut exactly
+   there and the node keeps its border tail (the slots that name the same node in the
+   neighbouring tiles, whose own slots point back at us); the road's nodes next to it take
+   their side from it. Left-out ways are taken in where a border node lies on one or
+   needs one to reach the main network. A road that leaves the area elsewhere ends at the
+   estimated edge (``free_cuts``; a pair of tiles built together turns matching ends into
+   new border nodes). A border node no road reaches is joined to the nearest node within
+   ``CONNECT_M`` by a connector link (attributes from the old link at that node), else
+   kept alone.
 4. Links: one per straight piece, stored in the way's direction.
 
 ``tile_graph_from_osm`` returns the nodes, links (with OSM tags) and border nodes; the
@@ -23,11 +29,20 @@ from __future__ import annotations
 
 import math
 from dataclasses import dataclass, field
+from typing import Optional
 
 from .model import native
 
 SIMPLIFY_M = 2.0
 BORDER_SNAP_M = 25.0
+BORDER_FAR_M = 150.0         # how far along a road its side of the tile boundary is read
+BORDER_GAP_M = 30.0          # two border nodes on one road are at least this far apart
+BORDER_MERGE_M = 2.0
+BORDER_FORCE_M = 150.0       # how far along the road its nodes take their side from the border node
+HEADING_M = 20.0             # a road's direction at a border node is read this far along it
+INWARD_COS = 0.7             # ... and has to agree this well with the old road's
+JOIN_WAYS = 40               # left-out ways searched for the way from a border node to a road
+REJECTED = None              # set to a list to collect why border nodes were not put on a road
 CONNECT_M = 60.0
 VEHICLE = {"motorway", "motorway_link", "trunk", "trunk_link", "primary", "primary_link", "secondary",
            "secondary_link", "tertiary", "tertiary_link", "unclassified", "residential", "living_street",
@@ -40,6 +55,15 @@ class OsmTileGraph:
     links: list = field(default_factory=list)       # (id, a, b, tags, way id); way id None: connector
     border: dict = field(default_factory=dict)      # node id -> old border node key
     unmatched_border: list = field(default_factory=list)   # old border nodes no road reaches
+    # roads that leave the tile where the old tile has no border node: node id -> (way id,
+    # OSM node before, OSM node after). The road ends there, unless the tile on the other
+    # side is rebuilt too and the caller makes the two ends a new border node pair
+    # (``new_border``, see osm_xac.build_group).
+    free_cuts: dict = field(default_factory=dict)
+    new_border: set = field(default_factory=set)
+    on_road: int = 0                    # old border nodes found on a road and cut there
+    ways_added: int = 0                 # left-out ways taken in for the border nodes
+    added: set = field(default_factory=set)
 
 
 def _metres(lat: float):
@@ -138,10 +162,11 @@ def _crossing(a, b, rings):
 
 
 class Sides:
-    """Which tile a point belongs to: nearest non-border node of the old tile against the
-    nearest node of its neighbours (a Voronoi split that follows the old tile boundary)."""
+    """Which tile a point belongs to: the nearest point of the old tile's roads against
+    the nearest of its neighbours' (a Voronoi split that follows the old tile boundary;
+    ``osm_xac.tile_sides`` gives the nodes and points along the links)."""
 
-    def __init__(self, inside_nodes: list, outside_nodes: list, cell: int = 2000):
+    def __init__(self, inside_nodes: list, outside_nodes: list, cell: int = 250):
         self.cell = cell
         self.grid = {}
         for side, pts in ((True, inside_nodes), (False, outside_nodes)):
@@ -152,7 +177,7 @@ class Sides:
         x, y = p
         cx, cy = int(x // self.cell), int(y // self.cell)
         best, found_at = None, None
-        for r in range(0, 30):
+        for r in range(0, 240):
             for gx in range(cx - r, cx + r + 1):
                 for gy in range(cy - r, cy + r + 1):
                     if r and max(abs(gx - cx), abs(gy - cy)) != r:
@@ -168,16 +193,244 @@ class Sides:
         return bool(best and best[1])
 
 
+def _border_splits(chains: list, old_border: dict, k: tuple, inside, side: dict, uses: dict,
+                   inward: Optional[dict] = None) -> dict:
+    """Where the old border nodes lie on the roads: {chain index: {segment index: [(t, key,
+    direction)], "drop": {node indexes}}}. ``direction`` is -1 when the tile's part of the
+    road is towards the chain's start, +1 towards its end.
+
+    A border node takes the nearest road within ``BORDER_SNAP_M`` that runs into the tile
+    as the old road did (``inward[key]``: a point of the old road inside the tile). Without
+    ``inward`` the road must have the tile on one side and not on the other, read
+    ``BORDER_FAR_M`` along it. The road's nodes near the border node take their side from
+    it (written to ``side``, so that roads joining there agree): at least the first node
+    each way, then up to ``BORDER_FAR_M`` or the first junction."""
+    kx, ky = k
+
+    def dist(p, q):
+        return math.hypot((p[0] - q[0]) * kx, (p[1] - q[1]) * ky)
+    cell = 1000
+    grid = {}
+    for x, y in old_border.values():
+        for gx in range(x // cell - 1, x // cell + 2):
+            for gy in range(y // cell - 1, y // cell + 2):
+                grid.setdefault((gx, gy), [])
+    for ci, (_, _, _, pts) in enumerate(chains):
+        for j, (p, q) in enumerate(zip(pts, pts[1:])):
+            for gx in range(min(p[0], q[0]) // cell, max(p[0], q[0]) // cell + 1):
+                for gy in range(min(p[1], q[1]) // cell, max(p[1], q[1]) // cell + 1):
+                    hit = grid.get((gx, gy))
+                    if hit is not None:
+                        hit.append((ci, j))
+    ends = {}                           # node id -> [(chain, index)] of the roads ending there
+    for ci, (_, _, chain, _) in enumerate(chains):
+        ends.setdefault(chain[0], []).append((ci, 0))
+        ends.setdefault(chain[-1], []).append((ci, len(chain) - 1))
+
+    def walk(ci, j, direction, at, t=None, stops=None, far=None):
+        """The road from the border node in one direction, going on into the next OSM way
+        where two ways simply meet: (node ids up to BORDER_FAR_M or the first junction, at
+        least one; where the road points; side at the far end). No nodes: the road ends at
+        the border node."""
+        chain, pts = chains[ci][2], chains[ci][3]
+        far = BORDER_FAR_M if far is None else far
+        i = j if direction < 0 else j + 1
+        acc, nodes, heading = dist(at, pts[i]), [], None
+        if stops and any((u - t) * direction > 0 for u in stops.get((ci, j), ())):
+            return [], None, None                               # another border node first
+        for _ in range(100000):
+            if heading is None and acc >= HEADING_M:
+                heading = pts[i]
+            at_end = i == (0 if direction < 0 else len(chain) - 1)
+            onward = [e for e in ends.get(chain[i], ()) if e != (ci, i)] if at_end else []
+            if at_end and not onward and not nodes and acc <= BORDER_MERGE_M:
+                return [], None, None                           # the road ends here
+            nodes.append(chain[i])
+            if acc >= far or uses[chain[i]] > (4 if at_end else 1):
+                break                                           # far enough, or a junction
+            if at_end:
+                if len(onward) != 1:
+                    break                                       # a dead end
+                ci, i = onward[0]
+                chain, pts = chains[ci][2], chains[ci][3]
+                direction = 1 if i == 0 else -1
+            if stops and (ci, min(i, i + direction)) in stops:
+                break                                           # another border node ahead
+            acc += dist(pts[i], pts[i + direction])
+            i += direction
+        return nodes, heading or pts[i], inside(chain[i])
+
+    def cosine(at, towards, other):
+        ax, ay = (towards[0] - at[0]) * kx, (towards[1] - at[1]) * ky
+        bx, by = (other[0] - at[0]) * kx, (other[1] - at[1]) * ky
+        n = math.hypot(ax, ay) * math.hypot(bx, by)
+        return (ax * bx + ay * by) / n if n else 0.0
+
+    order = []
+    for key, xy in old_border.items():
+        cands = set()
+        for gx in range(xy[0] // cell - 1, xy[0] // cell + 2):
+            for gy in range(xy[1] // cell - 1, xy[1] // cell + 2):
+                cands.update(grid.get((gx, gy), ()))
+        for ci, j in cands:
+            p, q = chains[ci][3][j], chains[ci][3][j + 1]
+            ax, ay = (xy[0] - p[0]) * kx, (xy[1] - p[1]) * ky       # metres from p
+            bx, by = (q[0] - p[0]) * kx, (q[1] - p[1]) * ky
+            L = bx * bx + by * by
+            t = 0.0 if L == 0 else max(0.0, min(1.0, (ax * bx + ay * by) / L))
+            d = math.hypot(ax - t * bx, ay - t * by)
+            if d <= BORDER_SNAP_M:
+                order.append((d, key, ci, j, t))
+    found, taken, done = [], {}, set()  # taken: chain -> [distance along the chain]
+    for d, key, ci, j, t in sorted(order, key=lambda r: r[0]):
+        if key in done:
+            continue
+        _, tags, chain, pts = chains[ci]
+        at = old_border[key]
+        along = sum(dist(pts[i], pts[i + 1]) for i in range(j)) + dist(pts[j], at)
+        if any(abs(along - a) < BORDER_GAP_M for a in taken.get(ci, ())):
+            if REJECTED is not None:
+                REJECTED.append((key, "another border node close by on the road", d, tags.get("highway")))
+            continue
+        (nodes_b, head_b, far_b), (nodes_a, head_a, far_a) = walk(ci, j, -1, at), walk(ci, j, 1, at)
+        if inward is not None and key in inward:
+            cb = cosine(at, inward[key], head_b) if nodes_b else -2.0
+            ca = cosine(at, inward[key], head_a) if nodes_a else -2.0
+            if max(ca, cb) < INWARD_COS:
+                if REJECTED is not None:
+                    REJECTED.append((key, "the road does not run into the tile there (%.2f, %.2f)" % (cb, ca), d,
+                                     tags.get("highway")))
+                continue
+            direction = -1 if cb > ca else 1
+        else:
+            if bool(far_b) == bool(far_a):      # the tile on both sides, or on neither
+                if REJECTED is not None:
+                    REJECTED.append((key, "sides %s/%s" % (far_b, far_a), d, tags.get("highway")))
+                continue
+            direction = -1 if far_b else 1
+        done.add(key)
+        taken.setdefault(ci, []).append(along)
+        found.append((ci, j, t, key, direction))
+    # the sides of the nodes around each border node, up to the next one on the road
+    stops = {}
+    for ci, j, t, key, direction in found:
+        stops.setdefault((ci, j), []).append(t)
+    out = {}
+    walks = [(ci, j, t, key, direction, walk(ci, j, direction, old_border[key], t, stops, BORDER_FORCE_M)[0],
+              walk(ci, j, -direction, old_border[key], t, stops, BORDER_FORCE_M)[0]) for ci, j, t, key, direction in found]
+    theirs_all = {n for *_, theirs in walks for n in theirs}
+    mine_all = {n for *_, mine, _ in walks for n in mine}
+    for n in theirs_all:
+        side[n] = False
+    for n in mine_all:
+        side[n] = True
+    for ci, j, t, key, direction, mine, _ in walks:
+        chain, pts = chains[ci][2], chains[ci][3]
+        entry = out.setdefault(ci, {})
+        # a shape point of this road alone, right at the border node, gives way to it
+        near = j if direction < 0 else j + 1
+        if (len(mine) > 1 and chain[near] == mine[0] and uses[chain[near]] == 1
+                and dist(pts[near], old_border[key]) <= BORDER_MERGE_M):
+            entry.setdefault("drop", set()).add(near)
+        entry.setdefault(j, []).append((t, key, direction))
+    return out
+
+
 def tile_graph_from_osm(osm, sides: Sides, old_border: dict,
-                        include=VEHICLE, simplify_m: float = SIMPLIFY_M) -> OsmTileGraph:
+                        include=VEHICLE, simplify_m: float = SIMPLIFY_M, inward: Optional[dict] = None) -> OsmTileGraph:
     """``sides`` says which points belong to the tile; ``old_border``: key -> (x, y) native
-    of the old tile's border nodes."""
-    roads = {wid: (t, [n for n in refs if n in osm.nodes]) for wid, (t, refs) in osm.ways.items()
-             if t.get("highway") in include and t.get("area") != "yes"}
-    uses = {}
-    for t, refs in roads.values():
-        for i, n in enumerate(refs):
-            uses[n] = uses.get(n, 0) + (2 if i in (0, len(refs) - 1) else 1)
+    of the old tile's border nodes; ``inward``: key -> a point of the old road inside the
+    tile, some way from the border node (which way the road runs into the tile).
+
+    With a selection that leaves vehicle ways out (``include``), such ways are still taken
+    in where an old border node needs them: the way a border node lies on, and the ways
+    that join a border node's piece of the network to the main part. The old disc has
+    roads there, and a crossing that leads nowhere is of no use to the neighbouring tile."""
+    extra, estimate = set(), {}
+    for _ in range(4):
+        g = _graph_once(osm, sides, old_border, include, simplify_m, inward, extra, estimate)
+        more = (g.added | _ways_to_main_part(osm, g, include, extra | g.added)) - extra
+        if not more:
+            break
+        extra |= more
+    g.ways_added = len(extra)
+    return g
+
+
+def _ways_to_main_part(osm, g: OsmTileGraph, include, have: set) -> set:
+    """Left-out vehicle ways that join the pieces holding a border node to the largest
+    connected part of the graph: the shortest chain of such ways (at most ``JOIN_WAYS``
+    looked at), per piece."""
+    left_out = VEHICLE - set(include)
+    if not left_out or not g.border:
+        return set()
+    near = {}
+    for _, a, b, _, _ in g.links:
+        near.setdefault(a, []).append(b)
+        near.setdefault(b, []).append(a)
+    part_of, parts = {}, []
+    for start in g.nodes:
+        if start in part_of:
+            continue
+        part, stack = {start}, [start]
+        while stack:
+            for n in near.get(stack.pop(), ()):
+                if n not in part:
+                    part.add(n)
+                    stack.append(n)
+        for n in part:
+            part_of[n] = len(parts)
+        parts.append(part)
+    main = max(range(len(parts)), key=lambda i: len(parts[i]))
+    loose = {part_of[n] for n in g.border} - {main}
+    if not loose:
+        return set()
+    others = {wid: [n for n in refs if n in osm.nodes] for wid, (t, refs) in osm.ways.items()
+              if t.get("highway") in left_out and t.get("area") != "yes" and wid not in have}
+    at_node = {}
+    for wid, refs in others.items():
+        for n in refs:
+            at_node.setdefault(n, []).append(wid)
+    add = set()
+    for i in loose:
+        came, queue, goal = {}, [], None
+        for n in parts[i]:
+            for wid in at_node.get(n, ()):
+                if wid not in came:
+                    came[wid] = None
+                    queue.append(wid)
+        while queue and goal is None and len(came) <= JOIN_WAYS:
+            wid = queue.pop(0)
+            if any(part_of.get(n) == main for n in others[wid]):
+                goal = wid
+                break
+            for n in others[wid]:
+                for nxt in at_node[n]:
+                    if nxt not in came:
+                        came[nxt] = wid
+                        queue.append(nxt)
+        while goal is not None:
+            add.add(goal)
+            goal = came[goal]
+    return add
+
+
+def _graph_once(osm, sides: Sides, old_border: dict, include, simplify_m: float, inward: Optional[dict],
+                extra_ways: set, estimate: dict) -> OsmTileGraph:
+    """The graph with the ways of ``include`` and ``extra_ways`` (ids of left-out ways);
+    ``estimate`` caches the sides of nodes between calls."""
+    def ways_of(kinds, ids=()):
+        return {wid: (t, [n for n in refs if n in osm.nodes]) for wid, (t, refs) in osm.ways.items()
+                if (t.get("highway") in kinds or wid in ids) and t.get("area") != "yes"}
+
+    def count_uses(ways):
+        uses = {}
+        for t, refs in ways.values():
+            for i, n in enumerate(refs):
+                uses[n] = uses.get(n, 0) + (2 if i in (0, len(refs) - 1) else 1)
+        return uses
+    roads = ways_of(include, extra_ways)
+    uses = count_uses(roads)
     lat0 = sum(osm.nodes[r[0]][1] for _, r in roads.values() if r) / max(1, len(roads))
     k = _metres(lat0)
     g = OsmTileGraph()
@@ -187,15 +440,26 @@ def tile_graph_from_osm(osm, sides: Sides, old_border: dict,
     def node_xy(n):
         return native(*osm.nodes[n])
 
-    def inside(n):
-        if n not in side:
-            side[n] = sides.inside(node_xy(n))
-        return side[n]
+    def estimated(n):                   # the side by the nearest old road
+        if n not in estimate:
+            estimate[n] = sides.inside(node_xy(n))
+        return estimate[n]
+
+    def inside(n):                      # ... unless a border node says otherwise
+        forced = side.get(n)
+        return estimated(n) if forced is None else forced
+
+    cut_key = {}
 
     def add_cut(a, b, a_in):
-        """Bisect a-b (native) for the point where the side changes."""
+        """Bisect a-b (native) for the point where the side changes. Both tiles along a
+        boundary find the same point: the search starts at the same end for both."""
         lo, hi = 0.0, 1.0
-        for _ in range(20):
+        if sides.inside(a) != a_in or sides.inside(b) == a_in:
+            # the ends have their sides from a border node and the boundary estimate does
+            # not change between them: the middle (the same point for both tiles)
+            lo = hi = 0.5
+        for _ in range(20 if lo != hi else 0):
             mid = (lo + hi) / 2
             p = (a[0] + mid * (b[0] - a[0]), a[1] + mid * (b[1] - a[1]))
             if sides.inside(p) == a_in:
@@ -207,32 +471,116 @@ def tile_graph_from_osm(osm, sides: Sides, old_border: dict,
         g.nodes[nid] = (round(a[0] + lo * (b[0] - a[0])), round(a[1] + lo * (b[1] - a[1])))
         return nid
 
-    for wid, (tags, refs) in roads.items():
-        if len(refs) < 2:
-            continue
-        pts = [node_xy(n) for n in refs]
-        keep = {i for i, n in enumerate(refs) if uses[n] > 1}
-        idx = _simplify(pts, keep, simplify_m, k)
-        chain = [refs[i] for i in idx]
-        for a, b in zip(chain, chain[1:]):
-            ia, ib = inside(a), inside(b)
-            if ia and ib:
-                g.nodes.setdefault(a, node_xy(a))
-                g.nodes.setdefault(b, node_xy(b))
-                g.links.append((len(g.links), a, b, tags, wid))
-            elif ia != ib:
-                c = add_cut(node_xy(a), node_xy(b), ia)
-                n = a if ia else b
-                g.nodes.setdefault(n, node_xy(n))
-                g.links.append((len(g.links), a, c, tags, wid) if ia else (len(g.links), c, b, tags, wid))
     kx, ky = k
 
     def dist(p, q):
         return math.hypot((p[0] - q[0]) * kx, (p[1] - q[1]) * ky)
+
+    def chains_of(ways, uses):
+        """(way id, tags, node ids, positions) per way, simplified."""
+        out = []
+        for wid, (tags, refs) in ways.items():
+            if len(refs) < 2:
+                continue
+            pts = [node_xy(n) for n in refs]
+            keep = {i for i, n in enumerate(refs) if uses[n] > 1}
+            idx = _simplify(pts, keep, simplify_m, k)
+            out.append((wid, tags, [refs[i] for i in idx], [pts[i] for i in idx]))
+        return out
+    chains = chains_of(roads, uses)
+
+    # 0. An old border node on a way the selection leaves out (a field track that the old
+    #    disc has as a road): that way joins the roads, with the left-out ways that lead
+    #    from it to the nearest road, so the crossing stays connected.
+    others = {wid: v for wid, v in ways_of(VEHICLE - set(include)).items() if wid not in roads}
+    if others and old_border:
+        def keys_of(found):
+            return {key for entry in found.values() for j, rows in entry.items() if j != "drop" for _, key, _ in rows}
+        have = keys_of(_border_splits(chains, old_border, k, estimated, {}, uses, inward))
+        left = {key: xy for key, xy in old_border.items() if key not in have}
+        ouses = count_uses(others)
+        ochains = chains_of(others, ouses)
+        hit = {ochains[ci][0] for ci in _border_splits(ochains, left, k, estimated, {}, ouses, inward)} if left else set()
+        if hit:
+            at_node = {}
+            for wid, (_, refs) in others.items():
+                for n in refs:
+                    at_node.setdefault(n, []).append(wid)
+            add = set()
+            for start in hit:
+                came, queue, goal = {start: None}, [start], None
+                while queue and goal is None:
+                    wid = queue.pop(0)
+                    if any(n in uses for n in others[wid][1]):
+                        goal = wid
+                        break
+                    if len(came) > JOIN_WAYS:
+                        break
+                    for n in others[wid][1]:
+                        for nxt in at_node[n]:
+                            if nxt not in came:
+                                came[nxt] = wid
+                                queue.append(nxt)
+                add.add(start)
+                while goal is not None:
+                    add.add(goal)
+                    goal = came[goal]
+            roads.update({wid: others[wid] for wid in add})
+            uses = count_uses(roads)
+            chains = chains_of(roads, uses)
+            g.added = add
+
+    # 1. Old border nodes on a road: the road is cut exactly there. The sides only say
+    #    roughly where the tile ends (up to a few hundred metres off between sparse nodes),
+    #    so near a border node the road's nodes take their side from it.
+    splits = _border_splits(chains, old_border, k, estimated, side, uses, inward)
+    used_k = set()
+    for ci, (wid, tags, chain, pts) in enumerate(chains):
+        here = splits.get(ci, {})
+        items = []                      # ("n", node id) and ("b", border key, direction)
+        for i, n in enumerate(chain):
+            if i not in here.get("drop", ()):
+                items.append(("n", n))
+            for _, key, direction in sorted(here.get(i, ())):
+                items.append(("b", key, direction))
+        for u, v in zip(items, items[1:]):
+            if u[0] == "n" and v[0] == "n":
+                a, b = u[1], v[1]
+                ia, ib = inside(a), inside(b)
+                if ia and ib:
+                    g.nodes.setdefault(a, node_xy(a))
+                    g.nodes.setdefault(b, node_xy(b))
+                    g.links.append((len(g.links), a, b, tags, wid))
+                elif ia != ib:
+                    c = add_cut(node_xy(a), node_xy(b), ia)
+                    cut_key[c] = (wid, a, b)
+                    n = a if ia else b
+                    g.nodes.setdefault(n, node_xy(n))
+                    g.links.append((len(g.links), a, c, tags, wid) if ia else (len(g.links), c, b, tags, wid))
+                continue
+            # a border node: one link, towards its inside
+            if u[0] == "n" and v[2] < 0 and inside(u[1]):
+                a, b = u[1], ("border", v[1])
+                g.nodes.setdefault(a, node_xy(a))
+            elif v[0] == "n" and u[0] == "b" and u[2] > 0 and inside(v[1]):
+                a, b = ("border", u[1]), v[1]
+                g.nodes.setdefault(b, node_xy(b))
+            elif u[0] == "b" and v[0] == "b" and u[2] > 0 and v[2] < 0:
+                a, b = ("border", u[1]), ("border", v[1])
+            else:
+                continue
+            for n in (a, b):
+                if isinstance(n, tuple) and n[0] == "border" and n[1] not in used_k:
+                    used_k.add(n[1])
+                    g.nodes[n] = old_border[n[1]]
+                    g.border[n] = n[1]
+            g.links.append((len(g.links), a, b, tags, wid))
+    g.on_road = len(used_k)
+    # 2. Roads that leave the tile elsewhere: a cut near a border node not matched yet ends on it
     cuts = [n for n in g.nodes if isinstance(n, tuple) and n[0] == "cut"]
     pairs = sorted((dist(g.nodes[c], xy), c, key) for key, xy in old_border.items() for c in cuts
                    if dist(g.nodes[c], xy) <= BORDER_SNAP_M)
-    used_c, used_k = set(), set()
+    used_c = set()
     for _, c, key in pairs:
         if c in used_c or key in used_k:
             continue
@@ -240,6 +588,7 @@ def tile_graph_from_osm(osm, sides: Sides, old_border: dict,
         used_k.add(key)
         g.nodes[c] = old_border[key]
         g.border[c] = key
+    g.free_cuts = {c: cut_key[c] for c in cuts if c not in g.border}
     # a border node no clipped road reaches still has to exist (the neighbour points at it):
     # join it to the nearest node of the new graph, or keep it on its own
     for key in old_border:
@@ -250,7 +599,7 @@ def tile_graph_from_osm(osm, sides: Sides, old_border: dict,
         g.nodes[nid] = xy
         g.border[nid] = key
         near = min(((dist(v, xy), n) for n, v in g.nodes.items() if n != nid and n not in g.border),
-                   default=None)
+                   default=None, key=lambda dn: dn[0])
         if near and near[0] <= CONNECT_M:
             g.links.append((len(g.links), nid, near[1], None, None))
         else:

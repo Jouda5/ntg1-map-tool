@@ -218,20 +218,25 @@ def build_blocks(tile: TileInput, headers: list, dictionary: list, tables: CostT
         layout["added"] = added
     lblocks = [xv.LBlock(h, [b[i:i + GROUP_NODES] for i in range(0, len(b), GROUP_NODES)])
                for h, b in zip(headers, blocks)]
-    for blk in lblocks:                 # extended coordinates where compact ones do not fit
-        members = [lnodes[n] for g in blk.groups for n in g]
-        # the origin layout_blocks will use: the centre of the group boxes, which also
-        # cover the far ends of the groups' links
+    mark_extended(lblocks, lnodes, llinks)
+    addresses: dict = {}
+    payloads = xv.layout_blocks(lblocks, lnodes, llinks, addresses=addresses)
+    return payloads, addresses
+
+
+def mark_extended(lblocks: list, lnodes: dict, llinks: dict) -> None:
+    """Extended coordinates for the nodes that compact ones cannot hold. The origin is the
+    one ``layout_blocks`` will use: the centre of the group boxes, which also cover the far
+    ends of the groups' links."""
+    for blk in lblocks:
         boxes = [xv.group_box(g, lnodes, llinks) for g in blk.groups]
         x0, y0 = min(b[0] for b in boxes), min(b[1] for b in boxes)
         x1, y1 = max(b[2] for b in boxes), max(b[3] for b in boxes)
         ox, oy = x0 + (x1 - x0 + 1) // 2, y0 + (y1 - y0 + 1) // 2
-        for n in members:
-            if not (-16384 <= n.x - ox < 16384 and -32768 <= n.y - oy < 32768):
-                n.extended = True
-    addresses: dict = {}
-    payloads = xv.layout_blocks(lblocks, lnodes, llinks, addresses=addresses)
-    return payloads, addresses
+        for g in blk.groups:
+            for n in g:
+                if not (-16384 <= lnodes[n].x - ox < 16384 and -32768 <= lnodes[n].y - oy < 32768):
+                    lnodes[n].extended = True
 
 
 def _estimate(node: xv.LNode, links: dict, tile: TileInput) -> int:

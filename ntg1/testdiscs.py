@@ -28,6 +28,12 @@ Kinds (all keep the software and GPS archives byte-identical):
                   tile (roads, attributes, routing records, street-name links, house
                   numbers and POIs moved to the new roads), its level-2 tile, the French
                   neighbour's border nodes, global POIs and ED722.xah (ntg1/osm_xac.py)
+  luxembourg-osm-routing  the routing data of a whole country from OpenStreetMap
+                  (~/.cache/ntg1/osm/luxembourg-latest.osm.pbf): Luxembourg's three road
+                  tiles built together with their levels 2-4, new border nodes where a road
+                  crosses between them at a new place, and the block numbers of the whole
+                  disc moved up behind the tiles that grew (ntg1/osm_xac.build_group,
+                  ntg1/subset.py). Map (GDB) and destination entry (LIT) are the original's
   bad-crc     the rename disc with the stored CRC of ED722_VA01_1.xac inverted
   bad-md5     the rename disc with the manifest MD5 of its XAC archive inverted
   missing-tile     ED722_VA01_1.xac (detailed Vatican tile) removed from its archive (M6b)
@@ -46,7 +52,12 @@ from .core import Disc
 RENAME_ISO = "outputs/restricted-rename-2026-10-27/mbndvdca-entg1v19_vatican_rename.iso"
 RENAME_MEMBER = "ED722_VA01_1.xac"
 KINDS = ("copy", "rename", "rename-lit", "rename-all", "gdb-monaco", "gdb-monaco-osm", "monaco-osm",
-         "relayout-monaco", "monaco-osm-routing", "bad-crc", "bad-md5", "missing-tile", "missing-country")
+         "relayout-monaco", "monaco-osm-routing", "luxembourg-osm-routing", "bad-crc", "bad-md5", "missing-tile",
+         "missing-country")
+LUXEMBOURG_OSM = "~/.cache/ntg1/osm/luxembourg-latest.osm.pbf"
+LUXEMBOURG_TILES = ("ED722_LU00", "ED722_LU01", "ED722_LU02")
+LUXEMBOURG_LEFT_OUT = {"service", "track", "pedestrian"}    # driveways, field tracks, pedestrian streets
+LUXEMBOURG_SIMPLIFY_M = 3.0                                 # LU00 needs more than 34 blocks at 2 m
 MONACO_BOX = (round(7.405 * 72000), round(43.723 / 0.000009), round(7.440 * 72000), round(43.752 / 0.000009))
 MONACO_OSM = "~/.cache/ntg1/osm/monaco-latest.osm.pbf"
 GDB_MEMBER = "ED722_15_v32a.gdb"
@@ -138,6 +149,23 @@ def monaco_routing(source: Disc) -> dict:
     return build(source, "ED722_MO00", osm, tile_sides(source, "ED722_MO00"))
 
 
+def luxembourg_routing(source: Disc, report=None, progress=None) -> tuple:
+    """(new bytes of the members that make Luxembourg's routing data come from OSM, the
+    spare block numbers its tiles took): for ``subset.builder(replaced=…, extra=…)``."""
+    from .osm_pbf import read_osm
+    from .osm_tile import VEHICLE
+    from .osm_xac import build_group
+    from .subset import spare_blocks, tile_table
+    osm = read_osm(os.path.expanduser(LUXEMBOURG_OSM), ways=lambda t: "highway" in t or "addr:housenumber" in t,
+                   relations=lambda t: t.get("type") == "restriction",
+                   node_tags=lambda t: "addr:housenumber" in t)
+    report = report if report is not None else {}
+    members = build_group(source, list(LUXEMBOURG_TILES), osm, include=VEHICLE - LUXEMBOURG_LEFT_OUT,
+                          simplify_m=LUXEMBOURG_SIMPLIFY_M, report=report, spare=spare_blocks(tile_table(source)),
+                          progress=progress)
+    return members, report["extra_blocks"]
+
+
 def relayout_monaco(source: Disc) -> dict:
     """New bytes of every member touched by relaying out Monaco's detailed tile."""
     from .xac_relayout import relayout_members
@@ -159,6 +187,10 @@ def builder(source: Disc, kind: str, repo_root: str = ".") -> DiscBuilder:
             for name, data in monaco_routing(source).items():
                 b.replace_member(name, data)
         return b
+    if kind == "luxembourg-osm-routing":
+        from .subset import builder as renumbered
+        members, extra = luxembourg_routing(source, progress=print)
+        return renumbered(source, None, replaced=members, extra=extra)[0]
     if kind == "relayout-monaco":
         for name, data in relayout_monaco(source).items():
             b.replace_member(name, data)
