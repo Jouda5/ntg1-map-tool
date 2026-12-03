@@ -1,0 +1,196 @@
+"""A country's roads on the map and in destination entry (ntg1/gdb_country.py,
+ntg1/lit_update.py)."""
+from __future__ import annotations
+
+import os
+import pickle
+import unittest
+from collections import Counter
+
+from ntg1 import gdb_country as gc
+from ntg1 import lit_update as lu
+
+MOTORWAY_WORD = 0x0001                  # functional class 2, both ways
+LOCAL_WORD = 0x0004                     # functional class 5
+
+
+class MapRuleTests(unittest.TestCase):
+    def test_category_and_attribute(self):
+        self.assertEqual(gc.category(0x0000, None), 0)                              # class 1
+        self.assertEqual(gc.category(0x0001, {"highway": "motorway"}), 0)           # a motorway of class 2
+        self.assertEqual(gc.category(0x0001, {"highway": "primary"}), 1)
+        self.assertEqual(gc.category(0x0003, None), 3)
+        self.assertEqual(gc.category(0x0004, None), 4)
+        self.assertEqual(gc.category(0x0006, None), 6)                              # restricted local road
+        self.assertEqual(gc.category(0x0018, None), 7)                              # no vehicles
+        self.assertEqual(gc.base_attribute(0, True, False), 0x800)                  # motorway: no road bit
+        self.assertEqual(gc.base_attribute(2, False, True), 0x400000 | 0x1000 | 2)
+        self.assertEqual(gc.base_attribute(7, False, False), 0x700007)
+
+    def test_labels(self):
+        shields = {"A": "V", "N": "W", "E": "U"}
+        self.assertEqual(gc.display_text("Rue de l'Église"), "RUE DE L'EGLISE")
+        self.assertEqual(gc.display_text("Sauertalbrücke"), "SAUERTALBRÜCKE")
+        self.assertEqual(gc.road_numbers({"ref": "N 4;N 31"}, shields), [("W", "N4"), ("W", "N31")])
+        self.assertEqual(gc.road_numbers({"ref": "CR 188"}, shields), [])           # a kind the map does not show
+        self.assertEqual(gc.label_text("ROUTE D'ARLON", [("W", "N6")]), "ROUTE D'ARLON~W§N6")
+        self.assertEqual(gc.label_text(None, [("V", "A13")]), "V§A13")
+        self.assertIsNone(gc.label_text(None, []))
+
+    def test_a_street_is_one_line_across_its_side_streets(self):
+        seg = lambda a, b, name, sign=0, cat=4: (a, b, cat, 0, sign, name, (), False, False, False)
+        segs = [seg((0, 0), (100, 0), "A"), seg((100, 0), (200, 0), "A"), seg((100, 0), (100, 90), "B"),
+                seg((200, 0), (300, 0), "A")]
+        lines = gc.chains(segs, with_direction=True)
+        self.assertEqual(sorted(len(l[5]) for l in lines), [2, 4])
+        # a one-way piece stored against the walk keeps its direction; the line breaks where the direction changes
+        segs = [seg((0, 0), (100, 0), "A", 1), seg((200, 0), (100, 0), "A", -1), seg((200, 0), (300, 0), "A", 0)]
+        lines = gc.chains(segs, with_direction=True)
+        self.assertEqual(sorted((l[2], len(l[5])) for l in lines), [(0, 2), (1, 3)])
+        self.assertEqual(len(gc.chains(segs, with_direction=False)), 1)
+
+    def test_simplify_and_cut(self):
+        line = [(0, 0), (50, 3), (100, 0), (150, 40), (200, 0)]
+        self.assertEqual(gc.simplify(line, 8), [(0, 0), (100, 0), (150, 40), (200, 0)])
+        self.assertEqual(gc.simplify(line, 0), line)
+        self.assertEqual(gc._outside_runs(list(range(6)), [False, False, True, True, False, False]), [[0, 1, 2], [3, 4, 5]])
+        self.assertEqual(gc._outside_runs(list(range(3)), [True, True, True]), [])
+
+    def test_layers(self):
+        seg = lambda a, b, cat, name, numbers=(): (a, b, cat, 0, 0, name, numbers, False, False, False)
+        segs = [seg((0, 0), (4000, 0), 1, "ROUTE", (("W", "N7"),)), seg((0, 0), (0, 4000), 4, "RUE")]
+        self.assertEqual(sorted(l[1] for l in gc.layer_lines(segs, 0, 0)), ["ROUTE~W§N7", "RUE"])
+        self.assertEqual([l[1] for l in gc.layer_lines(segs, 2, 5)], ["W§N7"])     # no names, no local roads
+        self.assertEqual(gc.layer_lines(segs, 2, 5)[0][0] & 0xFF, 1)
+
+
+class EntryRuleTests(unittest.TestCase):
+    def test_collation(self):
+        ordered = ["HAAPTSTROOSS", "HÄREWISS", "HALLER, ROUTE DE", "HÜLSEMANN, RUE MICHEL", "HUGO, AVENUE VICTOR",
+                   "MERSCH, RUE JULES", "MERSCH-WITTENAUER, RUE JEAN", "ZONE INDUSTRIELLE", "22 MAI 2008, RUE DU"]
+        keys = [lu.collation_key(t) for t in ordered]
+        self.assertEqual(keys, sorted(keys))
+
+    def test_streets_from_roads(self):
+        roads = [((0, 0), (100, 0), 0, (), {"name": "Rue du Test"}), ((100, 0), (200, 0), 0, (), {"name": "Rue du Test"}),
+                 ((200, 0), (200, 100), 0, (), {"name": "Rue Autre"}), ((90000, 0), (90100, 0), 0, (), {"name": "Rue du Test"})]
+        streets = lu.osm_streets(roads, [((50, 10), "Rue du Test", 7), ((90050, 5), "rue du test", 12)])
+        tests = sorted((s for s in streets if s["name"] == "Rue du Test"), key=lambda s: s["points"][0])
+        self.assertEqual(len(tests), 2)                                             # two streets of one name, far apart
+        self.assertEqual([[n for _, n in s["numbers"]] for s in tests], [[7], [12]])
+        self.assertEqual(len(tests[0]["crossing"]), 1)
+
+
+LIT = "ED722a.LIT"
+DIRECTORY_END = 0x1FF8 + 44401 * 6
+
+
+class LuxembourgEntryTests(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        from tests.support import member, member_range, require_iso
+        from ntg1.lit import LitFile
+        from ntg1.lit_country import default_index_cache
+        require_iso()
+        head = member_range(LIT, 0, DIRECTORY_END)
+
+        def read(off, n):
+            return head[off:off + n] if off + n <= len(head) else member_range(LIT, off, n)
+        cls.lit = LitFile(read, member(LIT).size)
+        cache = default_index_cache(cls.lit)
+        if not os.path.exists(cache):
+            raise unittest.SkipTest("the LIT's reverse index is not cached (lit_country.incoming_index)")
+        with open(cache, "rb") as f:
+            cls.incoming = pickle.load(f)
+        cls.first, cls.last = lu.country_blocks(cls.lit, "LUXEMBOURG")
+
+    def test_the_country_as_it_is(self):
+        self.assertEqual((self.first, self.last), (12867, 12890))
+        s = lu.Session(self.lit, self.first, self.last)
+        found = lu.communes(s)
+        self.assertEqual(len(found), 106)
+        self.assertTrue(all(c.usable for c in found))                   # every list follows the rules this module writes
+        self.assertEqual(sum(len(c.names) for c in found), 7846)
+        self.assertEqual(sum(1 for c in found for _, lst in c.localities if lst is not None), 413)
+        for c in found:
+            keys = [lu.collation_key(n[0]) for n in c.names]
+            self.assertEqual(keys, sorted(keys))
+        self.assertEqual(lu.update_streets(self.lit, self.first, self.last, [], [], self.incoming), {})
+
+    def test_a_new_street_and_new_house_numbers(self):
+        s = lu.Session(self.lit, self.first, self.last)
+        commune = next(c for c in lu.communes(s) if s.name_text(*s.hit(c.record.get(102))) == "BECH")
+        text, _, _, records = next(n for n in commune.names if n[3] and lu._numbers(n[3][0]))
+        x, y = s.native(records[0], records[0].get(34))
+        had = lu._numbers(records[0])
+        missing = next(n for n in range(1, 400) if n not in had)
+        roads = [((x + 300, y + 300), (x + 500, y + 300), 0, (), {"name": "Rue de l'Essai NTG"}),
+                 ((x - 30, y), (x + 30, y), 0, (), {"name": text.title()})]
+        addresses = [((x + 400, y + 320), "Rue de l'Essai NTG", 7), ((x + 410, y + 280), "Rue de l'Essai NTG", 8),
+                     ((x, y + 15), text.title(), missing)]
+        report = {}
+        blocks = lu.update_streets(self.lit, self.first, self.last, roads, addresses, self.incoming, report)
+        self.assertEqual((report["added"], report["matched"], report["numbers_added"]), (1, 1, 1))
+        self.assertGreater(report["blocks_outside_changed"], 5)         # blocks that point into the renumbered ones
+        check = lu.check_update(self.lit, self.first, self.last, blocks, report["renumbered"])
+        self.assertEqual(check["names"], 7847)
+        after = lu.Session(lu.Patched(self.lit, blocks), self.first, self.last)
+        bech = next(c for c in lu.communes(after) if after.name_text(*after.hit(c.record.get(102))) == "BECH")
+        new = next(n for n in bech.names if n[0] == "ESSAI NTG, RUE DE L")
+        self.assertEqual(lu._numbers(new[3][0]), {7, 8})
+        px, py = after.native(new[3][0], new[3][0].get(34))
+        self.assertLess(abs(px - (x + 400)) + abs(py - (y + 300)), 150)
+        old = next(n for n in bech.names if n[0] == text)
+        self.assertIn(missing, lu._numbers(old[3][0]))
+
+
+class MonacoMapTests(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        from tests.support import disc, member, member_range, require_iso
+        from ntg1 import gdb as G
+        from ntg1.model_xac import from_xac
+        from ntg1.osm_xac import tile_sides
+        require_iso()
+        name = "ED722_15_v32a.gdb"
+        head = member_range(name, 0, 0x14000)
+
+        def read(off, n):
+            return head[off:off + n] if off + n <= len(head) else member_range(name, off, n)
+        cls.g = G.GdbFile(read, member(name).size)
+        cls.area = gc.Area([tile_sides(disc(), "ED722_MO00")])
+        model = from_xac(disc(), ["ED722_MO00_1.xac"])
+        cls.roads = [(model.nodes[l.start], model.nodes[l.end], l.source["word"], tuple(l.source["pair"] or ()), None)
+                     for l in model.links.values()]
+
+    def test_monaco_from_its_own_roads(self):
+        from ntg1 import gdb as G
+        from ntg1.model import distance_m
+        box = gc.area_box(self.area)
+        report = {}
+        tiles = gc.rebuild_area(self.g, gc.segments(self.roads, {}), self.area, box, layers=(0, 1), report=report)
+        self.assertGreaterEqual(len(tiles), 4)
+        layer = self.g.layer(0)
+        km = {"old": Counter(), "new": Counter()}
+        for (li, ci, key), data in tiles.items():
+            if li != 0:
+                continue
+            entries, dictionary = self.g.cluster(layer, ci)
+            e = next(e for e in entries if e.key == key)
+            origin = self.g.tile_origin(layer, e)
+            before = G.parse_tile_elements(self.g.read(e.offset, e.size), e.bits)
+            after = G.parse_tile_elements(data, e.bits)
+            others = lambda els: [(x.form, x.attribute, x.points) for x in els if not gc.is_road(x)]
+            self.assertEqual(others(before), others(after))             # areas, other lines and points stay
+            for which, els in (("old", before), ("new", after)):
+                for x in els:
+                    pts = [(origin[0] + px, origin[1] + py) for px, py, _ in x.points]
+                    if gc.is_road(x) and all(self.area.inside(p) for p in pts):
+                        km[which][x.attribute & 0xFF] += sum(distance_m(a, b) for a, b in zip(pts, pts[1:])) / 1000
+        self.assertGreater(sum(km["old"].values()), 40)
+        self.assertLess(abs(sum(km["new"].values()) - sum(km["old"].values())), 0.05 * sum(km["old"].values()))
+        self.assertEqual(report[0]["old_kept"] > 0, True)               # the French roads around stay
+
+
+if __name__ == "__main__":
+    unittest.main()

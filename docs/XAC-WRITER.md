@@ -394,7 +394,11 @@ row and global POI is on a link. Luxembourg `LU01` alone (opt-in test,
 Code: `osm_xac.build_group`, `group_selection`, `set_border_slots`.
 Luxembourg's three tiles (`LU00`, `LU01`, `LU02`) are one group of the
 disc's level-3/4 hierarchy (`L3 GRUPPEN`, region 3), so it is the smallest
-whole country that exercises everything.
+whole country that exercises everything. `build_group` also reports the
+roads it built (`report[tile]["roads"]`) and the tiles' areas
+(`report["sides"]`); the map and destination entry of the country are made
+from them (test disc `luxembourg-osm`: [GDB-LIT.md](GDB-LIT.md) "A country's
+roads", [LIT.md](LIT.md) "A country in many blocks").
 
 - **Order.** The tile areas and road graphs come from the original disc for
   all tiles first; then each tile is built against the result so far

@@ -38,6 +38,11 @@ Kinds (all keep the software and GPS archives byte-identical):
               number 2905) in Luxembourg's region and country, in the form the disc's own
               25 empty tiles have. Tile table, group and neighbour tables, containers and
               two new members; nothing else changes (ntg1/tile_add.py)
+  luxembourg-osm  luxembourg-osm-routing plus the country's map and destination entry from
+                  the same roads: the road lines of map layers 0-4 (GDB) and the streets,
+                  house numbers and crossings of destination entry (LIT, 24 blocks updated in
+                  place); docs/GDB-LIT.md "A country's roads", docs/LIT.md "A country in many
+                  blocks"
   luxembourg-split  luxembourg-osm-routing at full shape detail (2 m), which needs more
               blocks than a tile can have: Luxembourg's main tile LU00 is split in two along
               a north-south line, the eastern half as a new tile ZZ00 (number 2905). New
@@ -62,7 +67,8 @@ from .core import Disc
 RENAME_ISO = "outputs/restricted-rename-2026-10-27/mbndvdca-entg1v19_vatican_rename.iso"
 RENAME_MEMBER = "ED722_VA01_1.xac"
 KINDS = ("copy", "rename", "rename-lit", "rename-all", "gdb-monaco", "gdb-monaco-osm", "monaco-osm",
-         "relayout-monaco", "monaco-osm-routing", "luxembourg-osm-routing", "added-tile", "luxembourg-split", "bad-crc", "bad-md5",
+         "relayout-monaco", "monaco-osm-routing", "luxembourg-osm-routing", "luxembourg-osm", "added-tile", "luxembourg-split",
+         "bad-crc", "bad-md5",
          "missing-tile",
          "missing-country")
 LUXEMBOURG_OSM = "~/.cache/ntg1/osm/luxembourg-latest.osm.pbf"
@@ -160,21 +166,46 @@ def monaco_routing(source: Disc) -> dict:
     return build(source, "ED722_MO00", osm, tile_sides(source, "ED722_MO00"))
 
 
-def luxembourg_routing(source: Disc, report=None, progress=None) -> tuple:
+def luxembourg_extract():
+    from .osm_pbf import read_osm
+    return read_osm(os.path.expanduser(LUXEMBOURG_OSM), ways=lambda t: "highway" in t or "addr:housenumber" in t,
+                    relations=lambda t: t.get("type") == "restriction",
+                    node_tags=lambda t: "addr:housenumber" in t)
+
+
+def luxembourg_routing(source: Disc, report=None, progress=None, osm=None) -> tuple:
     """(new bytes of the members that make Luxembourg's routing data come from OSM, the
     spare block numbers its tiles took): for ``subset.builder(replaced=…, extra=…)``."""
-    from .osm_pbf import read_osm
     from .osm_tile import VEHICLE
     from .osm_xac import build_group
     from .subset import spare_blocks, tile_table
-    osm = read_osm(os.path.expanduser(LUXEMBOURG_OSM), ways=lambda t: "highway" in t or "addr:housenumber" in t,
-                   relations=lambda t: t.get("type") == "restriction",
-                   node_tags=lambda t: "addr:housenumber" in t)
+    osm = osm or luxembourg_extract()
     report = report if report is not None else {}
     members = build_group(source, list(LUXEMBOURG_TILES), osm, include=VEHICLE - LUXEMBOURG_LEFT_OUT,
                           simplify_m=LUXEMBOURG_SIMPLIFY_M, report=report, spare=spare_blocks(tile_table(source)),
                           progress=progress)
     return members, report["extra_blocks"]
+
+
+def luxembourg_map_and_entry(source: Disc, report: dict, osm, progress=None) -> dict:
+    """The GDB and the LIT with Luxembourg's roads from a ``luxembourg_routing`` report:
+    the map's road layers 0-4 and the streets of destination entry."""
+    import functools
+    from .gdb import GdbFile
+    from .gdb_country import gdb_for_tiles
+    from .gdb_writer import build_gdb
+    from .lit import LitFile
+    from .lit_country import default_index_cache, incoming_index
+    from .lit_update import lit_for_tiles
+    from .lit_writer import replace_blocks
+    gdb = GdbFile.from_disc(source)
+    tiles = gdb_for_tiles(gdb, report, osm, progress)
+    lit = LitFile.from_disc(source)
+    incoming = incoming_index(functools.partial(_lit_from_iso, source.path), cache=default_index_cache(lit))
+    blocks = lit_for_tiles(lit, "LUXEMBOURG", report, osm, incoming)
+    if progress:
+        progress("destination entry: %s" % {k: v for k, v in report["entry"].items() if k != "renumbered"})
+    return {GDB_MEMBER: b"".join(build_gdb(gdb, tiles)), LIT_MEMBER: replace_blocks(lit, blocks)}
 
 
 def relayout_monaco(source: Disc) -> dict:
@@ -221,6 +252,14 @@ def builder(source: Disc, kind: str, repo_root: str = ".") -> DiscBuilder:
         from .subset import builder as renumbered
         members, extra = luxembourg_routing(source, progress=print)
         return renumbered(source, None, replaced=members, extra=extra)[0]
+    if kind == "luxembourg-osm":
+        from .subset import builder as renumbered
+        osm, report = luxembourg_extract(), {}
+        members, extra = luxembourg_routing(source, report, progress=print, osm=osm)
+        b = renumbered(source, None, replaced=members, extra=extra)[0]
+        for name, data in luxembourg_map_and_entry(source, report, osm, progress=print).items():
+            b.replace_member(name, data)
+        return b
     if kind == "relayout-monaco":
         for name, data in relayout_monaco(source).items():
             b.replace_member(name, data)

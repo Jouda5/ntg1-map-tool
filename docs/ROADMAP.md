@@ -54,7 +54,7 @@ burn as soon as the drive works:
 | 4 | Monaco GDB road tiles regenerated (`gdb-monaco`, `gdb-monaco-osm`) | GDB meanings + GDB writer | ready |
 | 4b | Monaco's road tile laid out again, all references moved (`relayout-monaco`) | XAC writer, reference inventory | ready |
 | 5 | Monaco from OSM: XAC, GDB and LIT entries | LIT, attribute meanings, OSM importer | ready (`monaco-osm`: map and destination entry; `monaco-osm-routing`: also routing) |
-| 6 | One small country subset from OSM | hierarchy and global writers, M6b | open |
+| 6 | One small country from OSM (`luxembourg-osm-routing`: routing; `luxembourg-osm`: also map and destination entry) | hierarchy and global writers, M6b | ready; as a country-subset disc: open |
 
 ### Order of desk work
 
@@ -287,9 +287,19 @@ path for an updated map.
       renumbered, referring blocks patched (reverse index); Monaco
       round-trip exact in content, OSM merge (63 streets added) with all
       outside references intact. Test disc `monaco-osm`.
-- [ ] LIT, rest: multi-block countries, postcode areas and places from
-      the model, POIs (spatial trees, category sets), a token-table builder
-      for new blocks.
+- [x] LIT streets of a country in many blocks (`ntg1/lit_update.py`, Dec 3,
+      [LIT.md](LIT.md) "A country in many blocks"): the layout of such a
+      country (communes, their lists with letter indexes, groups and
+      name-level sets, localities and their street sets, postcodes) and
+      the rules of its lists (order, indexes, last-name references),
+      checked on Luxembourg's 24 blocks; streets of rebuilt road tiles
+      brought in with the smallest change (new names, records, house
+      numbers, crossings, locality members), every reference renumbered,
+      and a read-back check. Test disc `luxembourg-osm`.
+- [ ] LIT, rest: postcodes of new streets, a street name that a commune
+      already has for another street (needs a group or a name-level set),
+      new places and postcode areas, POIs (spatial trees, category sets),
+      a token-table builder and whole new blocks.
 - [x] GDB writer, re-encoding and edits (`ntg1/gdb_writer.py`, GDB-LIT.md
       "Writer"): tiles (elements, point streams, strings), whole file with
       tiles replaced, label renames; 1,137 of 1,139 sampled tiles
@@ -301,9 +311,20 @@ path for an updated map.
       replaced, the rest kept; Monaco from the disc's own data matches the
       original within 1 % per category. Test discs `gdb-monaco`,
       `gdb-monaco-osm`.
-- [ ] GDB generation, rest: layers 1–6 with simplification, areas,
-      labels and POI points from the model; the 225 MB region after the
-      layer headers (not decoded; kept as is).
+- [x] GDB road lines of a country on layers 0–4 (`ntg1/gdb_country.py`,
+      Dec 3, [GDB-LIT.md](GDB-LIT.md) "A country's roads"): which
+      categories and labels each layer has, motorways (category 0 without
+      the road bit), bridges, road-number shields (`ROUTE D'ARLON~W§N6`,
+      the shield letter per country), lines joined across junctions and
+      simplified per layer; the old roads of the area are taken out by the
+      rule that gives OSM roads to tiles. Test disc `luxembourg-osm`.
+- [ ] GDB generation, rest: areas, labels and POI points from the model;
+      layers 5 and 6; a map tile that needs more than the original's
+      largest (32,117 bytes, 1,418 elements: found Dec 3 over all 103,540
+      tiles) has to be divided, which needs the cluster's cell table; until
+      then roads that only the map has (service roads, paved tracks) give
+      way in a full tile; the 225 MB region after the layer headers (not
+      decoded; kept as is).
 - [x] Test discs `rename-lit` and `rename-all`: the Vatican rename also in
       the LIT, and also on the map label ([HARDWARE-TESTS.md](HARDWARE-TESTS.md)).
 - [ ] Decide with the M1c results: rebuild GDB/LIT from OSM, patch them
@@ -492,8 +513,17 @@ not bit-exact.
   - [ ] roads that cross towards a tile that is not rebuilt end at the
         tile edge unless the original has a border node there (a new
         border node needs the neighbour laid out again);
-  - [ ] the LIT street lists of a country with more than one block, and
-        its GDB tiles, from the same road model;
+  - [x] the LIT streets of a country with more than one block, and its
+        GDB tiles on layers 0–4, from the roads the tiles were built with
+        (Dec 3, `lit_update`, `gdb_country`, test disc `luxembourg-osm`):
+        1,645 streets added to destination entry, 17,655 house numbers,
+        157 map tiles; M3 has the details and what is left;
+  - [ ] found on the way: the class of a rebuilt road changes along its
+        length where a piece has no old road under it (the map evens a
+        numbered road out; the routing levels should get the same), and
+        the rebuilt tiles hold 2,300 km fewer local roads than the
+        original (3,127 km for 5,416 km), which has paved farm roads and
+        driveways that OSM tags as tracks and service roads;
   - [ ] hardware test.
 - [x] **Border nodes of a tile from OSM** (Dec 2 night; a fault in every
       OSM routing tile built before): the old border nodes were matched

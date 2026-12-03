@@ -33,8 +33,16 @@ eventually from OpenStreetMap, that can be burned and used in NTG1 cars.
 - **Routing records** ([docs/XAC-ROUTING.md](docs/XAC-ROUTING.md)): the
   shortcut and junction records of the routing tiles are understood and
   generated from a road graph (`python3 -m ntg1 local-records`).
-- **Open:** writing whole routing tiles for new roads (vector blocks,
-  names, the higher levels), and GDB/LIT content beyond streets.
+- **A small country from OpenStreetMap** (Luxembourg, Dec 3): its three
+  routing tiles with their long-distance levels, the road lines of the map
+  on five zoom layers and the streets and house numbers of destination
+  entry are generated from one OSM extract and read back from the built
+  image (test disc `luxembourg-osm`;
+  [docs/XAC-WRITER.md](docs/XAC-WRITER.md), [docs/GDB-LIT.md](docs/GDB-LIT.md),
+  [docs/LIT.md](docs/LIT.md)).
+- **Open:** tiles and map tiles beyond the format's size limits (splitting
+  a routing tile is started, [docs/TILES.md](docs/TILES.md)), places,
+  postcodes, POIs, map areas and labels from OSM, larger countries.
 
 Read [docs/STATUS.md](docs/STATUS.md) for the full assessment,
 [docs/ROADMAP.md](docs/ROADMAP.md) for the plan and

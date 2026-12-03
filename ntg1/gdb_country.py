@@ -1,0 +1,597 @@
+"""The roads of rebuilt routing tiles on the map (GDB), detail layers 0-4 (ROADMAP M6).
+
+``osm_xac.build_group`` reports the roads it built (``report[tile]["roads"]``) and the
+area of each tile (``report["sides"]``). From them this module draws the map of the same
+area: in every map tile over the area, the original road polylines inside the area are
+taken out and the built roads are put in; areas, rail, water, borders and points stay.
+Rules measured on the original (docs/GDB-LIT.md, "A country's roads"):
+
+* layer 0 shows every road, layer 1 categories 0-3, layer 2 categories 0-2, layers 3 and
+  4 categories 0-1; layers 5 and 6 (Europe at a glance) are left as they are;
+* category 0 is a motorway, written without the road bit (``0x400000``); the others
+  follow the functional class (1 = class 2 ... 4 = local, 6 = restricted, 7 = no
+  vehicles, with ``0x300000``); ``0x800`` tunnel, ``0x1000`` bridge;
+* one-way bits only at layer 0; from layer 1 up the shape is simplified to a few grid
+  steps and short lines that touch no other are left out; from layer 2 up there are
+  neither bridges nor dead ends shorter than four grid steps. (The original
+  also draws a motorway's two carriageways as one line from layer 1 up; here both stay,
+  which looks the same at those scales and cannot leave a gap.);
+* a label is the street name, then ``~`` and a road number as ``<shield>§<number>``
+  (``ROUTE D'ARLON~W§N6``, ``V§A13``); the shield letter depends on the kind of road
+  number and is learnt from the original tiles of the area; from layer 2 up only road
+  numbers are written.
+"""
+from __future__ import annotations
+
+import math
+import re
+import unicodedata
+from collections import Counter, defaultdict
+from typing import Optional
+
+from .gdb import (FORM_POINT, FORM_POLYGON, FORM_POLYLINE, NO_NAME, TILE_STRING_BASE, Element, GdbError, expand_tokens,
+                  parse_tile_elements, parse_tile_strings_raw)
+from .gdb_generate import LABEL_LENGTHS, ROAD, clip_polyline, encode_label
+from .gdb_writer import encode_tile
+from .link_attributes import decode
+from .model import PEDESTRIAN, distance_m
+from .model_xac import functional_class
+
+LAYER_CATEGORIES = {0: 7, 1: 3, 2: 2, 3: 1, 4: 1}       # the highest road category a layer shows
+NAME_LAYERS = (0, 1)                                    # layers whose labels carry street names
+PRIORITY_CAP = {2: 5, 3: 4, 4: 4}                       # highest label priority seen on these layers
+SIMPLIFY_STEPS = {1: 3.0, 2: 1.0, 3: 1.0, 4: 1.0}       # shape tolerance in grid steps (layer 0: none)
+SHORTEST_STEPS = 4.0                                    # shortest dead end from layer 2 up, in grid steps
+TILE_BYTES, TILE_ELEMENTS = 32000, 1400                 # the original's largest tiles have 32,117 bytes and
+                                                        # 1,418 elements (all 103,540 tiles of the file)
+SPECK = 300.0                                           # shortest line that touches no other, from layer 1 up (units)
+MOTORWAY = ("motorway", "motorway_link")
+KEPT_ACCENTS = "ÄÖÜ"
+
+
+def is_road(e: Element) -> bool:
+    """A road polyline: categories 0-7; motorways (category 0) lack the road bit."""
+    cat = e.attribute & 0xFF
+    return e.form == FORM_POLYLINE and cat <= 7 and bool(e.attribute & ROAD or cat == 0)
+
+
+def category(word: int, tags: Optional[dict]) -> int:
+    fc = functional_class(word)
+    if fc == PEDESTRIAN:
+        return 7
+    if fc == 1 or (tags or {}).get("highway") in MOTORWAY:
+        return 0
+    if fc <= 4:
+        return fc - 1
+    return 6 if word & 2 else 4
+
+
+def base_attribute(cat: int, tunnel: bool, bridge: bool) -> int:
+    a = cat | (0x800 if tunnel else 0) | (0x1000 if bridge else 0)
+    if cat == 7:
+        return a | ROAD | 0x300000
+    return a if cat == 0 else a | ROAD
+
+
+def display_text(name: str) -> str:
+    """A name as the map writes it: upper case, without accents except Ä, Ö, Ü."""
+    out = []
+    for ch in name.upper().replace("’", "'").replace("‘", "'").replace("–", "-").replace("—", "-"):
+        if ch in KEPT_ACCENTS or ord(ch) < 128:
+            out.append(ch)
+        else:
+            out.append(unicodedata.normalize("NFKD", ch).encode("ascii", "ignore").decode())
+    return " ".join("".join(out).replace("~", " ").replace("§", " ").split())
+
+
+def road_numbers(tags: Optional[dict], shields: dict) -> list:
+    """The road numbers of a way that the area's maps show: [(shield letter, number)]."""
+    out = []
+    for part in ((tags or {}).get("ref") or "").split(";"):
+        number = part.replace(" ", "").upper()
+        m = re.match(r"[A-Z]+", number)
+        if m and m.group(0) in shields and number[m.end():m.end() + 1].isdigit() and (shields[m.group(0)], number) not in out:
+            out.append((shields[m.group(0)], number))
+    return out
+
+
+def label_text(name: Optional[str], numbers: list) -> Optional[str]:
+    parts = ([name] if name else []) + ["%s§%s" % n for n in numbers]
+    return "~".join(parts) if parts else None
+
+
+def shield_letters(gdb, box, area: "Area", layer: int = 0) -> dict:
+    """{kind of road number ("A", "N", ...): shield letter} as the original writes them on
+    the roads inside the area (the most frequent letter of each kind; the letters differ
+    from country to country)."""
+    L = gdb.layer(layer)
+    seen = defaultdict(Counter)
+    for ci in gdb.clusters_in(L, *box):
+        entries, dictionary = gdb.cluster(L, ci)
+        for e in entries:
+            x0, y0, x1, y1 = gdb.tile_bounds(L, e)
+            if x1 < box[0] or x0 > box[2] or y1 < box[1] or y0 > box[3]:
+                continue
+            data = gdb.read(e.offset, e.size)
+            raw = parse_tile_strings_raw(data)
+            origin = gdb.tile_origin(L, e)
+            for el in parse_tile_elements(data, e.bits):
+                i = el.name_ref - TILE_STRING_BASE
+                if not is_road(el) or not 0 <= i < len(raw):
+                    continue
+                text = expand_tokens(raw[i], dictionary).decode("latin-1")
+                if "§" not in text or not all(area.inside((origin[0] + (x << L.shift), origin[1] + (y << L.shift)))
+                                              for x, y, _ in el.points):
+                    continue
+                for part in text.split("~"):
+                    m = re.fullmatch(r"(.)§([A-Z]+)\d.*", part)
+                    if m:
+                        seen[m.group(2)][m.group(1)] += 1
+    return {kind: c.most_common(1)[0][0] for kind, c in seen.items()}
+
+
+class Area:
+    """The ground of the rebuilt tiles: a point belongs to it when one of the tiles'
+    ``osm_tile.Sides`` (the nearest old road) says so. Away from the edge of a tile the
+    answer comes from the cells around the point: old roads of the tile within a cell,
+    and none of another tile within three."""
+
+    def __init__(self, sides: list):
+        self.sides = list(sides)
+        self.cache = {}
+        self.cells = []                     # per tile: cell -> 1 own roads, 2 other roads
+        self.around = [{} for _ in self.sides]
+        for s in self.sides:
+            flags = {}
+            for cell, pts in s.grid.items():
+                f = 0
+                for _, _, own in pts:
+                    f |= 1 if own else 2
+                flags[cell] = f
+            self.cells.append(flags)
+
+    def _around(self, k: int, cell: tuple) -> int:
+        """1: only the tile's roads near the cell, 2: only others', 0: look closely."""
+        hit = self.around[k].get(cell)
+        if hit is None:
+            flags, (cx, cy) = self.cells[k], cell
+            near = wide = 0
+            for gx in range(cx - 3, cx + 4):
+                for gy in range(cy - 3, cy + 4):
+                    f = flags.get((gx, gy), 0)
+                    wide |= f
+                    if abs(gx - cx) <= 1 and abs(gy - cy) <= 1:
+                        near |= f
+            hit = self.around[k][cell] = (wide if near and wide in (1, 2) else 0) if wide else 2
+        return hit
+
+    def inside(self, p) -> bool:
+        key = (int(p[0]), int(p[1]))
+        hit = self.cache.get(key)
+        if hit is None:
+            hit = False
+            for k, s in enumerate(self.sides):
+                a = self._around(k, (key[0] // s.cell, key[1] // s.cell))
+                if a == 1 or (a == 0 and s.inside(key)):
+                    hit = True
+                    break
+            self.cache[key] = hit
+        return hit
+
+
+# -- the roads as lines ---------------------------------------------------------------------
+
+def segments(roads: list, shields: dict) -> list:
+    """Built roads -> [(a, b, category, attribute bits, sign, name, numbers, roundabout,
+    ramp, extra)]; ``sign`` is +1 for one-way from a to b, -1 the other way, 0 for both
+    ways; ``extra`` marks the roads only the map has (``left_out_segments``)."""
+    out = []
+    for a, b, word, pair, tags in roads:
+        if a == b:
+            continue
+        at = decode(word, pair)
+        cat = category(word, tags)
+        sign = {"forward": 1, "backward": -1}.get(at.direction, 0)
+        name = display_text(tags["name"]) if tags and tags.get("name") else None
+        ramp = bool(at.ramp) or str((tags or {}).get("highway", "")).endswith("_link")
+        out.append((a, b, cat, (0x800 if at.tunnel else 0) | (0x1000 if at.bridge else 0), sign, name or None,
+                    tuple(road_numbers(tags, shields)), bool(at.roundabout), ramp, False))
+    return _even_categories(out)
+
+
+def _even_categories(segs: list) -> list:
+    """A numbered road in one category along its whole length: the category most of its
+    length has, where a piece has a lower one. (The classes of rebuilt tiles change along
+    a road where a piece has no old road under it; on the overview layers that would be a
+    gap.)"""
+    length = defaultdict(Counter)
+    for a, b, cat, bits, sign, name, numbers, roundabout, ramp, extra in segs:
+        if not ramp:
+            for n in numbers:
+                length[n][cat] += math.hypot(b[0] - a[0], b[1] - a[1])
+    usual = {n: c.most_common(1)[0][0] for n, c in length.items()}
+    out = []
+    for s in segs:
+        best = min([s[2]] + [usual[n] for n in s[6] if n in usual and not s[8]])
+        out.append(s if best == s[2] or s[2] == 7 else s[:2] + (best,) + s[3:])
+    return out
+
+
+def left_out_segments(osm, area: Area) -> list:
+    """Roads of the extract inside the area that the routing tiles leave out and the map
+    still draws: pedestrian streets (category 7), and as restricted local roads (category
+    6) the service roads other than parking aisles and driveways and the paved tracks
+    (``tracktype`` grade 1), which the original map has as roads."""
+    from .model import native
+    out = []
+    for tags, refs in osm.ways.values():
+        kind = tags.get("highway")
+        if tags.get("area") == "yes":
+            continue
+        if kind == "pedestrian":
+            cat = 7
+        elif (kind == "service" and tags.get("service") not in ("parking_aisle", "driveway")) \
+                or (kind == "track" and tags.get("tracktype") == "grade1"):
+            cat = 6
+        else:
+            continue
+        pts = [native(*osm.nodes[n]) for n in refs if n in osm.nodes]
+        name = display_text(tags["name"]) if tags.get("name") else None
+        on = lambda key: tags.get(key) not in (None, "no")
+        bits = (0x800 if on("tunnel") else 0) | (0x1000 if on("bridge") else 0)
+        for a, b in zip(pts, pts[1:]):
+            if a != b and area.inside(a) and area.inside(b):
+                out.append((a, b, cat, bits, 0, name or None, (), False, False, True))
+    return out
+
+
+def chains(segs: list, with_direction: bool) -> list:
+    """Join segments end to end: [(category, bits, sign, name, numbers, [points], extra)].
+    A line runs on through a node where exactly two ends of its kind (category, tunnel or
+    bridge, name, road numbers) meet, whatever else joins there: a street is one line
+    across its side streets."""
+    key = [(s[2], s[3], s[5], s[6], s[9]) for s in segs]
+    at = defaultdict(list)
+    for i, s in enumerate(segs):
+        at[s[0]].append(i)
+        at[s[1]].append(i)
+    partner = {}                            # (segment, node) -> the segment that continues it
+    for n, ends in at.items():
+        kinds = defaultdict(list)
+        for i in ends:
+            kinds[key[i]].append(i)
+        for pair in kinds.values():
+            if len(pair) != 2 or pair[0] == pair[1]:
+                continue
+            i, j = pair
+            if with_direction:
+                # one runs into n, the other out of it: the signs agree when both run the same way
+                di = segs[i][4] if segs[i][1] == n else -segs[i][4]
+                dj = segs[j][4] if segs[j][0] == n else -segs[j][4]
+                if di != dj:
+                    continue
+            partner[(i, n)], partner[(j, n)] = j, i
+
+    used = [False] * len(segs)
+    out = []
+
+    def walk(i, start):
+        pts, sign, n = [start], None, start
+        while True:
+            used[i] = True
+            a, b = segs[i][0], segs[i][1]
+            along = a == n
+            n = b if along else a
+            pts.append(n)
+            if sign is None:
+                sign = segs[i][4] if along else -segs[i][4]
+            j = partner.get((i, n))
+            if j is None or used[j]:
+                break
+            i = j
+        return pts, sign
+
+    for i, s in enumerate(segs):
+        if used[i]:
+            continue
+        for start in (s[0], s[1]):
+            if (i, start) not in partner:
+                pts, sign = walk(i, start)
+                out.append((s[2], s[3], sign if with_direction else 0, s[5], s[6], pts, s[9]))
+                break
+    for i, s in enumerate(segs):            # rings without an end
+        if not used[i]:
+            pts, sign = walk(i, s[0])
+            out.append((s[2], s[3], sign if with_direction else 0, s[5], s[6], pts, s[9]))
+    return out
+
+
+def simplify(points: list, tol: float) -> list:
+    """Douglas-Peucker in native units (about a metre here), end points kept."""
+    if tol <= 0 or len(points) < 3:
+        return list(points)
+    keep = [False] * len(points)
+    keep[0] = keep[-1] = True
+    stack = [(0, len(points) - 1)]
+    while stack:
+        lo, hi = stack.pop()
+        if hi - lo < 2:
+            continue
+        (ax, ay), (bx, by) = points[lo], points[hi]
+        dx, dy = bx - ax, by - ay
+        ll = dx * dx + dy * dy
+        worst, at = -1.0, None
+        for k in range(lo + 1, hi):
+            px, py = points[k]
+            if ll == 0:
+                d = (px - ax) ** 2 + (py - ay) ** 2
+            else:
+                t = max(0.0, min(1.0, ((px - ax) * dx + (py - ay) * dy) / ll))
+                d = (ax + t * dx - px) ** 2 + (ay + t * dy - py) ** 2
+            if d > worst:
+                worst, at = d, k
+        if worst > tol * tol:
+            keep[at] = True
+            stack += [(lo, at), (at, hi)]
+    return [p for p, k in zip(points, keep) if k]
+
+
+def _without_loose_ends(lines: list, shortest: float, speck: float) -> list:
+    """Without the lines that would only be dots: those shorter than ``speck`` that touch
+    no other line, and dead ends shorter than ``shortest``. A short line between two
+    others stays, so that no road gets a gap."""
+    used = Counter(p for l in lines for p in set(l[5]))
+    out = []
+    for l in lines:
+        pts = l[5]
+        free = (used[pts[0]] == 1) + (used[pts[-1]] == 1)
+        length = sum(math.hypot(b[0] - a[0], b[1] - a[1]) for a, b in zip(pts, pts[1:]))
+        if (free == 2 and length < speck) or (free and length < shortest):
+            continue
+        out.append(l)
+    return out
+
+
+def layer_lines(segs: list, layer: int, shift: int) -> list:
+    """The lines of one layer in native units: [(attribute, label or None, [points], extra)]."""
+    limit = LAYER_CATEGORIES[layer]
+    segs = [s for s in segs if s[2] <= limit]
+    if layer not in NAME_LAYERS:        # no street names, no bridges
+        segs = [s[:3] + (s[3] & ~0x1000, s[4], None) + s[6:] for s in segs]
+    lines = chains(segs, with_direction=layer == 0)
+    if layer > 0:
+        lines = _without_loose_ends(lines, SHORTEST_STEPS * (1 << shift) if layer not in NAME_LAYERS else 0.0,
+                                    max(SPECK, 2 * SHORTEST_STEPS * (1 << shift)))
+    length = defaultdict(float)
+    for cat, bits, sign, name, numbers, pts, extra in lines:
+        text = label_text(name, list(numbers))
+        if text:
+            length[text] += sum(distance_m(a, b) for a, b in zip(pts, pts[1:]))
+    scale = max(1.0, (1 << shift) / 8.0)
+    out = []
+    for cat, bits, sign, name, numbers, pts, extra in lines:
+        text = label_text(name, list(numbers))
+        priority = 0
+        if text:
+            priority = min(1 + sum(length[text] >= m * scale for m in LABEL_LENGTHS), PRIORITY_CAP.get(layer, 7))
+        attribute = base_attribute(cat, bool(bits & 0x800), bool(bits & 0x1000)) | priority << 17
+        if layer == 0 and sign:
+            attribute |= 0x200 if sign > 0 else 0x400
+        pts = simplify(pts, SIMPLIFY_STEPS.get(layer, 0.0) * (1 << shift))
+        if len(pts) >= 2:
+            out.append((attribute, text, pts, extra))
+    return out
+
+
+# -- tiles ----------------------------------------------------------------------------------
+
+def _outside_runs(points: list, inside: list) -> list:
+    """The parts of a line outside the area, each with one more point at an end that
+    continues into the area: lists of point indexes."""
+    runs, cur = [], []
+    for i, flag in enumerate(inside):
+        if not flag:
+            if not cur and i > 0:
+                cur.append(i - 1)
+            cur.append(i)
+        elif cur:
+            cur.append(i)
+            runs.append(cur)
+            cur = []
+    if cur:
+        runs.append(cur)
+    return [r for r in runs if len(r) >= 2]
+
+
+class _Index:
+    """Lines by the grid cells their bounding boxes touch."""
+
+    def __init__(self, lines: list, cell: int):
+        self.cell = cell
+        self.lines = lines
+        self.grid = defaultdict(list)
+        for i, (_, _, pts, _) in enumerate(lines):
+            xs, ys = [p[0] for p in pts], [p[1] for p in pts]
+            for gx in range(int(min(xs) // cell), int(max(xs) // cell) + 1):
+                for gy in range(int(min(ys) // cell), int(max(ys) // cell) + 1):
+                    self.grid[(gx, gy)].append(i)
+
+    def in_box(self, box) -> list:
+        found = set()
+        for gx in range(int(box[0] // self.cell), int(box[2] // self.cell) + 1):
+            for gy in range(int(box[1] // self.cell), int(box[3] // self.cell) + 1):
+                found.update(self.grid.get((gx, gy), ()))
+        return [self.lines[i] for i in sorted(found)]
+
+
+def rebuild_tile(gdb, layer: int, entry, dictionary: dict, index: _Index, area: Area, stats: Optional[Counter] = None) -> bytes:
+    """The tile with the area's old roads taken out and the new lines put in."""
+    stats = stats if stats is not None else Counter()
+    L = gdb.layer(layer)
+    data = gdb.read(entry.offset, entry.size)
+    elements = parse_tile_elements(data, entry.bits)
+    raw = parse_tile_strings_raw(data)
+    origin = gdb.tile_origin(L, entry)
+    box = gdb.tile_bounds(L, entry)
+    limit = (1 << entry.bits) - 1
+    numbers_fit = 0xA7 not in dictionary and ord("~") not in dictionary
+
+    strings: list = []
+    string_at: dict = {}
+
+    def ref(raw_text) -> int:
+        if raw_text is None:
+            return NO_NAME
+        if raw_text not in string_at:
+            string_at[raw_text] = len(strings)
+            strings.append(raw_text)
+        return TILE_STRING_BASE + string_at[raw_text]
+
+    def old_ref(e: Element) -> int:
+        i = e.name_ref - TILE_STRING_BASE
+        return ref(raw[i]) if 0 <= i < len(raw) else e.name_ref
+
+    kept = []                               # (attribute, element, points)
+    for e in elements:
+        if not is_road(e):
+            continue
+        flags = [area.inside((origin[0] + (x << L.shift), origin[1] + (y << L.shift))) for x, y, _ in e.points]
+        if len(e.points) == 2 and flags[0] != flags[1]:     # a two-point line: its middle decides
+            mid = (origin[0] + ((e.points[0][0] + e.points[1][0]) << L.shift) / 2,
+                   origin[1] + ((e.points[0][1] + e.points[1][1]) << L.shift) / 2)
+            flags = [area.inside(mid)] * 2
+        if not any(flags):
+            kept.append((e.attribute, e, e.points))
+            stats["old_kept"] += 1
+        elif all(flags):
+            stats["old_removed"] += 1
+        elif e.side_record:
+            kept.append((e.attribute, e, e.points))
+            stats["old_kept"] += 1
+        else:
+            stats["old_cut"] += 1
+            for run in _outside_runs(e.points, flags):
+                kept.append((e.attribute, e, [e.points[i] for i in run]))
+
+    new = []                                # (attribute, text, points, extra, length)
+    for attribute, text, pts, extra in index.in_box(box):
+        for piece in clip_polyline(pts, box):
+            local = []
+            for x, y in piece:
+                lx = min(limit, max(0, round((x - origin[0]) / (1 << L.shift))))
+                ly = min(limit, max(0, round((y - origin[1]) / (1 << L.shift))))
+                if not local or local[-1][:2] != (lx, ly):
+                    local.append((lx, ly, 0))
+            if len(local) >= 2:
+                new.append((attribute, text, local, extra,
+                            sum(math.hypot(b[0] - a[0], b[1] - a[1]) for a, b in zip(local, local[1:]))))
+    others = [e for e in elements if not is_road(e)]
+
+    def assemble(lines: list) -> tuple:
+        strings.clear()
+        string_at.clear()
+        out: list = []
+        for e in [e for e in others if e.form == FORM_POLYGON] + [e for e in others if e.form == FORM_POLYLINE]:
+            out.append(Element(len(out), e.form, e.klass, 0, old_ref(e), e.attribute, e.points, 0,
+                               e.side_record, e.point_flags, e.stream_mode))
+        merged = [(a, None, pts, e) for a, e, pts in kept] + [(a, text, pts, None) for a, text, pts, _, _ in lines]
+        merged.sort(key=lambda r: -(r[0] & 0xFF))
+        for attribute, text, pts, e in merged:
+            if e is not None:
+                whole = pts is e.points
+                out.append(Element(len(out), FORM_POLYLINE, e.klass, 0, old_ref(e), attribute, pts, 0,
+                                   e.side_record if whole else b"", e.point_flags if whole else False,
+                                   e.stream_mode if whole else -1))
+            else:
+                if text and "§" in text and not numbers_fit:
+                    text = "~".join(p for p in text.split("~") if "§" not in p) or None
+                r = ref(encode_label(text, dictionary) if text else b"")
+                out.append(Element(len(out), FORM_POLYLINE, 0xFFFF, 0, r, attribute, pts, 0))
+        for e in [e for e in others if e.form == FORM_POINT]:
+            out.append(Element(len(out), e.form, e.klass, 0, old_ref(e), e.attribute, e.points, 0))
+        counts = Counter(e.attribute for e in out if e.form != FORM_POINT)
+        table = [a for a, n in counts.most_common() if n >= 2][:0xFFFF]
+        return encode_tile(out, strings, table, entry.bits), len(out)
+
+    data, count = assemble(new)
+    # a tile holds no more than the original's largest: the roads only the map has give way,
+    # unnamed and short ones first
+    spare = sorted((x for x in new if x[3]), key=lambda x: (x[1] is not None, x[4]))
+    while (len(data) > TILE_BYTES or count > TILE_ELEMENTS) and spare:
+        over = max(len(data) - TILE_BYTES, 0) // 12 + max(count - TILE_ELEMENTS, 0) + 8
+        gone, spare = spare[:over], spare[over:]
+        gone_ids = {id(x) for x in gone}
+        new = [x for x in new if id(x) not in gone_ids]
+        stats["map_only_left_out"] += len(gone)
+        data, count = assemble(new)
+    if len(data) > TILE_BYTES or count > TILE_ELEMENTS:
+        raise GdbError("layer %d tile %08x: %d bytes and %d elements, more than a tile holds (%d, %d)"
+                       % (layer, entry.key, len(data), count, TILE_BYTES, TILE_ELEMENTS))
+    stats["new"] += len(new)
+    stats["most_elements"] = max(stats["most_elements"], count)
+    return data
+
+
+def rebuild_area(gdb, segs: list, area: Area, box, layers=(0, 1, 2, 3, 4), report: Optional[dict] = None,
+                 progress=None) -> dict:
+    """Replacement tiles (``gdb_writer.build_gdb``'s ``replace``) for every tile of the
+    layers that touches ``box`` (native: min x, min y, max x, max y) and changes.
+    ``segs``: ``segments(...)`` of the built roads, with ``left_out_segments`` if wanted."""
+    out = {}
+    report = report if report is not None else {}
+    for layer in layers:
+        L = gdb.layer(layer)
+        lines = layer_lines(segs, layer, L.shift)
+        index = _Index(lines, max(L.cell_w, L.cell_h) * 2)
+        stats = Counter(lines=len(lines), points=sum(len(l[2]) for l in lines))
+        for ci in gdb.clusters_in(L, *box):
+            entries, dictionary = gdb.cluster(L, ci)
+            for e in entries:
+                x0, y0, x1, y1 = gdb.tile_bounds(L, e)
+                if x1 < box[0] or x0 > box[2] or y1 < box[1] or y0 > box[3]:
+                    continue
+                old = gdb.read(e.offset, e.size)
+                new = rebuild_tile(gdb, layer, e, dictionary, index, area, stats)
+                stats["tiles"] += 1
+                stats["largest"] = max(stats["largest"], len(new))
+                if new != old:
+                    out[(layer, ci, e.key)] = new
+                    stats["changed"] += 1
+                    stats["bytes_old"] += len(old)
+                    stats["bytes_new"] += len(new)
+        report[layer] = dict(stats)
+        if progress:
+            progress("map layer %d: %s" % (layer, dict(stats)))
+    return out
+
+
+def area_box(area: Area) -> tuple:
+    """The bounding box (native) of the tiles' own old roads."""
+    xs, ys = [], []
+    for s in area.sides:
+        for (gx, gy), pts in s.grid.items():
+            if any(side for _, _, side in pts):
+                xs += [gx * s.cell, (gx + 1) * s.cell]
+                ys += [gy * s.cell, (gy + 1) * s.cell]
+    return min(xs), min(ys), max(xs), max(ys)
+
+
+def built_roads(report: dict) -> list:
+    """All roads of a ``build_group`` report."""
+    return [r for v in report.values() if isinstance(v, dict) and "roads" in v for r in v["roads"]]
+
+
+def gdb_for_tiles(gdb, report: dict, osm=None, progress=None) -> dict:
+    """Replacement map tiles for the area of the tiles of a ``build_group`` report
+    (``osm``: the extract, for the roads the tiles leave out and the map draws:
+    ``left_out_segments``). ``report["map"]`` gets the counts per layer."""
+    area = Area(list(report["sides"].values()))
+    box = area_box(area)
+    shields = shield_letters(gdb, box, area)
+    segs = segments(built_roads(report), shields)
+    if osm is not None:
+        have = {(a, b) for a, b, *_ in segs} | {(b, a) for a, b, *_ in segs}
+        segs += [x for x in left_out_segments(osm, area) if (x[0], x[1]) not in have]
+    stats = report.setdefault("map", {})
+    stats["shields"] = shields
+    return rebuild_area(gdb, segs, area, box, report=stats, progress=progress)

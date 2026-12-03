@@ -189,13 +189,14 @@ layer-0 polylines):
 
 | Bits | Meaning |
 |---|---|
-| 0–7 | category: 0 = functional class 1, 1 = class 2, 2 = class 3, 3 = class 4, 4 = local road, 6 = restricted local road, 7 = pedestrian; 8, 9, 12 = non-road lines (ferry `FÄHRE …`, rail, borders) |
+| 0–7 | category: 0 = motorway (and class 1), 1 = class 2, 2 = class 3, 3 = class 4, 4 = local road, 6 = restricted local road, 7 = pedestrian; 8, 9, 12 = non-road lines (ferry `FÄHRE …`, rail, rivers, borders) |
 | 9 / 10 | one-way along / against the polyline's point order (443 and 390 cases right, 1 wrong) |
 | 11 | tunnel |
+| 12 | bridge |
 | 13 | ferry (rare) |
 | 17–19 | label priority: 0 = unnamed, 1–7 rise with the street's total length (medians about 100 m … several km) |
 | 20–21 | pedestrian (with category 7) |
-| 22 | road (always set on categories 0–7) |
+| 22 | set on categories 1–7, clear on category 0: a motorway is `0x000000` plus tunnel, bridge, direction and priority bits (Luxembourg, Dec 3: `A1`, `A3`, `A6` of class 1 and `A13`, `A7` of class 2 alike; class-2 roads that are not motorways are `0x400001`) |
 
 Layers: 0 holds all roads, 1 classes 1–4, 2 classes 1–3. Labels are the
 street names in natural order (`CENTRO DEL BOSCO, VIALE` →
@@ -258,6 +259,95 @@ Checked: 1,137 of 1,139 sampled tiles re-encode byte-identically and all
 decode to the same content; with free mode choices, too. `build_gdb` with
 no replacements rebuilds the 1.4 GB file byte for byte. The `rename-all`
 test disc renames `VIALE CENTRO DEL BOSCO` in tile `0A6A1444` (layer 0).
+
+### A country's roads, layers 0–4 (`ntg1/gdb_country.py`, Dec 3)
+
+Measured on Luxembourg (the original tiles against the road tiles `LU00`–`LU02`):
+
+| Layer | Road categories | Labels | Shape |
+|---|---|---|---|
+| 0 | all | street name and road numbers | as the road tiles, a vertex about every 50 m |
+| 1 | 0–3 | street name and road numbers | about every 250 m; no one-way bits from here up |
+| 2 | 0–2 | road numbers only | about every 500 m |
+| 3, 4 | 0–1 | road numbers only | about every 0.9 and 1.3 km |
+| 5, 6 | 0–1, Europe at a glance | | left as they are |
+
+A label is the street name, then `~` and each road number as
+`<shield letter>§<number>`: `ROUTE D'ARLON~W§N6`, `V§A13`, `W§N4~W§N31`. The
+shield letter depends on the kind of number and on the country: Luxembourg
+writes `V` for `A`, `W` for `N`, a space for `B` and `U` for `E` roads, and
+shows no `CR` numbers; the generator learns the letters from the original
+roads inside the area. From layer 1 up the original also draws a motorway's
+two carriageways as one line.
+
+`gdb_for_tiles(gdb, report, osm)` draws the area of rebuilt road tiles from
+the roads they were built with (`osm_xac.build_group` reports them: ends,
+attribute word, pair words, OSM tags):
+- **Which old roads go.** A point belongs to the area when the nearest
+  road of the original road tiles is one of the rebuilt tiles' (`Area`, the
+  rule that also decides which OSM roads a tile takes). An old road line
+  with every vertex in the area is removed; one that leaves the area keeps
+  the part outside, with one vertex more at each cut; everything else in
+  the tile (areas, rail, water, borders, points) stays.
+- **Categories.** From the attribute word of the built link (so the map
+  agrees with the routing classes); OSM `motorway` and `motorway_link` are
+  category 0. A numbered road is drawn in one category along its whole
+  length, the one most of its length has: where a piece of the rebuilt
+  tile has no old road under it, its class comes from a template and can
+  differ, and on the overview layers that would be a gap.
+- **Lines.** Built links are joined end to end; a line runs on through a
+  junction where exactly two ends of its kind (category, tunnel or bridge,
+  name, numbers) meet. Layer 0 keeps the one-way direction; layers 1–4
+  simplify the shape (Douglas-Peucker, 3 grid steps on layer 1, 1 step
+  above) and leave out short lines that touch no other; layers 2–4 have no
+  bridge bits and no dead ends shorter than four grid steps. Both
+  carriageways of a motorway stay on every layer: at those scales it looks
+  the same and cannot leave a gap.
+- **Roads the routing tiles leave out.** The test tiles are built without
+  service roads, tracks and pedestrian streets (a tile holds 34 blocks).
+  The map still draws pedestrian streets (category 7), and as restricted
+  local roads (category 6) the service roads other than parking aisles and
+  driveways and the paved tracks (`tracktype=grade1`), which the original
+  has as roads.
+- **Label priority** from the total length of the lines with that label,
+  capped at the highest value the original uses on the layer (5 on layer
+  2, 4 on layers 3 and 4).
+
+Luxembourg, generated from the disc's own road tiles (a round trip): road
+length per category within 2 % of the original on layer 0, apart from the
+motorways of class 2, which only OSM's tags identify. From OSM (test disc
+`luxembourg-osm`): 157 tiles of five layers change (124, 25, 5, 2, 1).
+Road lines inside the country, original → new, in km:
+
+| Layer | Motorway (0) | 1 | 2 | 3 | Local (4) | Restricted (6) | Pedestrian (7) |
+|---|---|---|---|---|---|---|---|
+| 0 | 318 → 408 | 228 → 258 | 556 → 601 | 1,979 → 1,927 | 4,159 → 2,690 | 1,259 → 3,731 | 37 → 30 |
+| 1 | 181 → 405 | 221 → 256 | 545 → 593 | 1,941 → 1,898 | | | |
+| 2 | 156 → 401 | 204 → 252 | 481 → 586 | | | | |
+| 3 | 152 → 364 | 194 → 232 | | | | | |
+| 4 | 158 → 363 | 163 → 220 | | | | | |
+
+The motorway figures from layer 1 up are twice the original's because both
+carriageways stay; on layer 0 OSM's motorway links count as motorway. The
+local roads are fewer and the restricted ones more: the rebuilt road tiles
+hold 3,127 km of local roads for the original's 5,416 km (OSM tags the
+paved farm roads and driveways of the original as tracks and service
+roads, which the tiles leave out), and the map draws those as restricted.
+Lines with a road number: 1,481 → 2,799 on layer 0 (OSM carries the number
+along the whole road).
+
+**A tile's limits.** Over all 103,540 tiles of the file the largest has
+32,117 bytes and the fullest 1,418 elements, so the compiler divides a tile
+before 32 KB. `rebuild_tile` keeps to 32,000 bytes and 1,400 elements:
+where a tile would pass them, the roads only the map has give way, unnamed
+and short ones first (Luxembourg: 827 lines in the fullest tiles of layer
+0, which end at 31,988 bytes and 1,392 elements). A tile that is over the
+limits with the routing roads alone is refused: it has to be divided,
+which needs the cluster's cell table (open).
+
+Open: dividing a tile, the side records of the few polylines that have
+one, the `0x100000` bit on some ramps, E-road numbers (`int_ref`), one line
+for a motorway from layer 1 up, areas, labels and POI points from OSM.
 
 ## LIT container and directories
 

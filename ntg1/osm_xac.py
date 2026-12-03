@@ -729,6 +729,10 @@ def build(disc, tile: str, osm, sides, include=None, report: Optional[dict] = No
                   band_bytes=banding["sizes"], level_links={lv: len(s[1]) for lv, s in selection.items()})
     report["tile_number"], report["blocks_added"] = number, banding["added"]
     report["border_joined"] = nt.border_joined
+    # the roads as built, for the map and the destination entry of the same area
+    # (``gdb_country``, ``lit_country``): ends, attribute word, pair words, OSM tags
+    report["roads"] = [(nt.tile.nodes[l.a], nt.tile.nodes[l.b], l.word, tuple(l.pair), nt.link_info[lid]["tags"])
+                       for lid, l in nt.tile.links.items()]
 
     old_secs = disc.inspect(m1).sections
     old_vo = [s.offset for s in old_secs if s.name == "VEKTORBLOCK"]
@@ -1167,7 +1171,9 @@ def build_group(disc, tiles: list, osm, include=None, simplify_m: Optional[float
     uses the road.
 
     ``report[tile]`` is each tile's build report; ``report["extra_blocks"]`` goes to
-    ``subset.builder(..., extra=…)`` with the result (see ``build``)."""
+    ``subset.builder(..., extra=…)`` with the result (see ``build``); ``report["sides"]``
+    are the tiles' areas (``osm_tile.Sides``) and ``report[tile]["roads"]`` the roads as
+    built, from which the map and the destination entry of the area are made."""
     from . import osm_tile
     from .subset import _sections_of as sections
     from .xac_relayout import overlay
@@ -1268,6 +1274,7 @@ def build_group(disc, tiles: list, osm, include=None, simplify_m: Optional[float
             new = _slots_in_block(raw[off + 20:off + size], {w: v for (_, w), v in ch.items()})
             out[name] = raw[:off + 20] + new + raw[off + size:]
     report["extra_blocks"], report["new_border_pairs"] = extra, len(pairs)
+    report["sides"] = sides
     report["new_border_levels"] = dict(collections.Counter(max(lv for lv in (1, 2, 3, 4) if lv in report[v[0][0]]["new_border"][k[0]]
                                                                and lv in report[v[1][0]]["new_border"][k[0]])
                                                            for k, v in pairs.items()))

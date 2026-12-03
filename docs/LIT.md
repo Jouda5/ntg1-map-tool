@@ -328,6 +328,118 @@ found by postcode too. Refused: towns whose list is not a single page in
 the same block, full pages, and blocks that would pass 64 KB. Test:
 `tests/test_osm_area.py` (a street added to a Vatican town).
 
+## A country in many blocks (`ntg1/lit_update.py`, Dec 3)
+
+Monaco and the Vatican are one block each. Luxembourg is 24 (12867–12890),
+and its layout is the one every larger country has. The records run on from
+block to block (a block is simply cut at about 22 KB), and everything
+points at everything else, mostly at single names:
+
+| Blocks | Content |
+|---|---|
+| 12867 | the country record; its postcode list (3,947 postcodes, a letter index with an index per first two digits); its town list (536 names) |
+| 12867–12885 | the 106 communes, one after the other |
+| 12885–12889 | the 3,947 postcode areas (type 4): towns and a street list each |
+| 12889, 12890 | the street lists of the postcode areas (one small name page per street), POI name pages of the country |
+
+**A commune** (type 3 with field 57 = 1) is followed by, in this order:
+1. its street list: a name page (type 48) for up to 50 names, else a letter
+   index (type 50) and its pages. A page's owner (102) is the index, or the
+   commune when there is no index; a page under an index has field 56 = 0;
+2. *name-level sets* (type 49) for a street name that stands for streets in
+   several localities: owner = the name, members (86) = the names of those
+   localities and postcodes in the country's lists, items (60) = the street
+   record of each;
+3. the street records (type 7), in the order of the names. A name leads to
+   one record, to a *group* (type 6: field 69 = n, the n records that
+   follow it), or to a name-level set. Crossing streets (item field 86)
+   are names of the same list;
+4. the names of its localities (54.6) and their place records (type 36),
+   its postcodes (54.3) with one set per postcode (members = street names,
+   items = street records), its POI sets;
+5. its localities (type 3 with 57 = 0), each with its own little family:
+   a *street set* (54.7 → type 49: owner = the locality, members = names of
+   the commune's list, items = street records in that locality; a large
+   locality has a letter index over several sets), its name, its place.
+   520 is the next locality (the last points at the first), 521 the
+   commune, 522 the last entry of the commune's data. A commune's 521 is
+   its first locality and its 520 the next commune.
+
+Half of the street records (4,863 of 8,383 in communes with localities) are
+in no locality's set: they belong to the commune's main place.
+
+**Rules** (checked on all 106 communes, 7,846 street names, 413 locality
+sets):
+- *Order of a list*: Ä, Ö, Ü count as AE, OE, UE; space, apostrophe, full
+  stop, comma and hyphen come before letters (in this order), digits after
+  them (`HÄREWISS` < `HALLER`, `MERSCH, RUE JULES` < `MERSCH-WITTENAUER`,
+  `ZONE INDUSTRIELLE` < `22 MAI 2008`).
+- *Letter index*: 101 = the number of names, 45 = the first name; one item
+  per first letter in list order, each leading to the page that starts
+  with the letter's first name, else to that name. A letter with many
+  names has an index of its own in front of its pages (field 81 = the
+  prefix, items = the letters that follow it; Luxembourg city has five),
+  and the first-letter item leads to that index. A letter below 0x80 is
+  stored as a number, another as one byte (`Ü`).
+- *A town's 43.7* is the last name of its list (for a locality, the last
+  item of its set); *42.7* is the last entry of the list's structure: the
+  last name-level set where there are any, else the same as 43.7.
+
+**The update** (`update_streets`, `lit_for_tiles`) does not regenerate
+this. It brings the roads of rebuilt routing tiles in with the smallest
+change:
+- A street of OSM is all pieces of one name that touch or lie within 300 m
+  of each other (so the same name in two villages is two streets).
+- It *is in the data* when a street record of the same name (words
+  compared without accents, order and short words) lies within 400 m of
+  it. Such a record stays. It moves onto the street only when no road at
+  all is left within 60 m of its old position. House numbers that OSM has
+  for the street and the records lack go to the nearest record, written
+  as runs of even and of odd numbers (records with explicit ranges are
+  left alone).
+- A street *the data lacks* gets a name in the street list of the commune
+  whose nearest street record is within 1.5 km (the name in the disc's
+  spelling, the same as in the road tile: `ABBAYE, RUE DE L`), a street
+  record in front of the record of the next name, with a position on the
+  street, its house numbers and its crossing streets (both ways, each at
+  its place: a record's crossings are in list order), and a member in the
+  street set of every locality that the neighbouring record belongs to;
+  the boxes (62, 61) of the commune and of those localities widen to hold
+  the street. A full page is split in two; a list that was one full page
+  gets a letter index; indexes, counts and the towns' last-name references
+  are written again by the rules above.
+- Not added: a street whose name the commune's list already has for a
+  street elsewhere (that needs a group or a name-level set), a street that
+  does not fit the block's coordinate range, a name the block's token
+  table cannot spell, a member for a locality set that is full (50) and
+  has no index.
+- Blocks keep their numbers and grow (none beyond the largest block of the
+  file, 45,807 bytes); entries are renumbered, and every reference in the
+  country's blocks and in the blocks pointing into them (`incoming_index`:
+  POI blocks, the country lists, the global POI index) follows.
+
+`check_update` reads the result back: every old entry is the same thing at
+its new number, every reference lands on an entry, each list is in order
+with indexes that follow the rule, each town's last-name reference is
+right, a locality's streets and a record's crossings are in list order,
+and no street record lost a house number or a crossing.
+
+Luxembourg from OSM (test disc `luxembourg-osm`; the roads of the three
+rebuilt tiles give 8,547 streets):
+
+| | |
+|---|---|
+| Streets the data has | 6,733 (178 records moved onto the road) |
+| House numbers added | 17,655, to 3,880 records (164,353 → 182,008) |
+| Streets added | 1,645 (1,175 with house numbers), 816 members in locality sets, 2,509 crossings |
+| Not added | 157 same name elsewhere in the commune, 30 locality sets full, 5 names not spellable, 4 outside the block's range, 2 far from any street, 1 not an address |
+| Street names | 7,846 → 9,491; street records 9,538 → 11,183 |
+| Blocks | all 24 of the country change (the largest 28,099 bytes), and 33 outside it that point into them (4,040 references); 93,119 old entries are found again at their new numbers |
+
+Not done: postcodes of new streets (a new street is found by town, not by
+postcode), new places, POIs, the voice-entry lists, streets that OSM no
+longer has (they stay).
+
 ## Open
 
 - Meaning of the unnamed fields (table above), by comparing with XAC and
@@ -338,5 +450,6 @@ the same block, full pages, and blocks that would pass 64 KB. Test:
   against XAC `HAUSNUMMERN`.
 - The voice-entry (SDS) lists.
 - Generating blocks for new data: streets of single-block countries done
-  (see "Building records and country blocks"); multi-block countries,
-  POIs and postcode areas open.
+  (see "Building records and country blocks"); streets of a country in
+  many blocks are updated in place ("A country in many blocks"); POIs,
+  postcode areas and whole new blocks open.
