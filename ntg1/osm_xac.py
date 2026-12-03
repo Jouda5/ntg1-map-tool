@@ -664,8 +664,9 @@ def build(disc, tile: str, osm, sides, include=None, report: Optional[dict] = No
 
     ``half``: the tile is one half of a tile that is split (docs/TILES.md), and its old
     data are the parent's. ``half["region"]`` tests a point for this half's side of the
-    line: old border nodes, house numbers and POIs elsewhere are the other half's (a POI
-    there stays in the table without a road). ``half["takes_over"]`` ({level: block
+    line: old border nodes, house numbers and POIs elsewhere are the other half's, and
+    so are the street names this half has no road for (``report["names"]``: the new IDs
+    of the names that stay). ``half["takes_over"]`` ({level: block
     numbers}): the parent's blocks, when this is the new tile: the neighbours' border
     slots and the global POIs that name them are moved to this tile's blocks."""
     from .attributes import AttributeDictionary
@@ -874,11 +875,29 @@ def build(disc, tile: str, osm, sides, include=None, report: Optional[dict] = No
     report.update(osm_house_numbers=sum(len(s["L"]) + len(s["R"]) for s in placed.values()),
                   house_numbers_added=added, house_numbers_unplaced=unplaced)
 
+    # POIs: a half keeps those in its area
+    po_sec = next(s for s in old_secs if s.name == "LOCAL POIS")
+    po = disc.read(m1.offset + po_sec.offset, po_sec.size)
+    pois = PoiDecoder.decode(po[20:])
+    poi_keep = [i for i, p in enumerate(pois) if region is None or region((p["x"], p["y"]))]
+
     # every name in search order: renumber names, tags, parents, search trees, the
-    # auxiliary table, house-number records, links and POI cities (name_order)
+    # auxiliary table, house-number records, links and POI cities (name_order). A half
+    # keeps the names it uses (roads, house numbers, its POIs' cities) and what they need.
     all_recs = old_recs + additions
-    perm = name_order.order(all_recs)
+    kept = None
+    if half:
+        count, t_off = unpack_from(">2I", new_hn, 24)
+        bounds = [int.from_bytes(new_hn[t_off + 3 * i:t_off + 3 * i + 3], "big") for i in range(count)]
+        used = {nid for names in link_names.values() for nid in names} | {pois[i]["cityNameID"] for i in poi_keep}
+        numbered = {i for i in range(count - 1) if bounds[i + 1] > bounds[i] and i not in alias}
+        kept = name_order.with_dependants(all_recs, used | numbered, {a: t for a, t in alias.items() if t in numbered})
+    perm = name_order.order(all_recs, kept)
     recs = name_order.renumber(all_recs, perm)
+    report["names"] = {"old": {i: perm[i] for i in range(first_new) if perm[i] is not None},
+                       "new": {(r.text, r.parent & name_order.NO_PARENT): perm[first_new + k]
+                               for k, r in enumerate(additions) if perm[first_new + k] is not None}}
+    report["names_left_out"], report["pois_left_out"] = len(all_recs) - len(recs), len(pois) - len(poi_keep)
     tile_number = unpack_from(">H", old1[0][1], 76)[0]
     by_block = collections.defaultdict(lambda: collections.defaultdict(list))
     for lid, names in link_names.items():
@@ -892,19 +911,22 @@ def build(disc, tile: str, osm, sides, include=None, report: Optional[dict] = No
                                                           tile_number))
     new_hn = name_order.reorder_house_numbers(new_hn, perm)
 
-    # POIs: nearest of the new links on the old one, else the nearest link
-    po_sec = next(s for s in old_secs if s.name == "LOCAL POIS")
-    po = disc.read(m1.offset + po_sec.offset, po_sec.size)
-    pois = PoiDecoder.decode(po[20:])
-
+    # POIs: nearest of the new links on the old one, else the nearest link; then the table
+    # with the POIs that stay, its search trees under the places' new IDs (poi_table)
     def poi_fn(i, k, block, off):
         ro = old_vo[block] + off if block < len(old_vo) else None
         p = pois[i]
         if region is not None and not region((p["x"], p["y"])):
-            return None if k == 0 else (0, 0)       # the other half's POI: here without a road
+            return None if k == 0 else (0, 0)       # the other half's POI: left out below
         lid = nearest_link(p["x"], p["y"], new_from_old.get(ro) or None)
         return link_ref(lid)
-    new_po = _frame("LOCAL POIS", xac_refs.rebuild_pois(po[20:], poi_fn, lambda c: perm[c]))
+    new_po = None
+    if poi_keep:                        # a tile without POIs has no section (as 68 tiles of the disc)
+        from . import poi_table
+        new_po = xac_refs.rebuild_pois(po[20:], poi_fn, lambda c: perm[c] or 0)
+        classes = name_order.catalog(ze[20:])
+        new_po = _frame("LOCAL POIS", poi_table.select(new_po, poi_keep, name_order.place_above(recs, classes),
+                                                       root=lambda r: perm[r]))
 
     # assemble level 1
     sections = []
@@ -919,13 +941,15 @@ def build(disc, tile: str, osm, sides, include=None, report: Optional[dict] = No
         elif name == "HAUSNUMMERN":
             sections.append((name, new_hn))
         elif name == "LOCAL POIS":
-            sections.append((name, new_po))
+            if new_po is not None:
+                sections.append((name, new_po))
         else:
             sections.append((name, data))
     _, layout = _assemble(sections)
     header = bytearray(_patch_header(old1[0][1], payloads, layout, cuts, subs))
-    pack_into(">I", header, 144, len(texts) + len(additions))
+    pack_into(">I", header, 144, len(recs))
     pack_into(">I", header, 148, unpack_from(">I", new_hn, 36)[0])     # mirrors HAUSNUMMERN +36
+    pack_into(">I", header, 152, len(poi_keep))
     sections[0] = ("XAC HEADER", bytes(header))
     new1, layout1 = _assemble(sections)
 
@@ -1018,8 +1042,9 @@ def build(disc, tile: str, osm, sides, include=None, report: Optional[dict] = No
                     new = xac_refs.remap_border_tails(new, ids, remap, new_ids)
                 if new != raw[20:]:
                     rep[s.offset] = raw[:20] + new
-            elif s.name == "ZE-NAMEN-MMI":
-                # the same street in our tile, by our (renumbered) name ID
+            elif s.name == "ZE-NAMEN-MMI" and not half:
+                # the same street in our tile, by our (renumbered) name ID (for the halves
+                # of a split tile, tile_split.link_streets does it once both are built)
                 raw = disc.read(m.offset + s.offset, s.size)
                 new = name_order.remap_neighbour_mmi(raw[20:], tile_number, perm)
                 if new != raw[20:]:
@@ -1286,7 +1311,7 @@ def _patch_xah(disc, xah, header1: bytes, new1: bytes, layout1: list, new2: byte
     row = secs["XAC-STRUKTUR"].offset + 24 + 84 * tile_number
     pack_into(">4I", data, row + 4, *unpack_from(">4I", h1, 124))
     for off, name in {20: "ZE-NAMEN", 28: "ZE-NAMEN-MMI", 36: "HAUSNUMMERN", 44: "LOCAL POIS", 60: "RASTERINFOS"}.items():
-        pack_into(">2I", data, row + off, *where[name])
+        pack_into(">2I", data, row + off, *where.get(name, (0, 0)))
     pack_into(">2I", data, row + 68, *unpack_from(">2I", h1, 164))
     for level, (new, layout) in ((1, (new1, layout1)), (2, (new2, layout2))):
         s = secs["XAC-STRUKTUR L%d" % level]

@@ -26,9 +26,11 @@ class DiscStructure(unittest.TestCase):
 
 
 class Geometry(unittest.TestCase):
-    EXPECTED = {  # points, edges, local POIs, house-number records
+    EXPECTED = {  # points, edges, local POIs, links with house numbers
         "ED722_VA01_1.xac": (163, 178, 7, 2),
-        "ED722_MO00_1.xac": (2105, 2332, 579, 904),
+        # 904 until Dec 3: Monaco's two alias records ("this street shares the record of
+        # an earlier one") were read as link references and gave two links that are not there
+        "ED722_MO00_1.xac": (2105, 2332, 579, 902),
     }
 
     def test_counts(self):

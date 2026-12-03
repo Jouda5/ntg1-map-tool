@@ -243,9 +243,30 @@ class DiscTests(unittest.TestCase):
             g = GeometryDecoder.decode(v, next(m for m in v.members if m.name == "ED722_%s_1.xac" % code))
             self.assertEqual(len(g.boundaryNodes), rep["border_level1"] + pairs)
             self.assertEqual(ox.check_borders(v, "ED722_" + code)["isolated"], 0)
-        with_road = lambda code: sum(1 for q in GeometryDecoder.decode(
-            v, next(m for m in v.members if m.name == "ED722_%s_1.xac" % code)).pois if q.get("linkRecordOffset"))
-        self.assertEqual(with_road("ZZ00") + with_road("LU01"), 112)             # each POI has its road in one half
+        # the search tables are divided: a POI is in the half where it lies, a street name in
+        # the halves that have a road of it, and the two pieces of a street name each other
+        from ntg1 import name_order
+        tables, pois = {}, {}
+        for code, number in (("ZZ00", n), ("LU01", p)):
+            m = next(m for m in v.members if m.name == "ED722_%s_1.xac" % code)
+            records, _, mmi = tile_split._names_of(v.read(m.offset, m.size))
+            tables[number] = (records, {k: vals for k, _, vals in name_order.aux_table(mmi)})
+            pois[code] = GeometryDecoder.decode(v, m).pois
+            self.assertTrue(all(q.get("linkRecordOffset") for q in pois[code]))
+            self.assertEqual(len(records), 474 + report["ED722_" + code]["new_names"] - report["ED722_" + code]["names_left_out"])
+        self.assertEqual(len(pois["ZZ00"]) + len(pois["LU01"]), 112)
+        self.assertEqual(new["pois_left_out"] + old["pois_left_out"], 112)
+        self.assertGreater(min(new["names_left_out"], old["names_left_out"]), 150)
+        self.assertGreater(report["streets_in_both"], 10)
+        mutual = 0
+        for a, b in ((n, p), (p, n)):
+            for k, vals in tables[a][1].items():
+                for x in vals:
+                    if (x >> 16) & 0x7FFF == b:
+                        self.assertEqual(tables[b][0][x & 0xFFFF].text, tables[a][0][k].text)
+                        self.assertIn(0x80000000 | a << 16 | k, tables[b][1][x & 0xFFFF])
+                        mutual += 1
+        self.assertGreaterEqual(mutual, 2 * report["streets_in_both"])
         tiles = [table.codes.index(k[6:10]) for k in list(replaced) + list(added) if k.endswith("_1.xac")]
         res = ss.check(v, tiles, table)                                          # every slot, all four levels
         self.assertGreater(res["slots"], 4500)
@@ -257,6 +278,10 @@ class DiscTests(unittest.TestCase):
         self.assertIn(n, report["neighbours"][p])
         self.assertIn(p, report["neighbours"][n])
         self.assertGreater(report["places"], 10)
+        from ntg1.locality_text import read_locality_text
+        lists = [[w & 0x7FFF for w in r.trailer_words] for r in read_locality_text(replaced["ED722_3.ort"], 3).records]
+        self.assertTrue(any(n in w and p not in w for w in lists) and any(n in w and p in w for w in lists)
+                        and any(p in w and n not in w for w in lists))           # a place lists the halves it is in
 
 
 if __name__ == "__main__":

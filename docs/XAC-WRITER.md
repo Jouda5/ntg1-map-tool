@@ -356,8 +356,10 @@ reference rebuilders in `ntg1/xac_refs.py`, tests `tests/test_osm_xac.py`.
    A street with no road of its own (steps, footpaths) puts its numbers on
    the nearest road, which then carries its name too. Then the OSM numbers
    the street does not have yet are added (below). POIs: the nearest new
-   link on the old one, else the nearest link. Neighbours' border slots, global POIs and the `ED722.xah`
-   rows (tile row, level-1 and level-2 rows) follow.
+   link on the old one, else the nearest link; the POI table is then
+   written again, with its search trees under the places' new name IDs
+   ("The POI table" below). Neighbours' border slots, global POIs and the
+   `ED722.xah` rows (tile row, level-1 and level-2 rows) follow.
 
 Monaco from OSM 2026: 2,460 nodes, 2,694 links (1,695 inherited from the
 disc), 1,955 named (55 new names), 237 level-2 links (the original: 289);
@@ -477,12 +479,23 @@ ID is renumbered:
 | `ZE-NAMEN` | the order; tags (a place name's next variant, 2 bytes after the text); links per name |
 | `ZE-NAMEN-MMI` | parent per name (3 bytes: upper 6 bits kept, low 18 the parent); one tree per (group, root name), generated (`street_search_writer`); auxiliary rows (name, offset) and values ((0x8000 + tile number) << 16 + name ID: the same street here or in a neighbour) |
 | `HAUSNUMMERN` | record *i* is name *i*; alias records `00 nn` recomputed |
-| `LOCAL POIS` | each POI's city name ID (1 or 2 bytes) |
+| `LOCAL POIS` | each POI's city name ID (1 or 2 bytes); the place name ID of each search tree (`FBB1`) |
 | neighbour `ZE-NAMEN-MMI` | auxiliary values with our tile number (Monaco: 30 in `FR9E`) |
 
 Found by reading the formats and scanning the disc for Monaco's
 `0x8751xxxx` IDs: only `FR9E`'s MMI holds them (the other hits are chance,
-against a neighbouring control prefix). The LIT names towns by global u32
+against a neighbouring control prefix). **The POI search trees were missed
+until Dec 3**: each tree in `LOCAL POIS` starts with the name ID of its
+place, and every tile built from OSM before that kept the old IDs there, so
+after new street names were sorted in, the trees stood under wrong names
+(Luxembourg `LU01`: 16 of 17 POI towns without a tree; Monaco v7: the two
+trees under `LAURIERS, RUE DES` and `LHIRONDELLE, QUAI DE`). A lookup of a
+POI by name within a town finds nothing in those tiles; whether the unit
+uses these trees is not established (destination entry lists POIs from the
+LIT). Every image with a tile from OSM written before
+`test-luxembourg-split-v2.iso` has the fault
+([HARDWARE-TESTS.md](HARDWARE-TESTS.md)). The section is now written again
+with every build (`ntg1/poi_table.py`, below). The LIT names towns by global u32
 IDs and global POIs carry city ID 3, so neither changes. The global place
 index (`ED722_n.ort`, `ORTSNAMEN`) names a place by its own global ID and
 lists the **tile numbers** where it has streets in the trailer (every
@@ -516,6 +529,33 @@ generation rule (the firmware only requires it to be positive); it grows
 by the number of sides added. Monaco: 450 OSM address points, 334 placed
 on a street, 88 numbers added; the side of a number matches the OSM point
 for 340 of 371 single-link groups (the original disc: 267 of 297).
+
+**The POI table** (Dec 3, `ntg1/poi_table.py`). `LOCAL POIS` is written
+again with every tile build, for the POIs that stay (all of them; for the
+half of a split tile, those in its area), in their order: grouped by
+category, by name within one.
+
+| Region | How it is written |
+|---|---|
+| text stream | a POI's name is front-coded against the name before it (up to 255 characters; the first of every 16 reuses nothing), then its field strings follow. Stored bytes are kept; a name whose predecessor changed is encoded again with the tile's tokens |
+| anchors | per 16 POIs: the first eight collation weights of the first name (the firmware's default table, except Å, Æ, Ø: `5B`, `5C`, `5D`) and its stream offset |
+| search trees | `FBB1` (place name ID, size, tree) per place: first for all categories, then after each `FBBT` (category) for that category. The places are every POI's city and the place above it. A tree lists the POIs whose city is its place or lies directly below it and is of a lower order: a district's POIs are in its town's trees too, while the other spelling of a town (also stored as a child) has its own. Trees ascend by place ID. Inside a tree, siblings stand in the order of first occurrence in the table, a sibling list before the lists below it, and a leaf names the 16-POI block of the first match |
+| records | blocks of 16: the category bytes, then the records as stored; a 3-byte start per block |
+| category index | 258 × u32: the first POI of category *c*, or of the next category that occurs |
+
+Which prefixes get a child list is the vendor's choice and is not
+understood ([archive/POI-TRIE-GENERATION.md](archive/POI-TRIE-GENERATION.md));
+the writer branches where the original tree did. The firmware reads any
+tree of this form: a leaf may come before the typed text ends, and the scan
+from the leaf's block decides
+([archive/REA-FBB-TRAVERSAL.md](archive/REA-FBB-TRAVERSAL.md)).
+
+Checks: written again with nothing left out, 561 of 561 tiles (every fifth
+tile of the disc, 580,834 POIs) are the original byte for byte; with every
+name encoded again they decode to the same POIs (13,925,887 bytes of text
+against 13,926,602); with every third POI left out, the rest decodes
+unchanged, each anchor is the key of its block's first name, and every POI
+is reached in its trees at or before its block (unit test, four tiles).
 
 Turn restrictions from OSM are written into the node records at both levels
 ([XAC-ROUTING.md](XAC-ROUTING.md#turn-restrictions-node-records)).

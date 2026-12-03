@@ -179,16 +179,25 @@ class HouseNumberDecoder:
     def decode(b: bytes, section: Section) -> dict:
         """Decode a whole HAUSNUMMERN section (20-byte frame included).
 
-        Returns {"streets": {nameID: [AddressGroup, ...]}, "unparsed": [nameID, ...], ...}.
+        Returns {"streets": {nameID: [AddressGroup, ...]}, "unparsed": [nameID, ...],
+        "aliases": {nameID: the earlier name whose record it shares}, ...}.
         Link references are front-coded across the whole section, so records are walked
         in order and the running (block, word index) is carried between them.
         """
         demand(section.name == "HAUSNUMMERN", "Not a house-number section")
         h = HouseNumberDecoder._header(b)
-        streets, unparsed = {}, []
+        streets, unparsed, aliases = {}, [], {}
         block, index = None, None
         for name_id, rec in enumerate(HouseNumberDecoder._records(b, h)):
             if not rec:
+                continue
+            if rec[:1] == b"\0":
+                # an alias: the street shares the record of an earlier one (00, then how
+                # many names back, less one, in 7-bit groups); it holds no links itself
+                distance = 0
+                for byte in rec[1:]:
+                    distance = (distance << 7) | (byte & 127)
+                aliases[name_id] = name_id - 1 - distance
                 continue
             try:
                 raw = HouseNumberDecoder._groups(rec)
@@ -217,7 +226,7 @@ class HouseNumberDecoder:
                 groups.append(AddressGroup(flags, left, right, refs))
             streets[name_id] = groups
         return {"streets": streets, "unparsed": unparsed, "entries": h["entries"],
-                "records": h["count"] - 1}
+                "records": h["count"] - 1, "aliases": aliases}
 
     @staticmethod
     def decode_item(disc, item, inspection) -> dict:

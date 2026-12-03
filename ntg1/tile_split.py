@@ -11,11 +11,11 @@ out-of-sequence block numbers; ``subset.builder(replaced=…, added=…, extra=�
 from __future__ import annotations
 
 import collections
-from struct import pack, unpack_from
+from struct import pack, pack_into, unpack_from
 from typing import Optional
 
 from .core import demand
-from . import tile_add
+from . import name_order, tile_add
 from .subset import _sections_of, spare_blocks, tile_table
 
 
@@ -77,6 +77,127 @@ def neighbours_section(section: bytes, rows: dict) -> bytes:
         body += pack(">%dH" % (len(rows[t]) + 2), t, *rows[t], 0xFFFF)
     body += b"\xff\xff" * (len(body) % 4 // 2)
     return section[:16] + pack(">I", len(body)) + bytes(body)
+
+
+STREET_CLASS = 11                       # low byte of a name's class code: the names that have cross-references
+TOWN_CLASS = 8                          # 8 towns, 9 their districts; below 8 the areas above them, 10 and 11 streets
+
+
+def _names_of(member: bytes) -> tuple:
+    """(name records with parents, class codes by catalog row, ZE-NAMEN-MMI payload) of a
+    detailed tile member."""
+    from . import name_order
+    sec = {name: member[at + 20:at + size] for name, at, size in _sections_of(member) if name.startswith("ZE-NAMEN")}
+    records = name_order.read_parents(sec["ZE-NAMEN-MMI"], name_order.read_names(sec["ZE-NAMEN"]))
+    return records, name_order.catalog(sec["ZE-NAMEN"]), sec["ZE-NAMEN-MMI"]
+
+
+def _with_section(member: bytes, section: str, payload: bytes) -> bytes:
+    """Member bytes with the payload of one section replaced."""
+    name, at, size = next(x for x in _sections_of(member) if x[0] == section)
+    return member[:at + 16] + pack(">I", len(payload)) + payload + member[at + size:]
+
+
+def _row_offsets(xah: bytes, tile_number: int, member: bytes) -> bytes:
+    """``ED722.xah`` with the tile's ``XAC-STRUKTUR`` row naming where the search sections
+    of ``member`` are now."""
+    out = bytearray(xah)
+    row = next(at for name, at, size in _sections_of(xah) if name == "XAC-STRUKTUR") + 24 + 84 * tile_number
+    where = {}
+    for name, at, size in _sections_of(member):
+        where.setdefault(name, (at, size))
+    for off, name in {20: "ZE-NAMEN", 28: "ZE-NAMEN-MMI", 36: "HAUSNUMMERN", 44: "LOCAL POIS", 60: "RASTERINFOS"}.items():
+        pack_into(">2I", out, row + off, *where.get(name, (0, 0)))
+    return bytes(out)
+
+
+def link_streets(parent: int, parent_mmi: bytes, halves: dict, others: dict) -> tuple:
+    """The street cross-references after a tile's names were divided between two halves.
+
+    A street name's row in the auxiliary table of ``ZE-NAMEN-MMI`` lists every other
+    piece of the same street: the same text under another place of the tile, or in a
+    neighbouring tile, as ``0x80000000 | tile << 16 | name ID`` in ascending order; the
+    row's two flag bits are the union of the pieces' own bits (the top two of the six
+    bits above a name's parent). Checked on Luxembourg and Monaco: every row lists the
+    whole group, and the flags are that union in all 997 groups that lie in one tile.
+
+    ``parent``: the divided tile's number, ``parent_mmi``: its payload before the split.
+    ``halves``: {tile number: (member bytes, {"old": {parent name ID: ID here}, "new":
+    {(text, ID of the parent place): ID here}})} for the two halves, whose tables hold
+    their own pieces only (``osm_xac.build`` with ``half``). ``others``: {tile number:
+    member bytes} of the tiles around, which name the parent's streets by the old IDs.
+
+    A street with roads in both halves becomes two pieces that name each other; the
+    pieces of one street stay one group over both halves; a neighbour names the pieces
+    that exist. Returns ({tile number: new member bytes} for the halves and the
+    neighbours that change, the number of street names both halves have)."""
+    from . import name_order
+    (ta, (_, map_a)), (tb, (_, map_b)) = sorted(halves.items())
+    maps = {ta: map_a, tb: map_b}
+    group = {}                                  # union-find over (tile, name ID)
+
+    def find(x):
+        while group.setdefault(x, x) != x:
+            group[x] = group[group[x]]
+            x = group[x]
+        return x
+
+    def union(x, y):
+        group[find(x)] = find(y)
+
+    def pieces_of(o):                           # a parent name's pieces in the halves
+        return [(t, maps[t]["old"][o]) for t in (ta, tb) if o in maps[t]["old"]]
+    bits, recs, payloads, street = collections.Counter(), {}, {}, {}
+    for t, (member, _) in halves.items():
+        recs[t], classes, payloads[t] = _names_of(member)
+        street[t] = [classes[r.row] & 255 == STREET_CLASS for r in recs[t]]
+        for k, flags, vals in name_order.aux_table(payloads[t]):
+            bits[(t, k)] |= flags >> 30
+            for v in vals:
+                union((t, k), ((v >> 16) & 0x7FFF, v & 0xFFFF))
+    both = 0
+    for mine, theirs in [(map_a["old"][o], map_b["old"][o]) for o in set(map_a["old"]) & set(map_b["old"])] + \
+                        [(map_a["new"][key], map_b["new"][key]) for key in set(map_a["new"]) & set(map_b["new"])]:
+        if street[ta][mine] and street[tb][theirs]:     # places are in both halves anyway
+            union((ta, mine), (tb, theirs))
+            both += 1
+    for k, flags, vals in name_order.aux_table(parent_mmi):
+        linked = [x for o in [k] + [v & 0xFFFF for v in vals if (v >> 16) & 0x7FFF == parent] for x in pieces_of(o)]
+        for x in linked:
+            bits[x] |= flags >> 30
+            union(linked[0], x)
+    members = collections.defaultdict(list)
+    for x in list(group):
+        members[find(x)].append(x)
+    out = {}
+    for t, (member, _) in halves.items():
+        rows = []
+        for xs in members.values():
+            if len(xs) < 2:
+                continue
+            flags = 0
+            for x in xs:
+                flags |= bits[x] | (recs[x[0]][x[1]].parent >> 22 if x[0] in recs else 0)
+            rows += [(k, (flags & 3) << 30, sorted(0x80000000 | t2 << 16 | j for t2, j in xs if (t2, j) != (t, k)))
+                     for t1, k in xs if t1 == t]
+        out[t] = _with_section(member, "ZE-NAMEN-MMI", name_order.with_aux(payloads[t], rows))
+    # the tiles around: a value that names the parent's name names its pieces now
+    for t, member in others.items():
+        _, _, mmi = _names_of(member)
+        rows, changed = [], False
+        for k, flags, vals in name_order.aux_table(mmi):
+            new = set()
+            for v in vals:
+                if (v >> 16) & 0x7FFF != parent:
+                    new.add(v)
+                    continue
+                for x in pieces_of(v & 0xFFFF):
+                    new.update(0x80000000 | t2 << 16 | j for t2, j in members[find(x)] if t2 in halves)
+            changed = changed or sorted(new) != vals
+            rows.append((k, flags, sorted(new)))
+        if changed:
+            out[t] = _with_section(member, "ZE-NAMEN-MMI", name_order.with_aux(mmi, rows))
+    return out, both
 
 
 def choose_line(graph, origin: tuple, cell: int = 1000) -> tuple:
@@ -173,7 +294,42 @@ def split(disc, parent: str, code: str, osm, include=None, simplify_m: Optional[
     new_section = neighbours_section(section, rows)
     replaced["ED722.xah"] = bytes(xah[:sec_at]) + new_section + bytes(xah[sec_at + size:])
     report["neighbours"] = {number: rows[number], pnumber: rows[pnumber]}
-    # the place index: a place with streets in the parent may have them in the new tile now
+    # the same street in both halves, in several places or in a tile around: its pieces
+    # name each other (the halves were built with their own names only)
+    def member(t):
+        name = (ntile if t == number else "ED722_" + table.codes[t]) + "_1.xac"
+        return name, added[name][0] if name in added else replaced.get(name) or disc.read(members[name].offset, members[name].size)
+    pm_raw = disc.read(pm.offset, pm.size)
+    old_mmi = next(pm_raw[at + 20:at + size] for name, at, size in _sections_of(pm_raw) if name == "ZE-NAMEN-MMI")
+    around = [t for t in neighbour_rows(section).get(pnumber, []) if t != number]
+    linked, report["streets_in_both"] = link_streets(
+        pnumber, old_mmi, {number: (member(number)[1], report[ntile]["names"]), pnumber: (member(pnumber)[1], report[ptile]["names"])},
+        {t: member(t)[1] for t in around})
+    for t, data in linked.items():
+        name = member(t)[0]
+        if name in added:
+            added[name] = (data, added[name][1])
+        else:
+            replaced[name] = data
+        replaced["ED722.xah"] = _row_offsets(replaced["ED722.xah"], t, data)
+    report["street_links_changed"] = sorted(table.codes[t] if t != number else code for t in linked)
+    # the place index: a place lists the half (or halves) where it has streets now, which
+    # is where it has a street search tree (in the original every town and district of a
+    # tile has one); the places above towns are in both halves' tables
+    places = {}
+    for t in (number, pnumber):
+        records, classes, mmi = _names_of(member(t)[1])
+        at, size = unpack_from(">2I", mmi, 16)
+        roots = {root for _, root in name_order._envelope(mmi[at - 20:at - 20 + size])}
+        listed = [(r.text, classes[r.row] & 255) for i, r in enumerate(records)
+                  if classes[r.row] & 255 < TOWN_CLASS or (classes[r.row] & 255 < 10 and i in roots)]
+        places[t] = set(listed) | {text for text, _ in listed}
+
+    def which(r):
+        found = [(r.text, r.identity.class_code & 255) in places[t] for t in (pnumber, number)]
+        if not any(found):
+            found = [r.text in places[t] for t in (pnumber, number)]
+        return tuple(found) if any(found) else (True, True)
     ort = members["ED722_%d.ort" % report["region"]]
-    replaced[ort.name], report["places"] = tile_add.ort_with_tile(disc.read(ort.offset, ort.size), report["region"], pnumber, number)
+    replaced[ort.name], report["places"] = tile_add.ort_with_tile(disc.read(ort.offset, ort.size), report["region"], pnumber, number, which)
     return replaced, added, report["extra_blocks"]

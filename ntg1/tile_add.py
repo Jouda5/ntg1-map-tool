@@ -405,11 +405,13 @@ def ras_with_cells(raw: bytes, points: set, tile: int) -> bytes:
 
 # -- the place index ----------------------------------------------------------------------------
 
-def ort_with_tile(frame: bytes, group: int, beside: int, tile: int) -> tuple:
-    """``ED722_<r>.ort`` (``ORTSNAMEN``) in which every place that lists the tile ``beside``
-    among the tiles where it has streets lists ``tile`` as well: (bytes, places changed).
+def ort_with_tile(frame: bytes, group: int, beside: int, tile: int, which=None) -> tuple:
+    """``ED722_<r>.ort`` (``ORTSNAMEN``) in which the places that list the tile ``beside``
+    among the tiles where they have streets list ``tile`` as well: (bytes, places changed).
+    ``which(place record)`` -> (it still has streets in ``beside``, it has streets in
+    ``tile``), for a tile whose names were divided; without it every such place lists both.
     A place's trailer holds up to 15 tile numbers as u16 words, bit 15 set on all but the
-    last; the words follow its text in the name stream, so the stream grows and the
+    last; the words follow its text in the name stream, so the stream changes size and the
     anchors (one per 16 names: key and stream offset) and the regions behind it move."""
     from .locality_text import read_locality_text
     table = read_locality_text(frame, group)
@@ -421,9 +423,14 @@ def ort_with_tile(frame: bytes, group: int, beside: int, tile: int) -> tuple:
         words = [w & 0x7FFF for w in r.trailer_words]
         if ordinal % 16 == 0:
             shift_at.append(len(out) + r.stream_start - last)      # this block's new stream offset
-        if beside in words and tile not in words and len(words) < 15:
+        if beside not in words:
+            continue
+        stay, add = which(r) if which else (True, True)
+        new_words = [w for w in words if w != beside or stay] + ([tile] if add and tile not in words else [])
+        if new_words and new_words != words and len(new_words) <= 15:
             end = r.stream_end
-            out += stream[last:end - 2] + pack(">HH", words[-1] | 0x8000, tile)
+            out += stream[last:end - 2 * len(words)]
+            out += pack(">%dH" % len(new_words), *[w | 0x8000 for w in new_words[:-1]], new_words[-1])
             last = end
             changed += 1
     out += stream[last:]

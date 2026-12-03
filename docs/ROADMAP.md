@@ -474,13 +474,20 @@ not bit-exact.
           `ED722.ras`/`RASTERINFOS`/`NACHBARN`/`.ort` for both halves, the
           renumbering with a tile more. Luxembourg's main tile at full
           shape detail: 21 and 18 blocks, read back from the built image;
-    - [ ] divide the search data too: each half keeps the parent's whole
-          street-name table and POI table (a POI of the other half is
-          stored without a road), which may hide a street of the new tile
-          from destination entry. Needs name tables with names removed and
-          a writer for `LOCAL POIS` (name stream, anchors, prefix trees);
-    - [ ] street cross-references between the halves; more than one split
-          per tile; hardware test;
+    - [x] the search data divided (Dec 3 morning): each half has its own
+          street-name table (the names it has a road for, with their
+          places), house-number records and POI table; a street in both
+          halves is two entries that name each other, and the tiles around
+          and the place index follow (`name_order`, `poi_table`,
+          `tile_split.link_streets`; test disc `luxembourg-split`, image
+          v2). `LOCAL POIS` has a writer now (text stream, anchors, search
+          trees, record blocks, category index: 561 of 561 sampled tiles
+          byte for byte). **Found on the way:** every tile built from OSM
+          so far kept the POI search trees under the old place name IDs;
+          fixed, the older test images have the fault
+          ([HARDWARE-TESTS.md](HARDWARE-TESTS.md));
+    - [ ] more than one split per tile; a tile split along something
+          other than a straight cell line; hardware test;
   - [ ] roads that cross towards a tile that is not rebuilt end at the
         tile edge unless the original has a border node there (a new
         border node needs the neighbour laid out again);

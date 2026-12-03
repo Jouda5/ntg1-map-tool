@@ -87,8 +87,9 @@ tile to exist.
 
 ## Splitting a tile (test disc `luxembourg-split`)
 
-Code: `ntg1/tile_split.py` (`split`), `tile_add.clone_tile`, the half-tile
-rules in `osm_xac.build`/`build_group`, `osm_tile.HalfSides`.
+Code: `ntg1/tile_split.py` (`split`, `link_streets`), `tile_add.clone_tile`,
+the half-tile rules in `osm_xac.build`/`build_group`, `osm_tile.HalfSides`,
+`ntg1/poi_table.py`, `ntg1/name_order.py`; tests `tests/test_divide.py`.
 
 Luxembourg `LU00` without driveways at full shape detail (2 m) has 65,000
 nodes and would need about 36 blocks. `split` turns it into two tiles: the
@@ -121,20 +122,45 @@ parent keeps the western half, the new tile `ZZ00` takes the eastern.
    in the level's own block. The slots of all levels are filled when both
    tiles are laid out (`_slots_in_block`), in the level-1 blocks and in
    each level's own block, the copy in `ED722_4.b` included.
-5. **Search data.** Both halves keep the parent's whole street-name table;
-   links, house numbers and new names are each half's own (a house-number
-   group whose old link lies in the other half is dropped there). **POIs**:
-   both halves keep the whole POI table, and a POI on the other side of the
-   line has **no road** in this half, in the form 7,874 local POIs of the
-   disc have (extra byte `06`, reference 0/0; the original even lists some
-   POIs twice in one tile, once with a road and once without).
-6. **Tables.** `NACHBARN`: the rows of both halves and of the parent's old
+5. **Search data: each half has its own** (Dec 3 morning; `osm_xac.build`
+   with `half`, `name_order`, `poi_table`).
+   - **Street names.** A half keeps the names it has a road for, and what
+     those need: the places above them up to the country, the other
+     spellings of a place (tags), the street whose house numbers an alias
+     shares. Every other name is left out; the rest is numbered again in
+     search order, and every holder of a name ID follows: links per name,
+     the parent table, the search trees (a place with no street left gets
+     no tree), house-number records, POI cities. A street the parent had
+     that OSM has in neither half is in neither table.
+   - **House numbers.** One record per kept name; a group whose old link
+     lies in the other half is dropped; an alias of a street that has no
+     numbers in this half becomes an empty record.
+   - **POIs.** A half keeps the POIs in its area, and `LOCAL POIS` is
+     written again for them (below). A half without POIs has no section,
+     as 68 tiles of the disc.
+6. **The same street in both halves** (`tile_split.link_streets`). In the
+   auxiliary table of `ZE-NAMEN-MMI` a street name's row lists every other
+   piece of the same street: the same text under another place of the tile,
+   or in a neighbouring tile (`0x80000000 | tile << 16 | name ID`, ascending;
+   every row lists the whole group; the row's two flag bits are the union of
+   the pieces' own bits, the top two of the six bits above a name's parent:
+   all 997 one-tile groups of Luxembourg and Monaco). After the split a name
+   with roads in both halves is two pieces that name each other, the pieces
+   of one street stay one group over both halves, and the tiles around name
+   the pieces that exist (they named the parent's).
+7. **Tables.** `NACHBARN`: the rows of both halves and of the parent's old
    neighbours are derived again from the border slots (a row is exactly the
    tiles a tile's level-1 border slots name: 16 of 16 tiles checked; the
    order of a row is not understood, new entries are appended). The place
-   index `ED722_<r>.ort`: every place that lists the parent among the tiles
-   where it has streets lists the new tile as well (`ort_with_tile`).
-7. **Numbering.** `subset.builder(replaced=…, added=…, extra=…)` reads the
+   index `ED722_<r>.ort`: a place's record lists the tiles where it has
+   streets, and the unit finds the place in a tile by its text (all 413
+   records that list `LU00` have a place name of that text there, and every
+   place name of `LU00` is listed). After the split a town or district
+   lists the half or halves where it has a street search tree (in the
+   original every town of a tile has one; a town that only has POIs in a
+   half is not listed for it), and the areas above towns list both
+   (`ort_with_tile(which=…)`).
+8. **Numbering.** `subset.builder(replaced=…, added=…, extra=…)` reads the
    tile table from the result and renumbers: the parent's freed numbers
    close up, the new tile's blocks come last.
 
@@ -150,38 +176,65 @@ pedestrian streets, 2 m; all four tiles built together):
 
 59 new border node pairs: 57 between the halves and 2 between `ZZ00` and
 `LU02`; 39 exist at level 1 only, 2 up to level 2, 2 up to level 3 and 16
-at all four levels. Read back from the built image (2,906 tiles, 64,752
-blocks): 2,469 members are the original with the block numbers moved (each
-equals the original again after the inverse map), 3,451 are untouched, 37
-were built; every path of levels 2–4 of the four tiles expands to its run;
-all 10,279 border slots of the four tiles and their seven neighbours name
-a node at the same place, at every level; every house-number row and
-global POI is on a link (163 global POIs moved to the new tile); of the
-parent's 1,321 POIs 783 have their road in the new tile and 538 in the
-old one, the others stored without a road; each half's cells are its own
-in `ED722.ras`; the `NACHBARN` rows of all eleven tiles equal the tiles
-their border slots name; 413 places list the new tile; software and GPS
-archives, the GDB and the LIT unchanged. Not tested on the unit.
+at all four levels.
 
-**Not done, and what it may cost on the unit:**
+The search data of the two halves (the parent: 5,495 names, 1,321 POIs):
 
-- The halves' street-name tables are the parent's, so a street that lies
-  wholly in one half is also named (without roads) in the other. If
-  destination entry stops at the first tile where it finds the name, a
-  street in the new tile may not be found. The name tables have to be
-  divided like the roads.
-- POIs are not divided either (see 5): a POI is in both halves' tables.
-  Its position decides which tile the unit asks, by the raster, so the
-  copy without a road should not be reached that way; lists of nearby POIs
-  may show it twice. A writer for `LOCAL POIS` with POIs removed needs the
-  name stream, the anchors and the prefix trees of the section generated.
-- Street cross-references between the two halves (the same street
-  continuing in the other tile) are not written; the parent's references
-  to its own streets stay each half's own.
+| | `LU00` (west) | `ZZ00` (east) |
+|---|---:|---:|
+| Street and place names | 3,018 | 3,175 |
+| of the parent's / new from OSM | 2,683 / 335 | 2,899 / 276 |
+| Places with a street search tree | 298 | 263 |
+| Streets with house numbers | 2,218 | 2,442 |
+| POIs (all with a road) | 538 | 783 |
+| POI search trees | 512 | 583 |
+| Names tied to the other half | 208 | 210 |
+
+Of the parent's names 2,340 are in `LU00` only, 2,556 in `ZZ00` only and
+343 in both: 150 places and 193 street names, which are tied across the
+line. 256 street names are in neither half, because OSM has no road for
+them there (an unsplit rebuild keeps such names without roads). The place
+index lists 147 places for `LU00` only, 110 for `ZZ00` only and 156 for
+both. Five tiles around (`BE0N`, `BE0Y`, `DE0I`, `DE1E`, `FR0B`) name
+streets of the halves.
+
+Read back from the built image `outputs/test-luxembourg-split-v2.iso`
+(2,906 tiles, 64,752 blocks): 2,469 members are the original with the
+block numbers moved (each equals the original again after the inverse map),
+3,451 are untouched, 37 were built; every path of levels 2–4 of the four
+tiles expands to its run; all 10,279 border slots of the four tiles and
+their seven neighbours name a node at the same place, at every level; every
+house-number row and global POI is on a link (163 global POIs moved to the
+new tile). The divided tables: both name tables are in search order with
+every parent and spelling variant present, and only places are without a
+road; one house-number record per name; the halves' POIs together are the
+parent's 1,321, each with a road and its town's name as before; every
+anchor is the key and offset of its block's first POI, and every POI is
+reached in the search trees of its place, with and without a category, at
+or before its block; every cross-reference between the two halves and the
+nine tiles around is mutual and joins names of the same text; the
+`XAC-STRUKTUR` rows name the sections where they are; each half's cells
+are its own in `ED722.ras`; the `NACHBARN` rows of all eleven tiles equal
+the tiles their border slots name; software and GPS archives, the GDB and
+the LIT unchanged. Not tested on the unit.
+
+**Not done, and what is not known:**
+
+- What the unit reads from these tables. Destination entry lists towns,
+  streets and POIs from the LIT, which is unchanged; the tile's own name
+  and POI search trees are read by the firmware's name lookup
+  ([archive/REA-FBB-TRAVERSAL.md](archive/REA-FBB-TRAVERSAL.md)), but for
+  which function is not established. The division keeps every table true
+  to its tile, whatever reads it.
+- Street names new from OSM are tied across the line only when both
+  halves hang them under the same place (1 of 5 here).
+- Where a POI search tree branches follows the parent's tree; the vendor's
+  rule is not known ([XAC-WRITER.md](XAC-WRITER.md), "The POI table").
 - Levels 3 and 4 still have one block each.
 - A tile is split once, along a straight line.
 
 Open questions for the unit, besides the two under "Adding a tile": whether
 the order of a `NACHBARN` row matters; what `FE_MIX_INFO` holds per tile (16
-of its rows match a tile and a street-name ID); whether destination entry
-finds a street whose tile changed.
+of its rows match a tile and a street-name ID; if that is no coincidence, it
+is stale in every tile whose names were renumbered); whether destination
+entry finds a street whose tile changed.

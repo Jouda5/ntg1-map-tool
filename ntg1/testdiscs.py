@@ -41,9 +41,9 @@ Kinds (all keep the software and GPS archives byte-identical):
   luxembourg-split  luxembourg-osm-routing at full shape detail (2 m), which needs more
               blocks than a tile can have: Luxembourg's main tile LU00 is split in two along
               a north-south line, the eastern half as a new tile ZZ00 (number 2905). New
-              border nodes between the halves at every routing level, the cell rasters
-              (ED722.ras), the neighbour table and the place index follow
-              (ntg1/tile_split.py, docs/TILES.md)
+              border nodes between the halves at every routing level; each half has its
+              own street names, house numbers and POIs; the cell rasters (ED722.ras), the
+              neighbour table and the place index follow (ntg1/tile_split.py, docs/TILES.md)
   bad-crc     the rename disc with the stored CRC of ED722_VA01_1.xac inverted
   bad-md5     the rename disc with the manifest MD5 of its XAC archive inverted
   missing-tile     ED722_VA01_1.xac (detailed Vatican tile) removed from its archive (M6b)

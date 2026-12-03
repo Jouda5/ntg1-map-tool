@@ -116,13 +116,14 @@ def _tree(texts, eligible):
     return bytes(body), tuple(dict(node, offset=offsets[index]) for index, node in enumerate(nodes))
 
 
-def compile_street_search(records, scopes, *, reserved_word):
+def compile_street_search(records, scopes, *, reserved_word, skip_empty=False):
     """Resolve stable identities after default weight/raw-tie sorting.
 
     Semantic class codes, parent/tag relationships, parent upper bits, root/group
     selection and reserved word remain explicit inputs. Auxiliary value semantics
     are not established: this emits an absent auxiliary table for the declared
     lookup dependency, not a general whole-member admission policy.
+    ``skip_empty``: a scope without eligible names gets no tree (a table that lost names).
     """
     records, scopes = tuple(records), tuple(scopes)
     demand(len(records) <= 65536 and all(type(r) is SearchName and type(r.id) is str and r.id for r in records)
@@ -174,6 +175,8 @@ def compile_street_search(records, scopes, *, reserved_word):
     for scope in sorted(scopes, key=lambda s: (s.group, name_ids[s.root])):
         root = name_ids[scope.root]
         matches = [i for i in range(len(ordered)) if eligible(i, root, scope.group)]
+        if skip_empty and not matches:
+            continue
         demand(matches, 'A requested search scope has no eligible names')
         body, nodes = _tree(raw_texts, matches)
         if scope.group != previous_group:
