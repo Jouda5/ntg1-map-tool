@@ -484,8 +484,9 @@ not bit-exact.
           trees, record blocks, category index: 561 of 561 sampled tiles
           byte for byte). **Found on the way:** every tile built from OSM
           so far kept the POI search trees under the old place name IDs;
-          fixed, the older test images have the fault
-          ([HARDWARE-TESTS.md](HARDWARE-TESTS.md));
+          fixed, and the test images with a tile from OSM built again
+          (`monaco-osm-routing` v8, `luxembourg-osm-routing` v2, the home
+          discs; [HARDWARE-TESTS.md](HARDWARE-TESTS.md));
     - [ ] more than one split per tile; a tile split along something
           other than a straight cell line; hardware test;
   - [ ] roads that cross towards a tile that is not rebuilt end at the

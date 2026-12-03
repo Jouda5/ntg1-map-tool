@@ -492,8 +492,11 @@ after new street names were sorted in, the trees stood under wrong names
 trees under `LAURIERS, RUE DES` and `LHIRONDELLE, QUAI DE`). A lookup of a
 POI by name within a town finds nothing in those tiles; whether the unit
 uses these trees is not established (destination entry lists POIs from the
-LIT). Every image with a tile from OSM written before
-`test-luxembourg-split-v2.iso` has the fault
+LIT). The test images with a tile from OSM were built again on Dec 3
+(`monaco-osm-routing` v8, `luxembourg-osm-routing` v2, `luxembourg-split`
+v2 and the home discs); each differs from its predecessor only in the POI
+tables of the rebuilt tiles, and every POI is reached in the trees of its
+town again. Older images have the fault
 ([HARDWARE-TESTS.md](HARDWARE-TESTS.md)). The section is now written again
 with every build (`ntg1/poi_table.py`, below). The LIT names towns by global u32
 IDs and global POIs carry city ID 3, so neither changes. The global place
