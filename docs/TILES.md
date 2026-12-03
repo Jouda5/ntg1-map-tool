@@ -238,15 +238,17 @@ about 36, so both are split in one build (test disc `luxembourg-osm`):
 
 | Tile | Blocks, level 1 | Links | Names (new from OSM) | POIs | Paths of levels 2, 3, 4 |
 |---|---:|---:|---:|---:|---|
-| `ZZ00` (east of `LU00`) | 26 | 45,126 | 3,170 (338) | 760 | 1,023, 691, 554 |
-| `LU00` | 28 (original 29) | 49,130 | 3,241 (414) | 561 | 1,222, 817, 777 |
-| `ZZ01` (north of `LU02`) | 17 | 27,720 | 2,405 (218) | 1,546 | 955, 420, 177 |
-| `LU02` | 18 (original 20) | 30,061 | 2,475 (250) | 932 | 1,120, 713, 565 |
-| `LU01` | 8 (original 4) | 8,587 | 538 (64) | 112 | 261, 121, 121 |
+| `ZZ00` (east of `LU00`) | 26 | 45,126 | 3,170 (338) | 760 | 930, 602, 474 |
+| `LU00` | 28 (original 29) | 49,130 | 3,241 (414) | 561 | 1,167, 753, 712 |
+| `ZZ01` (north of `LU02`) | 17 | 27,720 | 2,405 (218) | 1,546 | 840, 331, 165 |
+| `LU02` | 18 (original 20) | 30,061 | 2,475 (250) | 932 | 1,014, 629, 498 |
+| `LU01` | 7 (original 4) | 8,587 | 538 (64) | 112 | 246, 109, 109 |
 
-The three old tiles together take as many blocks as before (63 with their
-level-2 to level-4 blocks), so on this disc no other tile's block numbers
-move: the 49 blocks of the two new tiles follow the original's last.
+(Image v3, with the class rules of [ATTRIBUTES.md](ATTRIBUTES.md); v2 had
+`LU01` in 8 blocks and about 9 % more level-2 paths.) The three old tiles
+together take one block fewer than before, so the block numbers of every
+later tile move down by one, and the 49 blocks of the two new tiles follow
+the disc's last.
 
 `LU00` is cut along x = 442,091 (cells 1,004 / 802), `LU02` along
 y = 5,509,900 (cells 294 / 319). 202 new border node pairs join the halves:

@@ -318,23 +318,23 @@ attribute word, pair words, OSM tags):
 Luxembourg, generated from the disc's own road tiles (a round trip): road
 length per category within 2 % of the original on layer 0, apart from the
 motorways of class 2, which only OSM's tags identify. From OSM (test disc
-`luxembourg-osm`, image v2): 157 tiles of five layers change (124, 25, 5,
+`luxembourg-osm`, image v3): 157 tiles of five layers change (124, 25, 5,
 2, 1). Road lines inside the country, original → new, in km:
 
 | Layer | Motorway (0) | 1 | 2 | 3 | Local (4) | Restricted (6) | Pedestrian (7) |
 |---|---|---|---|---|---|---|---|
-| 0 | 318 → 409 | 228 → 260 | 556 → 613 | 1,979 → 1,949 | 4,159 → 4,187 | 1,259 → 2,171 | 37 → 39 |
-| 1 | 181 → 406 | 221 → 258 | 545 → 602 | 1,941 → 1,917 | | | |
-| 2 | 156 → 402 | 204 → 253 | 481 → 593 | | | | |
-| 3 | 152 → 342 | 194 → 230 | | | | | |
-| 4 | 158 → 341 | 163 → 209 | | | | | |
+| 0 | 318 → 408 | 228 → 257 | 556 → 606 | 1,979 → 1,951 | 4,159 → 4,204 | 1,259 → 2,163 | 37 → 41 |
+| 1 | 181 → 405 | 221 → 254 | 545 → 597 | 1,941 → 1,925 | | | |
+| 2 | 156 → 402 | 204 → 250 | 481 → 590 | | | | |
+| 3 | 152 → 342 | 194 → 233 | | | | | |
+| 4 | 158 → 342 | 163 → 200 | | | | | |
 
 The motorway figures from layer 1 up are twice the original's because both
 carriageways stay; on layer 0 OSM's motorway links count as motorway. The
 restricted roads are more: service roads and paved tracks that the disc
 lacks come in as restricted (class 6, [ATTRIBUTES.md](ATTRIBUTES.md)).
-Lines on layer 0: 22,458 → 34,115; with a street name 13,854 → 17,388;
-with a road number 1,481 → 2,574 (OSM carries the number along the whole
+Lines on layer 0: 22,458 → 33,946; with a street name 13,854 → 17,262;
+with a road number 1,481 → 2,519 (OSM carries the number along the whole
 road).
 
 **A tile's limits.** Over all 103,540 tiles of the file the largest has
@@ -343,9 +343,9 @@ before 32 KB. `rebuild_tile` keeps to 32,000 bytes and 1,400 elements:
 where a tile would pass them, the least of its roads give way, unnamed
 before named and short before long: those only the map has, then
 restricted local roads, then unnamed local roads (on an overview layer,
-unnamed roads of its lowest category). Luxembourg v2: 99 pedestrian lines
+unnamed roads of its lowest category). Luxembourg v3: 93 pedestrian lines
 in the fullest tiles of layer 0, no routing road; the fullest tile has
-31,584 bytes and 1,301 elements. A tile that is still over the limits is
+31,721 bytes and 1,300 elements. A tile that is still over the limits is
 refused: it has to be divided. A cluster header holds its tile list and
 its token dictionary, and in 73 % of the clusters more bytes than those
 two (not decoded; the table that gives a cell its tile is the likely

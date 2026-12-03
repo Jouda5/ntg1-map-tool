@@ -424,7 +424,7 @@ with indexes that follow the rule, each town's last-name reference is
 right, a locality's streets and a record's crossings are in list order,
 and no street record lost a house number or a crossing.
 
-Luxembourg from OSM (test disc `luxembourg-osm`, image v2; the roads of the
+Luxembourg from OSM (test disc `luxembourg-osm`, images v2 and v3; the roads of the
 five rebuilt tiles, with service roads and paved tracks, give 8,916
 streets):
 

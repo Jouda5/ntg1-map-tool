@@ -518,8 +518,8 @@ not bit-exact.
           `tile_split.split_tiles`): Luxembourg with service roads and
           paved tracks needs 53 and 36 blocks for `LU00` and `LU02`; both
           are split (new tiles `ZZ00`, `ZZ01`: 26, 28, 17 and 18 blocks,
-          `LU01` 8), 202 new border node pairs, test disc `luxembourg-osm`
-          (image v2);
+          `LU01` 7), 202 new border node pairs, test disc `luxembourg-osm`
+          (images v2 and v3);
     - [ ] more than one split per tile; a tile split along something
           other than a straight cell line; hardware test;
   - [ ] roads that cross towards a tile that is not rebuilt end at the
@@ -537,9 +537,17 @@ not bit-exact.
         roads. With service roads (no parking aisles, no driveways) and
         paved tracks (`osm_tile.minor_roads`) they hold 6,410 km, 160,624
         links in five tiles;
-  - [ ] found on the way: the class of a rebuilt road changes along its
-        length where a piece has no old road under it (the map evens a
-        numbered road out; the routing levels should get the same);
+  - [x] the class of a rebuilt road changed along its length where a piece
+        had no old road under it, or a wrong one (Dec 3 evening,
+        [ATTRIBUTES.md](ATTRIBUTES.md) "The network of a class is one
+        piece"). Found: on the disc the links of class ≤ k are one
+        connected network for every k, which is what the router's levels
+        rely on; the rebuilt tiles had them in 44 to 151 pieces. Two rules
+        restore it when a tile's links are prepared: a piece of a numbered
+        road takes the class of the nearest piece of that road that has
+        the disc's (`even_classes`), and every stray part of a class
+        network is joined over a short gap or sinks to the class around it
+        (`connect_classes`). Test disc `luxembourg-osm`, image v3;
   - [ ] hardware test.
 - [x] **Border nodes of a tile from OSM** (Dec 2 night; a fault in every
       OSM routing tile built before): the old border nodes were matched

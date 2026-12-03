@@ -174,6 +174,34 @@ def new_tile_input(disc, member_name: str, osm, sides, templates: Optional[ae.Te
                 like = links[lids[min(have, key=lambda h: abs(h - k))]]
                 links[lid] = xac_tile.TileLink(lid, links[lid].a, links[lid].b, like.word, like.pair, like.lst)
                 info[lid]["like"] = like.id
+    # A piece of a numbered road whose class would still come from a template: the class
+    # of the nearest piece of that road that has the disc's (attribute_encode.even_classes)
+    import math
+    pieces = {}
+    for lid, a, b, tags, wid in graph.links:
+        if wid is not None:
+            (ax, ay), (bx, by) = graph.nodes[a], graph.nodes[b]
+            known = info[lid]["old"] or "like" in info[lid]
+            pieces[lid] = (a, b, math.hypot(bx - ax, by - ay), links[lid].word & 7 if known else None, ae.road_numbers(tags))
+    def with_class(lid, cls, why):
+        l, i = links[lid], info[lid]
+        if cls == l.word & 7:
+            return
+        if i["tags"] is None or i["old"] or "like" in i:        # a disc word: only the class changes
+            links[lid] = xac_tile.TileLink(lid, l.a, l.b, (l.word & ~7) | cls, l.pair, l.lst)
+        else:
+            word, pair, lst = ae.encode(link_from_tags(lid, l.a, l.b, [], i["tags"], 0), i["tags"], templates, cls=cls)
+            links[lid] = xac_tile.TileLink(lid, l.a, l.b, word, pair, lst)
+        i[why] = cls
+    for lid, cls in ae.even_classes(pieces).items():
+        with_class(lid, cls, "evened")
+    # ... and the network of every class in one piece, as on the disc (attribute_encode.connect_classes)
+    length = lambda l: math.hypot(graph.nodes[l.a][0] - graph.nodes[l.b][0], graph.nodes[l.a][1] - graph.nodes[l.b][1])
+    joined = ae.connect_classes({lid: (l.a, l.b, length(l), l.word & 7, bool(info[lid]["old"]) or info[lid]["tags"] is None,
+                                       ae.main_road_class(info[lid]["tags"]))
+                                 for lid, l in links.items()}, set(graph.border) | set(graph.free_cuts))
+    for lid, cls in joined.items():
+        with_class(lid, cls, "joined")
     border = {n: _old_tail(records[key]) for n, key in graph.border.items()}
     for n in graph.new_border:          # the slots are filled when both tiles are laid out
         border[n] = list(NEW_BORDER_TAIL)
@@ -187,7 +215,9 @@ def new_tile_input(disc, member_name: str, osm, sides, templates: Optional[ae.Te
     joined = {"road": len(old_border) - len(loose),
               "connector": len(loose) - len(graph.unmatched_border), "alone": len(graph.unmatched_border),
               "higher": sum(1 for n, key in graph.border.items() if key in loose and (border[n][3] or border[n][4] & 0x7FFF)),
-              "ends_at_edge": len(graph.free_cuts) - len(graph.new_border), "ways_added": graph.ways_added}
+              "ends_at_edge": len(graph.free_cuts) - len(graph.new_border), "ways_added": graph.ways_added,
+              "classes_evened": sum(1 for i in info.values() if "evened" in i),
+              "classes_joined": sum(1 for i in info.values() if "joined" in i)}
     return NewTile(tile, info, dict(graph.border), {n: graph.free_cuts[n] for n in graph.new_border}, joined)
 
 

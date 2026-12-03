@@ -171,12 +171,15 @@ class Templates:
         return self.speeds.get(_road(tags) + (link.direction,), link.speed_category)
 
 
-def encode(link, tags: dict, templates: Optional[Templates] = None, lst: tuple = ()) -> tuple:
-    """(attribute word, pair words, list words) for a new road."""
+def encode(link, tags: dict, templates: Optional[Templates] = None, lst: tuple = (), cls: Optional[int] = None) -> tuple:
+    """(attribute word, pair words, list words) for a new road. ``cls``: its routing class,
+    when the caller knows better than the tags (``even_classes``)."""
     k = _kind(link, tags)
+    if cls is not None:
+        k = (cls,) + k[1:]
     rest = 0
     if templates:
-        k = (templates.routing_class(tags),) + k[1:]
+        k = (templates.routing_class(tags) if cls is None else cls,) + k[1:]
         rest = templates.words.get(k, templates.by_class.get(k[0], 0))
         speed = templates.speed_category(link, tags)
         if speed != link.speed_category:
@@ -190,6 +193,204 @@ def encode(link, tags: dict, templates: Optional[Templates] = None, lst: tuple =
     if lst:
         word |= 0x20000000
     return word, pair, tuple(lst)
+
+
+def main_road_class(tags: dict) -> Optional[int]:
+    """The routing class OSM's road type stands for, for the main roads (motorway to
+    tertiary and their links); None for streets, service roads and tracks."""
+    kind = (tags or {}).get("highway", "")
+    if kind.split("_")[0] in ("motorway", "trunk", "primary", "secondary", "tertiary"):
+        return ROUTING_CLASS.get(kind)
+    return None
+
+
+def road_numbers(tags: dict) -> tuple:
+    """The road numbers of a way ("N 7;E 421" -> ("N7", "E421")); none for a ramp, whose
+    class is its own."""
+    tags = tags or {}
+    if str(tags.get("highway", "")).endswith("_link"):
+        return ()
+    return tuple(p.replace(" ", "").upper() for p in (tags.get("ref") or "").split(";") if p.strip())
+
+
+def even_classes(pieces: dict) -> dict:
+    """The routing class of the pieces of numbered roads that have no class from the disc.
+
+    ``pieces``: {id: (node a, node b, length, class or None, road numbers)}; the class is
+    None for a piece whose class would come from a template (no disc road under it, none
+    on its OSM way). Such a piece takes the class of the nearest piece of the same road
+    number that has one, measured along that road (of two equally near, the more
+    important class); a piece that no such piece is joined
+    to takes the class most of the road's length has in the tile; a road number without
+    any classed piece is left out of the result (the template stands). A piece with
+    several numbers takes the most important class they give.
+
+    Without this the class changes back and forth along a road wherever OSM has a piece
+    the disc lacks (a new roundabout, a rebuilt junction, a bypass), and a level of the
+    router that leaves the lower class out loses the road there."""
+    import heapq
+    import itertools
+    by_number = collections.defaultdict(list)
+    for i, (a, b, length, cls, numbers) in pieces.items():
+        for r in numbers:
+            by_number[r].append(i)
+    found = collections.defaultdict(list)           # piece -> classes, one per road number
+    for r, ids in by_number.items():
+        if all(pieces[i][3] is not None for i in ids) or all(pieces[i][3] is None for i in ids):
+            continue
+        at = collections.defaultdict(list)
+        usual = collections.Counter()
+        for i in ids:
+            at[pieces[i][0]].append(i)
+            at[pieces[i][1]].append(i)
+            if pieces[i][3] is not None:
+                usual[pieces[i][3]] += pieces[i][2]
+        best = {}                                   # unclassed piece -> class of the nearest classed one
+        order = itertools.count()                   # equally near: the more important class
+        heap = [(0.0, pieces[i][3], next(order), i) for i in ids if pieces[i][3] is not None]
+        heapq.heapify(heap)
+        done = set()
+        while heap:
+            dist, cls, _, i = heapq.heappop(heap)
+            if i in done:
+                continue
+            done.add(i)
+            if pieces[i][3] is None:
+                best[i] = cls
+            for n in pieces[i][:2]:
+                for j in at[n]:
+                    if j not in done and pieces[j][3] is None:
+                        heapq.heappush(heap, (dist + pieces[j][2], cls, next(order), j))
+        common = usual.most_common(1)[0][0]
+        for i in ids:
+            if pieces[i][3] is None:
+                found[i].append(best.get(i, common))
+    return {i: min(classes) for i, classes in found.items()}
+
+
+BRIDGE_M = 2000.0           # the longest gap in a class network that is closed over pieces without a disc class
+SHORT_GAP_M = 300.0         # ... and over any pieces (a piece that took a wrong disc road's class)
+LEVELS = (0, 1, 2, 3)       # the classes whose networks the router's levels use
+
+
+def connect_classes(pieces: dict, anchors=(), bridge: float = BRIDGE_M, short_gap: float = SHORT_GAP_M) -> dict:
+    """Routing classes that make the network of every class one piece again.
+
+    On the disc the links of class <= k form one connected network for every k (Luxembourg:
+    1, 2, 1 and 1 pieces for k = 0..3): the router's level k uses only those links. Tiles
+    from OSM break that wherever a piece gets another class than the road it belongs to:
+    from its tags, where it has no disc road under it, or from a wrong disc road (a
+    crossing street, a parallel service road).
+
+    ``pieces``: {id: (node a, node b, length, class, fixed[, main])}; ``fixed``: the class
+    is that of the disc road under the piece; ``main``: the class the piece's OSM tags
+    give a main road (``main_road_class``), else None. ``anchors``: nodes where the
+    network goes on outside (border nodes). For k = 0..3 in turn, every part of the class
+    <= k network that neither holds an anchor nor is the largest
+
+    * is joined to the rest of that network over the shortest way of lower pieces, which
+      rise to k: a way of pieces that are not fixed, up to ``bridge`` long (length units),
+      else any way up to ``short_gap``;
+    * else sinks by one class, and is looked at again one level down: a road is as
+      important as the network it joins.
+
+    A part that does hold an anchor may be the network coming in from another tile, so it
+    never sinks; it is joined to the rest only over a way up to ``short_gap`` whose pieces
+    OSM itself has as main roads of at most one class below k (the same road with a piece
+    of another class in it, not two roads with a side street between them).
+
+    Returns {id: new class} for the pieces that change."""
+    import heapq
+    import itertools
+    cls = {i: p[3] for i, p in pieces.items()}
+    at = collections.defaultdict(list)
+    for i, piece in pieces.items():
+        at[piece[0]].append(i)
+        at[piece[1]].append(i)
+    anchors = set(anchors)
+
+    def components(k):
+        parent = {}
+
+        def find(x):
+            while parent.setdefault(x, x) != x:
+                parent[x] = parent[parent[x]]
+                x = parent[x]
+            return x
+        for i, c in cls.items():
+            if c <= k:
+                parent[find(pieces[i][0])] = find(pieces[i][1])
+        groups = collections.defaultdict(list)
+        for i, c in cls.items():
+            if c <= k:
+                groups[find(pieces[i][0])].append(i)
+        return list(groups.values())
+
+    def loose(groups):
+        """The groups that are not the network: without an anchor, and not the largest."""
+        size = [sum(pieces[i][2] for i in g) for g in groups]
+        keep = {n for n, g in enumerate(groups) if any(x in anchors for i in g for x in pieces[i][:2])}
+        if groups:
+            keep.add(max(range(len(groups)), key=lambda n: size[n]))
+        return sorted((n for n in range(len(groups)) if n not in keep), key=lambda n: size[n])
+
+    def way_out(k, g, others, limit, any_piece, main_only=False):
+        """The pieces of the shortest way from group ``g`` to another part of the network."""
+        own = {x for i in g for x in pieces[i][:2]}
+        order = itertools.count()
+        heap = [(0.0, next(order), x, None) for x in own]
+        came = {}
+        while heap:
+            dist, _, node, by = heapq.heappop(heap)
+            if node in came:
+                continue
+            came[node] = by
+            if node in others:
+                path = []
+                while came[node] is not None:
+                    i, node = came[node]
+                    path.append(i)
+                return path
+            for i in at[node]:
+                if cls[i] <= k or (pieces[i][4] and not any_piece):
+                    continue
+                if main_only and (len(pieces[i]) < 6 or pieces[i][5] is None or pieces[i][5] > k + 1):
+                    continue
+                nxt = pieces[i][1] if pieces[i][0] == node else pieces[i][0]
+                if nxt not in came and dist + pieces[i][2] <= limit:
+                    heapq.heappush(heap, (dist + pieces[i][2], next(order), nxt, (i, node)))
+        return None
+
+    for k in LEVELS:
+        tried = set()
+        while True:                     # close gaps, the smallest part first; then look again
+            groups = components(k)
+            todo = [n for n in loose(groups) if min(groups[n], key=str) not in tried]
+            if not todo:
+                break
+            g = groups[todo[0]]
+            tried.add(min(g, key=str))
+            others = {x for n, h in enumerate(groups) if n != todo[0] for i in h for x in pieces[i][:2]}
+            path = way_out(k, g, others, bridge, False) or way_out(k, g, others, short_gap, True)
+            for i in path or ():
+                cls[i] = k
+        groups = components(k)
+        for n in loose(groups):         # what is still apart sinks a class
+            for i in groups[n]:
+                cls[i] = k + 1
+        tried = set()
+        while True:                     # parts that go on outside: a short gap in a main road
+            groups = components(k)
+            size = [sum(pieces[i][2] for i in g) for g in groups]
+            todo = sorted((n for n in range(len(groups)) if min(groups[n], key=str) not in tried), key=lambda n: size[n])[:-1]
+            if not todo:
+                break
+            g = groups[todo[0]]
+            tried.add(min(g, key=str))
+            others = {x for n, h in enumerate(groups) if n != todo[0] for i in h for x in pieces[i][:2]}
+            for i in way_out(k, g, others, short_gap, True, True) or ():
+                cls[i] = k
+    return {i: c for i, c in cls.items() if c != pieces[i][3]}
 
 
 def inherit(word: int, pair: tuple, link, tags: dict) -> int:

@@ -162,6 +162,55 @@ street network: service roads other than parking aisles and driveways, and
 `tracktype=grade1` tracks. A selection can be a set of `highway` values or
 any test of a way's tags (`osm_tile.wanted`).
 
+## The network of a class is one piece (Dec 3)
+
+The router's level k uses only the links of class ≤ k
+([XAC-ROUTING.md](XAC-ROUTING.md)). On the disc those links form one
+connected network for every k; Luxembourg's three tiles together:
+
+| Links of class | Original: links, km, connected pieces | Rebuilt from OSM, before the rules below | With them |
+|---|---|---|---|
+| 0 | 1,317, 186 km, 1 | 199 km in 44 pieces (42 under 1 km) | 191 km in 1 piece |
+| ≤ 1 | 6,402, 554 km, 2 | 569 km in 121 pieces, the largest 370 km | 577 km in 4, the largest 575 km |
+| ≤ 2 | 14,903, 1,112 km, 1 | 1,193 km in 144 pieces | 1,183 km in 2, the largest 1,181 km |
+| ≤ 3 | 37,636, 3,094 km, 1 | 3,226 km in 151 pieces | 3,218 km in 3, the largest 3,218 km |
+
+(Pieces are counted inside the country; a road that reaches the rest only
+through a neighbouring country counts as its own piece, on the original
+too.)
+
+A tile from OSM breaks the networks wherever a piece gets another class
+than the road it belongs to: from its tags, where OSM has a piece the disc
+lacks (a new roundabout on a main road, a rebuilt junction, a bypass), or
+from a wrong disc road under it (a crossing street, a service road beside a
+motorway). At such a place the higher level loses the road. Two rules in
+`attribute_encode`, applied when a tile's links are prepared
+(`osm_xac.new_tile_input`), restore the property:
+
+1. **`even_classes`**: a piece of a numbered road (`ref`; ramps apart)
+   without a disc class takes the class of the nearest piece of the same
+   road number that has one, measured along that road; a piece joined to
+   none takes the class most of the road's length has in the tile.
+2. **`connect_classes`**: for k = 0…3 in turn, every part of the class ≤ k
+   network that neither reaches a border node nor is the tile's largest
+   is joined to the rest over the shortest way of lower pieces, which rise
+   to k (pieces without a disc road under them, up to 2 km; else any
+   pieces, up to 300 m); a part that cannot be joined sinks by one class
+   and is looked at again one level down. A road is as important as the
+   network it joins. A part that does reach a border node may be the
+   network coming in from the next tile, so it never sinks; it is joined
+   to the rest only over a gap of at most 300 m whose pieces OSM itself
+   has as main roads of at most one class below k: the same road with a
+   piece of another class in it, not two roads with a side street between
+   them.
+
+A piece that keeps a disc word changes only its class bits; one coded from
+tags is coded again for the new class. Luxembourg (five tiles, 160,624
+links): the first rule sets 760 pieces, the second changes 456; class
+changes along a numbered road fall from 702 to 212 (the original's own
+are among those left), and the long-distance levels get shorter lists
+(level-2 paths 4,581 → 4,197, level 3 2,762 → 2,424).
+
 ## Open
 
 - The list words (road-number records in `ZF-NAMEN`), bit 11, and the exact class semantics (what
