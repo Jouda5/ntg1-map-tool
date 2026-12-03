@@ -162,6 +162,16 @@ def remove(archive: Archive, name: str) -> None:
     raise KeyError(name)
 
 
+def add(archive: Archive, name: str, data: bytes) -> None:
+    """Append a member (the unit finds members by name: a hash index and a linear scan of
+    the directory, so the place in the directory does not matter)."""
+    if any(m.name == name for m in archive.members):
+        raise KeyError(f"{name} is in the archive already")
+    if len(name.encode("ascii")) > 23:
+        raise ValueError("member name longer than 23 characters")
+    archive.members.append(Member.from_bytes(name, data))
+
+
 def replace(archive: Archive, name: str, data: bytes) -> None:
     """Swap one member's content (CRC recomputed on build)."""
     for i, m in enumerate(archive.members):

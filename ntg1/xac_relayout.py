@@ -7,6 +7,7 @@ decodes the result with the normal readers and compares what each reference reso
 """
 from __future__ import annotations
 
+from typing import Optional
 from struct import pack, pack_into, unpack_from
 
 from .core import demand
@@ -198,9 +199,10 @@ def _xah_offsets(disc, xah, tile_number: int, old_member, new_bytes: bytes) -> b
 
 # -- checking ---------------------------------------------------------------------------
 
-def overlay(disc, replaced: dict):
+def overlay(disc, replaced: dict, added: Optional[dict] = None):
     """A Disc view in which the named members have new bytes (for reading them back with
-    the normal decoders before an image is built)."""
+    the normal decoders before an image is built). ``added``: {new member name: (bytes,
+    the member whose archive it joins)}, as ``tile_add`` returns them."""
     import copy
     from .core import Disc
     view = Disc.__new__(Disc)
@@ -212,6 +214,12 @@ def overlay(disc, replaced: dict):
             m = copy.copy(m)
             m.offset, m.size = base + sum(len(b) for b in blobs), len(replaced[m.name])
             blobs.append(replaced[m.name])
+        members.append(m)
+    by_name = {m.name: m for m in disc.members}
+    for name, (data, beside) in (added or {}).items():
+        m = copy.copy(by_name[beside])
+        m.name, m.offset, m.size = name, base + sum(len(b) for b in blobs), len(data)
+        blobs.append(data)
         members.append(m)
     view.members = members
     extra = b"".join(blobs)

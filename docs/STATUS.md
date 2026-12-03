@@ -122,7 +122,9 @@ Validated by the previous agent, and spot-checked again in this review where mar
 | General disc builder | **Done Dec 1** (`ntg1.build`): round-trips V19 and V16 byte-identically, re-lays out grown members, removes members | Hardware acceptance pending |
 | Subsets with tiles missing (M6b) | Desk check done ([SUBSETS.md](SUBSETS.md)): missing XAC members are logged load errors, asserts only log, GDB has native empty tiles; test discs `missing-tile`/`missing-country` built. Region subset builder (Dec 2, `ntg1/subset.py`): any of the 16 regions, block numbers compacted, border slots cut, detailed GDB tiles of left-out areas blanked, left-out countries cut from the LIT country lists; test discs `subset-west`, `subset-west-v3`. LIT blocks and POIs of left-out countries stay (size) | Decides whether country subsets can reuse the original global structures |
 | Tile raster `RASTERINFOS` | **Decoded** (Dec 2, `ntg1/rasterinfos.py`): the 1 km cells a tile owns; tiles do not overlap; every tile re-encodes. Kept when a tile's roads are replaced | Which tile a position belongs to |
-| TMC `.tlt`, raster `.ras` | Untouched | Low priority |
+| Raster `.ras` | **Decoded** (Dec 3, [TILES.md](TILES.md)): `ED722.ras` holds the tile number of every 1 km cell (3,626 × 4,890 cells), the table that gives a position its tile; it agrees with the tiles' own `RASTERINFOS` | Has to change when a tile is split |
+| Tile tables (`XAC-STRUKTUR`, `GR`/`LD` groups, `NACHBARN`) | Layouts known; **a tile can be added** (Dec 3, `ntg1/tile_add.py`: appended with a code that sorts last, test disc `added-tile` with one tile without roads). Splitting a tile's roads and search data is designed, not built | Countries from OSM need more tiles than the original |
+| TMC `.tlt` | Untouched | Low priority |
 | POIs (writer) | Parked by user decision (Phase 7) | — |
 
 ## Repository state at hand-over

@@ -34,6 +34,10 @@ Kinds (all keep the software and GPS archives byte-identical):
                   crosses between them at a new place, and the block numbers of the whole
                   disc moved up behind the tiles that grew (ntg1/osm_xac.build_group,
                   ntg1/subset.py). Map (GDB) and destination entry (LIT) are the original's
+  added-tile  one tile more than the original has: a tile without roads (code ZZ00,
+              number 2905) in Luxembourg's region and country, in the form the disc's own
+              25 empty tiles have. Tile table, group and neighbour tables, containers and
+              two new members; nothing else changes (ntg1/tile_add.py)
   bad-crc     the rename disc with the stored CRC of ED722_VA01_1.xac inverted
   bad-md5     the rename disc with the manifest MD5 of its XAC archive inverted
   missing-tile     ED722_VA01_1.xac (detailed Vatican tile) removed from its archive (M6b)
@@ -52,7 +56,7 @@ from .core import Disc
 RENAME_ISO = "outputs/restricted-rename-2026-10-27/mbndvdca-entg1v19_vatican_rename.iso"
 RENAME_MEMBER = "ED722_VA01_1.xac"
 KINDS = ("copy", "rename", "rename-lit", "rename-all", "gdb-monaco", "gdb-monaco-osm", "monaco-osm",
-         "relayout-monaco", "monaco-osm-routing", "luxembourg-osm-routing", "bad-crc", "bad-md5", "missing-tile",
+         "relayout-monaco", "monaco-osm-routing", "luxembourg-osm-routing", "added-tile", "bad-crc", "bad-md5", "missing-tile",
          "missing-country")
 LUXEMBOURG_OSM = "~/.cache/ntg1/osm/luxembourg-latest.osm.pbf"
 LUXEMBOURG_TILES = ("ED722_LU00", "ED722_LU01", "ED722_LU02")
@@ -186,6 +190,14 @@ def builder(source: Disc, kind: str, repo_root: str = ".") -> DiscBuilder:
         if kind == "monaco-osm-routing":
             for name, data in monaco_routing(source).items():
                 b.replace_member(name, data)
+        return b
+    if kind == "added-tile":
+        from .tile_add import add_empty_tile
+        replaced, added = add_empty_tile(source, "ZZ00", "LU00")
+        for name, data in replaced.items():
+            b.replace_member(name, data)
+        for name, (data, beside) in added.items():
+            b.add_member(name, data, beside)
         return b
     if kind == "luxembourg-osm-routing":
         from .subset import builder as renumbered

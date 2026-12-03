@@ -223,7 +223,7 @@ CLI `python3 -m ntg1 gdb ISO [at LON LAT [LAYER] | geojson …]`.
   postcodes, streets (crossings, house-number ranges) and POIs, linked by
   delta-coded (block, entry) references. Writer: `ntg1/lit_writer.py`
   (re-encodes every block exactly; renames).
-- `.ras`: `DB RASTERINFOS` grid.
+- `.ras`: `DB RASTERINFOS`, the tile number of every 1 km cell of the map (u16, `FFFE` for none; [TILES.md](TILES.md)).
 
 ## 9. Firmware
 

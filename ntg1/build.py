@@ -52,6 +52,15 @@ class DiscBuilder:
         self.changed.add(container)
         self._md5_cache.pop(container, None)
 
+    def add_member(self, member_name: str, data: bytes, beside: str) -> None:
+        """A new member in the archive that holds ``beside``."""
+        container = self.container_of(beside)
+        if container.startswith(PROTECTED_ARCHIVES):
+            raise PermissionError(f"{container} carries software/firmware and must stay byte-identical")
+        fldb.add(self.archive(container), member_name, data)
+        self.changed.add(container)
+        self._md5_cache.pop(container, None)
+
     def remove_member(self, member_name: str) -> None:
         container = self.container_of(member_name)
         if container.startswith(PROTECTED_ARCHIVES):

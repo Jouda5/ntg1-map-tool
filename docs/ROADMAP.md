@@ -458,8 +458,21 @@ not bit-exact.
       original's. Open before larger countries:
   - [ ] the largest tile needs shapes simplified to 3 m to stay within 34
         blocks, and that is without service roads: tiles have to be split
-        (new tile numbers, `RASTERINFOS`, `NACHBARN`, the groups) before a
-        country can carry everything OSM has;
+        before a country can carry everything OSM has ([TILES.md](TILES.md)):
+    - [x] what a tile consists of and where its number is held; the
+          database raster `ED722.ras` (the tile of every 1 km cell), the
+          `GR`/`LD` group records and `NACHBARN` decoded (Dec 3);
+    - [x] a tile added to the disc: appended with a code that sorts last,
+          so every tile keeps its number (`tile_add.add_empty_tile`, test
+          disc `added-tile`: one tile without roads more, Dec 3);
+    - [ ] hardware test of `added-tile` (does the unit accept 2,906 tiles
+          and a code outside every country?);
+    - [ ] the split itself: the parent's data as the new tile's template,
+          the area divided along a cell line, new border node pairs at
+          levels 2–4, `ED722.ras`/`RASTERINFOS`/`NACHBARN`/`.ort` for both
+          halves, the renumbering with a tile more;
+    - [ ] a writer for `LOCAL POIS` with POIs removed (each half keeps its
+          own POIs);
   - [ ] roads that cross towards a tile that is not rebuilt end at the
         tile edge unless the original has a border node there (a new
         border node needs the neighbour laid out again);
