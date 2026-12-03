@@ -467,12 +467,20 @@ not bit-exact.
           disc `added-tile`: one tile without roads more, Dec 3);
     - [ ] hardware test of `added-tile` (does the unit accept 2,906 tiles
           and a code outside every country?);
-    - [ ] the split itself: the parent's data as the new tile's template,
-          the area divided along a cell line, new border node pairs at
-          levels 2–4, `ED722.ras`/`RASTERINFOS`/`NACHBARN`/`.ort` for both
-          halves, the renumbering with a tile more;
-    - [ ] a writer for `LOCAL POIS` with POIs removed (each half keeps its
-          own POIs);
+    - [x] the split itself (Dec 3, `tile_split.split`, test disc
+          `luxembourg-split`): the parent's data as the new tile's
+          template, the area divided along a cell line, new border node
+          pairs at every level whose network uses the road,
+          `ED722.ras`/`RASTERINFOS`/`NACHBARN`/`.ort` for both halves, the
+          renumbering with a tile more. Luxembourg's main tile at full
+          shape detail: 21 and 18 blocks, read back from the built image;
+    - [ ] divide the search data too: each half keeps the parent's whole
+          street-name table and POI table (a POI of the other half is
+          stored without a road), which may hide a street of the new tile
+          from destination entry. Needs name tables with names removed and
+          a writer for `LOCAL POIS` (name stream, anchors, prefix trees);
+    - [ ] street cross-references between the halves; more than one split
+          per tile; hardware test;
   - [ ] roads that cross towards a tile that is not rebuilt end at the
         tile edge unless the original has a border node there (a new
         border node needs the neighbour laid out again);

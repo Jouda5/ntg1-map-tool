@@ -32,6 +32,16 @@ class RuleTests(unittest.TestCase):
         self.assertEqual(bmap, {0: 0, 1: 1, 7: 2, 8: 3, 2: 4, 3: 5, 4: 6, 5: 7, 6: 8})
         self.assertEqual(rows[(0, 1)], (4, 0))
         self.assertEqual([rows[(1, lv)] for lv in (1, 2, 3, 4)], [(2, 5), (1, 7), (1, 8), (0, 9)])
+        # the same from a table read from a working view, whose rows count the added blocks
+        with_rows = lambda more: dict(list(table.rows.items()) + list(more.items()))
+        view = ss.TileTable(table.codes, with_rows({(0, 1): (4, 0)}), table.region)
+        self.assertEqual(ss.renumbering(view, {0, 1}, {(0, 1): [7, 8]}, counted=True), (rows, bmap))
+        # ... and may count fewer blocks than before (a half of a split tile) or hold a new tile
+        view = ss.TileTable(["AA00", "BB00", "ZZ00"], with_rows({(1, 1): (1, 3), (2, 1): (2, 20), (2, 2): (1, 22),
+                                                                 (2, 3): (0, 0), (2, 4): (0, 0)}), {0: 0, 1: 0, 2: 0})
+        rows2, bmap2 = ss.renumbering(view, {0, 1, 2}, counted=True)
+        self.assertEqual(bmap2, {0: 0, 1: 1, 2: 2, 3: 3, 5: 4, 6: 5, 20: 6, 21: 7, 22: 8})
+        self.assertEqual((rows2[(1, 1)], rows2[(2, 1)], rows2[(2, 2)]), ((1, 3), (2, 6), (1, 8)))
         from ntg1.core import InvalidError
         with self.assertRaises(InvalidError):
             ss.renumbering(table, {0, 1}, {(0, 1): [5]})                 # a number in use

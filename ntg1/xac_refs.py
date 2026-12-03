@@ -428,11 +428,19 @@ def rebuild_house_numbers(section: bytes, chain_fn) -> bytes:
     return bytes(out)
 
 
+POI_NO_LINK = 0x06                      # a record's extra byte when it has no road reference
+
+
 def rebuild_pois(payload: bytes, ref_fn, city_fn=None) -> bytes:
     """LOCAL POIS payload (without frame) with new link references: ``ref_fn(poi index,
     reference number, block, byte offset)`` returns the new (block, byte offset);
     ``city_fn(name ID)`` the new city name ID (renumbered names). Offset and city widths
-    follow the new values; the record region, block table and sizes follow."""
+    follow the new values; the record region, block table and sizes follow.
+
+    ``ref_fn`` may return None for a POI's main reference: the POI then has **no road**,
+    in the form 7,874 local POIs of the disc have (extra byte ``06``, reference 0/0, no
+    extension). A tile that is split keeps the whole POI table in both halves; each half
+    links the POIs in its own area."""
     from .pois import PoiDecoder
     h = PoiDecoder._header(payload)
     base = h["record_offset"]
@@ -449,6 +457,7 @@ def rebuild_pois(payload: bytes, ref_fn, city_fn=None) -> bytes:
             start = p
             flags, link_flags = payload[p], payload[p + 1]
             p += 2 + (1 + (flags & 3)) + (1 + (flags >> 2 & 3)) + (1 + (flags >> 4 & 1))
+            extra_at = p
             if flags & 0x80:
                 p += 1
             city_at, cw = p, 2 if link_flags & 1 else 1
@@ -458,7 +467,8 @@ def rebuild_pois(payload: bytes, ref_fn, city_fn=None) -> bytes:
                 p += 2
             ow = 1 + (link_flags >> 4 & 1)
             blk, off = payload[p], int.from_bytes(payload[p + 1:p + 1 + ow], "big")
-            nb, no = ref_fn(poi, 0, blk, off)
+            target = ref_fn(poi, 0, blk, off)
+            nb, no = target if target is not None else (0, 0)
             now = 1 if no < 256 else 2
             new_flags = (link_flags & ~0x10) | (0x10 if now == 2 else 0)
             if city_fn is not None:
@@ -469,10 +479,20 @@ def rebuild_pois(payload: bytes, ref_fn, city_fn=None) -> bytes:
                 rec = bytearray(payload[start:city_at]) + city.to_bytes(ncw, "big") + payload[city_at + cw:p]
             else:
                 rec = bytearray(payload[start:p])
+            if target is None:          # no road: the extra byte says so, and no extension follows
+                new_flags &= ~0x80
+                at = extra_at - start
+                if flags & 0x80:
+                    rec[at] = POI_NO_LINK
+                else:
+                    rec[0] |= 0x80
+                    rec.insert(at, POI_NO_LINK)
             rec[1] = new_flags
             rec += bytes([nb]) + no.to_bytes(now, "big")
             p += 1 + ow
-            if link_flags & 0x80:
+            if link_flags & 0x80 and target is None:
+                p += unpack_from(">H", payload, p)[0]
+            elif link_flags & 0x80:
                 size = unpack_from(">H", payload, p)[0]
                 ext = PoiDecoder.reference_extension(payload[p:p + size])
                 demand(ext["status"] == "decoded", "Opaque POI reference extension")

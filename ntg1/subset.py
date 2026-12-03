@@ -129,18 +129,21 @@ def spare_blocks(table: TileTable) -> list:
     return list(range(table.total, LAST_BLOCK + 1))
 
 
-def renumbering(table: TileTable, keep: set, extra: Optional[dict] = None) -> tuple:
+def renumbering(table: TileTable, keep: set, extra: Optional[dict] = None, counted: bool = False) -> tuple:
     """(new rows {(tile, level): (count, first)}, block map {old: new}) with the blocks of
     the kept tiles numbered again from 0, tile by tile, levels 1-4. ``extra`` maps (tile,
     level) to the out-of-sequence numbers of blocks added to that level (a tile that
-    grew): they follow the level's own blocks."""
+    grew): they follow the level's own blocks. ``counted``: the table is read from a
+    working view whose rows count those blocks already (and may count fewer blocks than
+    the original, or hold tiles the original does not have)."""
     extra = extra or {}
     new_rows, bmap, nxt = {}, {}, 0
     for t in range(len(table.codes)):
         for lv in (1, 2, 3, 4):
             count, first = table.rows[(t, lv)]
             if t in keep and count:
-                ids = [first + i for i in range(count)] + list(extra.get((t, lv), ()))
+                more = list(extra.get((t, lv), ()))
+                ids = [first + i for i in range(count - len(more) if counted else count)] + more
                 for i, old in enumerate(ids):
                     demand(old not in bmap, "Block number %d is used twice" % old)
                     bmap[old] = nxt + i
@@ -289,7 +292,7 @@ def patch_global_pois(raw: bytes, bmap: dict) -> tuple:
     return bytes(out), lost
 
 
-def patch_xah(raw: bytes, table: TileTable, new_rows: dict) -> bytes:
+def patch_xah(raw: bytes, table: TileTable, new_rows: dict, check_total: bool = True) -> bytes:
     out = bytearray(raw)
     secs = {n: (at, size) for n, at, size in _sections_of(raw)}
     for lv in (1, 2, 3, 4):
@@ -304,7 +307,8 @@ def patch_xah(raw: bytes, table: TileTable, new_rows: dict) -> bytes:
             pack_into(">HH", out, r + 16, count, first)
     total = sum(c for c, _ in new_rows.values())
     at = secs["XACDB HEADER"][0]
-    demand(unpack_from(">H", raw, at + TOTAL_AT)[0] == table.total, "XACDB HEADER block total not where expected")
+    demand(not check_total or unpack_from(">H", raw, at + TOTAL_AT)[0] == table.total,
+           "XACDB HEADER block total not where expected")
     pack_into(">H", out, at + TOTAL_AT, total)
     return bytes(out)
 
@@ -320,10 +324,11 @@ class Subset:
     bmap: dict = field(default_factory=dict)
     report: dict = field(default_factory=dict)
     extra: dict = field(default_factory=dict)       # (tile, level) -> numbers of added blocks
+    counted: bool = False                           # the table's rows count them (see renumbering)
 
     def __post_init__(self):
         self.keep = set(self.table.tiles_of(self.keep_regions))
-        self.new_rows, self.bmap = renumbering(self.table, self.keep, self.extra)
+        self.new_rows, self.bmap = renumbering(self.table, self.keep, self.extra, self.counted)
 
     def country_codes(self) -> set:
         """NAVTEQ codes of the countries with kept tiles (the first two letters of a tile code)."""
@@ -365,7 +370,7 @@ class Subset:
         if name.endswith(".poi"):
             return patch_global_pois(raw, self.bmap)[0]
         if name == "ED722.xah":
-            return patch_xah(raw, self.table, self.new_rows)
+            return patch_xah(raw, self.table, self.new_rows, check_total=not self.counted)
         raise ValueError(name)
 
 
@@ -373,7 +378,7 @@ GDB_MEMBER, LIT_MEMBER = "ED722_15_v32a.gdb", "ED722a.LIT"
 
 
 def builder(disc, keep_regions=None, progress=None, gdb: bool = True, lit: bool = True,
-            replaced: Optional[dict] = None, extra: Optional[dict] = None):
+            replaced: Optional[dict] = None, extra: Optional[dict] = None, added: Optional[dict] = None):
     """A ``DiscBuilder`` for the subset that keeps these regions (None: all of them). With
     ``gdb`` the detailed map tiles of left-out areas are blanked (ntg1/subset_gdb.py), with
     ``lit`` the left-out countries are cut from destination entry's country lists
@@ -383,19 +388,34 @@ def builder(disc, keep_regions=None, progress=None, gdb: bool = True, lit: bool 
     still in the disc's numbering; ``extra`` names the blocks that tiles in it gained
     ({(tile, level): numbers from ``spare_blocks``}). They are renumbered with the rest, so
     a tile that grew gets its place in the sequence and every later block moves up. A
-    member the renumbering leaves as it is on the disc is not touched."""
+    member the renumbering leaves as it is on the disc is not touched.
+
+    ``added``: new members ({name: (bytes, a member whose archive it joins)}) of tiles the
+    disc does not have (``tile_add``, ``tile_split``); the tile table is then read from the
+    result, with its new rows."""
     from .build import DiscBuilder
-    table = tile_table(disc)
+    replaced, added = dict(replaced or {}), dict(added or {})
+    if added:
+        from .xac_relayout import overlay
+        view = overlay(disc, replaced, added)
+    else:
+        view = disc
+    table = tile_table(view)
     everything = keep_regions is None or set(keep_regions) == set(table.region.values())
-    replaced = dict(replaced or {})
-    s = Subset(set(table.region.values()) if keep_regions is None else set(keep_regions), table, extra=dict(extra or {}))
+    s = Subset(set(table.region.values()) if keep_regions is None else set(keep_regions), table, extra=dict(extra or {}),
+               counted=bool(added))
     b = DiscBuilder(disc)
     members = {m.name: m for m in disc.members}
-    rewrite, remove = s.member_plan(disc)
+    rewrite, remove = s.member_plan(view)
     big = members["ED722_4.b"]
     empty_names = empty_unit_names(disc.read(big.offset, big.size))
     changed = 0
     for i, name in enumerate(rewrite):
+        if name in added:
+            data, beside = added.pop(name)
+            b.add_member(name, s.rewrite(name, data, empty_names), beside)
+            changed += 1
+            continue
         m = members[name]
         original = disc.read(m.offset, m.size)
         data = s.rewrite(name, replaced.pop(name, original), empty_names)
@@ -413,6 +433,8 @@ def builder(disc, keep_regions=None, progress=None, gdb: bool = True, lit: bool 
            "A new GDB or LIT cannot be cut for a subset yet")
     for name, data in replaced.items():                     # members without block numbers
         b.replace_member(name, data)
+    for name, (data, beside) in added.items():
+        b.add_member(name, data, beside)
     if cut_gdb:
         from . import subset_gdb
         data, s.report["gdb"] = subset_gdb.cut(disc, s.table, s.keep)

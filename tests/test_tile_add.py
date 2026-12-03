@@ -1,12 +1,15 @@
 """Adding a tile to the disc (ntg1/tile_add.py)."""
 from __future__ import annotations
 
+import os
 import unittest
 from struct import pack, unpack_from
 
 from tests.support import require_iso
 
 from ntg1 import tile_add as ta
+
+OSM_LU = os.path.expanduser("~/.cache/ntg1/osm/luxembourg-latest.osm.pbf")
 
 
 def _gr(region, tiles):
@@ -64,6 +67,39 @@ class RuleTests(unittest.TestCase):
             raw = container([(5, b"A" * 8, b"NN"), (7, b"B" * 12, b"NN")], b)
             self.assertEqual(ta.container_with_tile(raw, 9, b, b"empty"),
                              container([(5, b"A" * 8, b"NN"), (7, b"B" * 12, b"NN"), (9, b"", b"empty")], b))
+
+
+    def test_rasters(self):
+        from ntg1 import rasterinfos as ri
+        pts = {(91, 900), (1091, 900), (1091, 2900)}
+        r = ta.raster_of(pts)
+        self.assertEqual((r.box, r.cols, r.rows), ((91, 900, 4091, 5900), 2, 3))      # two cells wider and higher
+        self.assertEqual(ta.owned_points(ri.decode(ri.encode(r))), pts)
+        self.assertEqual((ta.raster_of(set()).cols, ta.raster_of(set()).rows), (0, 0))
+
+    def test_half_sides(self):
+        from types import SimpleNamespace as NS
+        from ntg1.osm_tile import HalfSides
+        base = NS(inside=lambda p: p[1] < 100)                  # the tile's area
+        west, east = HalfSides(base, 0, 50, True), HalfSides(base, 0, 50, False)
+        self.assertEqual([west.inside(p) for p in ((10, 0), (60, 0), (10, 200))], [True, False, False])
+        self.assertEqual([east.inside(p) for p in ((10, 0), (60, 0), (60, 200))], [False, True, False])
+        self.assertTrue(all(west.half(p) != east.half(p) for p in ((49, 0), (50, 0), (51, 7))))
+
+    def test_views_nest(self):
+        from types import SimpleNamespace as NS
+        from ntg1 import xac_relayout as xr
+        from ntg1.core import Disc
+        disc = Disc.__new__(Disc)
+        disc.size = 10
+        disc.members = [NS(name="a", offset=0, size=4), NS(name="b", offset=4, size=6)]
+        disc.read = lambda start, count: b"AAAABBBBBB"[start:start + count]
+        disc.missing = lambda start, length: 0
+        one = xr.overlay(disc, {"a": b"new a"})
+        two = xr.overlay(one, {"b": b"new b!"}, {"c": (b"added", "a")})
+        get = lambda view, name: next(view.read(m.offset, m.size) for m in view.members if m.name == name)
+        self.assertEqual([get(two, n) for n in "abc"], [b"new a", b"new b!", b"added"])
+        self.assertEqual([get(one, n) for n in "ab"], [b"new a", b"BBBBBB"])
 
 
 class DiscTests(unittest.TestCase):
@@ -125,6 +161,102 @@ class DiscTests(unittest.TestCase):
             m = next(x for x in v.members if x.name == name)
             self.assertEqual(s.rewrite(name, v.read(m.offset, m.size)), v.read(m.offset, m.size), name)
         self.assertEqual(ss.check(v, [2905, 1844], new)["blocks"], 33)
+
+
+    def test_copy_of_a_tile(self):
+        # the scaffold of a split: the empty new tile becomes a copy of its parent
+        from ntg1 import name_order, osm_xac as ox, subset as ss, xac_relayout as xr
+        from ntg1.geometry import GeometryDecoder
+        report = {}
+        replaced, added = ta.add_empty_tile(self.disc, "ZZ00", "LU01", report)
+        table = ss.tile_table(self.disc)
+        clone = ta.clone_tile(xr.overlay(self.disc, replaced, added), "LU01", "ZZ00", ss.spare_blocks(table), report)
+        for name, data in clone.items():
+            if name in added:
+                added[name] = (data, added[name][1])
+            else:
+                replaced[name] = data
+        v = xr.overlay(self.disc, replaced, added)
+        new = ss.tile_table(v)
+        self.assertEqual([new.rows[(2905, lv)] for lv in (1, 2, 3, 4)], [(4, 64729), (1, 64733), (1, 64734), (1, 64735)])
+        self.assertEqual(report["parent_ids"][1], [40132, 40133, 40134, 40135])
+        self.assertEqual(ss.check(v, [2905], new)["blocks"], 7)        # its numbers match its rows, its slots resolve
+        self.assertEqual(ox.check_levels(v, "ED722_ZZ00"), ox.check_levels(self.disc, "ED722_LU01"))
+        get = lambda view, name: next(view.read(m.offset, m.size) for m in view.members if m.name == name)
+        mmi = lambda raw: next(raw[at + 20:at + size] for name, at, size in ss._sections_of(raw) if name == "ZE-NAMEN-MMI")
+        tiles = lambda raw: {(x >> 16) & 0x7FFF for _, _, vals in name_order.aux_table(mmi(raw)) for x in vals}
+        self.assertEqual((tiles(get(self.disc, "ED722_LU01_1.xac")), tiles(get(v, "ED722_ZZ00_1.xac"))), ({1845}, {2905}))
+        a = GeometryDecoder.decode(v, next(m for m in v.members if m.name == "ED722_ZZ00_1.xac"))
+        self.assertEqual((len(a.points), len(a.edges), a.notes), (4731, 4999, []))
+
+    def test_poi_without_a_road(self):
+        from ntg1 import subset as ss, xac_refs
+        from ntg1.pois import PoiDecoder
+        m = next(x for x in self.disc.members if x.name == "ED722_MO00_1.xac")
+        raw = self.disc.read(m.offset, m.size)
+        po = next(raw[at + 20:at + size] for name, at, size in ss._sections_of(raw) if name == "LOCAL POIS")
+        old = PoiDecoder.decode(po)
+        new = PoiDecoder.decode(xac_refs.rebuild_pois(po, lambda i, k, b, o: None if (k == 0 and i % 3 == 0) else (b, o)))
+        self.assertEqual(len(new), len(old))
+        for i, (a, b) in enumerate(zip(old, new)):
+            self.assertEqual((a["x"], a["y"], a["category"], a["cityNameID"], a["z"]),
+                             (b["x"], b["y"], b["category"], b["cityNameID"], b["z"]))
+            if i % 3 == 0:                                  # the form the disc's own roadless POIs have
+                self.assertEqual((b["recordExtra"], b["linkBlock"], b["linkOffset"], b["referenceExtension"]), (6, 0, 0, None))
+            else:
+                self.assertEqual((a["linkBlock"], a["linkOffset"], a["recordExtra"]), (b["linkBlock"], b["linkOffset"], b["recordExtra"]))
+
+
+    @unittest.skipUnless(os.environ.get("NTG1_SLOW_TESTS") and os.path.exists(OSM_LU),
+                         "set NTG1_SLOW_TESTS=1 (needs the Luxembourg extract; about 6 minutes)")
+    def test_split(self):
+        """LU01 split in two: both halves from OSM, read back after renumbering."""
+        from ntg1.osm_pbf import read_osm
+        from ntg1.osm_tile import VEHICLE
+        from ntg1 import osm_xac as ox, subset as ss, tile_split, xac_relayout as xr
+        from ntg1.geometry import GeometryDecoder
+        osm = read_osm(OSM_LU, ways=lambda t: "highway" in t or "addr:housenumber" in t,
+                       relations=lambda t: t.get("type") == "restriction",
+                       node_tags=lambda t: "addr:housenumber" in t)
+        report = {}
+        replaced, added, extra = tile_split.split(self.disc, "LU01", "ZZ00", osm, include=VEHICLE - {"service", "track", "pedestrian"},
+                                                  simplify_m=3.0, report=report)
+        n, p = report["number"], report["parent_number"]
+        self.assertEqual((n, p), (2905, 1845))
+        self.assertEqual(sum(report["cells"]), 185)
+        new, old = report["ED722_ZZ00"], report["ED722_LU01"]
+        self.assertEqual(new["border_level1"] + old["border_level1"], 39)        # the old border nodes, divided
+        pairs = report["new_border_pairs"]
+        self.assertGreater(pairs, 5)
+        self.assertGreater(sum(k for lv, k in report["new_border_levels"].items() if lv > 1), 0)
+        # renumber what was built and read it back
+        v0 = xr.overlay(self.disc, replaced, added)
+        table = ss.tile_table(v0)
+        s = ss.Subset(set(table.region.values()), table, extra=extra, counted=True)
+        rewrite, _ = s.member_plan(v0)
+        v = xr.overlay(self.disc, {k: s.rewrite(k, d) if k in rewrite else d for k, d in replaced.items()},
+                       {k: (s.rewrite(k, d) if k in rewrite else d, b) for k, (d, b) in added.items()})
+        table = ss.tile_table(v)
+        for code, rep in (("ZZ00", new), ("LU01", old)):
+            levels = ox.check_levels(v, "ED722_" + code)                         # every path expands
+            self.assertEqual([levels[k]["paths"] for k in (2, 3, 4)], [rep["level_links"][k] for k in (2, 3, 4)])
+            g = GeometryDecoder.decode(v, next(m for m in v.members if m.name == "ED722_%s_1.xac" % code))
+            self.assertEqual(len(g.boundaryNodes), rep["border_level1"] + pairs)
+            self.assertEqual(ox.check_borders(v, "ED722_" + code)["isolated"], 0)
+        with_road = lambda code: sum(1 for q in GeometryDecoder.decode(
+            v, next(m for m in v.members if m.name == "ED722_%s_1.xac" % code)).pois if q.get("linkRecordOffset"))
+        self.assertEqual(with_road("ZZ00") + with_road("LU01"), 112)             # each POI has its road in one half
+        tiles = [table.codes.index(k[6:10]) for k in list(replaced) + list(added) if k.endswith("_1.xac")]
+        res = ss.check(v, tiles, table)                                          # every slot, all four levels
+        self.assertGreater(res["slots"], 4500)
+        ras = replaced["ED722.ras"]
+        for code, number in (("ZZ00", n), ("LU01", p)):
+            m = next(m for m in v.members if m.name == "ED722_%s_1.xac" % code)
+            pts = ta.owned_points(ta.tile_raster(v.read(m.offset, m.size)))
+            self.assertTrue(pts and all(ta.raster_tile(ras, x + 1, y + 1) == number for x, y in pts))
+        self.assertIn(n, report["neighbours"][p])
+        self.assertIn(p, report["neighbours"][n])
+        self.assertGreater(report["places"], 10)
 
 
 if __name__ == "__main__":

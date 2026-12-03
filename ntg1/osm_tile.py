@@ -336,6 +336,23 @@ def _border_splits(chains: list, old_border: dict, k: tuple, inside, side: dict,
     return out
 
 
+class HalfSides:
+    """One half of a tile that is split along a line: the points of the tile's area
+    (``base``) on one side of ``at`` on an axis (0: a north-south line at x = ``at``, the
+    half is west of it when ``low``; 1: an east-west line at y = ``at``). The other half
+    is the same with ``low`` reversed, so the two halves cut a crossing road at the same
+    point."""
+
+    def __init__(self, base: Sides, axis: int, at: int, low: bool):
+        self.base, self.axis, self.at, self.low = base, axis, at, low
+
+    def half(self, p) -> bool:
+        return (p[self.axis] < self.at) == self.low
+
+    def inside(self, p) -> bool:
+        return self.half(p) and self.base.inside(p)
+
+
 def tile_graph_from_osm(osm, sides: Sides, old_border: dict,
                         include=VEHICLE, simplify_m: float = SIMPLIFY_M, inward: Optional[dict] = None) -> OsmTileGraph:
     """``sides`` says which points belong to the tile; ``old_border``: key -> (x, y) native

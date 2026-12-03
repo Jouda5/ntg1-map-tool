@@ -85,46 +85,103 @@ assumptions ride on it: the unit does not need the code's first letters to
 be the country's, and it does not need anything in the opaque tables for a
 tile to exist.
 
-## Splitting a tile (design; not built yet)
+## Splitting a tile (test disc `luxembourg-split`)
 
-Luxembourg `LU00` without driveways at full shape detail (2 m): 65,030
-nodes, about 36 blocks. A north–south line after cell column 26 leaves
-33,737 and 31,293 nodes, about 18 blocks each, with 58 roads crossing; with
-driveways 46,062 and 45,575 nodes (about 25 blocks each) and 71 crossings.
+Code: `ntg1/tile_split.py` (`split`), `tile_add.clone_tile`, the half-tile
+rules in `osm_xac.build`/`build_group`, `osm_tile.HalfSides`.
 
-1. **Scaffold.** `add_empty_tile` for the new tile; then the parent's data
-   is copied into it in the working view (members, rows and units with the
-   new number and spare block numbers), so that `osm_xac.build` can rebuild
-   it like any tile whose old data serves as the template.
-2. **Area.** The parent's cells are divided along a cell line; a point
-   belongs to a half when the parent's area estimate holds it and its cell
-   is in that half. Both halves then cut each crossing road at the same
-   point (the mechanism of `build_group`).
-3. **Roads.** Both halves are built together. The parent's old border nodes
-   go to the half they lie in; the new tile takes over the neighbours'
-   slots for its share (built first, so that old and new addresses cannot
-   be confused). Every road crossing the line becomes a new border node
+Luxembourg `LU00` without driveways at full shape detail (2 m) has 65,000
+nodes and would need about 36 blocks. `split` turns it into two tiles: the
+parent keeps the western half, the new tile `ZZ00` takes the eastern.
+
+1. **Scaffold.** `add_empty_tile`, then `clone_tile`: in the working view
+   the new tile becomes a copy of its parent (members, rows and units with
+   the new number and spare block numbers; the street cross-references
+   that named the parent's own streets name the copy). `osm_xac.build` can
+   then rebuild it like any tile, with the parent's data as its template.
+2. **The line.** `choose_line` takes the cell line, north–south or
+   east–west, that halves the tile's nodes with the fewest roads crossing
+   (`LU00`: x = 441091, 58 roads). `HalfSides` is the tile's area on one
+   side of it. The parent's cells are divided along the line: both tiles'
+   `RASTERINFOS` and `ED722.ras` (the grid rule of a tile's raster is
+   reproduced exactly: the smallest grid that holds the cells, in a box two
+   cells wider and higher).
+3. **Roads.** Both halves are built together by `build_group`, the new tile
+   first. Each half has the parent's old border nodes on its side; the new
+   tile **takes over** the neighbours' border slots and the global POIs
+   that named the parent's blocks there (first, while the neighbours still
+   hold the parent's old addresses, so old and new addresses cannot be
+   confused). A half uses only the blocks it needs. Every road crossing the
+   line is cut at the same point by both halves and becomes a border node
    pair.
-4. **Long-distance levels.** They are chosen on the two halves joined, as
-   if the tile were whole. A new border node pair gets a slot at every
-   level whose network uses the road there. This needs new code: slots at
-   levels 2–4 for new pairs, in the level-1 block and in each level's own
-   block of both tiles.
-5. **What else names the tile.** `ED722.ras` and both `RASTERINFOS` (the
-   cells of each half); `NACHBARN` rows of both halves and of their
-   neighbours; the `.ort` trailers of places with streets in the new tile;
-   global POIs go to the half of their link.
-6. **Search data of the new tile.** Street names (`ZE-NAMEN`, MMI): the
-   parent's whole table in both halves is the simple form; house numbers
-   follow their links. **Local POIs have to be divided**, and there is no
-   writer for a `LOCAL POIS` section with POIs removed yet (only their link
-   references can be rewritten). This is the largest missing piece.
-7. **Numbering.** One renumbering at the end, with the new tile in the
-   table (`subset.builder` reads the tile table from the original disc
-   today).
+4. **Long-distance levels.** They are chosen on the two halves joined at
+   the new pairs, as the one tile they were (level 2), and over the group
+   (levels 3 and 4). A new pair exists at every level whose network uses
+   its road: its tail gets that level's slot, and the node is a border node
+   in the level's own block. The slots of all levels are filled when both
+   tiles are laid out (`_slots_in_block`), in the level-1 blocks and in
+   each level's own block, the copy in `ED722_4.b` included.
+5. **Search data.** Both halves keep the parent's whole street-name table;
+   links, house numbers and new names are each half's own (a house-number
+   group whose old link lies in the other half is dropped there). **POIs**:
+   both halves keep the whole POI table, and a POI on the other side of the
+   line has **no road** in this half, in the form 7,874 local POIs of the
+   disc have (extra byte `06`, reference 0/0; the original even lists some
+   POIs twice in one tile, once with a road and once without).
+6. **Tables.** `NACHBARN`: the rows of both halves and of the parent's old
+   neighbours are derived again from the border slots (a row is exactly the
+   tiles a tile's level-1 border slots name: 16 of 16 tiles checked; the
+   order of a row is not understood, new entries are appended). The place
+   index `ED722_<r>.ort`: every place that lists the parent among the tiles
+   where it has streets lists the new tile as well (`ort_with_tile`).
+7. **Numbering.** `subset.builder(replaced=…, added=…, extra=…)` reads the
+   tile table from the result and renumbers: the parent's freed numbers
+   close up, the new tile's blocks come last.
+
+Result for Luxembourg (OSM 2026, without service roads, tracks and
+pedestrian streets, 2 m; all four tiles built together):
+
+| Tile | Nodes | Blocks | Level 2 / 3 / 4 links | Old border nodes | New |
+|---|---:|---:|---|---:|---:|
+| `LU00` (west) | 33,788 | 21 | 1,021 / 679 / 658 | 103 | 57 |
+| `ZZ00` (east) | 31,347 | 18 | 1,034 / 689 / 575 | 78 | 59 |
+| `LU01` | 6,819 | 7 | 231 / 110 / 110 | 39 | |
+| `LU02` | 39,664 | 27 | 1,955 / 1,094 / 710 | 87 | 2 |
+
+59 new border node pairs: 57 between the halves and 2 between `ZZ00` and
+`LU02`; 39 exist at level 1 only, 2 up to level 2, 2 up to level 3 and 16
+at all four levels. Read back from the built image (2,906 tiles, 64,752
+blocks): 2,469 members are the original with the block numbers moved (each
+equals the original again after the inverse map), 3,451 are untouched, 37
+were built; every path of levels 2–4 of the four tiles expands to its run;
+all 10,279 border slots of the four tiles and their seven neighbours name
+a node at the same place, at every level; every house-number row and
+global POI is on a link (163 global POIs moved to the new tile); of the
+parent's 1,321 POIs 783 have their road in the new tile and 538 in the
+old one, the others stored without a road; each half's cells are its own
+in `ED722.ras`; the `NACHBARN` rows of all eleven tiles equal the tiles
+their border slots name; 413 places list the new tile; software and GPS
+archives, the GDB and the LIT unchanged. Not tested on the unit.
+
+**Not done, and what it may cost on the unit:**
+
+- The halves' street-name tables are the parent's, so a street that lies
+  wholly in one half is also named (without roads) in the other. If
+  destination entry stops at the first tile where it finds the name, a
+  street in the new tile may not be found. The name tables have to be
+  divided like the roads.
+- POIs are not divided either (see 5): a POI is in both halves' tables.
+  Its position decides which tile the unit asks, by the raster, so the
+  copy without a road should not be reached that way; lists of nearby POIs
+  may show it twice. A writer for `LOCAL POIS` with POIs removed needs the
+  name stream, the anchors and the prefix trees of the section generated.
+- Street cross-references between the two halves (the same street
+  continuing in the other tile) are not written; the parent's references
+  to its own streets stay each half's own.
+- Levels 3 and 4 still have one block each.
+- A tile is split once, along a straight line.
 
 Open questions for the unit, besides the two under "Adding a tile": whether
-`NACHBARN` has to be complete for routes to cross between two tiles; what
-`FE_MIX_INFO` holds per tile (16 of its rows match a tile and a street-name
-ID); whether destination entry finds a street whose tile changed (the LIT
-does not name tiles, the `.ort` trailers do).
+the order of a `NACHBARN` row matters; what `FE_MIX_INFO` holds per tile (16
+of its rows match a tile and a street-name ID); whether destination entry
+finds a street whose tile changed.

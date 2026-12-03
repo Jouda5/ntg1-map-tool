@@ -38,6 +38,12 @@ Kinds (all keep the software and GPS archives byte-identical):
               number 2905) in Luxembourg's region and country, in the form the disc's own
               25 empty tiles have. Tile table, group and neighbour tables, containers and
               two new members; nothing else changes (ntg1/tile_add.py)
+  luxembourg-split  luxembourg-osm-routing at full shape detail (2 m), which needs more
+              blocks than a tile can have: Luxembourg's main tile LU00 is split in two along
+              a north-south line, the eastern half as a new tile ZZ00 (number 2905). New
+              border nodes between the halves at every routing level, the cell rasters
+              (ED722.ras), the neighbour table and the place index follow
+              (ntg1/tile_split.py, docs/TILES.md)
   bad-crc     the rename disc with the stored CRC of ED722_VA01_1.xac inverted
   bad-md5     the rename disc with the manifest MD5 of its XAC archive inverted
   missing-tile     ED722_VA01_1.xac (detailed Vatican tile) removed from its archive (M6b)
@@ -56,7 +62,8 @@ from .core import Disc
 RENAME_ISO = "outputs/restricted-rename-2026-10-27/mbndvdca-entg1v19_vatican_rename.iso"
 RENAME_MEMBER = "ED722_VA01_1.xac"
 KINDS = ("copy", "rename", "rename-lit", "rename-all", "gdb-monaco", "gdb-monaco-osm", "monaco-osm",
-         "relayout-monaco", "monaco-osm-routing", "luxembourg-osm-routing", "added-tile", "bad-crc", "bad-md5", "missing-tile",
+         "relayout-monaco", "monaco-osm-routing", "luxembourg-osm-routing", "added-tile", "luxembourg-split", "bad-crc", "bad-md5",
+         "missing-tile",
          "missing-country")
 LUXEMBOURG_OSM = "~/.cache/ntg1/osm/luxembourg-latest.osm.pbf"
 LUXEMBOURG_TILES = ("ED722_LU00", "ED722_LU01", "ED722_LU02")
@@ -199,6 +206,17 @@ def builder(source: Disc, kind: str, repo_root: str = ".") -> DiscBuilder:
         for name, (data, beside) in added.items():
             b.add_member(name, data, beside)
         return b
+    if kind == "luxembourg-split":
+        from .osm_pbf import read_osm
+        from .osm_tile import VEHICLE
+        from .subset import builder as renumbered
+        from .tile_split import split
+        osm = read_osm(os.path.expanduser(LUXEMBOURG_OSM), ways=lambda t: "highway" in t or "addr:housenumber" in t,
+                       relations=lambda t: t.get("type") == "restriction",
+                       node_tags=lambda t: "addr:housenumber" in t)
+        replaced, added, extra = split(source, "LU00", "ZZ00", osm, include=VEHICLE - LUXEMBOURG_LEFT_OUT, simplify_m=2.0,
+                                       with_tiles=[t for t in LUXEMBOURG_TILES if t != "ED722_LU00"], progress=print)
+        return renumbered(source, None, replaced=replaced, extra=extra, added=added)[0]
     if kind == "luxembourg-osm-routing":
         from .subset import builder as renumbered
         members, extra = luxembourg_routing(source, progress=print)

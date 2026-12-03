@@ -207,7 +207,7 @@ def overlay(disc, replaced: dict, added: Optional[dict] = None):
     from .core import Disc
     view = Disc.__new__(Disc)
     view.__dict__.update(disc.__dict__)
-    base = disc.size
+    base = getattr(disc, "overlay_end", disc.size)      # a view of a view puts its bytes behind
     blobs, members = [], []
     for m in disc.members:
         if m.name in replaced:
@@ -223,6 +223,7 @@ def overlay(disc, replaced: dict, added: Optional[dict] = None):
         members.append(m)
     view.members = members
     extra = b"".join(blobs)
+    view.overlay_end = base + len(extra)
 
     def read(start, count, _read=disc.read):
         if start >= base:

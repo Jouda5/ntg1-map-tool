@@ -142,11 +142,13 @@ def allot_blocks(sizes: list, k: int, spare: int = 0) -> list:
 
 def build_blocks(tile: TileInput, headers: list, dictionary: list, tables: CostTables,
                  records: bool = True, first: Optional[set] = None, bands: Optional[list] = None,
-                 layout: Optional[dict] = None, spare: Optional[list] = None) -> tuple:
+                 layout: Optional[dict] = None, spare: Optional[list] = None, shrink: bool = False) -> tuple:
     """Vector block payloads for ``tile`` with one block per entry of ``headers`` (56-byte
     templates: block numbers and tile constants are kept, the rest is computed).
     ``spare``: block numbers the tile may take when it needs more blocks than ``headers``
     (at most ``MAX_TILE_BLOCKS`` in all); ``layout["added"]`` receives the numbers taken.
+    ``shrink``: use only as many blocks as the data needs (the first headers; a half of a
+    split tile does not fill its parent's blocks).
     ``bands``: node sets in block order (docs/XAC-WRITER.md, "Block bands"); every band
     starts a new block and nodes in no band go last. ``first`` is the short form for one
     band before the rest. ``layout["bounds"]`` receives the block ordinal after each band.
@@ -200,6 +202,9 @@ def build_blocks(tile: TileInput, headers: list, dictionary: list, tables: CostT
             acc += sizes[n]
         return out
     room = max(0, min(len(spare or ()), MAX_TILE_BLOCKS - k))
+    if shrink:
+        k = min(k, max(1, sum(allot_blocks([sum(sizes[n] for n in b) for b in banded], 0, MAX_TILE_BLOCKS))))
+        headers = list(headers)[:k]
     counts = allot_blocks([sum(sizes[n] for n in b) for b in banded], k, room)
     added = list(spare[:sum(counts) - k]) if sum(counts) > k else []
     headers = list(headers) + [headers[-1][:32] + pack(">H", i) + headers[-1][34:] for i in added]

@@ -266,6 +266,20 @@ def remap_neighbour_mmi(mmi_payload: bytes, tile_number: int, perm: list) -> byt
     return bytes(out)
 
 
+def retile_aux(mmi_payload: bytes, old_tile: int, new_tile: int) -> bytes:
+    """A ZE-NAMEN-MMI payload whose auxiliary values that name ``old_tile`` name
+    ``new_tile`` instead (a copy of a tile under a new number: most values name the tile's
+    own streets)."""
+    rows, rows_at, nvals, vals_at = unpack_from(">4I", mmi_payload, 24)
+    out = bytearray(mmi_payload)
+    for i in range(nvals if rows else 0):
+        at = vals_at - 20 + 4 * i
+        v = unpack_from(">I", out, at)[0]
+        if (v >> 16) & 0x7FFF == old_tile:
+            pack_into(">I", out, at, (v & 0x8000FFFF) | (new_tile << 16))
+    return bytes(out)
+
+
 def house_aliases(section: bytes) -> dict:
     """{name id: name id of the street whose house numbers it shares} from a HAUSNUMMERN
     section (with frame): the alias records ``00 nn``, followed to a street with records."""

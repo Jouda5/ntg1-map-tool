@@ -243,3 +243,208 @@ def raster_tile(raw: bytes, x: int, y: int) -> int:
     if not (0 <= c < cols and 0 <= r < rows):
         return NO_TILE
     return unpack_from(">H", raw, 56 + 2 * (c * rows + r))[0]
+
+
+# -- a copy of a tile under a new number (the scaffold of a split) ------------------------------
+
+def _renumbered_blocks(raw: bytes, number: int, ids: list) -> bytes:
+    """Sections of a member or unit with the vector blocks given new numbers (payload +32
+    own, +34 the level's first) and the tile number (+42)."""
+    out = bytearray(raw)
+    k = 0
+    at = 0
+    while at + 20 <= len(raw):
+        size = unpack_from(">I", raw, at + 16)[0] + 20
+        if raw[at:at + 11] == b"VEKTORBLOCK":
+            pack_into(">HH", out, at + 20 + 32, ids[k], ids[0])
+            pack_into(">H", out, at + 20 + 42, number)
+            k += 1
+        at += size
+    demand(at == len(raw) and k == len(ids), "Vector blocks and block numbers do not match")
+    return bytes(out)
+
+
+def _set_unit(raw: bytes, tile: int, b: bool, body: bytes, sizes: tuple) -> bytes:
+    """A ``.b``/``.v`` container with the body of a tile's unit (what follows its smart
+    header) replaced; ``sizes``: (vector bytes, name bytes) for ``.b``, (reference
+    bytes,) for ``.v``."""
+    stride = 16 if b else 12
+    count = unpack_from(">H", raw, 22)[0]
+    fmt = ">HHIII" if b else ">HHII"
+    entries = [list(unpack_from(fmt, raw, 24 + stride * i)) for i in range(count)]
+    i = next(i for i, e in enumerate(entries) if e[0] == tile)
+    off, old = entries[i][2], sum(entries[i][3:])
+    demand(sum(sizes) == len(body), "Unit sizes do not add up")
+    out = bytearray(raw[:off] + body + raw[off + old:])
+    for j, e in enumerate(entries):
+        if e[2] > off:
+            e[2] += len(body) - old
+        if j == i:
+            e[3:] = list(sizes)
+        pack_into(fmt, out, 24 + stride * j, *e)
+    return bytes(out)
+
+
+def _unit_body(raw: bytes, tile: int, b: bool) -> tuple:
+    stride = 16 if b else 12
+    for i in range(unpack_from(">H", raw, 22)[0]):
+        e = unpack_from(">HHIII" if b else ">HHII", raw, 24 + stride * i)
+        if e[0] == tile:
+            return raw[e[2]:e[2] + sum(e[3:])], tuple(e[3:])
+    raise KeyError(tile)
+
+
+def clone_tile(view, parent: str, code: str, spare: list, report: Optional[dict] = None) -> dict:
+    """{member: bytes} that make the (empty) tile ``code`` of ``view`` a copy of ``parent``:
+    its two members, its rows in ``ED722.xah`` and its units, with the new tile's number
+    and block numbers from ``spare``. A working state only: both tiles then hold the same
+    roads, and the copy's border slots point at neighbours that do not point back.
+    ``osm_xac`` rebuilds the two as the halves of a split, each with the parent's data as
+    its template."""
+    members = {m.name: m for m in view.members}
+    table = tile_table(view)
+    p, n = table.codes.index(parent), table.codes.index(code)
+    demand(all(table.rows[(n, lv)][0] == 0 for lv in (1, 2, 3, 4)), "The new tile is not empty")
+    region = table.region[p]
+    demand(table.region[n] == region, "The two tiles are in different regions")
+    ids, at = {}, 0
+    for lv in (1, 2, 3, 4):
+        ids[lv] = list(spare[at:at + table.rows[(p, lv)][0]])
+        demand(len(ids[lv]) == table.rows[(p, lv)][0], "Not enough spare block numbers")
+        at += len(ids[lv])
+    out = {}
+    for k in (1, 2):
+        m = members["ED722_%s_%d.xac" % (parent, k)]
+        raw = bytearray(_renumbered_blocks(view.read(m.offset, m.size), n, ids[k]))
+        name_at = raw.index(parent.encode("ascii"), 28, 44)
+        raw[24:28] = raw[name_at:name_at + 4] = code.encode("ascii")
+        pack_into(">H", raw, 76, n)
+        pack_into(">I", raw, 108, ids[k][0] if ids[k] else unpack_from(">I", raw, 108)[0])
+        for name, sec_at, size in _sections_of(bytes(raw)):
+            if name == "ZE-NAMEN-MMI":      # "the same street in this tile" now means the copy
+                from .name_order import retile_aux
+                raw[sec_at + 20:sec_at + size] = retile_aux(bytes(raw[sec_at + 20:sec_at + size]), p, n)
+        out["ED722_%s_%d.xac" % (code, k)] = bytes(raw)
+    for lv in (3, 4):
+        for name in ["ED722_%d_%d.b" % (region, lv)] + (["ED722_4.b"] if lv == 4 else []):
+            raw = view.read(members[name].offset, members[name].size)
+            body, sizes = _unit_body(raw, p, True)
+            vectors = _renumbered_blocks(body[:sizes[0]], n, ids[lv]) if ids[lv] else body[:sizes[0]]
+            out[name] = _set_unit(raw, n, True, vectors + body[sizes[0]:], sizes)
+        name = "ED722_%d_%d.v" % (region, lv)
+        raw = view.read(members[name].offset, members[name].size)
+        body, sizes = _unit_body(raw, p, False)
+        out[name] = _set_unit(raw, n, False, body, sizes)
+    xah = members["ED722.xah"]
+    raw = bytearray(view.read(xah.offset, xah.size))
+    for name, sec_at, size in _sections_of(bytes(raw)):
+        if name == "XAC-STRUKTUR":
+            row = bytearray(raw[sec_at + 24 + ROW * p:sec_at + 24 + ROW * (p + 1)])
+            row[:4] = code.encode("ascii")
+            raw[sec_at + 24 + ROW * n:sec_at + 24 + ROW * (n + 1)] = row
+        elif name.startswith("XAC-STRUKTUR L"):
+            lv = int(name[-1])
+            row = bytearray(raw[sec_at + 24 + LEVEL_ROW * p:sec_at + 24 + LEVEL_ROW * (p + 1)])
+            if ids[lv]:
+                pack_into(">H", row, 18, ids[lv][0])
+            raw[sec_at + 24 + LEVEL_ROW * n:sec_at + 24 + LEVEL_ROW * (n + 1)] = row
+    out["ED722.xah"] = bytes(raw)
+    if report is not None:
+        report.update(clone_ids=ids, parent_number=p, parent_ids={lv: [table.rows[(p, lv)][1] + i for i in range(table.rows[(p, lv)][0])]
+                                                                  for lv in (1, 2, 3, 4)})
+    return out
+
+
+# -- dividing a tile's cells --------------------------------------------------------------------
+
+def tile_raster(tile_member: bytes):
+    """``rasterinfos.Raster`` of a ``_1`` member."""
+    from . import rasterinfos as ri
+    return ri.decode(next(tile_member[at + 20:at + size] for name, at, size in _sections_of(tile_member)
+                          if name == "RASTERINFOS"))
+
+
+def raster_of(points: set, cell: int = 1000):
+    """``rasterinfos.Raster`` that owns the cells with these south-west corners (native
+    units): a grid just large enough, in a box two cells wider and higher, as on the disc;
+    without cells, the placeholder of the disc's empty tiles."""
+    from . import rasterinfos as ri
+    if not points:
+        return ri.Raster((-1330909, 3029900, -1330909 + 2 * cell, 3029900 + 2 * cell), 0, 0, set())
+    x0, y0 = min(x for x, _ in points), min(y for _, y in points)
+    cols = (max(x for x, _ in points) - x0) // cell + 1
+    rows = (max(y for _, y in points) - y0) // cell + 1
+    return ri.Raster((x0, y0, x0 + (cols + 2) * cell, y0 + (rows + 2) * cell), cols, rows,
+                     {((x - x0) // cell, (y - y0) // cell) for x, y in points})
+
+
+def owned_points(raster, cell: int = 1000) -> set:
+    """South-west corners of the cells a raster owns."""
+    return {(raster.box[0] + cell * c, raster.box[1] + cell * r) for c, r in raster.owned}
+
+
+def with_raster(tile_member: bytes, raster) -> bytes:
+    """A ``_1`` member with another ``RASTERINFOS`` (its last section; the header and the
+    tile's ``ED722.xah`` row are not touched here: ``osm_xac.build`` writes them)."""
+    from . import rasterinfos as ri
+    name, at, size = _sections_of(tile_member)[-1]
+    demand(name == "RASTERINFOS", "RASTERINFOS is not the last section")
+    return tile_member[:at] + _frame("RASTERINFOS", ri.encode(raster))
+
+
+def ras_with_cells(raw: bytes, points: set, tile: int) -> bytes:
+    """``ED722.ras`` with these cells (south-west corners) given to ``tile``."""
+    (x0, y0, cols, rows, cell), _ = db_raster(raw)
+    out = bytearray(raw)
+    for x, y in points:
+        c, r = (x - x0) // cell, (y - y0) // cell
+        demand(0 <= c < cols and 0 <= r < rows and (x - x0) % cell == 0 and (y - y0) % cell == 0, "Cell outside the database raster")
+        pack_into(">H", out, 56 + 2 * (c * rows + r), tile)
+    return bytes(out)
+
+
+# -- the place index ----------------------------------------------------------------------------
+
+def ort_with_tile(frame: bytes, group: int, beside: int, tile: int) -> tuple:
+    """``ED722_<r>.ort`` (``ORTSNAMEN``) in which every place that lists the tile ``beside``
+    among the tiles where it has streets lists ``tile`` as well: (bytes, places changed).
+    A place's trailer holds up to 15 tile numbers as u16 words, bit 15 set on all but the
+    last; the words follow its text in the name stream, so the stream grows and the
+    anchors (one per 16 names: key and stream offset) and the regions behind it move."""
+    from .locality_text import read_locality_text
+    table = read_locality_text(frame, group)
+    u = lambda at: unpack_from(">I", frame, at)[0]
+    stream_at, stream_size = u(64), u(68)
+    stream = frame[stream_at:stream_at + stream_size]
+    out, last, shift_at, changed = bytearray(), 0, [], 0
+    for ordinal, r in enumerate(table.records):
+        words = [w & 0x7FFF for w in r.trailer_words]
+        if ordinal % 16 == 0:
+            shift_at.append(len(out) + r.stream_start - last)      # this block's new stream offset
+        if beside in words and tile not in words and len(words) < 15:
+            end = r.stream_end
+            out += stream[last:end - 2] + pack(">HH", words[-1] | 0x8000, tile)
+            last = end
+            changed += 1
+    out += stream[last:]
+    if not changed:
+        return frame, 0
+    # the frame again: the stream grows, what lies behind it moves (to a 4-byte boundary)
+    fields = [(28, 32), (40, 44), (52, 56), (64, 68), (76, 80), (96, 100)]
+    behind = sorted(u(a) for a, b in fields if u(b) and u(a) > stream_at)
+    old_tail = behind[0] if behind else len(frame)
+    demand(not any(frame[stream_at + stream_size:old_tail]), "Unexpected bytes after the name stream")
+    new = bytearray(frame[:stream_at]) + out
+    new += bytes(-len(new) % 4)
+    shift = len(new) - old_tail
+    new += frame[old_tail:]
+    for a, b in fields:
+        if u(b) and u(a) > stream_at:
+            pack_into(">I", new, a, u(a) + shift)
+    pack_into(">I", new, 68, len(out))
+    anchors_at = u(28)
+    demand(anchors_at < stream_at, "Anchors behind the name stream")
+    for i, at in enumerate(shift_at):
+        pack_into(">I", new, anchors_at + 12 * i + 8, at)
+    pack_into(">I", new, 16, len(new) - 20)
+    return bytes(new), changed
