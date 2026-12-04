@@ -142,6 +142,7 @@ nearest known road.
 |---|---|---|---|---|---|
 | 2026-12-04 | Unmodified V19 (`mbndvdca-entg1v19_valid.iso`) | new reliable burner (details not recorded) | not recorded | not recorded | **Works.** Burned copy loads and behaves normally (M1b passed). |
 | 2026-12-04 | `added-tile` | same burner | not recorded | not recorded | **Works.** Boots with no issue; Luxembourg viewed on the map at the closest zoom with no issue. **Not tested:** destination entry in Luxembourg, routes (tester is far from Luxembourg), POI search. The unit accepts 2,906 tiles and a tile code outside every country, at least for boot and map display. |
+| 2026-12-04 | `rename-all` | same burner | not recorded | not recorded | **Works.** Destination entry (street search) and the map label both show the new name with `EXTENSION` appended. So the unit loads edited LIT and GDB files, destination entry reads the LIT and the map label reads the GDB. **Not reported:** guidance to the renamed street and which name it announces (XAC). |
 
 ## Results so far (Dec 4, 2026)
 
@@ -150,16 +151,21 @@ nearest known road.
 - **`added-tile` passed for boot and map.** It shows the unit tolerates a
   changed tile table, group and neighbour tables, and the extra members. The
   routing and destination-entry parts of that disc are still unchecked.
+- **`rename-all` passed:** street search and the map label both show the
+  renamed street. The unit accepts our edited LIT (797 MB) and GDB (1.4 GB)
+  archives, with regenerated CRCs and MD5. Destination entry is fed by the
+  LIT and the map label by the GDB, as the firmware analysis predicted.
 - Still unknown: the unit's software version and hardware revision (section
-  0), whether the member CRC and manifest MD5 are checked, and which database
-  each screen reads.
+  0), whether the member CRC and manifest MD5 are checked, which name
+  guidance announces (XAC), and everything about generated roads: routing,
+  guidance and the OSM map and destination entry.
 
 ## Suggested order from here
 
 All of these can be checked from the tester's home; destination entry, the map and
 route calculation do not need the real place.
 
-1. **`rename-all`** (one disc covers the three rename discs). Cheap, and
+1. ~~**`rename-all`**~~ (done Dec 4, passed; guidance was not reported). Cheap, and
    answers the biggest open question: which screen reads XAC, LIT or GDB,
    and whether edited LIT and GDB files load. Details below.
 2. **`bad-crc`**, then **`bad-md5`**: does the unit check integrity data at

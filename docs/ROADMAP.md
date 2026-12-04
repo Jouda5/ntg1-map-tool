@@ -23,8 +23,9 @@ original map offers that open data can fill.
 Work through the roadmap **without hardware**. Skip, and leave open, every
 step that needs manual verification on a real NTG1 head unit (M1b, M1c and the
 hardware-test items of M2/M4/M5/M6b). Prepare their test discs and checklists
-so they are ready when the user runs them. The user is sourcing a reliable DVD
-drive and preparing the real-unit tests in parallel.
+so they are ready when the user runs them. Since Dec 4 the user has a
+reliable burner and runs the real-unit tests in parallel, a few discs at a
+time ([HARDWARE-TESTS.md](HARDWARE-TESTS.md), "Log").
 
 Done so far: **M1a** brick-risk desk analysis and the trailing-sector check,
 **M2** disc builder and the M1c test discs, the **M6b** missing-tile desk
@@ -33,8 +34,10 @@ reading (all Dec 1).
 
 ### What needs the unit, and what doesn't
 
-Only these questions need the head unit: does a burned disc load (M1b),
-which database each screen reads (M1c rename disc), does the unit tolerate
+Only these questions need the head unit: does a burned disc load (M1b,
+**yes**, Dec 4), which database each screen reads (M1c rename discs:
+destination entry the LIT and map labels the GDB, Dec 4; guidance not yet
+reported), does the unit tolerate
 missing tiles and changed global structures (M6b discs), the software version
 and dual-layer support, and whether it accepts generated data and behaves
 sensibly on it. These answers lower risk or choose between options; they
@@ -50,6 +53,7 @@ burn as soon as the drive works:
 |---|---|---|---|
 | 1 | Burned unmodified copy (M1b) | — | **passed Dec 4** (new burner; loads and works) |
 | 1b | `added-tile` | — | **passed Dec 4** for boot and map ([HARDWARE-TESTS.md](HARDWARE-TESTS.md)) |
+| 1c | `rename-all` | — | **passed Dec 4**: new name in destination entry (LIT) and on the map (GDB) |
 | 2 | `rename`, `bad-crc`, `bad-md5`, `missing-tile`, `missing-country` (M1c, M6b) | — | ready |
 | 3 | Monaco tile recompiled from decoded NAVTEQ data through our writers | M5 model + semantic round-trip | open |
 | 4 | Monaco GDB road tiles regenerated (`gdb-monaco`, `gdb-monaco-osm`) | GDB meanings + GDB writer | ready |
@@ -157,9 +161,10 @@ allowed as a targeted conformance check, not as subsystem emulation.
 
 ## M1 — Hardware truth (most important, do as early as possible)
 
-An NTG1 unit is available, but **no burned copy of the unmodified disc has
-loaded yet**, and it isn't clear whether the unit's DVD drive or the burning
-setup is at fault. **Avoiding bricking the unit is a hard constraint.**
+An NTG1 unit is available. Until Dec 3 no burned copy of the unmodified
+disc loaded; with a new burner it does (Dec 4), so the earlier failures were
+the burning setup, not the unit's drive. **Avoiding bricking the unit is a
+hard constraint.**
 
 ### M1a — Brick-risk analysis (desk work, before any modified disc)
 
@@ -193,6 +198,9 @@ the same disc: `E10-40_3067_EU.DB` (nav software) and `GPS*.DB`.
 
 ### M1b — A burned unmodified disc that loads (diagnose the chain)
 
+**Passed Dec 4** with a new burner (media and speed not recorded). The
+steps below stay as the checklist for a burn that fails.
+
 Each step isolates one link:
 1. **Unit drive:** does an original pressed NTG1 DVD (if available) or a
    commercial DVD-ROM read in the unit? An NTG1 drive that won't read audio
@@ -224,7 +232,11 @@ You don't need to drive to Monaco or the Vatican: destination entry, map
 scrolling and route calculation all work from anywhere.
 
 The results decide what integrity data a writer has to produce and whether
-GDB work is on the critical path.
+GDB work is on the critical path. **Test 1, Dec 4** (`rename-all`, which
+has the rename in XAC, LIT and GDB): destination entry and the map label
+show the new name, so entry reads the LIT and labels the GDB; which name
+guidance uses (XAC) was not reported. GDB work is on the critical path.
+Tests 2 and 3 (`bad-crc`, `bad-md5`) are next.
 
 ## M2 — General disc builder
 
@@ -245,8 +257,10 @@ GDB work is on the critical path.
       legacy rename image byte for byte.
 - [x] Test discs for M1c on demand (`python3 -m ntg1 testdisc`, see
       [HARDWARE-TESTS.md](HARDWARE-TESTS.md)).
-- [ ] Hardware test (user): a disc where members moved inside their archive.
-      Any `build` output with a grown member serves.
+- [x] Hardware test (user): a disc where members moved inside their archive.
+      Passed Dec 4 with `rename-all` (the Vatican tile grows by 596 bytes,
+      so the members behind it move; the LIT and GDB archives are
+      rewritten) and `added-tile` (new members, tile tables grown).
 - [ ] Later: a from-scratch ISO writer, needed only if the file set changes
       (for example dropping archives for country subsets). Files must stay
       under 4 GiB.
@@ -329,10 +343,13 @@ path for an updated map.
       until then the least roads give way in a full tile (pedestrian
       streets the routing lacks first); the 225 MB region after the layer
       headers (not decoded; kept as is).
-- [x] Test discs `rename-lit` and `rename-all`: the Vatican rename also in
+- [x] Test discs `rename-lit` and `rename-all` (hardware: `rename-all` passed
+      Dec 4, both screens show the new name): the Vatican rename also in
       the LIT, and also on the map label ([HARDWARE-TESTS.md](HARDWARE-TESTS.md)).
-- [ ] Decide with the M1c results: rebuild GDB/LIT from OSM, patch them
-      locally, or (if the display unexpectedly comes from XAC) leave them.
+- [x] Decide with the M1c results (Dec 4): destination entry comes from
+      the LIT and map labels from the GDB, and the unit loads both rewritten,
+      so both are generated from OSM along with the routing tiles (as the
+      Luxembourg and Czechia discs do).
 
 ## M4 — Edits on existing roads
 

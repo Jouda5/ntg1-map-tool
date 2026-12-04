@@ -13,9 +13,12 @@ eventually from OpenStreetMap, that can be burned and used in NTG1 cars.
 - **Writer:** a general disc builder rebuilds archives and the ISO with
   changed members. It handles new layout, member CRCs and manifest MD5s,
   round-trips V19 and V16 byte-identically, and generates the hardware test
-  discs. Generators for the map *content* are still prototypes. Nothing has
-  been tested on a head unit yet, and a burned copy of even the original disc
-  has not loaded so far.
+  discs. **First results on the head unit (Dec 4,
+  [docs/HARDWARE-TESTS.md](docs/HARDWARE-TESTS.md)):** a burned copy of the
+  original loads, a disc with one tile more boots and shows the map, and a
+  disc with a street renamed in the destination-entry (LIT) and map (GDB)
+  databases shows the new name in both. Discs with roads from OSM are built
+  and waiting to be tried.
 - **Map-display database (`.gdb`, 30 % of the disc): decoded for reading**
   (`ntg1/gdb.py`, `python3 -m ntg1 gdb`), shown as an overlay in the viewer.
   Its roads lie exactly on the XAC links.
@@ -41,9 +44,15 @@ eventually from OpenStreetMap, that can be burned and used in NTG1 cars.
   read back from the built image (test disc `luxembourg-osm`;
   [docs/XAC-WRITER.md](docs/XAC-WRITER.md), [docs/GDB-LIT.md](docs/GDB-LIT.md),
   [docs/LIT.md](docs/LIT.md)).
-- **Open:** tiles and map tiles beyond the format's size limits (splitting
-  a routing tile is started, [docs/TILES.md](docs/TILES.md)), places,
-  postcodes, POIs, map areas and labels from OSM, larger countries.
+- **A large country from OpenStreetMap** (Czechia, Dec 4,
+  [docs/CZECHIA.md](docs/CZECHIA.md)): 66 routing tiles built in parallel
+  worker processes with a cache, the map on five zoom layers, and
+  destination entry with 15,000 new streets and 1.9 M house numbers (full
+  blocks hand records to their neighbours); about four hours from nothing
+  (test disc `czechia-osm`).
+- **Open:** a map tile beyond the format's size limit, more than one split
+  per routing tile ([docs/TILES.md](docs/TILES.md)), places, postcodes,
+  POIs, map areas and labels from OSM, all of Europe.
 
 Read [docs/STATUS.md](docs/STATUS.md) for the full assessment,
 [docs/ROADMAP.md](docs/ROADMAP.md) for the plan and

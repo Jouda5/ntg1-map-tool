@@ -248,6 +248,9 @@ entry 12 min, map 18 min, disc 12 min, read-back 83 min).
 
 ## Plan
 
+All five steps are done (Dec 4; "Results" above, test disc `czechia-osm`
+v3). The plan as it was made:
+
 Each step ends with a check; a step that turns out harder than planned is
 reported before going on.
 
