@@ -182,11 +182,10 @@ tile: the fullest has 29,925 bytes and 1,399 elements.
 | 3 | 13 | 3,370 | 0.20 MB → 0.22 MB | 274 |
 | 4 | 8 | 3,244 | 0.11 MB → 0.12 MB | 202 |
 
-**Destination entry** (`lit_for_tiles`, 12 minutes; the numbers are in
-[LIT.md](LIT.md), "A country in many blocks"): 14,566 streets added,
-1.36 M house numbers added (1.87 M in all, 0.51 M before), 554 k not
-added because the city blocks are full. Two things the plan did not
-expect:
+**Destination entry** (`lit_for_tiles`, 9 minutes; the numbers are in
+[LIT.md](LIT.md), "A country in many blocks"): 14,951 streets added,
+1.92 M house numbers added to the records the disc has (2.58 M in all with
+those of the new streets, 0.51 M before), none left out for lack of room. Three things the plan did not expect:
 - **The Czech lists have their own order**: Ä, Ö, Ü after Z, not as AE,
   OE, UE as in Luxembourg. The first full run failed its read-back on the
   19 communes with such names; the order is now chosen per country.
@@ -195,8 +194,25 @@ expect:
   estimate was short, not the format: the update now runs again with that
   block's budget lowered, so it holds a few additions back. Every block
   stays within the original's largest; no new blocks.
+- **The blocks of the towns were full** (images v1 and v2: 554,236 house
+  numbers and 345 streets not added). With no limit, 18 of the 250 blocks
+  would pass it (the largest 58,047 bytes), while the country as a whole
+  uses 8.2 MB of the 11.4 MB its blocks may hold. So a full block now
+  **hands records to its neighbours** ([LIT.md](LIT.md), "A full block
+  hands records to its neighbours"): 3,624 records changed block, each
+  with its positions on the new block's grid and its names in the new
+  block's tokens; the largest block has 44,820 bytes. No new block
+  numbers were needed; they stay open for a country that outgrows the sum
+  of its blocks.
 
 ### 5. The disc
+
+**Use `outputs/test-czechia-osm-v3.iso`** (4,679,456,768 bytes, 20.9 MB below a single-layer DVD; sha256 `14d81308…ab1968`). It is v2 with
+the destination entry of all house numbers: the routing tiles and the map
+are the same bytes, read back as described below for v2; only the LIT
+archive and the manifest differ (compared container by container), its
+LIT is the checked one, and its Czech lists read back in order with
+2.58 M house numbers (0.51 M on the original).
 
 `outputs/test-czechia-osm-v2.iso` (4,679,096,320 bytes: still a single-layer
 DVD, 21 MB to spare; sha256 `2375e8bb…2bab60`), built in steps whose

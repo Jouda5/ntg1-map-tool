@@ -198,6 +198,41 @@ class LuxembourgEntryTests(unittest.TestCase):
         self.assertEqual((report.get("added", 0), report.get("numbers_added", 0)), (0, 0))
         self.assertEqual((report["new_no_room"], report["numbers_not_added"]), (1, 1))
 
+    def test_a_full_block_hands_records_to_its_neighbours(self):
+        limit = 24000                                                   # eight of the 24 blocks are larger
+        self.assertGreater(sum(1 for i in range(self.first, self.last + 1) if len(self.lit.block(i)) > limit), 5)
+        with self.assertRaises(lu.BlockTooLarge):
+            lu.Session(self.lit, self.first, self.last, spread=False, limit=limit).finish()
+        s = lu.Session(self.lit, self.first, self.last, limit=limit)
+        blocks, remap = s.finish()
+        after = lu.Patched(self.lit, blocks)
+        self.assertLessEqual(max(len(after.block(i)) for i in range(self.first, self.last + 1)), limit)
+        self.assertGreater(s.moved["records"], 1000)
+        self.assertGreater(s.moved["token_codes_freed"], 0)             # a name brought a character that was a token
+        sources = {b for moved in remap for b in self.incoming.get(moved, ()) if not self.first <= b <= self.last}
+        blocks.update(lu.patch_outside(self.lit, remap, sources))
+        same = lu.same_content(self.lit, self.first, self.last, blocks, remap)
+        self.assertEqual((same["records"], same["names"]), (26000, 20556))
+        self.assertLessEqual(same["records_in_another_block"], s.moved["records"])    # some moved on twice
+        self.assertGreater(same["positions_off_grid"], 0)              # on the new block's grid, less than a step off
+        check = lu.check_update(self.lit, self.first, self.last, blocks, remap)
+        self.assertEqual((check["names"], check["house_numbers"]), (7846, check["house_numbers_before"]))
+        self.assertGreater(check["old_entries_in_another_block"], 5000)
+
+    def test_a_token_code_is_freed_for_a_name_that_needs_the_character(self):
+        s = lu.Session(self.lit, self.first, self.last)
+        commune = next(c for c in lu.communes(s) if s.name_text(*s.hit(c.record.get(102))) == "BECH")
+        page = commune.streets.pages[0]
+        block = s.blocks[s.where[id(page)]]
+        code = next(c for c in sorted(block.tokens.codes) if 0xC0 <= c <= 0xDF)      # an accented capital the block lacks
+        names = block.names(page)
+        raw = lu._encode(s, page, "ESSAI %s NTG" % chr(code))
+        self.assertEqual(block.text(raw), "ESSAI %s NTG" % chr(code))
+        self.assertNotIn(code, block.tokens.codes)
+        self.assertEqual(block.names(page), names)                     # the page's names read as before
+        blocks, remap = s.finish()
+        lu.check_update(self.lit, self.first, self.last, blocks, remap)
+
     def test_village_addresses_go_to_the_record_named_like_the_village(self):
         s = lu.Session(self.lit, self.first, self.last)
         commune = next(c for c in lu.communes(s) if s.name_text(*s.hit(c.record.get(102))) == "BECH")

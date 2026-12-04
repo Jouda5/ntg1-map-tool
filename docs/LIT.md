@@ -421,19 +421,69 @@ change:
   are written again by the rules above.
 - Not added: a street whose name the commune's list already has for a
   street elsewhere (that needs a group or a name-level set), a street that
-  does not fit the block's coordinate range, a name the block's token
-  table cannot spell, a member for a locality set that is full (50) and
-  has no index.
+  does not fit the block's coordinate range, a member for a locality set
+  that is full (50) and has no index. A name with a character that is a
+  token code of its block is written after the token got another code
+  (below).
 - Blocks keep their numbers and grow (none beyond the largest block of the
   file, 45,807 bytes); entries are renumbered, and every reference in the
   country's blocks and in the blocks pointing into them (`incoming_index`:
   POI blocks, the country lists, the global POI index) follows. A block
-  grows until its estimate (with 256 bytes to spare) reaches the limit;
-  what does not fit is counted as not added. When a block still comes out
-  over the limit (the estimate is short: Czechia's block 1514 came out 138
-  bytes over), `lit_for_tiles` runs the update again with that block's
-  budget lowered by the excess and 256 bytes (`blocks_held_back` in the
-  report). No new blocks are made: that is open (below).
+  that would pass the limit hands records to its neighbours (next
+  section), so everything is added while the country's blocks have room
+  in all.
+
+### A full block hands records to its neighbours (Dec 4)
+
+The first Czech build filled the blocks of the towns and left 554,236
+house numbers out. No new block numbers are needed for them: the country's
+250 blocks hold 5.6 MB, and 11.4 MB fit below the limit. **The records of a
+country are one run, and the blocks cut it at any place**: the original
+ends a block after a letter index (its pages start the next block), after
+a group (its records follow in the next), after a town. What belongs to a
+block is only its **grid** (shift, bits and origin, fitted to the positions
+it holds) and its **token table**.
+
+`Session.finish` (`_spread`, `_hand`, `_adopt`):
+- All references inside the country are kept as "this record" or "this
+  item" until the end, so they follow their target wherever it is.
+- Every block is encoded. A block over the limit gives its excess (down to
+  1,024 bytes below the limit) to the nearest run of blocks, after it or
+  before it, that has the room: its last records become the first of the
+  next block, or its first records the last of the one before, and so on
+  along the run. The order of the records never changes, so the fields the
+  schema computes ("the entry after this record", `next_id`) stay right.
+  This repeats until every block fits, because sizes shift a little when
+  records move.
+- **Positions** of a moved record go onto the new block's grid, from their
+  exact old place: rounded to the step, a box (62, 61) outwards. The new
+  block keeps its step, so its own positions keep their values; its origin
+  moves by whole steps and its coordinate width grows (12 → 16 bits) when
+  the new positions lie outside. A block of names only takes over the grid
+  of the records it gets. A moved position is off by less than one step
+  (at most 32 units, about 35 m; the grid half of the original's blocks
+  have anyway).
+- **Names** of a moved name page are expanded with the old block's tokens
+  and written with the new block's (the longest token at each place).
+  When a character is a token code in the new block, the token gets a byte
+  value the block does not use (every value from 1 to 255 is a token code
+  in some block of the disc); if none is free, the token is written out
+  where it stands. The same frees a character for a new street's name.
+- The map of old entries to new ones says `(block, entry)` for an entry
+  that changed block (`now_at`); the blocks outside the country that point
+  into it are patched with it, and none of them may pass the limit either.
+
+Checked: with the limit lowered to 24,000 bytes, Luxembourg's 24 blocks
+(eight are larger) spread without any other change, and `same_content`
+finds every one of the 26,000 records again in the same order with the
+same numbers, names and references, 4,370 of them in another block, each
+position less than a step from where it was (unit test). Without a block
+over the limit the result is the same byte for byte as before.
+
+Still open: **new block numbers**, for a country that outgrows the sum of
+its blocks. A block appended to the file needs every later block
+renumbered (all references are block numbers), or blocks at the end of the
+file that the run jumps to; no build has needed it yet.
 
 `check_update` reads the result back: every old entry is the same thing at
 its new number, every reference lands on an entry, each list is in order
@@ -454,27 +504,23 @@ streets):
 | Street names | 7,846 → 9,739; street records 9,538 → 11,431 |
 | Blocks | all 24 of the country change (the largest 28,098 bytes), and 33 outside it that point into them (4,040 references); 93,119 old entries are found again at their new numbers |
 
-Czechia from OSM (test disc `czechia-osm`, Dec 4; the roads of all 66
-rebuilt tiles, 84,126 streets):
+Czechia from OSM (test disc `czechia-osm`, image v3, Dec 4; the roads of
+all 66 rebuilt tiles, 84,126 streets):
 
 | | |
 |---|---|
 | Streets the data has | 67,945 (1,051 records moved onto the road) |
-| House numbers added | 784,757 to 54,582 street records, and 577,671 village addresses to 11,309 records named like their village: 508,224 → 1,870,652 |
-| House numbers not added | **554,236 for lack of room** in full blocks (no Czech record has numbers in a form the update cannot rewrite); 37,092 village addresses with no record of the village's name within 2 km |
-| Streets added | 14,566 (11,671 with house numbers), 1,610 members in locality sets, 6,212 crossings |
-| Streets not added | 772 same name elsewhere in the commune, 345 no room in the block, 337 far from any street, 88 no place for the record, 42 names not spellable, 30 outside the block's range, 8 locality sets full, 1 not an address |
-| Street names | 92,066 → 106,632 in 6,252 communes; 115,267 street records |
-| Blocks | 245 of the country's 250 change, the largest now 45,553 bytes (block 1514 held 394 bytes below the limit after a first try came out over it), and 412 outside it that point into them; 1,055,973 old entries found again at their new numbers |
-| Time | 12 minutes |
-
-The blocks of the cities fill up (the country's blocks average 22 kB, the
-limit is 45.8 kB): a third of OSM's house numbers needs blocks the file
-does not have yet.
+| House numbers added | 798,598 to 55,366 street records, and 1,118,050 village addresses to 19,803 records named like their village: 508,224 → 2,424,872 on the records the disc has, 2,579,446 with the new streets |
+| House numbers not added | none for lack of room (554,236 on images v1 and v2, built before blocks could hand records on); 37,092 village addresses with no record of the village's name within 2 km |
+| Streets added | 14,951 (11,926 with house numbers), 1,633 members in locality sets, 24,571 crossings |
+| Streets not added | 775 same name elsewhere in the commune, 337 far from any street, 87 no place for the record, 30 outside the block's range, 8 locality sets full, 1 not an address |
+| Street names | 92,066 → 107,017 in 6,252 communes; 115,652 street records |
+| Blocks | 245 of the country's 250 change, 5.6 MB → 8.2 MB; 18 would have passed the limit (the largest 58,047 bytes) and handed 3,624 records to their neighbours (12,697 entries are in another block), 36 token codes were freed; the largest block is now 44,820 bytes. 413 blocks outside point into them; 1,055,973 old entries found again |
+| Time | 9 minutes |
 
 Not done: postcodes of new streets (a new street is found by town, not by
 postcode), new places, POIs, the voice-entry lists, streets that OSM no
-longer has (they stay), new blocks for a full one.
+longer has (they stay), new block numbers.
 
 ## Open
 
@@ -487,5 +533,6 @@ longer has (they stay), new blocks for a full one.
 - The voice-entry (SDS) lists.
 - Generating blocks for new data: streets of single-block countries done
   (see "Building records and country blocks"); streets of a country in
-  many blocks are updated in place ("A country in many blocks"); POIs,
-  postcode areas and whole new blocks open.
+  many blocks are updated in place and spread over the country's blocks
+  ("A country in many blocks"); POIs, postcode areas and new block
+  numbers open.

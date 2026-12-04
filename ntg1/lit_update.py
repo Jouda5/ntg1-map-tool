@@ -17,7 +17,12 @@ rebuilt routing tiles into it:
   reference in the country's blocks and in the blocks that point into them is moved to
   the new entry numbers.
 
-Blocks keep their numbers and grow; none may pass the largest block of the file.
+Blocks keep their numbers and grow; none may pass the largest block of the file. A
+block that would is relieved by its neighbours: the country's records are one run that
+the blocks cut at any place (a street list in one block, its records in the next), so the
+last records of a full block become the first of the next one, or its first records the
+last of the one before (``Session._spread``). A record that changes its block gets its
+positions on the new block's grid and its names in the new block's tokens.
 """
 from __future__ import annotations
 
@@ -43,6 +48,10 @@ PLACE_M = 2000.0            # a village address goes to a record named like the 
 EXPAND = {"Ä": "AE", "Ö": "OE", "Ü": "UE", "ß": "SS"}
 UMLAUTS = "ÄÖÜ"
 PUNCTUATION = " '.,-"
+MARGIN = 1024               # bytes left free in a block that hands records on: sizes shift a little on the way
+ROUNDS = 12                 # most passes of spreading over the neighbours
+_COORD_BYTES = {8: 2, 12: 3, 16: 4, 24: 6}
+_TEXT_FIELDS = (32, 75, 77, 137, 138)       # token-coded text outside the name pages (none in a country's blocks)
 
 
 def collation_key(text: str, umlauts_last: bool = False) -> list:
@@ -83,16 +92,73 @@ class BlockTooLarge(LitError):
         self.block, self.size, self.limit = block, size, limit
 
 
+def _coords(record) -> list:
+    """The fields of a record that hold a position, those of its sub-structures too."""
+    out = []
+
+    def walk(s):
+        for lst in [s.fields] + s.items:
+            for f in lst:
+                if isinstance(f.value, tuple):
+                    out.append(f)
+                elif isinstance(f.value, Struct):
+                    walk(f.value)
+    walk(record)
+    return out
+
+
+def _byte_fields(record) -> list:
+    out = []
+
+    def walk(s):
+        for lst in [s.fields] + s.items:
+            for f in lst:
+                if isinstance(f.value, (bytes, bytearray)):
+                    out.append(f)
+                elif isinstance(f.value, Struct):
+                    walk(f.value)
+    walk(record)
+    return out
+
+
+def _write_names(page, raws: list) -> None:
+    """The names of a name page from their raw bytes; pages with annotations too."""
+    if not page.controls[0] & 0x06:
+        set_page_names(page, raws)
+        return
+    prev = b""
+    for item, raw in zip(page.items, raws):
+        shared = 0
+        while shared < min(len(prev), len(raw), 7) and prev[shared] == raw[shared]:
+            shared += 1
+        for f in item:
+            if f.id == 53:
+                f.value = shared
+            elif f.id == 59:
+                f.value = raw[shared:]
+        prev = raw
+    page.controls = controls_for(page)
+
+
 class Session:
     """The decoded blocks of one country, open for changes. ``budgets``: {block: bytes}
-    lower than the file's largest block, for blocks that came out too large before."""
+    lower than the file's largest block, for blocks that came out too large before.
+    ``spread``: a block that would pass the limit hands records to its neighbours; without
+    it, what does not fit in its block is not added. ``limit``: a lower limit, for tests."""
 
-    def __init__(self, lit, first: int, last: int, budgets: Optional[dict] = None):
+    def __init__(self, lit, first: int, last: int, budgets: Optional[dict] = None, spread: bool = True,
+                 limit: Optional[int] = None):
         self.lit, self.first, self.last = lit, first, last
         self.blocks = {i: lit.decode_block(i) for i in range(first, last + 1)}
         self.sizes = {i: len(lit.block(i)) for i in self.blocks}
-        self.limit = max(size for _, size in lit.blocks())
+        self.limit = limit or max(size for _, size in lit.blocks())    # no block larger than the file's largest
         self.budgets = budgets or {}
+        self.spread = spread
+        self.total = sum(self.sizes.values())       # bytes of the country's blocks, with what was added
+        self.moved = Counter()          # what spreading did: records, blocks relieved, token codes freed
+        self._match = {}                # block -> its tokens by first byte, for writing text
+        self.exact = {}                 # id(position field) -> its place before it changed block
+        self.list_of = {}               # id(name page) -> id of the commune whose street list it is part of
         self.key = collation_key            # see choose_collation
         self.old = {}                   # (block, old entry) -> (record, item or None)
         self.where = {}                 # id(record) -> block
@@ -169,11 +235,16 @@ class Session:
         return (x, y) if 0 <= x <= limit and 0 <= y <= limit else None
 
     def room(self, block: int, need: int) -> bool:
-        return self.sizes[block] + self.grown[block] + need + 256 <= self.budgets.get(block, self.limit)
+        if self.sizes[block] + self.grown[block] + need + 256 <= self.budgets.get(block, self.limit):
+            return True
+        # a full block hands records to its neighbours, while the country's blocks have room in all
+        return self.spread and block not in self.budgets and \
+            self.total + need <= len(self.blocks) * (self.limit - 2 * MARGIN)
 
     def touch(self, record, grow: int = 0) -> None:
         self.changed[id(record)] = record
         self.grown[self.where[id(record)]] += grow
+        self.total += grow
 
     def insert_record(self, block: int, at: int, record, grow: int) -> None:
         self.blocks[block].records.insert(at, record)
@@ -182,73 +253,295 @@ class Session:
 
     # -- writing --
     def finish(self) -> tuple:
-        """({block: bytes} of the blocks that changed, {block: {old entry: new entry}})."""
-        place, item_place = {}, {}
-        for bi, b in self.blocks.items():
-            e = 0
-            for r in b.records:
-                place[id(r)] = (bi, e)
-                for k, item in enumerate(r.items):
-                    item_place[id(item)] = (bi, e + 1 + k)
-                e += 1 + len(r.items)
-
-        def new_ref(v):
-            record, item = self.hit(v)
-            at = place.get(id(record)) if item is None else item_place.get(id(item))
-            if at is None:
-                raise LitError("a reference points at an entry that is gone")
-            return Ref(*at)
-
+        """({block: bytes} of the blocks that changed, {block: {old entry: new entry, or
+        (block, entry) for an entry that is in another block now}})."""
+        links = self._symbolic()
+        for r in self.changed.values():
+            if r.type == PAGE:
+                set_page_names(r, self.page_raws(r))
+            else:
+                r.controls = controls_for(r)
+        schema = self.lit.schema()
+        data, sizes, drawn = {}, {}, {}
+        dirty = set(self.blocks)
+        for _ in range(ROUNDS):
+            place, item_place = {}, {}
+            for bi, b in self.blocks.items():
+                e = 0
+                for r in b.records:
+                    place[id(r)] = (bi, e)
+                    for k, item in enumerate(r.items):
+                        item_place[id(item)] = (bi, e + 1 + k)
+                    e += 1 + len(r.items)
+            for bi, b in self.blocks.items():
+                refs = []
+                for r in b.records:
+                    for f, to in links[id(r)]:
+                        at = place.get(id(to.record)) if to.item is None else item_place.get(id(to.item))
+                        if at is None:
+                            raise LitError("a reference points at an entry that is gone")
+                        refs.append(at)
+                if bi not in dirty and drawn.get(bi) == refs:
+                    continue                # nothing in it, and nothing it points at, has moved
+                at = iter(refs)
+                for r in b.records:
+                    r.entry = place[id(r)][1]
+                    for f, to in links[id(r)]:
+                        f.value = Ref(*next(at))
+                b.entry_count = sum(1 + len(r.items) for r in b.records if r.type != END)
+                sizes[bi] = []
+                data[bi] = encode_block(schema, b, sizes[bi])
+                drawn[bi] = refs
+                for r in b.records:
+                    for f, to in links[id(r)]:
+                        f.value = to
+            over = [bi for bi in sorted(data) if len(data[bi]) > self.limit]
+            if not over:
+                break
+            dirty = self._spread(over, data, sizes) if self.spread else set()
+            if not dirty:
+                raise BlockTooLarge(over[0], len(data[over[0]]), self.limit)
+        else:
+            raise BlockTooLarge(over[0], len(data[over[0]]), self.limit)
         remap = defaultdict(dict)
         for (bi, old), (record, item) in self.old.items():
             at = place.get(id(record)) if item is None else item_place.get(id(item))
-            if at is None or at[0] != bi:
-                raise LitError("entry %d:%d left its block" % (bi, old))
-            remap[bi][old] = at[1]
+            if at is None:
+                raise LitError("entry %d:%d is gone" % (bi, old))
+            if at != (bi, old):
+                remap[bi][old] = at[1] if at[0] == bi else at
+        return {bi: d for bi, d in data.items() if d != self.lit.block(bi)}, dict(remap)
 
-        def fix(s: Struct):
-            for lst in [s.fields] + s.items:
-                for f in lst:
-                    if isinstance(f.value, _To) or (isinstance(f.value, Ref) and self.inside(f.value)):
-                        f.value = new_ref(f.value)
-                    elif isinstance(f.value, Struct):
-                        fix(f.value)
+    def _symbolic(self) -> dict:
+        """Every reference into the country's blocks as a ``_To``, so that it follows its
+        target wherever that ends up: {id(record): [(field, _To)]}."""
+        links = {}
+        for b in self.blocks.values():
+            for r in b.records:
+                out = []
 
-        out = {}
-        schema = self.lit.schema()
-        for bi, b in self.blocks.items():
-            for r in b.records:
-                fix(r)
-                r.entry = place[id(r)][1]
-            for r in b.records:
-                if id(r) in self.changed:
-                    if r.type == PAGE:
-                        set_page_names(r, self.page_raws(r))
+                def walk(s: Struct):
+                    for lst in [s.fields] + s.items:
+                        for f in lst:
+                            v = f.value
+                            if isinstance(v, Struct):
+                                walk(v)
+                            elif isinstance(v, _To) or (isinstance(v, Ref) and self.inside(v)):
+                                record, item = self.hit(v)
+                                f.value = _To(record, item)
+                                out.append((f, f.value))
+                walk(r)
+                links[id(r)] = out
+        return links
+
+    # -- a block too large: its neighbours take records --
+    def _spread(self, over: list, data: dict, sizes: dict) -> set:
+        """Hand records of the blocks in ``over`` to their neighbours: each to the nearest
+        run of blocks, after it or before it, that holds its excess. Returns the blocks that
+        changed (empty: the country's blocks are full)."""
+        cap = self.limit - MARGIN
+        size = {bi: len(d) for bi, d in data.items()}
+        dirty = set()
+
+        def reach(bi: int, step: int) -> Optional[int]:
+            total, n = size[bi], 0
+            while self.first <= bi + (n + 1) * step <= self.last:
+                n += 1
+                total += size[bi + n * step]
+                if total <= (n + 1) * cap:
+                    return n
+            return None
+
+        for bi in over:
+            if size[bi] <= cap:
+                continue                    # a neighbour's records have left through it already
+            ahead, back = reach(bi, 1), reach(bi, -1)
+            if ahead is None and back is None:
+                return set()
+            step = 1 if back is None or (ahead is not None and ahead <= back) else -1
+            for k in range(ahead if step == 1 else back):
+                a = bi + k * step
+                if size[a] <= cap:
+                    break
+                got = self._hand(a, a + step, size[a] - cap, sizes)
+                size[a] -= got[0]
+                size[a + step] += got[0] + got[1]
+                dirty |= {a, a + step}
+            self.moved["blocks_relieved"] += 1
+        return dirty
+
+    def _hand(self, a: int, b: int, excess: int, sizes: dict) -> tuple:
+        """The last records of block ``a`` become the first of ``b`` = a + 1, or its first
+        records the last of ``b`` = a - 1, until ``excess`` bytes have left. Returns (bytes
+        that left a, bytes b grows by on top of them)."""
+        recs, sz, to = self.blocks[a].records, sizes[a], self.blocks[b].records
+        n = got = 0
+        if b > a:
+            while got < excess and len(recs) - 1 - n > 1:       # the end marker stays, and one record
+                n += 1
+                got += sz[len(recs) - 1 - n]
+            cut = slice(len(recs) - 1 - n, len(recs) - 1)
+            at = 0
+        else:
+            while got < excess and n < len(recs) - 2:
+                got += sz[n]
+                n += 1
+            cut = slice(0, n)
+            at = len(to) - 1                                    # in front of the end marker
+        moving = recs[cut]
+        extra = self._adopt(moving, a, b)
+        sizes[b][at:at] = sz[cut]
+        to[at:at] = moving
+        del recs[cut], sz[cut]
+        self.moved["records"] += n
+        return got, extra
+
+    def _adopt(self, records: list, a: int, b: int) -> int:
+        """Records of block ``a`` on their way into block ``b``: positions on b's grid (its
+        origin and coordinate width follow when they must, the step stays, so that b's own
+        positions keep their values), names in b's tokens. Returns the bytes b grows by
+        besides the records themselves."""
+        A, B = self.blocks[a], self.blocks[b]
+        extra = 0
+        fields = [f for r in records for f in _coords(r)]
+        if fields:
+            own = [f for r in B.records for f in _coords(r)]
+            if not own:                     # a block of names only: the grid comes with the records
+                B.shift, B.coord_bits, B.x0, B.y0 = A.shift, A.coord_bits, A.x0, A.y0
+            else:
+                # from where the position was at first, so that a second move adds no error
+                points = [self.exact.setdefault(id(f), A.native(f.value)) for f in fields]
+                step = 1 << B.shift
+                kx = max(0, -((min(p[0] for p in points) - B.x0) // step))
+                ky = max(0, -((min(p[1] for p in points) - B.y0) // step))
+                if kx or ky:
+                    B.x0 -= kx * step
+                    B.y0 -= ky * step
+                    for f in own:
+                        f.value = (f.value[0] + kx, f.value[1] + ky)
+                for f, p in zip(fields, points):
+                    x, y = (p[0] - B.x0) / step, (p[1] - B.y0) / step
+                    if f.id == 62:          # a box keeps what it holds
+                        f.value = (int(x // 1), int(y // 1))
+                    elif f.id == 61:
+                        f.value = (int(-(-x // 1)), int(-(-y // 1)))
                     else:
-                        r.controls = controls_for(r)
-            b.entry_count = sum(1 + len(r.items) for r in b.records if r.type != END)
-            data = encode_block(schema, b)
-            if data != self.lit.block(bi):
-                if len(data) > self.limit:
-                    raise BlockTooLarge(bi, len(data), self.limit)
-                out[bi] = data
-        return out, {bi: {o: n for o, n in m.items() if o != n} for bi, m in remap.items() if any(o != n for o, n in m.items())}
+                        f.value = (round(x), round(y))
+                top = max(v for f in own + fields for v in f.value)
+                bits = B.coord_bits
+                while top >= 1 << bits:
+                    if bits == 24:
+                        raise LitError("block %d: positions too far apart" % b)
+                    bits = {8: 12, 12: 16, 16: 24}[bits]
+                extra += len(own) * (_COORD_BYTES[bits] - _COORD_BYTES[B.coord_bits])
+                extra += len(fields) * (_COORD_BYTES[bits] - _COORD_BYTES[A.coord_bits])
+                B.coord_bits = bits
+        # the characters the records bring must not be token codes of b: free those first
+        plain, need = {}, set()
+        for r in records:
+            if r.type == PAGE:
+                plain[id(r)] = [A.tokens.expand(raw) for raw in self.page_raws(r)]
+                need.update(c for text in plain[id(r)] for c in text)
+            else:
+                for f in _byte_fields(r):
+                    if f.id in _TEXT_FIELDS and any(c in A.tokens.codes or c in B.tokens.codes for c in f.value):
+                        raise LitError("a text of a type-%d record cannot change its block" % r.type)
+                    need.update(f.value)    # plain bytes (an index's letters) stay readable
+        for c in sorted(need):
+            if c in B.tokens.codes:
+                extra += self._free(b, c, need)
+        for r in records:
+            if r.type == PAGE:
+                raws = [self._tokenize(b, text) for text in plain[id(r)]]
+                extra += sum(map(len, raws)) - sum(map(len, self.page_raws(r)))
+                self.raws[id(r)] = raws
+                _write_names(r, raws)
+            self.where[id(r)] = b
+        return extra
+
+    def _tokenize(self, b: int, plain: bytes) -> bytes:
+        """Text in block ``b``'s tokens: the longest token at each place, as ``encode_text``."""
+        tokens = self.blocks[b].tokens
+        match = self._match.get(b)
+        if match is None:
+            match = self._match[b] = defaultdict(list)
+            for exp, code in sorted(((tokens.expand(bytes((c,))), c) for c in tokens.codes), key=lambda e: -len(e[0])):
+                if len(exp) > 1:
+                    match[exp[0]].append((exp, code))
+        out, i = bytearray(), 0
+        while i < len(plain):
+            for exp, code in match.get(plain[i], ()):
+                if plain.startswith(exp, i):
+                    out.append(code)
+                    i += len(exp)
+                    break
+            else:
+                out.append(plain[i])
+                i += 1
+        return bytes(out)
+
+    def _free(self, b: int, c: int, coming: set) -> int:
+        """Byte ``c`` is a token code of block ``b`` and a text now needs it as a character:
+        the token takes a byte value that neither the block nor the texts on their way
+        (their bytes: ``coming``) use, or, when there is none, it is written out wherever
+        it stands. Returns the bytes the block grows by."""
+        B = self.blocks[b]
+        codes = B.tokens.codes
+        pages = [r for r in B.records if r.type == PAGE]
+        used = set(codes)
+        for body in codes.values():
+            used.update(body)
+        for r in B.records:
+            if r.type == PAGE:
+                for raw in self.page_raws(r):
+                    used.update(raw)
+            else:
+                for f in _byte_fields(r):
+                    used.update(f.value)
+        spare = [x for x in range(1, 256) if x not in used and x not in coming and x != c]
+        body = codes.pop(c)
+        grow = 0
+        if spare:
+            change = lambda raw: raw.translate(bytes.maketrans(bytes((c,)), bytes((spare[0],))))
+            codes[spare[0]] = body
+        else:
+            change = lambda raw: raw.replace(bytes((c,)), body)
+            grow -= len(body) + 2
+        for code in list(codes):
+            codes[code] = change(codes[code])
+        for r in pages:
+            old = self.page_raws(r)
+            raws = [change(raw) for raw in old]
+            grow += sum(map(len, raws)) - sum(map(len, old))
+            self.raws[id(r)] = raws
+            _write_names(r, raws)
+        self._match.pop(b, None)
+        self.moved["token_codes_freed"] += 1
+        return grow
+
+
+def now_at(remap: dict, block: int, entry: int) -> tuple:
+    """Where an old entry is after an update: (block, entry), by ``Session.finish``'s map."""
+    new = remap.get(block, {}).get(entry, entry)
+    return new if isinstance(new, tuple) else (block, new)
 
 
 def patch_outside(lit, remap: dict, sources) -> dict:
     """New bytes of the blocks in ``sources`` whose references into renumbered blocks move."""
     out, schema = {}, lit.schema()
+    limit = max(size for _, size in lit.blocks())
     for b in sorted(sources):
         blk = lit.decode_block(b)
         changed = False
         for r in blk.records:
             for f in _all_refs(r):
-                new = remap.get(f.value.block, {}).get(f.value.entry)
-                if new is not None:
-                    f.value = Ref(f.value.block, new)
+                if f.value.entry in remap.get(f.value.block, ()):
+                    f.value = Ref(*now_at(remap, f.value.block, f.value.entry))
                     changed = True
         if changed:
             out[b] = encode_block(schema, blk)
+            if len(out[b]) > limit:
+                raise LitError("block %d, which points into the country, would have %d bytes" % (b, len(out[b])))
     return out
 
 
@@ -468,6 +761,8 @@ class PagedList:
         del page.items[half:]
         for item in new.items:
             self.s.holder[id(item)] = new
+        if id(page) in self.s.list_of:
+            self.s.list_of[id(new)] = self.s.list_of[id(page)]
         if self.kind == PAGE:
             raws = self.s.page_raws(page)
             self.s.raws[id(new)] = raws[half:]
@@ -491,6 +786,8 @@ class Commune:
     def __init__(self, session: Session, record):
         self.s, self.record = session, record
         self.streets = PagedList(session, record.get(54, 7), record)
+        for page in self.streets.pages:
+            session.list_of[id(page)] = id(self)
         self.usable = self.streets.kind == PAGE and self.streets.simple() and self.streets.index_matches()
         self.names = []                 # (text, page, item, [street records])
         for text, page, item in self.streets.entries():
@@ -671,7 +968,8 @@ def _nearest_on(segments: list, p) -> tuple:
 
 
 def update_streets(lit, first: int, last: int, roads: list, addresses: list, incoming: dict,
-                   report: Optional[dict] = None, places: list = (), budgets: Optional[dict] = None) -> dict:
+                   report: Optional[dict] = None, places: list = (), budgets: Optional[dict] = None,
+                   spread: bool = True) -> dict:
     """New bytes of every block that changes when the streets of ``roads`` (built roads:
     ``osm_xac.build_group``'s ``report[tile]["roads"]``) and the house numbers of
     ``addresses`` (``osm_house_numbers.address_points``) are brought into the country in
@@ -679,12 +977,12 @@ def update_streets(lit, first: int, last: int, roads: list, addresses: list, inc
     ``places``: addresses of villages without street names
     (``osm_house_numbers.place_points``); each number goes to the nearest street record
     named like its place, within ``PLACE_M`` (the disc's street for such a village).
-    ``budgets``: see ``Session``."""
+    ``budgets``, ``spread``: see ``Session``."""
     from .model_osm import normalize_name
     from .street_names import disc_text
     report = report if report is not None else {}
     count = Counter()
-    s = Session(lit, first, last, budgets)
+    s = Session(lit, first, last, budgets, spread)
     all_communes = communes(s)
     choose_collation(s, all_communes)
     by_key = defaultdict(list)          # normalized name -> [(commune, name entry index, record, native position)]
@@ -898,6 +1196,10 @@ def update_streets(lit, first: int, last: int, roads: list, addresses: list, inc
     outside = patch_outside(lit, remap, {b for b in sources if not first <= b <= last})
     count["blocks_changed"], count["blocks_outside_changed"] = len(blocks), len(outside)
     count["largest_block"] = max(len(d) for d in blocks.values()) if blocks else 0
+    if s.moved:                         # full blocks handed records to their neighbours
+        count["records_in_another_block"] = s.moved["records"]
+        count["blocks_relieved"] = s.moved["blocks_relieved"]
+        count["token_codes_freed"] = s.moved["token_codes_freed"]
     blocks.update(outside)
     report.update(count)
     report["renumbered"] = remap
@@ -912,6 +1214,10 @@ def _add_crossing(s: Session, record, name_ref) -> bool:
         return False
     target = s.hit(name_ref)
     if any(s.hit(it[0].value) == target for it in record.items):
+        return False
+    # the crossings of a record are names of one list (a record that two communes' names
+    # lead to keeps to the list of its first crossing)
+    if any(s.list_of.get(id(s.hit(it[0].value)[0])) != s.list_of.get(id(target[0])) for it in record.items):
         return False
     key = s.key(s.name_text(*target))
     at = sum(1 for it in record.items if s.key(s.name_text(*s.hit(it[0].value))) <= key)
@@ -934,8 +1240,21 @@ def _widen(s: Session, town, point) -> None:
 
 
 def _encode(s: Session, page, text: str, why: Optional[list] = None) -> Optional[bytes]:
-    block = s.blocks[s.where[id(page)]]
+    b = s.where[id(page)]
+    block = s.blocks[b]
     raw = encode_text(block.tokens, text)
+    if block.text(raw) != text and s.spread:
+        # a character of the name is a token code of the block: the token gets another code
+        try:
+            plain = set(text.encode("latin-1"))
+        except UnicodeEncodeError:
+            plain = set()
+        for c in sorted(plain):
+            if c in block.tokens.codes:
+                grow = s._free(b, c, plain)
+                s.grown[b] += grow
+                s.total += grow
+        raw = encode_text(block.tokens, text)
     if block.text(raw) == text:
         return raw
     if why is not None:
@@ -1008,6 +1327,67 @@ class Patched:
         return decode_block(self.schema(), self.new[index], index) if index in self.new else self.lit.decode_block(index)
 
 
+def same_content(lit, first: int, last: int, new_blocks: dict, remap: dict) -> dict:
+    """For a result that only moved records (no street added, no number): every old record
+    is the same record at its new place. Its numbers and bytes are equal, its names read
+    the same, each reference leads to what it led to, and each position is the old one on
+    the new block's grid (off by less than one step; a box holds its old box). Raises
+    ``LitError`` on a difference; returns counts."""
+    after_lit = Patched(lit, new_blocks)
+    old, new = Session(lit, first, last), Session(after_lit, first, last)
+    count = Counter()
+
+    def same(a: Struct, A, b: Struct, B, where: str):
+        if a.type != b.type or len(a.items) != len(b.items):
+            raise LitError("%s: another record" % where)
+        for x, y in zip([a.fields] + a.items, [b.fields] + b.items):
+            if [(f.id, f.sub) for f in x] != [(f.id, f.sub) for f in y]:
+                raise LitError("%s: other fields" % where)
+            for f, g in zip(x, y):
+                v, w = f.value, g.value
+                if isinstance(v, Struct):
+                    same(v, A, w, B, where)
+                elif isinstance(v, Ref):
+                    want = Ref(*now_at(remap, v.block, v.entry)) if v and old.inside(v) else v
+                    if w != want:
+                        raise LitError("%s: reference %s became %s, not %s" % (where, v, w, want))
+                    count["references"] += 1
+                elif isinstance(v, tuple):
+                    p, q, step = A.native(v), B.native(w), 1 << B.shift
+                    ok = (q[0] <= p[0] and q[1] <= p[1]) if f.id == 62 else (q[0] >= p[0] and q[1] >= p[1]) if f.id == 61 else True
+                    if not ok or abs(p[0] - q[0]) >= step or abs(p[1] - q[1]) >= step:
+                        raise LitError("%s: position %s became %s" % (where, p, q))
+                    count["positions"] += 1
+                    count["positions_off_grid"] += p != q
+                elif a.type == PAGE and f.id in (53, 59):
+                    pass                    # compared as names below
+                elif v != w:
+                    raise LitError("%s: field %d is %r, was %r" % (where, f.id, w, v))
+
+    for (b, e), (record, item) in old.old.items():
+        if item is not None:
+            continue
+        at = now_at(remap, b, e)
+        hit = new.old.get(at)
+        if hit is None or hit[1] is not None:
+            raise LitError("record %d:%d is gone" % (b, e))
+        same(record, old.blocks[b], hit[0], new.blocks[at[0]], "record %d:%d" % (b, e))
+        if record.type == PAGE:
+            if old.blocks[b].names(record) != new.blocks[at[0]].names(hit[0]):
+                raise LitError("record %d:%d: other names" % (b, e))
+            count["names"] += len(record.items)
+        count["records"] += 1
+        count["records_in_another_block"] += at[0] != b
+    if sum(len(b.records) for b in old.blocks.values()) != sum(len(b.records) for b in new.blocks.values()):
+        raise LitError("the number of records changed")
+    records = [k for k in old.old if old.old[k][1] is None and old.old[k][0].type != END]
+    order = [id(old.old[k][0]) for k in sorted(records)]
+    after = {now_at(remap, *k): id(old.old[k][0]) for k in records}
+    if [after[k] for k in sorted(after)] != order:
+        raise LitError("the records are in another order")
+    return dict(count)
+
+
 def check_update(lit, first: int, last: int, new_blocks: dict, remap: dict) -> dict:
     """Read an ``update_streets`` result back and compare it with the original: every old
     entry is the same thing at its new number, every reference in and into the country
@@ -1022,10 +1402,12 @@ def check_update(lit, first: int, last: int, new_blocks: dict, remap: dict) -> d
         return (record.type, item is None, s.name_text(record, item) if record.type == PAGE and item is not None else None)
 
     for (b, e), (record, item) in old.old.items():
-        hit = new.old.get((b, remap.get(b, {}).get(e, e)))
+        at = now_at(remap, b, e)
+        hit = new.old.get(at)
         if hit is None or sig(old, record, item) != sig(new, *hit):
             raise LitError("entry %d:%d is not the same thing after the update" % (b, e))
         count["old_entries_in_place"] += 1
+        count["old_entries_in_another_block"] += at[0] != b
     outside = {}
 
     def exists(ref) -> bool:
@@ -1051,7 +1433,7 @@ def check_update(lit, first: int, last: int, new_blocks: dict, remap: dict) -> d
         if len(refs_a) != len(refs_b):
             raise LitError("block %d: references lost" % bi)
         for a, b in zip(refs_a, refs_b):
-            want = Ref(a.block, remap.get(a.block, {}).get(a.entry, a.entry)) if a else a
+            want = Ref(*now_at(remap, a.block, a.entry)) if a else a
             if b != want:
                 raise LitError("block %d: reference %s became %s" % (bi, a, b))
             count["references_from_outside"] += 1 if a and first <= a.block <= last else 0
@@ -1084,14 +1466,14 @@ def check_update(lit, first: int, last: int, new_blocks: dict, remap: dict) -> d
     for (b, e), (record, item) in old.old.items():
         if record.type != STREET or item is not None:
             continue
-        now, _ = new.old[(b, remap.get(b, {}).get(e, e))]
+        now, _ = new.old[now_at(remap, b, e)]
         had, has = _numbers(record), _numbers(now)
         if had is not None and (has is None or not had <= has):
             raise LitError("street record %d:%d lost house numbers" % (b, e))
         count["house_numbers"] += len(has or ())
         count["house_numbers_before"] += len(had or ())
-        crossed = {new.hit(Ref(v.block, remap.get(v.block, {}).get(v.entry, v.entry)))[1] is not None and
-                   (v.block, remap.get(v.block, {}).get(v.entry, v.entry)) for it in record.items for v in [it[0].value]
+        crossed = {new.hit(Ref(*now_at(remap, v.block, v.entry)))[1] is not None and
+                   now_at(remap, v.block, v.entry) for it in record.items for v in [it[0].value]
                    if it[0].id == 86 and old.inside(v)}
         crosses = {(it[0].value.block, it[0].value.entry) for it in now.items if it[0].id == 86}
         if not {x for x in crossed if x} <= crosses:

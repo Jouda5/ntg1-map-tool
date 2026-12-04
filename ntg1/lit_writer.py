@@ -267,7 +267,8 @@ def _dispatcher(schema: Schema) -> int:
     raise LitError("schema has no block header")
 
 
-def encode_records(schema: Schema, block: Block) -> bytes:
+def encode_records(schema: Schema, block: Block, sizes: Optional[list] = None) -> bytes:
+    """``sizes``: a list that gets the bytes of each record, in order."""
     w = _ByteWriter(c for r in block.records for c in r.controls)
     vm = Interpreter(schema, block=block.index, start=_dispatcher(schema), io=w)
     vm.coord_bits = block.coord_bits
@@ -276,7 +277,7 @@ def encode_records(schema: Schema, block: Block) -> bytes:
     records = iter(block.records)
     current: Optional[Struct] = None
     pending: Optional[Struct] = None
-    entry = 0
+    entry = done = 0
     while True:
         vm.own[1] = entry
         ev, fid, sub, value, add = vm.step()
@@ -301,6 +302,9 @@ def encode_records(schema: Schema, block: Block) -> bytes:
             w.pop()
         elif ev in (EV_JUMP, EV_END):
             w.finish()
+            if sizes is not None:
+                sizes.append(len(w.out) - done)
+                done = len(w.out)
             entry += 1 + len(current.items)
             if ev == EV_END:
                 break
@@ -313,9 +317,9 @@ def encode_records(schema: Schema, block: Block) -> bytes:
     return bytes(w.out)
 
 
-def encode_block(schema: Schema, block: Block) -> bytes:
-    """The whole block: header, token table and records."""
-    return encode_header(block) + encode_records(schema, block)
+def encode_block(schema: Schema, block: Block, sizes: Optional[list] = None) -> bytes:
+    """The whole block: header, token table and records (``sizes``: see ``encode_records``)."""
+    return encode_header(block) + encode_records(schema, block, sizes)
 
 
 def build_lit(lit, blocks, chunk: int = 1 << 20):

@@ -579,8 +579,11 @@ not bit-exact.
         map; destination entry (14,566 streets and 1.36 M house numbers
         added, the country's own list order, a block budget); test disc
         `czechia-osm` v2, read back in full. About 3 h 50 min from nothing.
-        Open from it: new LIT blocks for full city blocks (554 k house
-        numbers do not fit), and the old house-number reader's nibble 5;
+        Image v3 (Dec 4): full destination-entry blocks hand records to
+        their neighbours ([LIT.md](LIT.md)), so all 1.92 M house numbers
+        are in (554 k were left out before). Open from it: new LIT block
+        numbers for a country that outgrows the sum of its blocks, and the
+        old house-number reader's nibble 5;
 - [ ] ODbL attribution and share-alike obligations for distributed images.
 
 ## M6b — Country selection and disc budget
