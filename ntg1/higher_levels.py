@@ -238,13 +238,16 @@ def _through_routes(graph: Graph, cost: dict, bend: list) -> set:
     search = _Search(graph, cost, bend)
     if WORKERS <= 1 or len(border) < PARALLEL_FROM:
         return search.through(border, border)
+    import gc
     import multiprocessing
     _SHARED = search
+    gc.freeze()                         # the workers' collector leaves the shared search alone
     try:
         chunks = [(border[k::WORKERS * 4], border) for k in range(WORKERS * 4)]
         with multiprocessing.get_context("fork").Pool(WORKERS) as pool:
             parts = pool.map(_through_part, chunks)
     finally:
+        gc.unfreeze()
         _SHARED = None
     return set().union(*parts)
 

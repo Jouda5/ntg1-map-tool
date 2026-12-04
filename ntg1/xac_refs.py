@@ -524,6 +524,100 @@ def rebuild_pois(payload: bytes, ref_fn, city_fn=None) -> bytes:
     return bytes(out)
 
 
+def _width(value: int, most: int) -> int:
+    for w in range(1, most + 1):
+        if value < 1 << (8 * w):
+            return w
+    demand(False, "POI reference value too large")
+
+
+def rewrite_global_pois(payload: bytes, changes: dict) -> bytes:
+    """GLOBAL POIS payload (without frame) with references replaced: ``changes`` maps a
+    reference's number (the order of ``_poi_reference_positions``) to (global block,
+    byte offset). Each reference keeps its byte widths unless the new value needs more
+    (prefix up to 4 bytes, offset up to 2); then the record grows, and the record region,
+    block table and sizes follow (as ``rebuild_pois``). Without a wider value the result
+    is the in-place patch, byte for byte."""
+    from .pois import PoiDecoder
+    h = PoiDecoder._header(payload)
+    base = h["record_offset"]
+    # the records, the block table at the next multiple of 4 (counted with the frame),
+    # padding to a multiple of 4: nothing else
+    end = base + h["record_size"]
+    demand(h["block_table_offset"] == end + (-(end + 20) % 4), "GLOBAL POIS: block table not after the records")
+    end = h["block_table_offset"] + h["block_table_size"]
+    demand(len(payload) == end + (-(end + 20) % 4), "GLOBAL POIS: more after the block table")
+    offsets = [int.from_bytes(payload[h["block_table_offset"] + 3 * i:h["block_table_offset"] + 3 * i + 3], "big")
+               for i in range(h["block_count"])] + [h["record_size"]]
+    k = 0
+
+    def ref(p, pw, ow):
+        nonlocal k
+        prefix, off = changes.get(k, (int.from_bytes(payload[p:p + pw], "big"),
+                                      int.from_bytes(payload[p + pw:p + pw + ow], "big")))
+        k += 1
+        npw, now = max(pw, _width(prefix, 4)), max(ow, _width(off, 2))
+        return npw, now, prefix.to_bytes(npw, "big") + off.to_bytes(now, "big")
+    new_blocks = []
+    for block in range(h["block_count"]):
+        p = base + offsets[block]
+        n = min(16, h["count"] - 16 * block)
+        out = bytearray(payload[p:p + n])
+        p += n
+        for _ in range(n):
+            start = p
+            flags, link_flags = payload[p], payload[p + 1]
+            p += 2 + (1 + (flags & 3)) + (1 + (flags >> 2 & 3)) + (1 + (flags >> 4 & 1))
+            if flags & 0x80:
+                p += 1
+            p += 2 if link_flags & 1 else 1
+            if link_flags & 2:
+                p += 2
+            rec = bytearray(payload[start:p])
+            pw, ow = 1 + (link_flags >> 2 & 3), 1 + (link_flags >> 4 & 1)
+            npw, now, data = ref(p, pw, ow)
+            rec[1] = (link_flags & ~0x1C) | (npw - 1) << 2 | (now - 1) << 4
+            rec += data
+            p += pw + ow
+            if link_flags & 0x80:
+                size, count = unpack_from(">HH", payload, p)
+                q, body = p + 4, bytearray()
+                for g in range(0, count, 2):
+                    control, new_control, parts = payload[q], 0, bytearray()
+                    q += 1
+                    for slot in range(min(2, count - g)):
+                        nibble = control >> (4 * slot) & 15
+                        demand(not nibble & 8, "Opaque POI reference extension")
+                        epw, eow = 1 + (nibble & 3), 1 + (nibble >> 2 & 1)
+                        npw, now, data = ref(q, epw, eow)
+                        new_control |= ((npw - 1) | (now - 1) << 2) << (4 * slot)
+                        parts += data
+                        q += epw + eow
+                    body += bytes([new_control]) + parts
+                demand(q == p + size, "Opaque POI reference extension")
+                rec += pack(">HH", 4 + len(body), count) + body
+                p += size
+            out += rec
+        demand(p == base + offsets[block + 1], "POI block not walked exactly")
+        new_blocks.append(bytes(out))
+    demand(k >= len(changes) and all(0 <= i < k for i in changes), "POI reference number out of range")
+    records = b"".join(new_blocks)
+    if len(records) == h["record_size"]:
+        return payload[:base] + records + payload[base + len(records):]
+    table = bytearray()
+    at = 0
+    for b in new_blocks:
+        table += at.to_bytes(3, "big")
+        at += len(b)
+    out = bytearray(payload[:base]) + records
+    out += bytes(-(len(out) + 20) % 4)
+    pack_into(">I", out, 60, len(records))
+    pack_into(">I", out, 68, len(out) + 20)
+    out += table
+    out += bytes(-(len(out) + 20) % 4)
+    return bytes(out)
+
+
 def extend_house_numbers(section: bytes, extra: int) -> bytes:
     """HAUSNUMMERN section with ``extra`` empty records appended (one record per street
     name: names added to ZE-NAMEN get one each)."""

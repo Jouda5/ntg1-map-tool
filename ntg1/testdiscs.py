@@ -256,14 +256,25 @@ def czechia_routing(source: Disc, report: dict, progress=None, workers: int = BU
     from .tile_split import split_tiles
     cache = os.path.expanduser(CZECH_CACHE)
     tiles = czech_tiles(source)
-    osm = road_extract(CZECH_OSM)
     options = dict(include=luxembourg_selection, simplify_m=LUXEMBOURG_SIMPLIFY_M, report=report, progress=progress,
                    workers=workers, cache=cache)
     if CZECH_SPLITS:
         parents = {"ED722_" + p for p, _ in CZECH_SPLITS}
-        return split_tiles(source, list(CZECH_SPLITS), osm, with_tiles=[t for t in tiles if t not in parents], **options)
-    clips = write_clips(source, tiles, osm, os.path.join(cache, "clips"))
-    del osm                             # the workers read their tiles' parts
+        return split_tiles(source, list(CZECH_SPLITS), road_extract(CZECH_OSM),
+                           with_tiles=[t for t in tiles if t not in parents], **options)
+    # the tiles' parts of the extract, cut in a process of their own: a process that has
+    # held the whole extract keeps its memory, and the workers would share less
+    directory = os.path.join(cache, "clips")
+    clips = {t: os.path.join(directory, "%s.osm.pkl" % t) for t in tiles}
+    extract = os.path.expanduser(CZECH_OSM)
+    if not all(os.path.exists(p) and os.path.getmtime(p) > os.path.getmtime(extract) for p in clips.values()):
+        import multiprocessing
+        child = multiprocessing.get_context("fork").Process(
+            target=lambda: write_clips(source, tiles, road_extract(CZECH_OSM), directory))
+        child.start()
+        child.join()
+        if child.exitcode != 0:
+            raise RuntimeError("cutting the extract into the tiles' parts failed")
     members = build_group(source, tiles, None, spare=spare_blocks(tile_table(source)), clips=clips, **options)
     return members, {}, report["extra_blocks"]
 

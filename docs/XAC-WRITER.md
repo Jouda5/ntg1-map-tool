@@ -607,14 +607,29 @@ process, so `build_group(..., workers=N, cache=DIR)` spreads the work:
    search graph's turn data are computed once, `_Search`).
 4. The tiles laid out one after the other, as before.
 
-`cache` keeps the clips, each tile's graph and input, and the group's
-levels 3 and 4, named by what they depend on (the old tile's bytes, its
-clip, the options, `CACHE_VERSION`), so a build that stopped does the rest
-only. A tile's roads depend only on its own area: distances in metres use
+`cache` keeps the clips, each tile's graph and input, the group's levels 3
+and 4 and each tile's layout (named by everything laid out before it),
+named by what they depend on (the old tile's bytes, its clip, the options,
+`CACHE_VERSION`), so a build that stopped does the rest only. With a cache
+the parent process holds only what the search over the group needs of each
+tile (`_GroupTile`: its level-2 links and border tails); graphs, inputs and
+the tiles' areas wait on disk, and the collector is frozen before workers
+fork (`gc.freeze`). Without that, Czechia's 66 inputs and areas (11 GB)
+pushed the machine into swap and the searches ran at 6 % CPU. A tile's roads depend only on its own area: distances in metres use
 the tile's mean latitude (`Sides.lat0`), not the extract's. The result is
 the same byte for byte however it is run: Luxembourg's five-tile build
 (`luxembourg-osm`) gives the same 39 members serial (34 min) and with six
 workers (18 min, sharing the machine with another build).
+
+Found by Czechia: a tile without a `HAUSNUMMERN` section (126 of the
+disc's tiles, six Czech ones) stays without one, OSM's numbers for it are
+left out of the tile (destination entry still gets them); a global POI
+whose new link lies further into its block than the reference's offset
+width holds gets a wider reference (`xac_refs.rewrite_global_pois`: the
+record, block table and sizes follow; unchanged references give the same
+bytes); a new border node pair between two tiles is a border node at level
+1 only (the road's end can be a plain node of level 2, whose slots must not
+be written).
 
 Smaller fixes on the way: `xac_tile.curve_order` was quadratic in the
 links of a block (61 s of a 13-minute tile build), and the nearest link of

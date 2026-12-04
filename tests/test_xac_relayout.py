@@ -31,6 +31,35 @@ class DiscTests(unittest.TestCase):
         raw = self.disc.read(m.offset + s.offset, s.size)
         self.assertEqual(xac_refs.remap_house_numbers(raw, {}), raw)
 
+    def test_global_pois_widen_a_reference_that_no_longer_fits(self):
+        """A global POI's new link can lie further into its block than the reference's
+        offset width holds (Czechia, CZ0F): the reference widens, the record and the
+        tables follow, everything else decodes the same; without changes, same bytes."""
+        from ntg1.pois import PoiDecoder
+
+        def refs(payload):
+            out = []
+            for p in PoiDecoder.decode(payload, global_references=True):
+                out += [(r["linkPrefix"], r["linkOffset"]) for r in [p] + list((p["referenceExtension"] or {}).get("references", []))]
+            return out
+
+        def rest(payload):
+            return [{k: v for k, v in p.items() if not k.startswith(("link", "extension", "referenceExtension"))}
+                    for p in PoiDecoder.decode(payload, global_references=True)]
+        for name in ("ED722_0.poi", "ED722_12.poi"):
+            m = next(x for x in self.disc.members if x.name == name)
+            payload = self.disc.read(m.offset, m.size)[20:]
+            self.assertEqual(xac_refs.rewrite_global_pois(payload, {}), payload)
+            count = len(xac_refs._poi_reference_positions(payload, True))
+            ch = {k: (70000 + k, 300 + 2 * k % 5000) for k in range(0, count, 7)}
+            new = xac_refs.rewrite_global_pois(payload, ch)
+            self.assertGreater(len(new), len(payload))
+            self.assertEqual(len(new) % 4, 0)
+            old = refs(payload)
+            self.assertEqual(refs(new), [ch.get(k, r) for k, r in enumerate(old)])
+            self.assertEqual(rest(new), rest(payload))
+            self.assertEqual(xac_refs.rewrite_global_pois(new, {}), new)
+
     def test_monaco_relayout_keeps_every_reference(self):
         from ntg1 import xac_relayout as xr
         members = ["ED722_0.poi"]

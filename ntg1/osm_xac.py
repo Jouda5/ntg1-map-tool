@@ -917,49 +917,56 @@ def build(disc, tile: str, osm, sides, include=None, report: Optional[dict] = No
                 if (bi, nw) not in out:
                     out.append((bi, nw))
         return out, along < 0
-    hn_sec = next(s for s in old_secs if s.name == "HAUSNUMMERN")
-    new_hn = xac_refs.rebuild_house_numbers(disc.read(m1.offset + hn_sec.offset, hn_sec.size), chain_fn)
-    new_hn = xac_refs.extend_house_numbers(new_hn, len(additions))
+    hn_sec = next((s for s in old_secs if s.name == "HAUSNUMMERN"), None)
+    new_hn, alias = None, {}
+    if hn_sec is None:
+        # a tile without house numbers (the disc has some, CZ01 for one) stays without:
+        # a section of its own is not written, OSM's numbers are left out of the tile
+        report.update(osm_house_numbers=0, house_numbers_added=0, house_numbers_unplaced=0,
+                      house_numbers_no_section=True)
+    else:
+        new_hn = xac_refs.rebuild_house_numbers(disc.read(m1.offset + hn_sec.offset, hn_sec.size), chain_fn)
+        new_hn = xac_refs.extend_house_numbers(new_hn, len(additions))
 
-    # house numbers from OSM that the street's record does not have yet
-    from . import osm_house_numbers as ohn
-    from .core import Section
-    from .housenumbers import HouseNumberDecoder
-    name_ids = dict(by_text)
-    for k, text in enumerate(sorted(wanted)):
-        for norm, t in new_norm.items():
-            if t == text:
-                name_ids.setdefault(norm, first_new + k)
-    placed, unplaced = ohn.place(ohn.address_points(osm), pts, {lid: (l.a, l.b) for lid, l in nt.tile.links.items()},
-                                 street_links, lambda s: name_ids.get(normalize_name(s)))
-    have = HouseNumberDecoder.decode(new_hn, Section("HAUSNUMMERN", 0, len(new_hn), 5, 0))["streets"]
-    # a street that shares another's record (an alias) has its numbers there
-    alias = name_order.house_aliases(new_hn)
-    merged = {}
-    for (nid, lid), sides_ in placed.items():
-        slot = merged.setdefault((alias.get(nid, nid), lid), {"L": set(), "R": set()})
-        slot["L"] |= sides_["L"]
-        slot["R"] |= sides_["R"]
-    per_street = collections.defaultdict(list)
-    added = 0
-    for (nid, lid), sides_ in sorted(merged.items(), key=lambda kv: (kv[0][0], link_of[kv[0][1]])):
-        known = ohn.covered(have.get(nid, ()))
-        left, right = sides_["L"] - known, sides_["R"] - known
-        if left or right:
-            per_street[nid].append((left, right, link_of[lid]))
-            added += len(left) + len(right)
-    extra, sides_added = {}, 0
-    for nid, items in per_street.items():
-        extra[nid], s = ohn.encode_street(items)
-        sides_added += s
-    new_hn = ohn.append_groups(new_hn, extra, sides_added)
-    report.update(osm_house_numbers=sum(len(s["L"]) + len(s["R"]) for s in placed.values()),
-                  house_numbers_added=added, house_numbers_unplaced=unplaced)
+        # house numbers from OSM that the street's record does not have yet
+        from . import osm_house_numbers as ohn
+        from .core import Section
+        from .housenumbers import HouseNumberDecoder
+        name_ids = dict(by_text)
+        for k, text in enumerate(sorted(wanted)):
+            for norm, t in new_norm.items():
+                if t == text:
+                    name_ids.setdefault(norm, first_new + k)
+        placed, unplaced = ohn.place(ohn.address_points(osm), pts, {lid: (l.a, l.b) for lid, l in nt.tile.links.items()},
+                                     street_links, lambda s: name_ids.get(normalize_name(s)))
+        have = HouseNumberDecoder.decode(new_hn, Section("HAUSNUMMERN", 0, len(new_hn), 5, 0))["streets"]
+        # a street that shares another's record (an alias) has its numbers there
+        alias = name_order.house_aliases(new_hn)
+        merged = {}
+        for (nid, lid), sides_ in placed.items():
+            slot = merged.setdefault((alias.get(nid, nid), lid), {"L": set(), "R": set()})
+            slot["L"] |= sides_["L"]
+            slot["R"] |= sides_["R"]
+        per_street = collections.defaultdict(list)
+        added = 0
+        for (nid, lid), sides_ in sorted(merged.items(), key=lambda kv: (kv[0][0], link_of[kv[0][1]])):
+            known = ohn.covered(have.get(nid, ()))
+            left, right = sides_["L"] - known, sides_["R"] - known
+            if left or right:
+                per_street[nid].append((left, right, link_of[lid]))
+                added += len(left) + len(right)
+        extra, sides_added = {}, 0
+        for nid, items in per_street.items():
+            extra[nid], s = ohn.encode_street(items)
+            sides_added += s
+        new_hn = ohn.append_groups(new_hn, extra, sides_added)
+        report.update(osm_house_numbers=sum(len(s["L"]) + len(s["R"]) for s in placed.values()),
+                      house_numbers_added=added, house_numbers_unplaced=unplaced)
 
     # POIs: a half keeps those in its area
-    po_sec = next(s for s in old_secs if s.name == "LOCAL POIS")
-    po = disc.read(m1.offset + po_sec.offset, po_sec.size)
-    pois = PoiDecoder.decode(po[20:])
+    po_sec = next((s for s in old_secs if s.name == "LOCAL POIS"), None)
+    po = disc.read(m1.offset + po_sec.offset, po_sec.size) if po_sec else None
+    pois = PoiDecoder.decode(po[20:]) if po_sec else []
     poi_keep = [i for i, p in enumerate(pois) if region is None or region((p["x"], p["y"]))]
 
     # every name in search order: renumber names, tags, parents, search trees, the
@@ -968,10 +975,12 @@ def build(disc, tile: str, osm, sides, include=None, report: Optional[dict] = No
     all_recs = old_recs + additions
     kept = None
     if half:
-        count, t_off = unpack_from(">2I", new_hn, 24)
-        bounds = [int.from_bytes(new_hn[t_off + 3 * i:t_off + 3 * i + 3], "big") for i in range(count)]
         used = {nid for names in link_names.values() for nid in names} | {pois[i]["cityNameID"] for i in poi_keep}
-        numbered = {i for i in range(count - 1) if bounds[i + 1] > bounds[i] and i not in alias}
+        numbered = set()
+        if new_hn is not None:
+            count, t_off = unpack_from(">2I", new_hn, 24)
+            bounds = [int.from_bytes(new_hn[t_off + 3 * i:t_off + 3 * i + 3], "big") for i in range(count)]
+            numbered = {i for i in range(count - 1) if bounds[i + 1] > bounds[i] and i not in alias}
         kept = name_order.with_dependants(all_recs, used | numbered, {a: t for a, t in alias.items() if t in numbered})
     perm = name_order.order(all_recs, kept)
     recs = name_order.renumber(all_recs, perm)
@@ -990,7 +999,8 @@ def build(disc, tile: str, osm, sides, include=None, report: Optional[dict] = No
     new_ze = _frame("ZE-NAMEN", xac_refs.rebuild_names(name_order.write_names(ze[20:], recs), by_block))
     new_mmi = _frame("ZE-NAMEN-MMI", name_order.write_mmi(mmi[20:], recs, name_order.catalog(ze[20:]), perm,
                                                           tile_number))
-    new_hn = name_order.reorder_house_numbers(new_hn, perm)
+    if new_hn is not None:
+        new_hn = name_order.reorder_house_numbers(new_hn, perm)
 
     # POIs: nearest of the new links on the old one, else the nearest link; then the table
     # with the POIs that stay, its search trees under the places' new IDs (poi_table)
@@ -1029,7 +1039,8 @@ def build(disc, tile: str, osm, sides, include=None, report: Optional[dict] = No
     _, layout = _assemble(sections)
     header = bytearray(_patch_header(old1[0][1], payloads, layout, cuts, subs))
     pack_into(">I", header, 144, len(recs))
-    pack_into(">I", header, 148, unpack_from(">I", new_hn, 36)[0])     # mirrors HAUSNUMMERN +36
+    if new_hn is not None:
+        pack_into(">I", header, 148, unpack_from(">I", new_hn, 36)[0])     # mirrors HAUSNUMMERN +36
     pack_into(">I", header, 152, len(poi_keep))
     sections[0] = ("XAC HEADER", bytes(header))
     new1, layout1 = _assemble(sections)
@@ -1048,10 +1059,11 @@ def build(disc, tile: str, osm, sides, include=None, report: Optional[dict] = No
         at = 2 * level - 1
         return {n: nt.tile.border[n] for n in nt.new_border
                 if nt.tile.border[n][at] or nt.tile.border[n][at + 1] & 0x7FFF}
+    tails2 = new_tails(2)
     pays2, addr2, nodes2, links2 = level2_tile(nt.tile, runs, graph, tables, (g2, raw2), dictionary,
                                                headers=[v[20:76] for v in old_vec2],
                                                spare=[i for i in spare or () if i not in banding["added"]], layout=lay2,
-                                               region=region, new_tails=new_tails(2), shrink=bool(half))
+                                               region=region, new_tails=tails2, shrink=bool(half))
     report["extra_blocks"] = {k: v for k, v in (((number, 1), banding["added"]), ((number, 2), lay2["added"])) if v}
     lists = ((ends[2], ends[5]), [unpack_from(">4i", p, 4) for p in payloads])
     refs = encode_references(runs, addr2, back, offs, address_of, *lists)
@@ -1074,7 +1086,10 @@ def build(disc, tile: str, osm, sides, include=None, report: Optional[dict] = No
     ids1, ids2 = block_ids(disc, m1), block_ids(disc, m2)
     new_ids1, new_ids2 = (ids1 + banding["added"])[:len(payloads)], (ids2 + lay2["added"])[:len(pays2)]
     src1, src2 = takes.get(1, ids1), takes.get(2, ids2)     # whose border slots follow the nodes
-    border_at = {key: {1: node_of[n], 2: addr2.get(("N", n))} for n, key in nt.new_border.items()}
+    # where each new border node is a border node (has a tail): at level 1, and at a higher
+    # level only where it is marked as one (the halves of a split tile); elsewhere the road's
+    # end may be a plain node of the level, and the long-distance levels keep the old crossings
+    border_at = {key: {1: node_of[n], 2: addr2.get(("N", n)) if n in tails2 else None} for n, key in nt.new_border.items()}
     remap1 = {("N", (old_vo.index(old.points[old.points.index(p)].sectionOffset), (key - p.sectionOffset) // 2)):
               node_of[n] for n, key in nt.old_of_border.items()
               for p in [next(q for q in old.points if q.recordOffset == key)]}
@@ -1095,10 +1110,11 @@ def build(disc, tile: str, osm, sides, include=None, report: Optional[dict] = No
         old_raw = unit["block"][20:]
         old_dec = GeometryDecoder.block(old_raw, section_offset=0)
         _, lruns, _, lgraph = selection[level]
+        tails = new_tails(level)
         (pay,), laddr, lnodes, _ = level2_tile(nt.tile, lruns, lgraph, tables, (old_dec, old_raw), dictionary,
-                                               region=region, new_tails=new_tails(level))
+                                               region=region, new_tails=tails)
         for n, key in nt.new_border.items():
-            border_at[key][level] = laddr.get(("N", n))
+            border_at[key][level] = laddr.get(("N", n)) if n in tails else None
         unit["new"] = _frame("VEKTORBLOCK", pay)
         unit["refs"] = encode_references(lruns, laddr, back, offs, address_of, *lists)
         unit["box"] = unpack_from(">4i", pay, 4)
@@ -1145,24 +1161,21 @@ def build(disc, tile: str, osm, sides, include=None, report: Optional[dict] = No
             raw = disc.read(m.offset + s.offset, s.size)
             payload = raw[20:]
             gp = PoiDecoder.decode(payload, global_references=True)
-            new = bytearray(payload)
-            changed = False
-            positions = xac_refs._poi_reference_positions(payload, True)
+            changes = {}                # reference number -> (global block, byte offset)
             k = 0
             for p in gp:
-                refs_here = [p] + list((p["referenceExtension"] or {}).get("references", []))
-                for r in refs_here:
-                    at, pw, ow = positions[k]
-                    k += 1
+                for r in [p] + list((p["referenceExtension"] or {}).get("references", [])):
                     if r["linkPrefix"] in src1 and (region is None or region((p["x"], p["y"]))):
                         bi, off = link_ref(nearest_link(p["x"], p["y"]))
-                        demand(off < 1 << (8 * ow), "Global POI offset does not fit")
-                        new[at:at + pw] = new_ids1[bi].to_bytes(pw, "big")
-                        new[at + pw:at + pw + ow] = off.to_bytes(ow, "big")
-                        changed = True
-            if changed:
+                        changes[k] = (new_ids1[bi], off)
+                    k += 1
+            if changes:
+                # a reference whose new offset needs a wider field widens it (the
+                # section grows: it is the member's only one)
+                new = xac_refs.rewrite_global_pois(payload, changes)
+                report["global_pois_widened"] = report.get("global_pois_widened", 0) + (len(new) != len(payload))
                 from .xac_relayout import _rebuild
-                out[m.name] = _rebuild(disc, m, {s.offset: raw[:20] + bytes(new)})
+                out[m.name] = _rebuild(disc, m, {s.offset: raw[:16] + pack(">I", len(new)) + new})
 
     # where the new border nodes are at each level, and each level's blocks (build_group
     # fills their slots when both tiles are laid out)
@@ -1268,11 +1281,16 @@ def _run(fn, items: list, workers: int, weight=None) -> list:
     items (``weight``) first. A process does one item and ends, so its memory goes back."""
     if workers <= 1 or len(items) <= 1:
         return [fn(x) for x in items]
+    import gc
     import multiprocessing
     order = sorted(range(len(items)), key=lambda i: -(weight(items[i]) if weight else 0))
-    with multiprocessing.get_context("fork").Pool(min(workers, len(items)), initializer=_in_worker,
-                                                  maxtasksperchild=1) as pool:
-        done = pool.map(fn, [items[i] for i in order], chunksize=1)
+    gc.freeze()                         # the workers' collector leaves this process's objects alone
+    try:
+        with multiprocessing.get_context("fork").Pool(min(workers, len(items)), initializer=_in_worker,
+                                                      maxtasksperchild=1) as pool:
+            done = pool.map(fn, [items[i] for i in order], chunksize=1)
+    finally:
+        gc.unfreeze()
     out = [None] * len(items)
     for i, r in zip(order, done):
         out[i] = r
@@ -1298,10 +1316,11 @@ def _stamp(*parts) -> str:
     return hashlib.sha1(repr(parts).encode()).hexdigest()[:16]
 
 
-def _cached(name: str, make):
-    """``make()``, kept in ``_JOB["cache"]`` under ``name`` (None: no cache)."""
+def _cached(name: str, make, directory: Optional[str] = None):
+    """``make()``, kept in ``directory`` (default ``_JOB["cache"]``; None: no cache)
+    under ``name``."""
     import pickle
-    directory = _JOB["cache"]
+    directory = directory or _JOB["cache"]
     if directory is None:
         return make()
     path = os.path.join(directory, name + ".pkl")
@@ -1328,8 +1347,47 @@ def _tile_stamp(t) -> str:
     return _stamp(CACHE_VERSION, t, old, part, _JOB["include_key"], _JOB["simplify_m"], sides)
 
 
+class _Cuts:
+    """What build_group keeps of a tile's graph while the graph itself waits in the cache:
+    the free cuts with their places, and the new border nodes found among them."""
+
+    def __init__(self, graph):
+        self.free_cuts = graph.free_cuts
+        self.nodes = {n: graph.nodes[n] for n in graph.free_cuts}
+        self.new_border = set()
+        self.counts = (len(graph.nodes), len(graph.links))
+
+
+class _GroupTile:
+    """What the search over a group needs of a tile: its border nodes with their tails,
+    the links of a level's network (``links``) and their nodes. The tile's first node
+    stays first (``group_selection`` takes its latitude)."""
+
+    def __init__(self, tile, links: set):
+        need = {n for i in links for n in (tile.links[i].a, tile.links[i].b)} | set(tile.border)
+        first = next(iter(tile.nodes))
+        self.nodes = {n: xy for n, xy in tile.nodes.items() if n in need or n == first}
+        self.links = {i: tile.links[i] for i in links}
+        self.border = {n: list(tail) for n, tail in tile.border.items()}
+
+
+def _graph_name(t) -> str:
+    return "%s-%s-graph" % (t, _JOB["stamps"][t])
+
+
+def _input_name(t, new_border) -> str:
+    return "%s-%s-%s-input" % (t, _JOB["stamps"][t], _stamp(sorted(new_border)))
+
+
+def _load(name: str, directory: Optional[str] = None):
+    import pickle
+    with open(os.path.join(directory or _JOB["cache"], name + ".pkl"), "rb") as f:
+        return pickle.load(f)
+
+
 def _graph_job(t):
-    """Phase 1 of build_group for one tile: its sides and its graph from OSM."""
+    """Phase 1 of build_group for one tile: its sides and its graph from OSM (with a
+    cache: None and the graph's ``_Cuts``, the rest stays in the cache)."""
     from . import osm_tile
 
     def make():
@@ -1341,19 +1399,35 @@ def _graph_job(t):
         return sides, osm_tile.tile_graph_from_osm(_osm_of(t), sides, border, inward=inward, **_JOB["options"])
     if _JOB["cache"] is None:
         return make()
-    return _cached("%s-%s-graph" % (t, _JOB["stamps"][t]), make)
+    return None, _Cuts(_cached(_graph_name(t), make)[1])
 
 
 def _input_job(t):
     """Phase 2 of build_group for one tile: its input (``new_tile_input``) and, unless it
-    is a half of a split tile, its level-2 links."""
+    is a half of a split tile, its level-2 links; with a cache, the input stays there and
+    the result is (the tile's ``_GroupTile`` for the level-2 links, the level-2 links,
+    the first link at each new border node)."""
+    cuts = _JOB["graphs"][t]
+
     def make():
-        nt = new_tile_input(_JOB["disc"], t + "_1.xac", _osm_of(t), _JOB["sides"][t], include=_JOB["include"],
-                            simplify_m=_JOB["simplify_m"], graph=_JOB["graphs"][t], region=_JOB["regions"][t])
+        sides, graph = (_JOB["sides"][t], cuts) if _JOB["cache"] is None else _load(_graph_name(t))
+        graph.new_border |= cuts.new_border
+        nt = new_tile_input(_JOB["disc"], t + "_1.xac", _osm_of(t), sides, include=_JOB["include"],
+                            simplify_m=_JOB["simplify_m"], graph=graph, region=_JOB["regions"][t])
         return nt, (None if t in _JOB["whole"] else level_selection(nt.tile, _JOB["tables"], 2)[0])
     if _JOB["cache"] is None:
         return make()
-    return _cached("%s-%s-%s-input" % (t, _JOB["stamps"][t], _stamp(sorted(_JOB["graphs"][t].new_border))), make)
+    nt, level2 = _cached(_input_name(t, cuts.new_border), make)
+    return _GroupTile(nt.tile, level2 if level2 is not None else set(nt.tile.links)), level2, _link_at(nt)
+
+
+def _link_at(nt) -> dict:
+    """A new border node's one link."""
+    ends_of = {}
+    for i, l in nt.tile.links.items():
+        ends_of.setdefault(l.a, i)
+        ends_of.setdefault(l.b, i)
+    return {n: ends_of[n] for n in nt.new_border}
 
 
 def build_group(disc, tiles: list, osm, include=None, simplify_m: Optional[float] = None,
@@ -1418,7 +1492,10 @@ def build_group(disc, tiles: list, osm, include=None, simplify_m: Optional[float
         sides, graphs = {}, {}
         for t, (sides[t], graphs[t]) in zip(tiles, _run(_graph_job, tiles, workers, weight)):
             if progress:
-                progress("%s: %d nodes, %d links from OSM" % (t, len(graphs[t].nodes), len(graphs[t].links)))
+                counts = getattr(graphs[t], "counts", None) or (len(graphs[t].nodes), len(graphs[t].links))
+                progress("%s: %d nodes, %d links from OSM" % ((t,) + counts))
+        for t in halves:
+            sides[t] = halves[t]["sides"]
         regions, whole = _JOB["regions"], _JOB["whole"]
         ends = collections.defaultdict(list)            # (road piece, place) -> [(tile, node)]
         for t in tiles:
@@ -1432,32 +1509,36 @@ def build_group(disc, tiles: list, osm, include=None, simplify_m: Optional[float
         # halves of a split tile as the one tile they were, at every level
         tables = _JOB["tables"]
         _JOB.update(sides=sides, graphs=graphs)
-        inputs, level2 = {}, {}
-        for t, (inputs[t], level2[t]) in zip(tiles, _run(_input_job, tiles, workers, weight)):
+        # each tile's input (kept in the cache when there is one: what the search over the
+        # group needs of it is its _GroupTile), its level-2 links, its new border nodes' links
+        inputs, group, level2, link_at = {}, {}, {}, {}
+        for t, result in zip(tiles, _run(_input_job, tiles, workers, weight)):
+            if cache is None:
+                inputs[t], level2[t] = result
+                group[t], link_at[t] = inputs[t].tile, _link_at(inputs[t])
+            else:
+                group[t], level2[t], link_at[t] = result
             if progress and len(tiles) > 1:
                 progress("%s: input%s" % (t, "" if level2[t] is None else ", %d level-2 links" % len(level2[t])))
+        new_border = {t: set(graphs[t].new_border) for t in tiles}
         del graphs
         _JOB.pop("graphs")
         joins = [tuple(v) for v in pairs.values() if whole.get(v[0][0]) is not None and whole.get(v[0][0]) == whole.get(v[1][0])]
-        link_at = {}                                    # a new border node's one link
-        for t in tiles:
-            ends_of = {}
-            for i, l in inputs[t].tile.links.items():
-                ends_of.setdefault(l.a, i)
-                ends_of.setdefault(l.b, i)
-            link_at[t] = {n: ends_of[n] for n in inputs[t].new_border}
+        marks = []                                      # (tile, node, level), for the inputs as built
 
         def mark(level, chosen_links):
             """Joined pairs whose road is in the level's network become border nodes of it."""
             for (ta, na), (tb, nb) in joins:
                 if link_at[ta][na] in chosen_links[ta] and link_at[tb][nb] in chosen_links[tb]:
                     for t, n in ((ta, na), (tb, nb)):
-                        inputs[t].tile.border[n][2 * level] |= 1        # a placeholder until both are laid out
+                        group[t].border[n][2 * level] |= 1          # a placeholder until both are laid out
+                        marks.append((t, n, level))
         chosen = {t: {} for t in tiles}
+        saved, hl.WORKERS = hl.WORKERS, max(workers, 1)     # the searches over the group
         if len(tiles) > 1:
             within = {}
             for parent in set(whole.values()):
-                part = {t: inputs[t].tile for t in tiles if whole.get(t) == parent}
+                part = {t: group[t] for t in tiles if whole.get(t) == parent}
                 within.update(group_selection(part, tables, 2, {t: set(x.links) for t, x in part.items()}, joins))
             for t in tiles:
                 if t not in within:
@@ -1468,38 +1549,66 @@ def build_group(disc, tiles: list, osm, include=None, simplify_m: Optional[float
             def higher(within=within):
                 levels = {}
                 for level in (3, 4):
-                    within = group_selection({t: inputs[t].tile for t in tiles}, tables, level, within, joins)
+                    within = group_selection(group, tables, level, within, joins)
                     levels[level] = within
                     mark(level, within)
                     if progress:
                         progress("level %d over the group: %s links" % (level, {t[6:]: len(v) for t, v in within.items()}))
                 return levels
-            saved, hl.WORKERS = hl.WORKERS, max(workers, 1)
-            try:
-                levels = higher() if cache is None else _cached(
-                    "group-%s" % _stamp([(t, _JOB["stamps"][t]) for t in tiles], sorted(map(sorted, pairs.values())),
-                                        include_key), higher)
-            finally:
-                hl.WORKERS = saved
+            levels = higher() if cache is None else _cached(
+                "group-%s" % _stamp([(t, _JOB["stamps"][t]) for t in tiles], sorted(map(sorted, pairs.values())),
+                                    include_key), higher)
             for level in (3, 4):
                 for t in tiles:
                     chosen[t][level] = levels[level][t]
                 mark(level, levels[level])
+        del group
+        stamps = _JOB.get("stamps")
     finally:
+        if "saved" in locals():
+            hl.WORKERS = saved
         osm_of = dict(clips) if clips else None
         _JOB.clear()
+
+    def input_name(t):
+        _JOB.update(stamps=stamps)
+        name = _input_name(t, new_border[t])
+        _JOB.clear()
+        return name
+
+    def input_of(t):
+        """The tile's input as the search left it."""
+        if cache is None:
+            return inputs.pop(t)
+        nt = _load(input_name(t), cache)[0]
+        for tm, n, level in marks:
+            if tm == t:
+                nt.tile.border[n][2 * level] |= 1
+        return nt
     out, extra, spare = {}, {}, list(spare or ())
+    # with a cache, each tile's layout is kept too, named by all that came before it
+    chain = cache and _stamp(CACHE_VERSION, include_key, simplify_m, sorted(spare), disc.path)
     for t in tiles:
         rep = report.setdefault(t, {})
         h = halves.get(t)
-        tile_osm = osm
-        if osm_of:
-            import pickle
-            with open(osm_of[t], "rb") as f:
-                tile_osm = pickle.load(f)
-        new = build(overlay(disc, out) if out else disc, t, tile_osm, sides[t], include, rep, simplify_m, spare,
-                    prepared=(inputs[t], chosen[t]),
-                    half={"region": regions[t], "takes_over": h.get("takes_over")} if h else None)
+
+        def lay_out(t=t, rep=rep, h=h):
+            tile_osm = osm
+            if osm_of:
+                import pickle
+                with open(osm_of[t], "rb") as f:
+                    tile_osm = pickle.load(f)
+            new = build(overlay(disc, out) if out else disc, t, tile_osm, sides[t], include, rep, simplify_m, spare,
+                        prepared=(input_of(t), chosen[t]),
+                        half={"region": regions[t], "takes_over": h.get("takes_over")} if h else None)
+            return new, rep
+        if cache is None:
+            new = lay_out()[0]
+        else:
+            chain = _stamp(chain, t, input_name(t), sorted((lv, sorted(map(repr, v))) for lv, v in chosen[t].items()),
+                           sorted(repr(m) for m in marks if m[0] == t), bool(h))
+            new, kept = _cached("%s-%s-layout" % (t, chain), lay_out, cache)
+            rep.update(kept)
         out.update(new)
         extra.update(rep["extra_blocks"])
         used = {i for ids in rep["extra_blocks"].values() for i in ids}
@@ -1529,6 +1638,12 @@ def build_group(disc, tiles: list, osm, include=None, simplify_m: Optional[float
             new = _slots_in_block(raw[off + 20:off + size], {w: v for (_, w), v in ch.items()})
             out[name] = raw[:off + 20] + new + raw[off + size:]
     report["extra_blocks"], report["new_border_pairs"] = extra, len(pairs)
+    if cache is not None:               # the tiles' areas wait in the cache until now
+        _JOB.update(cache=cache, stamps=stamps)
+        for t in tiles:
+            if sides[t] is None:
+                sides[t] = _load(_graph_name(t))[0]
+        _JOB.clear()
     report["sides"] = sides
     report["new_border_levels"] = dict(collections.Counter(max(lv for lv in (1, 2, 3, 4) if lv in report[v[0][0]]["new_border"][k[0]]
                                                                and lv in report[v[1][0]]["new_border"][k[0]])
