@@ -68,6 +68,59 @@ class RuleTests(unittest.TestCase):
         g = osm_tile.tile_graph_from_osm(osm, sides, {7: (620, y)}, inward={7: (590, y)})
         self.assertEqual(g.on_road, 0)
 
+    def test_border_node_takes_the_agreed_road(self):
+        # two parallel roads 10 m apart; on its own the border node takes the one it lies
+        # on and reports both; with a road agreed (the neighbour's choice), that one
+        from types import SimpleNamespace as NS
+        y = 5550000
+        ll = lambda x, yy: (x / 72000.0, yy * 0.000009)
+        nodes = {i: ll(100 * i, y) for i in range(11)}
+        nodes.update({40 + i: ll(100 * i, y + 10) for i in range(11)})
+        osm = NS(nodes=nodes, ways={1: ({"highway": "primary"}, list(range(11))),
+                                    5: ({"highway": "primary"}, [40 + i for i in range(11)])})
+        sides = osm_tile.Sides([(100 * i, y) for i in range(4)], [(100 * i, y) for i in range(7, 11)])
+        g = osm_tile.tile_graph_from_osm(osm, sides, {7: (620, y)}, inward={7: (590, y)})
+        self.assertEqual(osm_tile.placements(g), {7: (1, -1)})
+        # ... with the road's next node on the tile's side and beyond (shape points are gone)
+        self.assertEqual([r[1:] for r in g.border_roads[7]], [(1, -1, 0, 10, None), (5, -1, 40, 50, None)])
+        self.assertEqual(g.border_on, {7: (1, -1, 0, 10, None)})
+        self.assertLess(g.border_roads[7][0][0], 0.01)
+        self.assertAlmostEqual(g.border_roads[7][1][0], 10.0, delta=0.5)
+        g = osm_tile.tile_graph_from_osm(osm, sides, {7: (620, y)}, inward={7: (590, y)}, agreed={7: (5, -1, 15.0)})
+        self.assertEqual(osm_tile.placements(g), {7: (5, -1)})
+        self.assertEqual(g.border_on, {7: (5, -1, 40, 50, None)})
+        self.assertEqual([w for _, a, b, _, w in g.links if ("border", 7) in (a, b)], [5])
+        self.assertEqual(len(g.free_cuts), 1)               # the other road ends at the estimated edge
+        # the agreed road, the other way round: the tile's part is beyond the border node
+        g = osm_tile.tile_graph_from_osm(osm, sides, {7: (620, y)}, inward={7: (590, y)}, agreed={7: (5, 1, 15.0)})
+        self.assertEqual(osm_tile.placements(g), {7: (5, 1)})
+        # at a bend of the road the place is as near to two pieces: the one named is taken
+        nodes = {0: ll(0, y), 1: ll(600, y), 2: ll(600, y + 600), 3: ll(1200, y + 600)}
+        bend = NS(nodes=nodes, ways={1: ({"highway": "primary"}, [0, 1, 2, 3])})
+        for piece, link in (((0, 1), (0, ("border", 7))), ((1, 2), (1, ("border", 7))), ((None, 2), (1, ("border", 7)))):
+            g = osm_tile.tile_graph_from_osm(bend, sides, {7: (603, y - 3)}, inward={7: (590, y)},
+                                             agreed={7: (1, -1, 10.0) + piece})
+            self.assertEqual([(a, b) for _, a, b, _, _ in g.links if ("border", 7) in (a, b)], [link])
+        # a road that is not there, or further away than agreed: the node stays off the roads
+        for road in ((99, 1, 15.0), (5, -1, 6.0)):
+            g = osm_tile.tile_graph_from_osm(osm, sides, {7: (620, y)}, inward={7: (590, y)}, agreed={7: road})
+            self.assertEqual(osm_tile.placements(g), {})
+
+    def test_two_border_nodes_on_one_road_have_the_tile_on_different_sides(self):
+        # two old roads crossed the edge 80 m apart; OSM has one of them 8 m from the
+        # second border node and the other 12 m from it. The second node cannot go on the
+        # first one's road with the tile on the same side again: it takes the other road
+        from types import SimpleNamespace as NS
+        y = 5550000
+        ll = lambda x, yy: (x / 72000.0, yy * 0.000009)
+        nodes = {i: ll(100 * i, y) for i in range(11)}
+        nodes.update({40 + i: ll(100 * i, y + 20) for i in range(11)})
+        osm = NS(nodes=nodes, ways={1: ({"highway": "primary"}, list(range(11))),
+                                    5: ({"highway": "primary"}, [40 + i for i in range(11)])})
+        sides = osm_tile.Sides([(100 * i, y) for i in range(4)], [(100 * i, y) for i in range(7, 11)])
+        g = osm_tile.tile_graph_from_osm(osm, sides, {7: (620, y), 8: (700, y + 8)}, inward={7: (590, y), 8: (670, y + 8)})
+        self.assertEqual(osm_tile.placements(g), {7: (1, -1), 8: (5, -1)})
+
     def test_blocks_per_band(self):
         from ntg1 import xac_tile
         from ntg1.core import InvalidError
@@ -170,6 +223,57 @@ class PairEndsTests(unittest.TestCase):
         self.assertEqual(loose, [[("A", "a2"), ("B", "b2")]])
         self.assertEqual(b.nodes["b2"], (500, y))       # the later tile's end moves to the other's place
         self.assertEqual(b.nodes["b4"], (1600, y))
+
+
+class AgreeTests(unittest.TestCase):
+    def test_one_road_for_a_shared_border_node(self):
+        from ntg1.osm_xac import _agree, _on_its_road, NO_ROAD, AGREED_SLACK_M as slack
+        G = osm_tile.OsmTileGraph
+        place = {k: (100 * k, 5) for k in range(1, 9)}
+        # tile A: its nodes on ways 10, 30, 40, 50, 70, 80, 90 towards the way's start; 5 on no road
+        a = G(nodes={("border", k): xy for k, xy in place.items()}, border={("border", k): k for k in place},
+              border_on={1: (10, -1, "p", "q", None), 2: (30, -1, "p", "q", None), 3: (40, -1, "p", "q", None),
+                         4: (50, -1, "p", "q", None), 6: (70, -1, "p", "e", "e"), 7: (80, -1, "p", "q", None),
+                         8: (90, -1, "p", "j", None)},
+              border_roads={1: [(3.0, 10, -1, "p", "q", None), (8.0, 20, -1, "r", "s", None)], 2: [(1.0, 30, -1, "p", "q", None)],
+                            3: [(1.0, 40, -1, "p", "q", None)], 4: [(2.0, 50, -1, "p", "q", None)],
+                            6: [(0.5, 70, -1, "p", "e", "e")], 7: [(1.0, 80, -1, "p", "q", None)],
+                            8: [(4.0, 90, -1, "p", "j", None)]})
+        # tile B has the same places under its own keys: 11 on way 20 (it could take 10
+        # too), 12 on no road, 13 on way 40 as A, 14 on way 60 (A's way 50 does not run
+        # into B there, and 60 is further away), 15 on no road, 16 on way 71, into which
+        # A's way 70 goes on at OSM node e, 17 on A's way 80 but on another piece of it,
+        # 18 on way 91, which meets A's way 90 at a junction (node j, not a joint)
+        b = G(nodes={("border", k + 10): xy for k, xy in place.items()}, border={("border", k + 10): k + 10 for k in place},
+              border_on={11: (20, 1, "s", "r", None), 13: (40, 1, "q", "p", None), 14: (60, 1, "x", "y", None),
+                         16: (71, 1, "z", "e", "e"), 17: (80, 1, "v", "w", None), 18: (91, 1, "z", "j", None)},
+              border_roads={11: [(8.0, 20, 1, "s", "r", None), (3.0, 10, 1, "q", "p", None)], 13: [(1.0, 40, 1, "q", "p", None)],
+                            14: [(6.0, 60, 1, "x", "y", None)], 16: [(0.5, 71, 1, "z", "e", "e")],
+                            17: [(20.0, 80, 1, "v", "w", None)], 18: [(9.0, 91, 1, "z", "j", None)]})
+        decided, counts = _agree({"A": a, "B": b}, ["A", "B"])
+        self.assertEqual({k: v[:2] for k, v in decided["A"].items()},
+                         {1: (10, -1), 2: (30, -1), 3: (40, -1), 4: (50, -1), 6: (70, -1), 7: (80, -1), 8: (90, -1)})
+        self.assertEqual({k: v[:2] for k, v in decided["B"].items()},
+                         {11: (10, 1), 12: (30, 1), 13: (40, 1), 14: (50, 1), 16: (71, 1), 17: (80, 1), 18: (90, 1)})
+        # how far the road may lie: as measured, and a little more
+        self.assertEqual((decided["B"][11][2], decided["B"][12][2], decided["B"][17][2]), (3.0 + slack, 1.0 + slack, 1.0 + slack))
+        self.assertEqual(counts, {"a road both take": 1, "the road of the one tile": 1, "agree": 2,
+                                  "the nearer of two roads": 3, "no road": 1})
+        # B was given A's road for node 12 before and is still not on it: no road for both
+        again, counts = _agree({"A": a, "B": b}, ["A", "B"], {"B": {12: (30, 1, 6.0)}})
+        self.assertEqual((again["A"][2], again["B"][12], counts["no road for both"]), (NO_ROAD, NO_ROAD, 1))
+        self.assertFalse(_on_its_road(a, 2, NO_ROAD))
+        self.assertTrue(_on_its_road(b, 12, NO_ROAD))
+        self.assertEqual(_agree({"A": a, "B": b}, ["A", "B"], {"A": {2: NO_ROAD}})[0]["B"][12], NO_ROAD)     # and it stays so
+        # a road both could take but neither did is not the answer: the nearer of their own
+        a.border_roads[4].append((12.0, 55, -1, "x", "y", None))
+        b.border_roads[14].append((12.0, 55, 1, "y", "x", None))
+        decided, counts = _agree({"A": a, "B": b}, ["A", "B"])
+        self.assertEqual((decided["A"][4][:2], decided["B"][14][:2]), ((50, -1), (50, 1)))
+        self.assertTrue(_on_its_road(b, 13, decided["B"][13]))
+        self.assertFalse(_on_its_road(b, 17, decided["B"][17]))      # the way, but 20 m off
+        # the piece of the road is A's, seen from the other side of the border node
+        self.assertEqual((decided["A"][7][3:], decided["B"][17][3:]), (("p", "q"), ("q", "p")))
 
 
 class DiscTests(unittest.TestCase):
