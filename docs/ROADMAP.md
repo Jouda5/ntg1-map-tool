@@ -48,7 +48,8 @@ burn as soon as the drive works:
 
 | # | Disc | Depends on | State |
 |---|---|---|---|
-| 1 | Burned unmodified copy (M1b) | — | ready |
+| 1 | Burned unmodified copy (M1b) | — | **passed Dec 4** (new burner; loads and works) |
+| 1b | `added-tile` | — | **passed Dec 4** for boot and map ([HARDWARE-TESTS.md](HARDWARE-TESTS.md)) |
 | 2 | `rename`, `bad-crc`, `bad-md5`, `missing-tile`, `missing-country` (M1c, M6b) | — | ready |
 | 3 | Monaco tile recompiled from decoded NAVTEQ data through our writers | M5 model + semantic round-trip | open |
 | 4 | Monaco GDB road tiles regenerated (`gdb-monaco`, `gdb-monaco-osm`) | GDB meanings + GDB writer | ready |
@@ -493,8 +494,10 @@ not bit-exact.
     - [x] a tile added to the disc: appended with a code that sorts last,
           so every tile keeps its number (`tile_add.add_empty_tile`, test
           disc `added-tile`: one tile without roads more, Dec 3);
-    - [ ] hardware test of `added-tile` (does the unit accept 2,906 tiles
-          and a code outside every country?);
+    - [x] hardware test of `added-tile` (Dec 4, user): the unit boots and
+          shows Luxembourg at the closest zoom. Accepts 2,906 tiles and a
+          code outside every country. Routes, destination entry and POI
+          search there not tried yet;
     - [x] the split itself (Dec 3, `tile_split.split`, test disc
           `luxembourg-split`): the parent's data as the new tile's
           template, the area divided along a cell line, new border node
@@ -625,6 +628,33 @@ and builds a disc that fits.
 - [ ] Hardware test (user): the two missing-tile discs
       ([HARDWARE-TESTS.md](HARDWARE-TESTS.md)).
 
+## M6c — Optional content inside kept regions (planned Dec 4)
+
+The user leaves out kinds of data, not only regions: POIs (all, none, or
+chosen categories) first. Catalogue, measured sizes, rules and what is not
+offered (ferries: the unit has its own route setting) are in
+[APP.md](APP.md) §11. Most useful when OpenStreetMap data has to fit.
+- [ ] Map-display point codes → POI categories (match names and positions
+      against `LOCAL POIS`); identify polygon type `0x13` and line
+      categories `0x08` / `0x0c`.
+- [ ] `LOCAL POIS` with no POIs left; filter of the 16 `GLOBAL POIS`
+      members; `XAH` maxima checked.
+- [ ] Map-display filter: drop elements by point code, polygon type or line
+      category from layers 0–1 and re-encode the tiles; run time measured.
+- [ ] Destination entry, stage 1: cut POI categories from the category
+      directory and the per-town and per-country category items (hidden, not
+      removed).
+- [ ] `ntg1/content.py` (`catalogue`, `ContentPlan`, `poi_counts`,
+      `estimate`), `subset.builder(content=)`, read-back checks, tests;
+      default plan byte-identical to today's builder.
+- [ ] Test discs `subset-west-nopoi` and `subset-west-essentials`; hardware
+      test (user). Then app milestone A8 ([APP-PLAN.md](APP-PLAN.md)).
+- [ ] Stage 2: shrink the LIT POI part (the open M6b item above); house
+      numbers off; import settings of the OSM step (minor roads, ferry
+      routes).
+- [ ] Research, after the missing-tile disc was tried: transit-only regions
+      (levels 2–4 without detailed tiles).
+
 ## M7 — POIs (parked)
 
 Readers exist. Generation is deferred until the road map works. POI
@@ -634,6 +664,12 @@ POIs also appear as GDB point labels and in LIT blocks.
 ## M8 — End-user app
 
 Wraps the `ntg1` builder; can be built in parallel with M3–M6.
+**Designed Dec 2:** [APP.md](APP.md) (specification) and
+[APP-PLAN.md](APP-PLAN.md) (implementation plan, milestones A0–A7). Version 1
+is a region picker for the original map data (`ntg1/subset.py`); the
+OpenStreetMap step joins when M5/M6 can generate whole regions. Options for
+the content of kept regions (POIs and others) are planned in APP.md §11 and
+wait for M6c.
 - [ ] Read and verify the user's original DVD: drive read, vendor MD5
       manifest, supported release and software version.
 - [ ] Country picker with a disc-capacity meter (M6b estimates).

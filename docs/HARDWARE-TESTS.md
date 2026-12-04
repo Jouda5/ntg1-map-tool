@@ -140,4 +140,56 @@ nearest known road.
 
 | Date | Disc | Media / burner / speed | Read-back hash OK | Unit SW / HW | Result |
 |---|---|---|---|---|---|
-| | | | | | |
+| 2026-12-04 | Unmodified V19 (`mbndvdca-entg1v19_valid.iso`) | new reliable burner (details not recorded) | not recorded | not recorded | **Works.** Burned copy loads and behaves normally (M1b passed). |
+| 2026-12-04 | `added-tile` | same burner | not recorded | not recorded | **Works.** Boots with no issue; Luxembourg viewed on the map at the closest zoom with no issue. **Not tested:** destination entry in Luxembourg, routes (tester is far from Luxembourg), POI search. The unit accepts 2,906 tiles and a tile code outside every country, at least for boot and map display. |
+
+## Results so far (Dec 4, 2026)
+
+- **M1b passed:** a burned, unmodified V19 loads. The burner and media chain
+  is good, so later failures point at the disc content, not the drive.
+- **`added-tile` passed for boot and map.** It shows the unit tolerates a
+  changed tile table, group and neighbour tables, and the extra members. The
+  routing and destination-entry parts of that disc are still unchecked.
+- Still unknown: the unit's software version and hardware revision (section
+  0), whether the member CRC and manifest MD5 are checked, and which database
+  each screen reads.
+
+## Suggested order from here
+
+All of these can be checked from the tester's home; destination entry, the map and
+route calculation do not need the real place.
+
+1. **`rename-all`** (one disc covers the three rename discs). Cheap, and
+   answers the biggest open question: which screen reads XAC, LIT or GDB,
+   and whether edited LIT and GDB files load. Details below.
+2. **`bad-crc`**, then **`bad-md5`**: does the unit check integrity data at
+   all? This decides how much care later writers need. Remove the disc after.
+3. **`subset-east`**: the first disc around home. It keeps region 6, so
+   around home the unit must behave as with the original; it tests the
+   block renumbering alone.
+4. Then, in this order: `gdb-monaco`, `monaco-osm`, `relayout-monaco`,
+   `monaco-osm-routing`, and finally the whole-country discs
+   (`luxembourg-osm`, `czechia-osm`). Czechia is the real goal and can be
+   judged on the spot.
+
+### Steps for `rename-all`
+
+Generate: `python3 -m ntg1 testdisc mbndvdca-entg1v19_valid.iso rename-all
+outputs/test-rename-all.iso` (a few minutes more than `rename-lit`), burn as
+an image, read back and compare as in section 1.
+
+1. Boot; note any message. The map and a normal destination entry
+   (any country) must work as on the original.
+2. Destination entry: country VATICAN → town → street list, and by typing
+   `CENTRO D…`. Record: old name `CENTRO DEL BOSCO, VIALE` or new
+   `CENTRO DEL BOSCO, VIALE EXTENSION`? Expected: new (LIT is edited).
+3. Pick the street as destination, start guidance. Does it route there, and
+   which name does guidance show?
+4. Map: scroll to the Vatican Gardens at the closest zoom. Expected: the
+   label `VIALE CENTRO DEL BOSCO EXTENSION` (GDB is edited).
+5. Record which of the three places show the new name. If destination entry
+   and the map show it, the LIT and GDB writers are accepted by the unit.
+   If the unit refuses to load, hangs or shows garbage, note exactly when;
+   then fall back to `rename-lit` (LIT only) and `rename` (XAC only) to see
+   which file is at fault.
+6. Eject, power-cycle if anything looked odd, and log the result below.

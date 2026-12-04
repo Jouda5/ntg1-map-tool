@@ -10,8 +10,9 @@ Payload (big-endian):
 | 28, 32 | u32 cell width and height, 1000 in every tile |
 | 36 | runs: u16 per run, bit 15 set for a run of cells the tile does not own, bits 14-0 the length |
 
-The grid starts at (x min, y min); most tiles share one alignment (x = 91, y = 900
-modulo 1000), a few (Vatican) another. Runs go column by column (west to east), south to north
+The grid starts at (x min, y min); every tile uses one alignment (x = 91, y = 900
+modulo 1000). 34 tiles own no cell (both Vatican tiles and 32 near-empty tiles): their
+raster is a 0 x 0 grid with a placeholder box at (-1330909, 3029900). Runs go column by column (west to east), south to north
 within a column, and end at every column end; a zero word pads the payload to 4 bytes.
 Every tile of the disc re-encodes byte for byte (2,905 tiles).
 
