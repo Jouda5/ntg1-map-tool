@@ -397,6 +397,11 @@ change:
   for the street and the records lack go to the nearest record, written
   as runs of even and of odd numbers (records with explicit ranges are
   left alone).
+- *Village addresses* (`addr:place` and no street; Czechia has 1.41 M):
+  the original keeps them in a street record named like the village (4,363
+  Czech records carry a town's name). Each number goes to the nearest
+  record of the place's name within 2 km, if it has room; a village
+  without such a record keeps its numbers in the routing tile only.
 - A street *the data lacks* gets a name in the street list of the commune
   whose nearest street record is within 1.5 km (the name in the disc's
   spelling, the same as in the road tile: `ABBAYE, RUE DE L`), a street

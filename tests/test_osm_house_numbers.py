@@ -24,6 +24,34 @@ def _section(records: list, entries: int = 3) -> bytes:
     return bytes(out)
 
 
+class AddressTests(unittest.TestCase):
+    def test_numbers_of_an_address(self):
+        self.assertEqual(ohn.house_numbers({"addr:housenumber": "12a"}), [12])
+        self.assertEqual(ohn.house_numbers({"addr:housenumber": "3;5, 7"}), [3, 5, 7])
+        # Czech: conscription number / orientation number; the disc stores the second
+        self.assertEqual(ohn.house_numbers({"addr:housenumber": "1234/5", "addr:streetnumber": "5",
+                                            "addr:conscriptionnumber": "1234"}), [5])
+        self.assertEqual(ohn.house_numbers({"addr:housenumber": "1234/5b", "addr:conscriptionnumber": "1234"}), [5])
+        self.assertEqual(ohn.house_numbers({"addr:housenumber": "88/3", "addr:country": "SK"}), [3])
+        # elsewhere a slash is something else (Poland: building/flat)
+        self.assertEqual(ohn.house_numbers({"addr:housenumber": "12/3"}), [12])
+        # a number only in the conscription register: that is the one on the house
+        self.assertEqual(ohn.house_numbers({"addr:housenumber": "417", "addr:conscriptionnumber": "417"}), [417])
+        self.assertEqual(ohn.house_numbers({"addr:housenumber": "ev.12"}), [])
+
+    def test_village_addresses(self):
+        from types import SimpleNamespace as NS
+        osm = NS(nodes={1: (14.0, 50.0), 2: (14.001, 50.0), 3: (14.002, 50.0)},
+                 node_tags={1: {"addr:street": "Hlavní", "addr:housenumber": "1234/5", "addr:streetnumber": "5",
+                                "addr:conscriptionnumber": "1234"},
+                            2: {"addr:place": "Lhota", "addr:housenumber": "17", "addr:conscriptionnumber": "17"},
+                            3: {"amenity": "bench"}},
+                 ways={})
+        self.assertEqual([(s, n) for _, s, n in ohn.address_points(osm)], [("Hlavní", 5), ("Lhota", 17)])
+        self.assertEqual([(s, n) for _, s, n in ohn.address_points(osm, places=False)], [("Hlavní", 5)])
+        self.assertEqual([(s, n) for _, s, n in ohn.place_points(osm)], [("Lhota", 17)])
+
+
 class RuleTests(unittest.TestCase):
     def test_runs(self):
         self.assertEqual(ohn.runs({1, 3, 5, 9, 10}),

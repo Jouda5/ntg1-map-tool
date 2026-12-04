@@ -130,6 +130,7 @@ class Disc:
         self.file = open(self.path, "rb")
         self.size = os.path.getsize(self.path)
         self.lock = threading.Lock()
+        self.pid = os.getpid()
         self.damage: list[Damage] = []
         self.containers: list[Item] = []
         self.members: list[Item] = []
@@ -159,6 +160,9 @@ class Disc:
     def read(self, start: int, count: int) -> bytes:
         demand(start >= 0 and count >= 0 and start <= self.size and count <= self.size - start,
                "Read outside ISO bounds")
+        if getattr(self, "pid", None) != os.getpid():
+            # a forked worker process: its own file, whose position the parent does not move
+            self.file, self.lock, self.pid = open(self.path, "rb"), threading.Lock(), os.getpid()
         with self.lock:
             self.file.seek(start)
             data = self.file.read(count)

@@ -15,6 +15,8 @@ Only nodes referenced by the selected ways are kept (plus tagged nodes if
 """
 from __future__ import annotations
 
+import collections
+import math
 import struct
 import zlib
 from dataclasses import dataclass, field
@@ -287,6 +289,88 @@ def read_osm_box(path: str, box: tuple, ways: Optional[Callable[[dict], bool]] =
         with open(cache, "wb") as f:
             pickle.dump(out, f)
     return out
+
+
+def split(osm: OsmData, boxes: dict, cell: float = 0.25, joined: bool = False) -> dict:
+    """{key: the part of ``osm`` around ``boxes[key]``} in one pass over ``osm``: the same
+    ways, relations, nodes and tagged nodes as ``clip``, each in ``osm``'s order (a
+    country's tiles, cut from one extract). ``joined``: also the ways that share a node
+    with those ways, so that every node of a way in the box is a junction exactly when
+    it is one in ``osm`` (roads simplified between junctions come out the same)."""
+    keys = list(boxes)
+    grid = collections.defaultdict(list)            # cell -> [(bit, box)]
+    for i, k in enumerate(keys):
+        b = boxes[k]
+        for cx in range(int(math.floor(b[0] / cell)), int(math.floor(b[2] / cell)) + 1):
+            for cy in range(int(math.floor(b[1] / cell)), int(math.floor(b[3] / cell)) + 1):
+                grid[(cx, cy)].append((1 << i, b))
+    inside = {}                                     # node -> bits of the boxes it is in
+    for n, (lo, la) in osm.nodes.items():
+        m = 0
+        for bit, b in grid.get((math.floor(lo / cell), math.floor(la / cell)), ()):
+            if b[0] <= lo <= b[2] and b[1] <= la <= b[3]:
+                m |= bit
+        if m:
+            inside[n] = m
+    need = dict(inside)
+    way_bits = {}
+    for w, (_, refs) in osm.ways.items():
+        m = 0
+        for n in refs:
+            m |= inside.get(n, 0)
+        if m:
+            way_bits[w] = m
+            for n in refs:
+                need[n] = need.get(n, 0) | m
+    if joined:
+        ring = {}
+        for w, (_, refs) in osm.ways.items():
+            if w not in way_bits:
+                m = 0
+                for n in refs:
+                    m |= need.get(n, 0)
+                if m:
+                    ring[w] = m
+        for w, m in ring.items():
+            way_bits[w] = m
+            for n in osm.ways[w][1]:
+                need[n] = need.get(n, 0) | m
+    rel_bits = {}
+    for r, (_, members) in osm.relations.items():
+        m = 0
+        for t, ref, _ in members:
+            m |= way_bits.get(ref, 0) if t == "way" else inside.get(ref, 0) if t == "node" else 0
+        if m:
+            rel_bits[r] = m
+            for t, ref, _ in members:
+                if t == "node":
+                    need[ref] = need.get(ref, 0) | m
+    out = [OsmData() for _ in keys]
+    bits_of = {}
+
+    def parts(m):
+        if m not in bits_of:
+            bits_of[m] = [out[i] for i in range(len(keys)) if m >> i & 1]
+        return bits_of[m]
+    for w, v in osm.ways.items():
+        if w in way_bits:
+            for o in parts(way_bits[w]):
+                o.ways[w] = v
+    for r, v in osm.relations.items():
+        if r in rel_bits:
+            for o in parts(rel_bits[r]):
+                o.relations[r] = v
+    for n, xy in osm.nodes.items():
+        m = need.get(n)
+        if m:
+            for o in parts(m):
+                o.nodes[n] = xy
+    for n, t in osm.node_tags.items():
+        m = inside.get(n)
+        if m:
+            for o in parts(m):
+                o.node_tags[n] = t
+    return dict(zip(keys, out))
 
 
 def clip(osm: OsmData, box: tuple) -> OsmData:

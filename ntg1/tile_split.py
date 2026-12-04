@@ -238,11 +238,12 @@ def split(disc, parent: str, code: str, osm, include=None, simplify_m: Optional[
 
 
 def split_tiles(disc, pairs: list, osm, include=None, simplify_m: Optional[float] = None, with_tiles=(),
-                lines: Optional[dict] = None, report: Optional[dict] = None, progress=None) -> tuple:
+                lines: Optional[dict] = None, report: Optional[dict] = None, progress=None, workers: int = 1,
+                cache: Optional[str] = None) -> tuple:
     """``split`` for several tiles at once: ``pairs`` is [(parent code, new code)], each
     parent split once; all halves and ``with_tiles`` are built together. ``lines``:
     {parent code: (axis, coordinate)}. ``report["splits"][new code]`` holds what ``split``
-    reports for one tile."""
+    reports for one tile. ``workers``, ``cache``: as for ``osm_xac.build_group``."""
     from . import osm_tile, osm_xac
     from .xac_relayout import overlay
     report = report if report is not None else {}
@@ -298,7 +299,8 @@ def split_tiles(disc, pairs: list, osm, include=None, simplify_m: Optional[float
         order += [ntile, ptile]
     view = overlay(disc, replaced, added)
     built = osm_xac.build_group(view, order + list(with_tiles), osm, include=include, simplify_m=simplify_m,
-                                report=report, spare=spare, progress=progress, halves=halves)
+                                report=report, spare=spare, progress=progress, halves=halves, workers=workers,
+                                cache=cache)
     for name, data in built.items():
         if name in added:
             added[name] = (data, added[name][1])

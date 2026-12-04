@@ -170,6 +170,24 @@ class LuxembourgEntryTests(unittest.TestCase):
         old = next(n for n in bech.names if n[0] == text)
         self.assertIn(missing, lu._numbers(old[3][0]))
 
+    def test_village_addresses_go_to_the_record_named_like_the_village(self):
+        s = lu.Session(self.lit, self.first, self.last)
+        commune = next(c for c in lu.communes(s) if s.name_text(*s.hit(c.record.get(102))) == "BECH")
+        text, _, _, records = next(n for n in commune.names if n[3] and lu._numbers(n[3][0]))
+        x, y = s.native(records[0], records[0].get(34))
+        had = lu._numbers(records[0])
+        missing = [n for n in range(1, 400) if n not in had][:2]
+        places = [((x + 200, y + 100), text.title(), missing[0]), ((x - 100, y), text.title(), missing[1]),
+                  ((x + 900000, y), text.title(), 999)]                  # far from every such record
+        report = {}
+        blocks = lu.update_streets(self.lit, self.first, self.last, [], [], self.incoming, report, places=places)
+        self.assertEqual((report["place_numbers_added"], report["place_numbers_without_record"]), (2, 1))
+        lu.check_update(self.lit, self.first, self.last, blocks, report["renumbered"])
+        after = lu.Session(lu.Patched(self.lit, blocks), self.first, self.last)
+        bech = next(c for c in lu.communes(after) if after.name_text(*after.hit(c.record.get(102))) == "BECH")
+        old = next(n for n in bech.names if n[0] == text)
+        self.assertTrue(set(missing) <= lu._numbers(old[3][0]))
+
 
 class MonacoMapTests(unittest.TestCase):
     @classmethod

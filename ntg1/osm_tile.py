@@ -189,6 +189,9 @@ class Sides:
     def __init__(self, inside_nodes: list, outside_nodes: list, cell: int = 250):
         self.cell = cell
         self.grid = {}
+        # the tile's mean latitude, for distances in metres (the tile's own, so that the
+        # roads come out the same from a whole country's extract and from the tile's part)
+        self.lat0 = sum(y for _, y in inside_nodes) / len(inside_nodes) * 0.000009 if inside_nodes else None
         for side, pts in ((True, inside_nodes), (False, outside_nodes)):
             for x, y in pts:
                 self.grid.setdefault((x // cell, y // cell), []).append((x, y, side))
@@ -365,6 +368,7 @@ class HalfSides:
 
     def __init__(self, base: Sides, axis: int, at: int, low: bool):
         self.base, self.axis, self.at, self.low = base, axis, at, low
+        self.lat0 = getattr(base, "lat0", None)       # the whole tile's, for both halves
 
     def half(self, p) -> bool:
         return (p[self.axis] < self.at) == self.low
@@ -468,7 +472,9 @@ def _graph_once(osm, sides: Sides, old_border: dict, include, simplify_m: float,
         return uses
     roads = ways_of(wanted(include), extra_ways)
     uses = count_uses(roads)
-    lat0 = sum(osm.nodes[r[0]][1] for _, r in roads.values() if r) / max(1, len(roads))
+    lat0 = getattr(sides, "lat0", None)
+    if lat0 is None:                    # sides without a tile (tests): the roads' mean
+        lat0 = sum(osm.nodes[r[0]][1] for _, r in roads.values() if r) / max(1, len(roads))
     k = _metres(lat0)
     g = OsmTileGraph()
     cut_id = [0]

@@ -24,6 +24,35 @@ class OsmClipTests(unittest.TestCase):
         self.assertEqual(set(part.ways), set(clipped.ways))
         self.assertTrue(all(n in part.nodes for _, refs in part.ways.values() for n in refs))
 
+    def test_split_equals_one_clip_per_box(self):
+        from ntg1.osm_pbf import OsmData, clip, split
+        osm = OsmData()
+        for i in range(40):                      # a grid of nodes 0.1 degrees apart
+            osm.nodes[i] = (5.0 + 0.1 * (i % 8), 49.0 + 0.1 * (i // 8))
+        osm.nodes[99] = (9.0, 9.0)                 # far away, in a relation only
+        osm.ways = {1: ({"highway": "primary"}, [0, 1, 2, 3, 4, 5, 6, 7]), 2: ({}, [8, 16, 24, 32]),
+                    3: ({}, [39, 38]), 4: ({}, [10, 11]), 5: ({}, [7, 15])}
+        osm.relations = {7: ({"type": "restriction"}, [("way", 3, "from"), ("node", 99, "via")]),
+                         8: ({}, [("node", 20, "via")])}
+        osm.node_tags = {20: {"addr:housenumber": "1"}, 39: {"addr:housenumber": "2"}}
+        boxes = {"west": (4.95, 48.95, 5.25, 49.45), "east": (5.45, 49.25, 5.75, 49.45), "none": (0, 0, 1, 1)}
+        parts = split(osm, boxes)
+        for key, box in boxes.items():
+            one = clip(osm, box)
+            for kind in ("ways", "relations", "node_tags"):
+                self.assertEqual(list(getattr(parts[key], kind).items()), list(getattr(one, kind).items()))
+            self.assertEqual(parts[key].nodes, one.nodes)
+            self.assertEqual(list(parts[key].nodes), [n for n in osm.nodes if n in one.nodes])
+        self.assertEqual(list(parts["east"].relations), [7])
+        self.assertIn(99, parts["east"].nodes)
+        self.assertEqual(parts["none"].ways, {})
+        # joined: way 5 has no node in the west box but shares node 7 with way 1
+        self.assertNotIn(5, parts["west"].ways)
+        joined = split(osm, boxes, joined=True)
+        self.assertEqual(list(joined["west"].ways), [1, 2, 4, 5])
+        self.assertIn(15, joined["west"].nodes)
+        self.assertEqual(list(joined["east"].ways), list(parts["east"].ways))
+
 
 class LabelTests(unittest.TestCase):
     def test_ascii_only(self):

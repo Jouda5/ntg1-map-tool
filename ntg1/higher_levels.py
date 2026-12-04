@@ -154,20 +154,99 @@ def _best_routes(graph: Graph, cost: dict, bend: list, source) -> tuple:
     return dist, prev
 
 
-def _through_routes(graph: Graph, cost: dict, bend: list) -> set:
-    used = set()
-    border = sorted(graph.border, key=str)
-    for source in border:
-        dist, prev = _best_routes(graph, cost, bend, source)
-        for target in border:
-            if target == source:
+WORKERS = 1             # processes for the searches from the border nodes (``workers``)
+PARALLEL_FROM = 64      # ... used only when a search has at least this many border nodes
+
+
+class _Search:
+    """What the search from every border node shares, computed once per graph: for each
+    node the links that may be entered there (in ``graph.at`` order, so the queue breaks
+    ties as ``_best_routes`` does) with their cost and heading, and the heading and bend
+    rate of each state. The same numbers as ``_best_routes``, looked up instead of
+    recomputed."""
+
+    def __init__(self, graph: Graph, cost: dict, bend: list):
+        self.graph, self.cost = graph, cost
+        self.heading, self.rate, self.exit = {}, {}, {}
+        for i, l in graph.links.items():
+            for e in (0, 1):
+                if travel(l.word, e) in (0, 1):
+                    self.heading[(i, e)] = graph.heading(i, e)
+                    self.exit[(i, e)] = l.node(1 - e)
+            self.rate[i] = bend[l.cls]
+        self.enter = {n: [(i, e, cost[i], self.heading[(i, e)]) for i, e in rows if (i, e) in self.heading]
+                      for n, rows in graph.at.items()}
+
+    def best_routes(self, source) -> tuple:
+        dist, prev, queue, n = {}, {}, [], 0
+        push, pop = heapq.heappush, heapq.heappop
+        for i, e, c, _ in self.enter.get(source, ()):
+            dist[(i, e)] = c
+            push(queue, (c, n, (i, e)))
+            n += 1
+        heading, rate, exit_, enter = self.heading, self.rate, self.exit, self.enter
+        while queue:
+            d, _, state = pop(queue)
+            if d > dist[state]:
                 continue
-            arrivals = [(i, 1 - e) for i, e in graph.at[target] if (i, 1 - e) in dist]
-            state = min(arrivals, key=lambda s: dist[s]) if arrivals else None
-            while state is not None:
-                used.add(state[0])
-                state = prev.get(state)
-    return used
+            i = state[0]
+            h = heading[state]
+            per_degree = rate[i]
+            for j, f, c, hj in enter[exit_[state]]:
+                if j == i:
+                    continue
+                nd = d + c + per_degree * abs((hj - h + 180) % 360 - 180)
+                if nd < dist.get((j, f), float("inf")):
+                    dist[(j, f)] = nd
+                    prev[(j, f)] = state
+                    push(queue, (nd, n, (j, f)))
+                    n += 1
+        return dist, prev
+
+    def through(self, sources, border) -> set:
+        """Links on the cheapest routes from each of ``sources`` to every other border node.
+        A route traced back stops where it meets one already traced from the same source:
+        the rest of it is that route's."""
+        used = set()
+        at = self.graph.at
+        for source in sources:
+            dist, prev = self.best_routes(source)
+            traced = set()
+            for target in border:
+                if target == source:
+                    continue
+                arrivals = [(i, 1 - e) for i, e in at[target] if (i, 1 - e) in dist]
+                state = min(arrivals, key=lambda st: dist[st]) if arrivals else None
+                while state is not None and state not in traced:
+                    traced.add(state)
+                    used.add(state[0])
+                    state = prev.get(state)
+        return used
+
+
+_SHARED = None                                  # the _Search a forked worker reads
+
+
+def _through_part(args) -> set:
+    sources, border = args
+    return _SHARED.through(sources, border)
+
+
+def _through_routes(graph: Graph, cost: dict, bend: list) -> set:
+    global _SHARED
+    border = sorted(graph.border, key=str)
+    search = _Search(graph, cost, bend)
+    if WORKERS <= 1 or len(border) < PARALLEL_FROM:
+        return search.through(border, border)
+    import multiprocessing
+    _SHARED = search
+    try:
+        chunks = [(border[k::WORKERS * 4], border) for k in range(WORKERS * 4)]
+        with multiprocessing.get_context("fork").Pool(WORKERS) as pool:
+            parts = pool.map(_through_part, chunks)
+    finally:
+        _SHARED = None
+    return set().union(*parts)
 
 
 def is_tunnel(link) -> bool:

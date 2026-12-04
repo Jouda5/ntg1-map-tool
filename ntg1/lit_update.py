@@ -38,6 +38,7 @@ MATCH_M = 400.0             # a record of the same name this near the road is th
 KEEP_M = 60.0               # ... and keeps its position when it is this near
 NEAR_M = 1500.0             # a new street joins the commune of a street record this near
 JOIN_M = 300.0              # pieces of one name this near each other are one street
+PLACE_M = 2000.0            # a village address goes to a record named like the village this near
 EXPAND = {"Ä": "AE", "Ö": "OE", "Ü": "UE", "ß": "SS"}
 PUNCTUATION = " '.,-"
 
@@ -641,11 +642,14 @@ def _nearest_on(segments: list, p) -> tuple:
 
 
 def update_streets(lit, first: int, last: int, roads: list, addresses: list, incoming: dict,
-                   report: Optional[dict] = None) -> dict:
+                   report: Optional[dict] = None, places: list = ()) -> dict:
     """New bytes of every block that changes when the streets of ``roads`` (built roads:
     ``osm_xac.build_group``'s ``report[tile]["roads"]``) and the house numbers of
     ``addresses`` (``osm_house_numbers.address_points``) are brought into the country in
-    blocks ``first`` … ``last``. ``incoming``: ``lit_country.incoming_index``."""
+    blocks ``first`` … ``last``. ``incoming``: ``lit_country.incoming_index``.
+    ``places``: addresses of villages without street names
+    (``osm_house_numbers.place_points``); each number goes to the nearest street record
+    named like its place, within ``PLACE_M`` (the disc's street for such a village)."""
     from .model_osm import normalize_name
     from .street_names import disc_text
     report = report if report is not None else {}
@@ -794,6 +798,36 @@ def update_streets(lit, first: int, last: int, roads: list, addresses: list, inc
                 count["added_to_locality"] += 1
                 _widen(s, loc, anchor)
 
+    # addresses of villages without street names: on the record named like the village
+    extra = defaultdict(set)
+    for point, place, number in places:
+        if number >= 1 << 20:
+            continue
+        near = [(distance_m(pos, point), r) for c, i, r, pos in by_key.get(normalize_name(place), ())]
+        near = [n for n in near if n[0] <= PLACE_M]
+        if not near:
+            count["place_numbers_without_record"] += 1
+            continue
+        extra[id(min(near, key=lambda n: n[0])[1])].add(number)
+    records_by_id = {id(r): r for keyed in by_key.values() for _, _, r, _ in keyed}
+    for rid, more in extra.items():
+        r = records_by_id[rid]
+        have = _numbers(r)
+        if have is None:
+            count["numbers_not_added"] += len(more)
+            continue
+        more = more - have
+        if not more:
+            continue
+        if not s.room(s.where[rid], 2 * len(more) + 4):
+            count["numbers_not_added"] += len(more)
+            continue
+        hs = house_struct(have | more)
+        r.fields = [f for f in r.fields if not (f.id == 52 and f.sub == 10)] + [Field(52, 10, hs)]
+        s.touch(r, 2 * len(more) + 4)
+        count["place_numbers_added"] += len(more)
+        count["place_records_with_new_numbers"] += 1
+
     # crossings of the new streets, both ways
     for st, c, name_ref, record in added:
         for key in sorted(st["crossing"]):
@@ -900,10 +934,11 @@ def lit_for_tiles(lit, country: str, report: dict, osm, incoming: dict) -> dict:
     roads of a ``build_group`` report and the address points of ``osm``; the result is
     read back and compared (``check_update``). ``report["entry"]`` gets the counts."""
     from .gdb_country import built_roads
-    from .osm_house_numbers import address_points
+    from .osm_house_numbers import address_points, place_points
     first, last = country_blocks(lit, country)
     stats = report.setdefault("entry", {})
-    blocks = update_streets(lit, first, last, built_roads(report), address_points(osm), incoming, stats)
+    blocks = update_streets(lit, first, last, built_roads(report), address_points(osm, places=False), incoming, stats,
+                            places=place_points(osm))
     stats["check"] = check_update(lit, first, last, blocks, stats["renumbered"])
     return blocks
 

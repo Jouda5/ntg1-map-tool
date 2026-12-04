@@ -526,7 +526,16 @@ of link references ([archive/HOUSE-NUMBERS.md](archive/HOUSE-NUMBERS.md)).
 The disc's groups are kept; OSM adds the numbers a street does not have:
 address points (`addr:housenumber` with `addr:street`, on nodes and
 buildings; the leading digits, as the disc stores no letter suffixes) go to
-the nearest link carrying the street within 80 m, on its left or right;
+the nearest link carrying the street within 80 m, on its left or right.
+**Czech and Slovak numbers** written `1234/5` (conscription number /
+orientation number) give the orientation number, 5, as does
+`addr:streetnumber`: the original stores that one (85,272 of the numbers in
+four Czech tiles are the orientation number of an OSM address on the same
+street nearby, 81 only the conscription number). **Village addresses**
+(`addr:place`, no street) count as the street named like the place: the
+original names the roads of villages without street names after the
+village (`CZ06`: 6,654 of 26,256 named links). Numbers then go
+per link and side;
 per link and side, steps of 2 become a run (nibble 3), other numbers stay
 single; one group per link, with an absolute reference. Records that start
 with `00` are **aliases** of an earlier street (`00 nn`: the street
@@ -579,6 +588,37 @@ went unnoticed because the values still re-encode). Region subsets use the
 rasters to decide which map tiles to blank ([SUBSETS.md](SUBSETS.md)).
 
 Not done: z-levels of new nodes.
+
+### Many tiles at once (Dec 4)
+
+A country of 66 tiles (Czechia, [CZECHIA.md](CZECHIA.md)) is too slow in one
+process, so `build_group(..., workers=N, cache=DIR)` spreads the work:
+
+1. `write_clips` cuts each tile's part of the extract in one pass
+   (`osm_pbf.split`): the box of the tile's old roads, 0.1° wider, with the
+   ways that share a node with those (so a node is a junction exactly when
+   it is one in the whole extract, and roads simplify the same).
+2. Per tile, in worker processes (one tile per process, the densest
+   first): its sides, its graph from OSM; then its input
+   (`new_tile_input`) and its level-2 links. A forked worker opens the
+   image again (`Disc.read` notices the new process).
+3. Levels 3 and 4 over the group in this process, the searches from the
+   border nodes spread over the workers (`higher_levels.WORKERS`; the
+   search graph's turn data are computed once, `_Search`).
+4. The tiles laid out one after the other, as before.
+
+`cache` keeps the clips, each tile's graph and input, and the group's
+levels 3 and 4, named by what they depend on (the old tile's bytes, its
+clip, the options, `CACHE_VERSION`), so a build that stopped does the rest
+only. A tile's roads depend only on its own area: distances in metres use
+the tile's mean latitude (`Sides.lat0`), not the extract's. The result is
+the same byte for byte however it is run: Luxembourg's five-tile build
+(`luxembourg-osm`) gives the same 39 members serial (34 min) and with six
+workers (18 min, sharing the machine with another build).
+
+Smaller fixes on the way: `xac_tile.curve_order` was quadratic in the
+links of a block (61 s of a 13-minute tile build), and the nearest link of
+a house number or POI is found in a grid (`_LinkGrid`, 37 s → 2 s).
 
 ## What a tile rebuild still has to do
 

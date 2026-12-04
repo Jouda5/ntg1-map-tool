@@ -46,8 +46,10 @@ boundary nodes, places from `ZF-NAMEN`/LIT.
   default per class; flags from `junction`, `tunnel`, `bridge`, `surface`,
   `access`.
 - House numbers: address points (nodes and buildings with
-  `addr:housenumber` and `addr:street`) go to the nearest link of the same
-  street within 80 m, on the side they lie, sorted along the link.
+  `addr:housenumber` and `addr:street`, or `addr:place` for a village
+  without street names) go to the nearest link of the same street within
+  80 m, on the side they lie, sorted along the link. A Czech or Slovak
+  `1234/5` gives the orientation number 5 (docs/XAC-WRITER.md).
 - Places: `place=*` nodes. POIs: a table of common OSM tags → the disc's
   POI categories (`POI_PETROL_GASOLINE_STATION`, …; 52 categories exist).
 

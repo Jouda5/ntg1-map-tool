@@ -59,6 +59,43 @@ class RuleTests(unittest.TestCase):
         self.assertEqual(hl.transit_links(g2, Tables), {0, 1, 2, 3})
         self.assertEqual(hl.transit_links(g2, Tables, avoid=(hl.is_tunnel,)), {0, 1, 2, 3, "up", "down"})
 
+    def test_shared_search_is_the_plain_search(self):
+        """``_Search`` (turn data computed once, the searches spread over workers) finds the
+        same costs, predecessors and links as ``_best_routes`` from every border node, ties
+        included: a lattice of equal links has many routes of the same cost."""
+        import random
+        rnd = random.Random(7)
+        links, xy = {}, {}
+        for x in range(8):
+            for y in range(8):
+                xy[(x, y)] = (500.0 * x + rnd.choice((0, 0, 40)), 500.0 * y)
+                for dx, dy in ((1, 0), (0, 1)):
+                    if x + dx < 8 and y + dy < 8 and rnd.random() < 0.9:
+                        word = rnd.choice((LOCAL, MAIN, LOCAL | 0x10, MAIN | 0x08))
+                        links[(x, y, dx)] = GLink((x, y, dx), (x, y), (x + dx, y + dy), word)
+        g = Graph(links, xy, border={(0, y) for y in range(8)} | {(7, y) for y in range(8)} | {(3, 0), (4, 7)})
+        cost = hl.link_costs(g, Tables)
+        search = hl._Search(g, cost, Tables.auxiliaryValues)
+        border = sorted((n for n in g.border if n in g.at), key=str)
+        for source in border:
+            self.assertEqual(search.best_routes(source), hl._best_routes(g, cost, Tables.auxiliaryValues, source))
+        plain = set()
+        for source in border:
+            dist, prev = hl._best_routes(g, cost, Tables.auxiliaryValues, source)
+            for target in border:
+                arrivals = [(i, 1 - e) for i, e in g.at[target] if (i, 1 - e) in dist and target != source]
+                state = min(arrivals, key=lambda st: dist[st]) if arrivals else None
+                while state is not None:
+                    plain.add(state[0])
+                    state = prev.get(state)
+        self.assertEqual(search.through(border, border), plain)
+        saved = hl.WORKERS, hl.PARALLEL_FROM
+        hl.WORKERS, hl.PARALLEL_FROM = 3, 1
+        try:
+            self.assertEqual(hl._through_routes(g, cost, Tables.auxiliaryValues), plain)
+        finally:
+            hl.WORKERS, hl.PARALLEL_FROM = saved
+
     def test_merging(self):
         g = grid_graph()
         runs = hl.merged_links(g, {0, 1, 2, 3})

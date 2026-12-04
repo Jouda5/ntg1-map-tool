@@ -5,7 +5,12 @@ the numbers the disc does not have on that street. Steps:
 
 1. Address points: OSM nodes and ways (buildings, centroid) with ``addr:housenumber`` and
    ``addr:street``; the leading digits are the number (the disc stores no letter
-   suffixes, docs/archive/HOUSE-NUMBERS.md §5.3).
+   suffixes, docs/archive/HOUSE-NUMBERS.md §5.3). Czech and Slovak addresses carry two
+   numbers, ``1234/5``: the conscription number of the building and the orientation
+   number on the street. The disc stores the orientation number (``addr:streetnumber``,
+   the part after the slash; docs/CZECHIA.md). An address with a place and no street
+   (``addr:place``: a village without street names) takes the place name as its street:
+   the disc names such a village's roads after the village.
 2. Each point goes to the nearest new link carrying its street's name ID, within
    ``MAX_M``, on the left (low nibble) or right (high nibble) of the link's stored
    a -> b direction.
@@ -32,23 +37,54 @@ from .model import native
 MAX_M = 80.0
 
 
-def address_points(osm) -> list:
-    """[((x, y) native, street, number)] from OSM nodes and ways with an address."""
+TWO_NUMBERS = ("CZ", "SK")             # countries whose "1234/5" is conscription/orientation
+
+
+def house_numbers(tags: dict) -> list:
+    """The numbers an address is found by on its street: the leading digits of each part
+    of ``addr:housenumber`` (``;`` or ``,`` between parts), or of ``addr:streetnumber``,
+    the orientation number, when the address has one. A ``1234/5`` with a conscription
+    number or in a country that writes both numbers gives 5. Elsewhere a slash means
+    something else (Poland: building/flat), so the leading number stays."""
+    text = tags.get("addr:streetnumber")
+    if not text:
+        text = tags.get("addr:housenumber", "")
+        if "/" in text and ("addr:conscriptionnumber" in tags or tags.get("addr:country") in TWO_NUMBERS):
+            text = ";".join(part.split("/", 1)[1] for part in re.split(r"[;,]", text) if "/" in part)
     out = []
-    raw = [(osm.nodes[n], t) for n, t in osm.node_tags.items() if n in osm.nodes]
+    for part in re.split(r"[;,]", text):
+        m = re.match(r"\s*(\d+)", part)
+        if m and 0 < int(m.group(1)) < 1 << 31:
+            out.append(int(m.group(1)))
+    return out
+
+
+def address_points(osm, places: bool = True) -> list:
+    """[((x, y) native, street, number)] from OSM nodes and ways with an address. With
+    ``places``, an address without a street but with ``addr:place`` comes with the place
+    name as its street; ``place_points`` gives those alone."""
+    out = []
+    for point, tags in _addresses(osm):
+        street = tags.get("addr:street") or (places and tags.get("addr:place"))
+        if street:
+            out += [(point, street, n) for n in house_numbers(tags)]
+    return out
+
+
+def place_points(osm) -> list:
+    """[((x, y) native, place, number)]: the addresses with ``addr:place`` and no street."""
+    return [(point, tags["addr:place"], n) for point, tags in _addresses(osm)
+            if "addr:street" not in tags and tags.get("addr:place") for n in house_numbers(tags)]
+
+
+def _addresses(osm) -> list:
+    raw = [(osm.nodes[n], t) for n, t in osm.node_tags.items() if n in osm.nodes and "addr:housenumber" in t]
     for tags, refs in osm.ways.values():
         if "addr:housenumber" in tags:
             pts = [osm.nodes[n] for n in refs if n in osm.nodes]
             if pts:
                 raw.append(((sum(p[0] for p in pts) / len(pts), sum(p[1] for p in pts) / len(pts)), tags))
-    for (lon, lat), tags in raw:
-        if "addr:street" not in tags or "addr:housenumber" not in tags:
-            continue
-        for part in re.split(r"[;,]", tags["addr:housenumber"]):
-            m = re.match(r"\s*(\d+)", part)
-            if m and 0 < int(m.group(1)) < 1 << 31:
-                out.append((native(lon, lat), tags["addr:street"], int(m.group(1))))
-    return out
+    return [(native(lon, lat), tags) for (lon, lat), tags in raw]
 
 
 def _scale(lat_native: float) -> float:

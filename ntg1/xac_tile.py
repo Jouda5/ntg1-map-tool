@@ -96,10 +96,11 @@ def _hilbert(x: int, y: int, order: int = 16) -> int:
 def curve_order(nodes: dict) -> list:
     xs = [p[0] for p in nodes.values()]
     ys = [p[1] for p in nodes.values()]
-    span = max(max(xs) - min(xs), max(ys) - min(ys), 1)
+    x0, y0 = min(xs), min(ys)
+    span = max(max(xs) - x0, max(ys) - y0, 1)
     scale = 65535 / span
-    return sorted(nodes, key=lambda n: _hilbert(int((nodes[n][0] - min(xs)) * scale),
-                                                int((nodes[n][1] - min(ys)) * scale)))
+    return sorted(nodes, key=lambda n: _hilbert(int((nodes[n][0] - x0) * scale),
+                                                int((nodes[n][1] - y0) * scale)))
 
 
 def routing_graph(tile: TileInput) -> Graph:

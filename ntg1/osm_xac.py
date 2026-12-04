@@ -21,6 +21,7 @@ from __future__ import annotations
 
 import collections
 import math
+import os
 from dataclasses import dataclass, field
 from struct import pack, pack_into, unpack_from
 from typing import Optional
@@ -678,6 +679,45 @@ def _ordinals(header: bytes, sizes: list) -> tuple:
     return [starts.index(c) for c in cuts], [starts.index(c) for c in subs]
 
 
+class _LinkGrid:
+    """The link nearest to a point, as a scan of all links in order finds it (the first of
+    equally near ones), from a grid of the links' boxes instead of a scan."""
+
+    CELL = 2048
+
+    def __init__(self, links: dict, pts: dict):
+        self.order = {lid: k for k, lid in enumerate(links)}
+        self.cells = collections.defaultdict(list)
+        c = self.CELL
+        for lid, l in links.items():
+            (ax, ay), (bx, by) = pts[l.a], pts[l.b]
+            for gx in range(min(ax, bx) // c, max(ax, bx) // c + 1):
+                for gy in range(min(ay, by) // c, max(ay, by) // c + 1):
+                    self.cells[(gx, gy)].append(lid)
+        keys = list(self.cells) or [(0, 0)]
+        self.reach = max(max(abs(gx) for gx, _ in keys), max(abs(gy) for _, gy in keys)) * 2 + 2
+
+    def nearest(self, x, y, squared):
+        c = self.CELL
+        cx, cy = int(x) // c, int(y) // c
+        best, seen = None, set()
+        for r in range(self.reach + 1 + max(abs(cx), abs(cy))):
+            ring = [(cx + i, cy + j) for i in range(-r, r + 1) for j in range(-r, r + 1) if max(abs(i), abs(j)) == r]
+            for cell in ring:
+                for lid in self.cells.get(cell, ()):
+                    if lid in seen:
+                        continue
+                    seen.add(lid)
+                    d = squared(lid, x, y)
+                    if best is None or (d, self.order[lid]) < best:
+                        best = (d, self.order[lid], lid)
+            # every link not seen yet lies outside the square of cells reached: at least
+            # r cells from the point's cell, so farther than r * CELL from the point
+            if best is not None and best[0] < (r * c) ** 2:
+                break
+        return best[2]
+
+
 def build(disc, tile: str, osm, sides, include=None, report: Optional[dict] = None,
           simplify_m: Optional[float] = None, spare: Optional[list] = None, graph=None,
           prepared: Optional[tuple] = None, half: Optional[dict] = None) -> dict:
@@ -774,15 +814,22 @@ def build(disc, tile: str, osm, sides, include=None, report: Optional[dict] = No
             new_from_old[i["old"][0]].append(lid)
     pts = {n: xy for n, xy in nt.tile.nodes.items()}
 
+    def squared(lid, x, y):
+        l = nt.tile.links[lid]
+        (ax, ay), (bx, by) = pts[l.a], pts[l.b]
+        dx, dy = bx - ax, by - ay
+        L = dx * dx + dy * dy
+        t = 0 if L == 0 else max(0, min(1, ((x - ax) * dx + (y - ay) * dy) / L))
+        return (ax + t * dx - x) ** 2 + (ay + t * dy - y) ** 2
+
+    link_grid = _LinkGrid(nt.tile.links, pts)
+
     def nearest_link(x, y, candidates=None):
+        if not candidates:
+            return link_grid.nearest(x, y, squared)
         best = None
-        for lid in (candidates or nt.tile.links):
-            l = nt.tile.links[lid]
-            (ax, ay), (bx, by) = pts[l.a], pts[l.b]
-            dx, dy = bx - ax, by - ay
-            L = dx * dx + dy * dy
-            t = 0 if L == 0 else max(0, min(1, ((x - ax) * dx + (y - ay) * dy) / L))
-            d = (ax + t * dx - x) ** 2 + (ay + t * dy - y) ** 2
+        for lid in candidates:
+            d = squared(lid, x, y)
             if best is None or d < best[0]:
                 best = (d, lid)
         return best[1]
@@ -1181,9 +1228,138 @@ def set_border_slots(member: bytes, changes: dict) -> bytes:
     return bytes(out)
 
 
+CLIP_MARGIN = 0.1           # degrees around a tile's old roads: its part of the extract
+CACHE_VERSION = 1           # bump when what the per-tile phases of build_group compute changes
+_JOB = {}                   # what build_group's worker processes read (inherited by fork)
+
+
+def tile_box(disc, tile: str, margin: float = CLIP_MARGIN) -> tuple:
+    """(lon min, lat min, lon max, lat max) of the tile's old roads, ``margin`` degrees
+    wider: the part of an extract the tile is built from (``osm_pbf.split``). OSM roads
+    the tile takes are near its old ones, and house numbers further than
+    ``osm_house_numbers.MAX_M`` from a road are not used."""
+    from .geometry import GeometryDecoder
+    from .model import lonlat
+    m = next(m for m in disc.members if m.name == tile + "_1.xac")
+    g = GeometryDecoder.decode(disc, m)
+    (x0, y0), (x1, y1) = (lonlat(min(p.x for p in g.points), min(p.y for p in g.points)),
+                          lonlat(max(p.x for p in g.points), max(p.y for p in g.points)))
+    return x0 - margin, y0 - margin, x1 + margin, y1 + margin
+
+
+def write_clips(disc, tiles: list, osm, directory: str) -> dict:
+    """{tile: file}: each tile's part of ``osm`` (``tile_box``, with the ways joined to
+    its ways: ``osm_pbf.split``), pickled into ``directory`` for ``build_group(...,
+    clips=…)``."""
+    import pickle
+    from .osm_pbf import split
+    os.makedirs(directory, exist_ok=True)
+    out = {}
+    for t, part in split(osm, {t: tile_box(disc, t) for t in tiles}, joined=True).items():
+        out[t] = os.path.join(directory, "%s.osm.pkl" % t)
+        with open(out[t] + ".new", "wb") as f:
+            pickle.dump(part, f, protocol=pickle.HIGHEST_PROTOCOL)
+        os.replace(out[t] + ".new", out[t])
+    return out
+
+
+def _run(fn, items: list, workers: int, weight=None) -> list:
+    """[fn(item)] in item order; with ``workers`` > 1 in forked processes, the heaviest
+    items (``weight``) first. A process does one item and ends, so its memory goes back."""
+    if workers <= 1 or len(items) <= 1:
+        return [fn(x) for x in items]
+    import multiprocessing
+    order = sorted(range(len(items)), key=lambda i: -(weight(items[i]) if weight else 0))
+    with multiprocessing.get_context("fork").Pool(min(workers, len(items)), initializer=_in_worker,
+                                                  maxtasksperchild=1) as pool:
+        done = pool.map(fn, [items[i] for i in order], chunksize=1)
+    out = [None] * len(items)
+    for i, r in zip(order, done):
+        out[i] = r
+    return out
+
+
+def _in_worker():
+    from . import higher_levels as hl
+    hl.WORKERS = 1                      # a worker process cannot have workers of its own
+
+
+def _osm_of(t):
+    clips = _JOB["clips"]
+    if clips is None:
+        return _JOB["osm"]
+    import pickle
+    with open(clips[t], "rb") as f:
+        return pickle.load(f)
+
+
+def _stamp(*parts) -> str:
+    import hashlib
+    return hashlib.sha1(repr(parts).encode()).hexdigest()[:16]
+
+
+def _cached(name: str, make):
+    """``make()``, kept in ``_JOB["cache"]`` under ``name`` (None: no cache)."""
+    import pickle
+    directory = _JOB["cache"]
+    if directory is None:
+        return make()
+    path = os.path.join(directory, name + ".pkl")
+    if os.path.exists(path):
+        with open(path, "rb") as f:
+            return pickle.load(f)
+    value = make()
+    with open(path + ".%d" % os.getpid(), "wb") as f:
+        pickle.dump(value, f, protocol=pickle.HIGHEST_PROTOCOL)
+    os.replace(path + ".%d" % os.getpid(), path)
+    return value
+
+
+def _tile_stamp(t) -> str:
+    """What a tile's input depends on: the old tile, the extract's part, the options."""
+    import hashlib
+    disc, h = _JOB["disc"], _JOB["halves"].get(t)
+    m = next(m for m in disc.members if m.name == t + "_1.xac")
+    old = hashlib.sha1(disc.read(m.offset, m.size)).hexdigest()
+    clips = _JOB["clips"]
+    with open(clips[t], "rb") as f:
+        part = hashlib.sha1(f.read()).hexdigest()
+    sides = h and (h["parent"], h["sides"].axis, h["sides"].at, h["sides"].low)
+    return _stamp(CACHE_VERSION, t, old, part, _JOB["include_key"], _JOB["simplify_m"], sides)
+
+
+def _graph_job(t):
+    """Phase 1 of build_group for one tile: its sides and its graph from OSM."""
+    from . import osm_tile
+
+    def make():
+        disc, h = _JOB["disc"], _JOB["halves"].get(t)
+        sides = h["sides"] if h else tile_sides(disc, t)
+        border, inward = old_border_nodes(disc, t + "_1.xac")
+        if h:
+            border = {key: xy for key, xy in border.items() if h["sides"].half(xy)}
+        return sides, osm_tile.tile_graph_from_osm(_osm_of(t), sides, border, inward=inward, **_JOB["options"])
+    if _JOB["cache"] is None:
+        return make()
+    return _cached("%s-%s-graph" % (t, _JOB["stamps"][t]), make)
+
+
+def _input_job(t):
+    """Phase 2 of build_group for one tile: its input (``new_tile_input``) and, unless it
+    is a half of a split tile, its level-2 links."""
+    def make():
+        nt = new_tile_input(_JOB["disc"], t + "_1.xac", _osm_of(t), _JOB["sides"][t], include=_JOB["include"],
+                            simplify_m=_JOB["simplify_m"], graph=_JOB["graphs"][t], region=_JOB["regions"][t])
+        return nt, (None if t in _JOB["whole"] else level_selection(nt.tile, _JOB["tables"], 2)[0])
+    if _JOB["cache"] is None:
+        return make()
+    return _cached("%s-%s-%s-input" % (t, _JOB["stamps"][t], _stamp(sorted(_JOB["graphs"][t].new_border))), make)
+
+
 def build_group(disc, tiles: list, osm, include=None, simplify_m: Optional[float] = None,
                 report: Optional[dict] = None, spare: Optional[list] = None, progress=None,
-                halves: Optional[dict] = None) -> dict:
+                halves: Optional[dict] = None, workers: int = 1, clips: Optional[dict] = None,
+                cache: Optional[str] = None) -> dict:
     """New member bytes for several tiles from OSM, a country for example (``tiles``:
     names like ``ED722_LU00``). The tiles are built one after the other, each against the
     result so far, so they point at each other's new border nodes.
@@ -1200,82 +1376,128 @@ def build_group(disc, tiles: list, osm, include=None, simplify_m: Optional[float
     tile, and a new border node pair between them exists at every level whose network
     uses the road.
 
+    ``workers``: processes for the work of each tile (its graph from OSM, its input, its
+    level-2 links) and for the searches of levels 3 and 4 over the group; the tiles are
+    then laid out one after the other in this process. ``clips``: {tile: file} from
+    ``write_clips``, each tile's part of the extract (``osm`` may then be None); with
+    ``workers`` or ``cache`` and no clips, they are made from ``osm``. ``cache``: a
+    directory that keeps the clips, each tile's graph and input and the group's levels
+    3 and 4, so a build that
+    stopped, or one with a tile changed, does the rest again only. The result is the same
+    byte for byte whatever ``workers``, ``clips`` and ``cache`` are.
+
     ``report[tile]`` is each tile's build report; ``report["extra_blocks"]`` goes to
     ``subset.builder(..., extra=…)`` with the result (see ``build``); ``report["sides"]``
     are the tiles' areas (``osm_tile.Sides``) and ``report[tile]["roads"]`` the roads as
     built, from which the map and the destination entry of the area are made."""
-    from . import osm_tile
-    from .subset import _sections_of as sections
+    from . import higher_levels as hl
+    from .costs import CostTables
     from .xac_relayout import overlay
     report = report if report is not None else {}
     halves = halves or {}
     options = {"include": include} if include else {}
     if simplify_m is not None:
         options["simplify_m"] = simplify_m
-    sides, graphs, regions = {}, {}, {}
-    for t in tiles:                     # the old tile boundaries, before anything is rebuilt
-        h = halves.get(t)
-        sides[t] = h["sides"] if h else tile_sides(disc, t)
-        regions[t] = h["sides"].half if h else None
-        border, inward = old_border_nodes(disc, t + "_1.xac")
-        if h:
-            border = {key: xy for key, xy in border.items() if regions[t](xy)}
-        graphs[t] = osm_tile.tile_graph_from_osm(osm, sides[t], border, inward=inward, **options)
-        if progress:
-            progress("%s: %d nodes, %d links from OSM" % (t, len(graphs[t].nodes), len(graphs[t].links)))
-    ends = collections.defaultdict(list)            # (road piece, place) -> [(tile, node)]
-    for t in tiles:
-        for n, key in graphs[t].free_cuts.items():
-            ends[(key, graphs[t].nodes[n])].append((t, n))
-    pairs = {k: v for k, v in ends.items() if len(v) == 2 and v[0][0] != v[1][0]}
-    for v in pairs.values():
-        for t, n in v:
-            graphs[t].new_border.add(n)
-    # the long-distance levels: level 2 per tile, levels 3 and 4 over all the tiles; the
-    # halves of a split tile as the one tile they were, at every level
-    from .costs import CostTables
-    tables = CostTables.decode(disc)
-    inputs = {t: new_tile_input(disc, t + "_1.xac", osm, sides[t], include=include, simplify_m=simplify_m,
-                                graph=graphs[t], region=regions[t]) for t in tiles}
-    whole = {t: halves[t]["parent"] for t in halves}
-    joins = [tuple(v) for v in pairs.values() if whole.get(v[0][0]) is not None and whole.get(v[0][0]) == whole.get(v[1][0])]
-    link_at = {}                                    # a new border node's one link
-    for t in tiles:
-        ends_of = {}
-        for i, l in inputs[t].tile.links.items():
-            ends_of.setdefault(l.a, i)
-            ends_of.setdefault(l.b, i)
-        link_at[t] = {n: ends_of[n] for n in inputs[t].new_border}
-
-    def mark(level, chosen_links):
-        """Joined pairs whose road is in the level's network become border nodes of it."""
-        for (ta, na), (tb, nb) in joins:
-            if link_at[ta][na] in chosen_links[ta] and link_at[tb][nb] in chosen_links[tb]:
-                for t, n in ((ta, na), (tb, nb)):
-                    inputs[t].tile.border[n][2 * level] |= 1        # a placeholder until both are laid out
-    chosen = {t: {} for t in tiles}
-    if len(tiles) > 1:
-        within = {}
-        for parent in set(whole.values()):
-            part = {t: inputs[t].tile for t in tiles if whole.get(t) == parent}
-            within.update(group_selection(part, tables, 2, {t: set(x.links) for t, x in part.items()}, joins))
-        for t in tiles:
-            if t not in within:
-                within[t] = level_selection(inputs[t].tile, tables, 2)[0]
-            chosen[t][2] = within[t]
-        mark(2, within)
-        for level in (3, 4):
-            within = group_selection({t: inputs[t].tile for t in tiles}, tables, level, within, joins)
-            for t in tiles:
-                chosen[t][level] = within[t]
-            mark(level, within)
+    scratch = None
+    if clips is None and (workers > 1 or cache is not None):
+        import tempfile
+        if cache is None:
+            scratch = tempfile.mkdtemp(prefix="ntg1-clips-")
+        clips = write_clips(disc, tiles, osm, cache or scratch)
+    include_key = sorted(include) if isinstance(include, (set, frozenset)) else getattr(include, "__qualname__", include)
+    _JOB.clear()
+    _JOB.update(disc=disc, osm=osm, clips=clips, cache=cache, options=options, include=include, simplify_m=simplify_m,
+                include_key=include_key, halves=halves, tables=CostTables.decode(disc),
+                whole={t: halves[t]["parent"] for t in halves},
+                regions={t: (halves[t]["sides"].half if t in halves else None) for t in tiles})
+    weight = {t: next(m.size for m in disc.members if m.name == t + "_1.xac") for t in tiles}.get
+    try:
+        if cache is not None:
+            _JOB["stamps"] = dict(zip(tiles, _run(_tile_stamp, tiles, workers)))
+        # the old tile boundaries, before anything is rebuilt, and the roads from OSM
+        sides, graphs = {}, {}
+        for t, (sides[t], graphs[t]) in zip(tiles, _run(_graph_job, tiles, workers, weight)):
             if progress:
-                progress("level %d over the group: %s links" % (level, {t[6:]: len(v) for t, v in within.items()}))
+                progress("%s: %d nodes, %d links from OSM" % (t, len(graphs[t].nodes), len(graphs[t].links)))
+        regions, whole = _JOB["regions"], _JOB["whole"]
+        ends = collections.defaultdict(list)            # (road piece, place) -> [(tile, node)]
+        for t in tiles:
+            for n, key in graphs[t].free_cuts.items():
+                ends[(key, graphs[t].nodes[n])].append((t, n))
+        pairs = {k: v for k, v in ends.items() if len(v) == 2 and v[0][0] != v[1][0]}
+        for v in pairs.values():
+            for t, n in v:
+                graphs[t].new_border.add(n)
+        # the long-distance levels: level 2 per tile, levels 3 and 4 over all the tiles; the
+        # halves of a split tile as the one tile they were, at every level
+        tables = _JOB["tables"]
+        _JOB.update(sides=sides, graphs=graphs)
+        inputs, level2 = {}, {}
+        for t, (inputs[t], level2[t]) in zip(tiles, _run(_input_job, tiles, workers, weight)):
+            if progress and len(tiles) > 1:
+                progress("%s: input%s" % (t, "" if level2[t] is None else ", %d level-2 links" % len(level2[t])))
+        del graphs
+        _JOB.pop("graphs")
+        joins = [tuple(v) for v in pairs.values() if whole.get(v[0][0]) is not None and whole.get(v[0][0]) == whole.get(v[1][0])]
+        link_at = {}                                    # a new border node's one link
+        for t in tiles:
+            ends_of = {}
+            for i, l in inputs[t].tile.links.items():
+                ends_of.setdefault(l.a, i)
+                ends_of.setdefault(l.b, i)
+            link_at[t] = {n: ends_of[n] for n in inputs[t].new_border}
+
+        def mark(level, chosen_links):
+            """Joined pairs whose road is in the level's network become border nodes of it."""
+            for (ta, na), (tb, nb) in joins:
+                if link_at[ta][na] in chosen_links[ta] and link_at[tb][nb] in chosen_links[tb]:
+                    for t, n in ((ta, na), (tb, nb)):
+                        inputs[t].tile.border[n][2 * level] |= 1        # a placeholder until both are laid out
+        chosen = {t: {} for t in tiles}
+        if len(tiles) > 1:
+            within = {}
+            for parent in set(whole.values()):
+                part = {t: inputs[t].tile for t in tiles if whole.get(t) == parent}
+                within.update(group_selection(part, tables, 2, {t: set(x.links) for t, x in part.items()}, joins))
+            for t in tiles:
+                if t not in within:
+                    within[t] = level2[t]
+                chosen[t][2] = within[t]
+            mark(2, within)
+
+            def higher(within=within):
+                levels = {}
+                for level in (3, 4):
+                    within = group_selection({t: inputs[t].tile for t in tiles}, tables, level, within, joins)
+                    levels[level] = within
+                    mark(level, within)
+                    if progress:
+                        progress("level %d over the group: %s links" % (level, {t[6:]: len(v) for t, v in within.items()}))
+                return levels
+            saved, hl.WORKERS = hl.WORKERS, max(workers, 1)
+            try:
+                levels = higher() if cache is None else _cached(
+                    "group-%s" % _stamp([(t, _JOB["stamps"][t]) for t in tiles], sorted(map(sorted, pairs.values())),
+                                        include_key), higher)
+            finally:
+                hl.WORKERS = saved
+            for level in (3, 4):
+                for t in tiles:
+                    chosen[t][level] = levels[level][t]
+                mark(level, levels[level])
+    finally:
+        osm_of = dict(clips) if clips else None
+        _JOB.clear()
     out, extra, spare = {}, {}, list(spare or ())
     for t in tiles:
         rep = report.setdefault(t, {})
         h = halves.get(t)
-        new = build(overlay(disc, out) if out else disc, t, osm, sides[t], include, rep, simplify_m, spare,
+        tile_osm = osm
+        if osm_of:
+            import pickle
+            with open(osm_of[t], "rb") as f:
+                tile_osm = pickle.load(f)
+        new = build(overlay(disc, out) if out else disc, t, tile_osm, sides[t], include, rep, simplify_m, spare,
                     prepared=(inputs[t], chosen[t]),
                     half={"region": regions[t], "takes_over": h.get("takes_over")} if h else None)
         out.update(new)
@@ -1284,6 +1506,9 @@ def build_group(disc, tiles: list, osm, include=None, simplify_m: Optional[float
         spare = [i for i in spare if i not in used]
         if progress:
             progress("%s: %d blocks" % (t, len(rep["blocks"])))
+    if scratch:
+        import shutil
+        shutil.rmtree(scratch, ignore_errors=True)
     # the new border nodes name each other, at every level both have
     changes = collections.defaultdict(dict)         # (tile, level) -> {(block ordinal, word): slots}
     for (key, _), ((ta, _), (tb, _)) in pairs.items():

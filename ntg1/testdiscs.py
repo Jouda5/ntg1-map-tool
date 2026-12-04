@@ -46,6 +46,11 @@ Kinds (all keep the software and GPS archives byte-identical):
                   streets, house numbers and crossings of destination entry (LIT, 24 blocks
                   updated in place); docs/GDB-LIT.md "A country's roads", docs/LIT.md "A
                   country in many blocks"
+  czechia-osm  a large country from OpenStreetMap in all three databases, as luxembourg-osm:
+              Czechia's 66 routing tiles (~/.cache/ntg1/osm/czech-republic-latest.osm.pbf)
+              built together in worker processes, each tile's work kept in
+              ~/.cache/ntg1/build/czechia; map layers 0-4 and destination entry from the
+              same roads (docs/CZECHIA.md)
   luxembourg-split  luxembourg-osm-routing at full shape detail (2 m), which needs more
               blocks than a tile can have: Luxembourg's main tile LU00 is split in two along
               a north-south line, the eastern half as a new tile ZZ00 (number 2905). New
@@ -70,10 +75,14 @@ from .core import Disc
 RENAME_ISO = "outputs/restricted-rename-2026-10-27/mbndvdca-entg1v19_vatican_rename.iso"
 RENAME_MEMBER = "ED722_VA01_1.xac"
 KINDS = ("copy", "rename", "rename-lit", "rename-all", "gdb-monaco", "gdb-monaco-osm", "monaco-osm",
-         "relayout-monaco", "monaco-osm-routing", "luxembourg-osm-routing", "luxembourg-osm", "added-tile", "luxembourg-split",
+         "relayout-monaco", "monaco-osm-routing", "luxembourg-osm-routing", "luxembourg-osm", "added-tile", "luxembourg-split", "czechia-osm",
          "bad-crc", "bad-md5",
          "missing-tile",
          "missing-country")
+CZECH_OSM = "~/.cache/ntg1/osm/czech-republic-latest.osm.pbf"
+CZECH_CACHE = "~/.cache/ntg1/build/czechia"                # per-tile work kept between builds
+CZECH_SPLITS = ()                                           # (parent code, new code): none needed so far
+BUILD_WORKERS = min(6, os.cpu_count() or 1)                 # about 5 GB each for the densest tiles
 LUXEMBOURG_OSM = "~/.cache/ntg1/osm/luxembourg-latest.osm.pbf"
 LUXEMBOURG_TILES = ("ED722_LU00", "ED722_LU01", "ED722_LU02")
 LUXEMBOURG_LEFT_OUT = {"service", "track", "pedestrian"}    # driveways, field tracks, pedestrian streets
@@ -170,11 +179,29 @@ def monaco_routing(source: Disc) -> dict:
     return build(source, "ED722_MO00", osm, tile_sides(source, "ED722_MO00"))
 
 
-def luxembourg_extract():
+def road_extract(path: str):
+    """Roads, addresses and turn restrictions of an OSM extract. A large extract is read
+    once (minutes) and kept pickled beside it (half a minute to load)."""
+    import pickle
     from .osm_pbf import read_osm
-    return read_osm(os.path.expanduser(LUXEMBOURG_OSM), ways=lambda t: "highway" in t or "addr:housenumber" in t,
-                    relations=lambda t: t.get("type") == "restriction",
-                    node_tags=lambda t: "addr:housenumber" in t)
+    path = os.path.expanduser(path)
+    kept = path + ".roads.pkl"
+    large = os.path.getsize(path) > 200 << 20
+    if large and os.path.exists(kept) and os.path.getmtime(kept) > os.path.getmtime(path):
+        with open(kept, "rb") as f:
+            return pickle.load(f)
+    osm = read_osm(path, ways=lambda t: "highway" in t or "addr:housenumber" in t,
+                   relations=lambda t: t.get("type") == "restriction",
+                   node_tags=lambda t: "addr:housenumber" in t)
+    if large:
+        with open(kept + ".new", "wb") as f:
+            pickle.dump(osm, f, protocol=pickle.HIGHEST_PROTOCOL)
+        os.replace(kept + ".new", kept)
+    return osm
+
+
+def luxembourg_extract():
+    return road_extract(LUXEMBOURG_OSM)
 
 
 def luxembourg_routing(source: Disc, report=None, progress=None, osm=None) -> tuple:
@@ -211,6 +238,39 @@ def luxembourg_map_and_entry(source: Disc, report: dict, osm, progress=None, inc
     """The GDB and the LIT with Luxembourg's roads from a build report (``build_group``'s,
     also through ``split_tiles``): the map's road layers 0-4 and the streets of
     destination entry. ``include``: the selection the tiles were built with."""
+    return country_map_and_entry(source, report, osm, "LUXEMBOURG", progress, include)
+
+
+def czech_tiles(source: Disc) -> list:
+    """Czechia's 66 routing tiles (ED722_CZ00 to ED722_CZ1T)."""
+    return sorted(m.name[:-6] for m in source.members if m.name.startswith("ED722_CZ") and m.name.endswith("_1.xac"))
+
+
+def czechia_routing(source: Disc, report: dict, progress=None, workers: int = BUILD_WORKERS) -> tuple:
+    """(replaced members, added members, extra block numbers) for ``subset.builder``:
+    Czechia's routing data from OSM with the roads of ``luxembourg_selection``, its 66
+    tiles built together in ``workers`` processes, the work of each tile kept in
+    ``CZECH_CACHE``; the tiles of ``CZECH_SPLITS`` split in two."""
+    from .osm_xac import build_group, write_clips
+    from .subset import spare_blocks, tile_table
+    from .tile_split import split_tiles
+    cache = os.path.expanduser(CZECH_CACHE)
+    tiles = czech_tiles(source)
+    osm = road_extract(CZECH_OSM)
+    options = dict(include=luxembourg_selection, simplify_m=LUXEMBOURG_SIMPLIFY_M, report=report, progress=progress,
+                   workers=workers, cache=cache)
+    if CZECH_SPLITS:
+        parents = {"ED722_" + p for p, _ in CZECH_SPLITS}
+        return split_tiles(source, list(CZECH_SPLITS), osm, with_tiles=[t for t in tiles if t not in parents], **options)
+    clips = write_clips(source, tiles, osm, os.path.join(cache, "clips"))
+    del osm                             # the workers read their tiles' parts
+    members = build_group(source, tiles, None, spare=spare_blocks(tile_table(source)), clips=clips, **options)
+    return members, {}, report["extra_blocks"]
+
+
+def country_map_and_entry(source: Disc, report: dict, osm, country: str, progress=None, include=None) -> dict:
+    """The GDB and the LIT with a country's roads from a build report: see
+    ``luxembourg_map_and_entry``; ``country`` as the LIT names it."""
     import functools
     from .gdb import GdbFile
     from .gdb_country import gdb_for_tiles
@@ -223,7 +283,7 @@ def luxembourg_map_and_entry(source: Disc, report: dict, osm, progress=None, inc
     tiles = gdb_for_tiles(gdb, report, osm, progress, include)
     lit = LitFile.from_disc(source)
     incoming = incoming_index(functools.partial(_lit_from_iso, source.path), cache=default_index_cache(lit))
-    blocks = lit_for_tiles(lit, "LUXEMBOURG", report, osm, incoming)
+    blocks = lit_for_tiles(lit, country, report, osm, incoming)
     if progress:
         progress("destination entry: %s" % {k: v for k, v in report["entry"].items() if k != "renumbered"})
     return {GDB_MEMBER: b"".join(build_gdb(gdb, tiles)), LIT_MEMBER: replace_blocks(lit, blocks)}
@@ -279,6 +339,15 @@ def builder(source: Disc, kind: str, repo_root: str = ".") -> DiscBuilder:
         replaced, added, extra = luxembourg_with_minor_roads(source, report, progress=print, osm=osm)
         b = renumbered(source, None, replaced=replaced, extra=extra, added=added)[0]
         for name, data in luxembourg_map_and_entry(source, report, osm, print, luxembourg_selection).items():
+            b.replace_member(name, data)
+        return b
+    if kind == "czechia-osm":
+        from .subset import builder as renumbered
+        report = {}
+        replaced, added, extra = czechia_routing(source, report, progress=print)
+        b = renumbered(source, None, replaced=replaced, extra=extra, added=added)[0]
+        for name, data in country_map_and_entry(source, report, road_extract(CZECH_OSM), "CZECH REPUBLIC", print,
+                                                luxembourg_selection).items():
             b.replace_member(name, data)
         return b
     if kind == "relayout-monaco":
