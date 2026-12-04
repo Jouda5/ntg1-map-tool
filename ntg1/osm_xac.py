@@ -1093,15 +1093,9 @@ def build(disc, tile: str, osm, sides, include=None, report: Optional[dict] = No
     remap1 = {("N", (old_vo.index(old.points[old.points.index(p)].sectionOffset), (key - p.sectionOffset) // 2)):
               node_of[n] for n, key in nt.old_of_border.items()
               for p in [next(q for q in old.points if q.recordOffset == key)]}
-    pos2 = {(p.x, p.y): p for p in g2.points}
     vo2 = [s.offset for s in disc.inspect(m2).sections if s.name == "VEKTORBLOCK"]
-    remap2 = {}
-    for nid, v in addr2.items():
-        if nid[0] == "N" and isinstance(v, tuple):
-            n = nodes2[nid[1]]
-            p = pos2.get((n.x, n.y))
-            if p is not None and n.tail:
-                remap2[("N", (vo2.index(p.sectionOffset), (p.recordOffset - p.sectionOffset) // 2))] = v
+    remap2 = {("N", (vo2.index(p.sectionOffset), (p.recordOffset - p.sectionOffset) // 2)): v
+              for p, v in _by_place(g2.points, addr2, nodes2)}
     report["border_level1"], report["border_level2"] = len(remap1), len(remap2)
 
     # levels 3 and 4: the tile's units in the region containers, built like level 2
@@ -1118,14 +1112,8 @@ def build(disc, tile: str, osm, sides, include=None, report: Optional[dict] = No
         unit["new"] = _frame("VEKTORBLOCK", pay)
         unit["refs"] = encode_references(lruns, laddr, back, offs, address_of, *lists)
         unit["box"] = unpack_from(">4i", pay, 4)
-        old_at = {(q.x, q.y): q for q in old_dec.points}
-        remap = {}
-        for nid, v in laddr.items():
-            if nid[0] == "N" and isinstance(v, tuple):
-                n = lnodes[nid[1]]
-                q = old_at.get((n.x, n.y))
-                if q is not None and n.tail:
-                    remap[("N", (0, (q.recordOffset - q.sectionOffset) // 2))] = v
+        remap = {("N", (0, (q.recordOffset - q.sectionOffset) // 2)): v
+                 for q, v in _by_place(old_dec.points, laddr, lnodes)}
         higher.append((takes.get(level, [unit["id"]]), remap, [unit["id"]]))
         report["border_level%d" % level] = len(remap)
     for m in neighbours(disc, m1, src1 + src2 + [i for ids, _, _ in higher for i in ids]):
@@ -1197,6 +1185,26 @@ def build(disc, tile: str, osm, sides, include=None, report: Optional[dict] = No
     return out
 
 
+def _by_place(old_points, addresses: dict, nodes) -> list:
+    """(old point, new address) for the new border nodes of a level: each to the old
+    nodes at its place. Two or more nodes can share a place (a tile has two level-2
+    nodes on one point in Czechia): equal counts pair in order, otherwise every old one
+    goes to the first new one, so that no neighbour's slot keeps an old address."""
+    old_at = collections.defaultdict(list)
+    for p in old_points:
+        old_at[(p.x, p.y)].append(p)
+    new_at = collections.defaultdict(list)
+    for nid, v in addresses.items():
+        if nid[0] == "N" and isinstance(v, tuple) and nodes[nid[1]].tail:
+            new_at[(nodes[nid[1]].x, nodes[nid[1]].y)].append(v)
+    out = []
+    for place, news in new_at.items():
+        olds = sorted(old_at.get(place, ()), key=lambda p: (p.sectionOffset, p.recordOffset))
+        news = sorted(news)
+        out += zip(olds, news) if len(olds) == len(news) else [(p, news[0]) for p in olds]
+    return out
+
+
 def _slots_in_block(payload: bytes, changes: dict) -> bytes:
     """A VEKTORBLOCK payload with the tails of new border nodes written: ``changes`` maps
     a node's word address to {level: (global block number, byte offset) or None}; the
@@ -1243,6 +1251,7 @@ def set_border_slots(member: bytes, changes: dict) -> bytes:
 
 CLIP_MARGIN = 0.1           # degrees around a tile's old roads: its part of the extract
 CACHE_VERSION = 1           # bump when what the per-tile phases of build_group compute changes
+LAYOUT_VERSION = 2          # bump when build() changes (the layouts kept in the cache)
 _JOB = {}                   # what build_group's worker processes read (inherited by fork)
 
 
@@ -1587,7 +1596,7 @@ def build_group(disc, tiles: list, osm, include=None, simplify_m: Optional[float
         return nt
     out, extra, spare = {}, {}, list(spare or ())
     # with a cache, each tile's layout is kept too, named by all that came before it
-    chain = cache and _stamp(CACHE_VERSION, include_key, simplify_m, sorted(spare), disc.path)
+    chain = cache and _stamp(CACHE_VERSION, LAYOUT_VERSION, include_key, simplify_m, sorted(spare), disc.path)
     for t in tiles:
         rep = report.setdefault(t, {})
         h = halves.get(t)

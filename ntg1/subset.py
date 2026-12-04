@@ -40,6 +40,9 @@ from .core import demand
 EMPTY_BOX = pack(">4i", 0x7FFFFFFF, 0x7FFFFFFF, -0x80000000, -0x80000000)
 TOTAL_AT = 78               # XACDB HEADER (framed): number of vector blocks on the disc
 NEAR = 16                   # border pair tolerance in check(), native units
+# border pairs of the original far apart (SP39 on the Spanish coast and SP3A on the Canary
+# Islands: a ferry, about 450 km); their slots are checked by block and offset only
+FAR_PAIRS = {("SP39", "SP3A"), ("SP3A", "SP39")}
 TILE_FIRST_AT = 108         # XAC HEADER (framed): u32 first block of the tile's level
 LAST_BLOCK = 0xFFFE         # largest block number in use (0xFFFF: no block, in global POIs)
 
@@ -525,6 +528,9 @@ def check(view, tiles, table: Optional[TileTable] = None) -> collections.Counter
                             # a few border pairs of the original are a few units apart
                             # (DE17/DE2D at level 2, FR8I/FRAM at level 3)
                             gap = abs(target[0] - f.x) + abs(target[1] - f.y)
+                            if gap > NEAR and (table.codes[t], table.codes[ot]) in FAR_PAIRS:
+                                res["far slots of the original"] += 1
+                                continue
                             demand(gap <= NEAR, "Border slot names another node")
                             res["slots" if not gap else "near slots"] += 1
                 res["blocks"] += 1

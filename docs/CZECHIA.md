@@ -113,6 +113,123 @@ which is too slow to iterate on.
 6. **Empty level-4 units** in five tiles: check that the builder writes them
    back empty (or with roads if OSM gives the tile some).
 
+## Results (Dec 4)
+
+### 1. Addresses
+
+Checked on the original first (four tiles, `CZ17`, `CZ06`, `CZ0A`,
+`CZ1T`): of the house numbers on the disc that match an OSM address of the
+same street nearby, **85,272 are the orientation number** (the part after
+the slash, or `addr:streetnumber`) and 81 only the conscription number. Roads
+in villages without street names carry the **village's name as street
+name** (`CZ06`: 6,654 of 26,256 named links; `CZ1T`: 19,197 of 47,936), and
+the LIT has 4,363 street records named like their town. The rules:
+`osm_house_numbers.house_numbers` gives the orientation number of a Czech or
+Slovak `1234/5`; addresses with `addr:place` and no street count as the
+street named like the place (routing tiles), and go to the nearest record of
+the place's name within 2 km (destination entry, `lit_update`). The Czech
+discs built before (home tests) still have conscription numbers.
+
+### 2. A faster build
+
+`build_group(..., workers=N, cache=DIR)` ([XAC-WRITER.md](XAC-WRITER.md)
+"Many tiles at once"): each tile's part of the extract cut in one pass, the
+per-tile work in worker processes, the searches over the group spread over
+them, everything kept in a cache. Luxembourg's five-tile build gives **the
+same 39 members byte for byte** serial, with six workers, filling the cache
+and from it. The contracted search graph was not needed: computing the
+search's turn data once and six workers brought the Czech level-3 search
+from an estimated 6–8 h to 51 min.
+
+### 3. Czechia's routing
+
+| Phase (six workers) | Time |
+|---|---|
+| Extract cut into 66 parts (3.2 GB) | 5 min |
+| Tile graphs | 6 min |
+| Tile inputs and level 2 | 53 min |
+| Level 3 over the country | 51 min |
+| Level 4 | 2 min |
+| Layout, one tile after the other | 28 min |
+| **Total** | **2 h 25 min** |
+
+| | Built | Original |
+|---|---|---|
+| Level-1 blocks | **1,448** (211 spare block numbers taken) | 1,237 |
+| Largest tile | `CZ0A`, 33 blocks (limit 34): no split | 30 |
+| Links | 2.53 M | 2.32 M |
+| House numbers added from OSM | 1.24 M | |
+| New street names | 9,318 | |
+| New border node pairs between Czech tiles | 1,166 (level 1) | |
+
+The tiles that grow most are rural ones with many service roads and paved
+tracks (`CZ1B` 16 → 24 blocks, `CZ1G` 17 → 25); none shrinks. Six tiles
+have no house-number section on the original (`CZ01`, `CZ0K`, `CZ0S`,
+`CZ0T`, `CZ0V`, `CZ0Y`) and keep none: their OSM numbers are in
+destination entry only. Two global POI references needed a wider offset.
+
+### 4. Map and destination entry
+
+**Map** (`gdb_for_tiles`, 18 minutes): the road lines of 2,998 map tiles on
+five zoom layers are the new roads. None passes the original's largest
+tile: the fullest has 29,925 bytes and 1,399 elements.
+
+| Layer | Tiles | Lines | Bytes before → after | Roads left out |
+|---|---|---|---|---|
+| 0 | 2,481 | 492,994 | 40.2 MB → 37.4 MB | |
+| 1 | 449 | 46,285 | 6.48 MB → 6.32 MB | |
+| 2 | 47 | 9,109 | 0.69 MB → 0.75 MB | 717 |
+| 3 | 13 | 3,370 | 0.20 MB → 0.22 MB | 274 |
+| 4 | 8 | 3,244 | 0.11 MB → 0.12 MB | 202 |
+
+**Destination entry** (`lit_for_tiles`, 12 minutes; the numbers are in
+[LIT.md](LIT.md), "A country in many blocks"): 14,566 streets added,
+1.36 M house numbers added (1.87 M in all, 0.51 M before), 554 k not
+added because the city blocks are full. Two things the plan did not
+expect:
+- **The Czech lists have their own order**: Ä, Ö, Ü after Z, not as AE,
+  OE, UE as in Luxembourg. The first full run failed its read-back on the
+  19 communes with such names; the order is now chosen per country.
+- **One block came out 138 bytes over the file's largest** (the plan said
+  to stop there, as new blocks are an open format task). The growth
+  estimate was short, not the format: the update now runs again with that
+  block's budget lowered, so it holds a few additions back. Every block
+  stays within the original's largest; no new blocks.
+
+### 5. The disc
+
+`outputs/test-czechia-osm-v2.iso` (4,679,096,320 bytes: still a single-layer
+DVD, 21 MB to spare; sha256 `2375e8bb…2bab60`), built in steps whose
+results were kept in `outputs/czechia/` (routing, entry, map, disc: the
+same functions `testdisc … czechia-osm` runs in one go), opened again with all 9 manifest MD5s right, then read back in full (83 min):
+
+- The software and GPS archives are the original's byte for byte; the
+  GDB, LIT and three XAC containers change (5,574 members: 5,522 tiles
+  whose block numbers move up by 211, 33 region units, 14 global POI
+  tables, the GDB and the LIT).
+- Every border slot of the 2,761 changed tiles names a node at the same
+  place: 1,487,776 slots in 62,534 blocks. (The check now knows the one
+  pair of the original that is far apart, `SP39`–`SP3A`, a ferry to the
+  Canary Islands: 6 slots, the same on the original.)
+- All 66 Czech tiles: levels 2–4 have paths (six tiles have none at level
+  4, as on the original), 2.35 M nodes and 2.53 M links, 84,169 POIs all
+  on a link, 1.0 M house-number rows, no wrong border pair, no unresolved
+  global POI.
+- The first image, `test-czechia-osm.iso`, failed this read-back: one slot
+  of `CZ0D` named the old address of a node in `CZ0A`, where two level-2
+  nodes share a point (see [XAC-WRITER.md](XAC-WRITER.md)). Do not use it.
+
+Ten house-number rows (3 records in `CZ09` and `CZ0A`, 7 rows in `CZ16`)
+come out wrong in *our* reader only: OSM has a few numbers above 32,767,
+which the single-number form (nibble 5) stores in three bytes. The
+firmware reads that form with variable width
+([REA-HOUSE-NUMERIC-ENCODER.md](archive/REA-HOUSE-NUMERIC-ENCODER.md));
+the old `HouseNumberDecoder` assumes two bytes. Parsed with the
+firmware's grammar, the records end exactly where they should.
+
+Total build time from nothing: about 3 h 50 min (routing 2 h 25 min,
+entry 12 min, map 18 min, disc 12 min, read-back 83 min).
+
 ## Plan
 
 Each step ends with a check; a step that turns out harder than planned is

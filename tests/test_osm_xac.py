@@ -140,6 +140,20 @@ class RuleTests(unittest.TestCase):
             self.assertIsNone(ox.unit_entry(raw, 6, b))
 
 
+class BorderRemapTests(unittest.TestCase):
+    def test_every_old_node_at_a_place_gets_a_new_address(self):
+        from types import SimpleNamespace as N
+        from ntg1.osm_xac import _by_place
+        old = [N(x=5, y=5, sectionOffset=0, recordOffset=0x51c0), N(x=5, y=5, sectionOffset=0, recordOffset=0x51f4),
+               N(x=7, y=7, sectionOffset=0, recordOffset=0x10), N(x=7, y=7, sectionOffset=0, recordOffset=0x20),
+               N(x=9, y=9, sectionOffset=0, recordOffset=0x30)]
+        nodes = [N(x=5, y=5, tail=True), N(x=7, y=7, tail=True), N(x=7, y=7, tail=True), N(x=9, y=9, tail=False)]
+        addresses = {("N", 0): (1, 0x257c), ("N", 1): (2, 0x40), ("N", 2): (2, 0x30), ("N", 3): (3, 0)}
+        got = {p.recordOffset: v for p, v in _by_place(old, addresses, nodes)}
+        # two old nodes, one new: both to it; two and two: in order; no tail: not a border node
+        self.assertEqual(got, {0x51c0: (1, 0x257c), 0x51f4: (1, 0x257c), 0x10: (2, 0x30), 0x20: (2, 0x40)})
+
+
 class DiscTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls):

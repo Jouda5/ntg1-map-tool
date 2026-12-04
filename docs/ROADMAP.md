@@ -55,6 +55,7 @@ burn as soon as the drive works:
 | 4b | Monaco's road tile laid out again, all references moved (`relayout-monaco`) | XAC writer, reference inventory | ready |
 | 5 | Monaco from OSM: XAC, GDB and LIT entries | LIT, attribute meanings, OSM importer | ready (`monaco-osm`: map and destination entry; `monaco-osm-routing`: also routing) |
 | 6 | One small country from OSM (`luxembourg-osm-routing`: routing; `luxembourg-osm`: also map and destination entry) | hierarchy and global writers, M6b | ready; as a country-subset disc: open |
+| 6b | A large country from OSM (`czechia-osm`: routing, map and destination entry) | parallel build | ready |
 
 ### Order of desk work
 
@@ -571,9 +572,15 @@ not bit-exact.
         about a day (levels 3/4 over the group alone 6–8 h), Czech house
         numbers `1234/5` are read as the conscription number, and 1.41 M
         village addresses without a street are not used;
-  - [ ] Czechia from OSM, steps 1–5 of [CZECHIA.md](CZECHIA.md): address
-        rules, a parallel build, routing, map and entry, test disc
-        `czechia-osm`;
+  - [x] Czechia from OSM (Dec 4, [CZECHIA.md](CZECHIA.md) "Results"): Czech
+        address rules (orientation numbers, village addresses); a parallel
+        build with a cache (Luxembourg the same byte for byte, the Czech
+        level-3 search 51 min); 66 routing tiles (1,448 blocks, no split);
+        map; destination entry (14,566 streets and 1.36 M house numbers
+        added, the country's own list order, a block budget); test disc
+        `czechia-osm` v2, read back in full. About 3 h 50 min from nothing.
+        Open from it: new LIT blocks for full city blocks (554 k house
+        numbers do not fit), and the old house-number reader's nibble 5;
 - [ ] ODbL attribution and share-alike obligations for distributed images.
 
 ## M6b — Country selection and disc budget

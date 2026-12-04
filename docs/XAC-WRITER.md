@@ -629,7 +629,13 @@ width holds gets a wider reference (`xac_refs.rewrite_global_pois`: the
 record, block table and sizes follow; unchanged references give the same
 bytes); a new border node pair between two tiles is a border node at level
 1 only (the road's end can be a plain node of level 2, whose slots must not
-be written).
+be written); and two old nodes of a level can share one point (`CZ0A` has
+two level-2 nodes there, `DE0W` too): the remap that moves the
+neighbours' slots from old node addresses to new ones (`_by_place`) maps
+every old node at the place, where it used to keep one and leave a slot
+naming a node that is no longer there. The layouts kept in the cache are
+named by `LAYOUT_VERSION` too, so a change to `build` lays out again
+without searching again.
 
 Smaller fixes on the way: `xac_tile.curve_order` was quadratic in the
 links of a block (61 s of a 13-minute tile build), and the nearest link of

@@ -108,6 +108,18 @@ class EntryRuleTests(unittest.TestCase):
         self.assertEqual(len(tests[0]["crossing"]), 1)
 
 
+class CollationTests(unittest.TestCase):
+    def test_umlauts_as_two_letters_or_after_z(self):
+        k = lu.collation_key
+        self.assertLess(k("TRÄGERUV DVUR"), k("TRESNOVA"))             # Luxembourg: Ä as AE
+        last = lambda t: k(t, umlauts_last=True)                         # Czechia: Ä, Ö, Ü after Z
+        self.assertEqual(sorted(["TRÄGERUV DVUR", "TRESNOVA", "U PISKARNY"], key=last),
+                         ["TRESNOVA", "TRÄGERUV DVUR", "U PISKARNY"])
+        self.assertEqual(sorted(["BÖHMOVA", "BZENECKA", "BYSTRINOVA", "CACOVICE"], key=last),
+                         ["BYSTRINOVA", "BZENECKA", "BÖHMOVA", "CACOVICE"])
+        self.assertLess(last("ZVONKOVA"), last("5. KVETNA"))             # digits after letters in both
+
+
 LIT = "ED722a.LIT"
 DIRECTORY_END = 0x1FF8 + 44401 * 6
 
@@ -142,6 +154,7 @@ class LuxembourgEntryTests(unittest.TestCase):
         for c in found:
             keys = [lu.collation_key(n[0]) for n in c.names]
             self.assertEqual(keys, sorted(keys))
+        self.assertIs(lu.choose_collation(s, found), lu.collation_key)
         self.assertEqual(lu.update_streets(self.lit, self.first, self.last, [], [], self.incoming), {})
 
     def test_a_new_street_and_new_house_numbers(self):
@@ -169,6 +182,21 @@ class LuxembourgEntryTests(unittest.TestCase):
         self.assertLess(abs(px - (x + 400)) + abs(py - (y + 300)), 150)
         old = next(n for n in bech.names if n[0] == text)
         self.assertIn(missing, lu._numbers(old[3][0]))
+
+    def test_a_block_budget_holds_additions_back(self):
+        s = lu.Session(self.lit, self.first, self.last)
+        commune = next(c for c in lu.communes(s) if s.name_text(*s.hit(c.record.get(102))) == "BECH")
+        text, _, _, records = next(n for n in commune.names if n[3] and lu._numbers(n[3][0]))
+        x, y = s.native(records[0], records[0].get(34))
+        missing = next(n for n in range(1, 400) if n not in lu._numbers(records[0]))
+        roads = [((x + 300, y + 300), (x + 500, y + 300), 0, (), {"name": "Rue de l'Essai NTG"}),
+                 ((x - 30, y), (x + 30, y), 0, (), {"name": text.title()})]
+        addresses = [((x + 400, y + 320), "Rue de l'Essai NTG", 7), ((x, y + 15), text.title(), missing)]
+        budgets = {b: size for b, size in s.sizes.items()}             # no block may grow
+        report = {}
+        lu.update_streets(self.lit, self.first, self.last, roads, addresses, self.incoming, report, budgets=budgets)
+        self.assertEqual((report.get("added", 0), report.get("numbers_added", 0)), (0, 0))
+        self.assertEqual((report["new_no_room"], report["numbers_not_added"]), (1, 1))
 
     def test_village_addresses_go_to_the_record_named_like_the_village(self):
         s = lu.Session(self.lit, self.first, self.last)

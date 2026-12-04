@@ -373,7 +373,13 @@ sets):
 - *Order of a list*: Ä, Ö, Ü count as AE, OE, UE; space, apostrophe, full
   stop, comma and hyphen come before letters (in this order), digits after
   them (`HÄREWISS` < `HALLER`, `MERSCH, RUE JULES` < `MERSCH-WITTENAUER`,
-  `ZONE INDUSTRIELLE` < `22 MAI 2008`).
+  `ZONE INDUSTRIELLE` < `22 MAI 2008`). **The order is the country's own**:
+  Czechia's lists (Dec 4, all 6,252 communes) put Ä, Ö, Ü after Z as letters
+  of their own (`BZENECKA` < `BÖHMOVA` < `CACOVICE`, `TRESNOVA` <
+  `TRÄGERUV DVUR`); 19 of them break the Luxembourg rule, none this one.
+  Czech names are stored without háček and čárka, and `CH` is not a letter
+  of its own. `choose_collation` takes the rule under which none of the
+  country's lists is out of order.
 - *Letter index*: 101 = the number of names, 45 = the first name; one item
   per first letter in list order, each leading to the page that starts
   with the letter's first name, else to that name. A letter with many
@@ -421,7 +427,13 @@ change:
 - Blocks keep their numbers and grow (none beyond the largest block of the
   file, 45,807 bytes); entries are renumbered, and every reference in the
   country's blocks and in the blocks pointing into them (`incoming_index`:
-  POI blocks, the country lists, the global POI index) follows.
+  POI blocks, the country lists, the global POI index) follows. A block
+  grows until its estimate (with 256 bytes to spare) reaches the limit;
+  what does not fit is counted as not added. When a block still comes out
+  over the limit (the estimate is short: Czechia's block 1514 came out 138
+  bytes over), `lit_for_tiles` runs the update again with that block's
+  budget lowered by the excess and 256 bytes (`blocks_held_back` in the
+  report). No new blocks are made: that is open (below).
 
 `check_update` reads the result back: every old entry is the same thing at
 its new number, every reference lands on an entry, each list is in order
@@ -442,9 +454,27 @@ streets):
 | Street names | 7,846 → 9,739; street records 9,538 → 11,431 |
 | Blocks | all 24 of the country change (the largest 28,098 bytes), and 33 outside it that point into them (4,040 references); 93,119 old entries are found again at their new numbers |
 
+Czechia from OSM (test disc `czechia-osm`, Dec 4; the roads of all 66
+rebuilt tiles, 84,126 streets):
+
+| | |
+|---|---|
+| Streets the data has | 67,945 (1,051 records moved onto the road) |
+| House numbers added | 784,757 to 54,582 street records, and 577,671 village addresses to 11,309 records named like their village: 508,224 → 1,870,652 |
+| House numbers not added | **554,236 for lack of room** in full blocks (no Czech record has numbers in a form the update cannot rewrite); 37,092 village addresses with no record of the village's name within 2 km |
+| Streets added | 14,566 (11,671 with house numbers), 1,610 members in locality sets, 6,212 crossings |
+| Streets not added | 772 same name elsewhere in the commune, 345 no room in the block, 337 far from any street, 88 no place for the record, 42 names not spellable, 30 outside the block's range, 8 locality sets full, 1 not an address |
+| Street names | 92,066 → 106,632 in 6,252 communes; 115,267 street records |
+| Blocks | 245 of the country's 250 change, the largest now 45,553 bytes (block 1514 held 394 bytes below the limit after a first try came out over it), and 412 outside it that point into them; 1,055,973 old entries found again at their new numbers |
+| Time | 12 minutes |
+
+The blocks of the cities fill up (the country's blocks average 22 kB, the
+limit is 45.8 kB): a third of OSM's house numbers needs blocks the file
+does not have yet.
+
 Not done: postcodes of new streets (a new street is found by town, not by
 postcode), new places, POIs, the voice-entry lists, streets that OSM no
-longer has (they stay).
+longer has (they stay), new blocks for a full one.
 
 ## Open
 

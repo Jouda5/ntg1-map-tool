@@ -22,6 +22,7 @@ Blocks keep their numbers and grow; none may pass the largest block of the file.
 from __future__ import annotations
 
 import bisect
+import functools
 from collections import Counter, defaultdict
 from typing import Optional
 
@@ -40,14 +41,20 @@ NEAR_M = 1500.0             # a new street joins the commune of a street record 
 JOIN_M = 300.0              # pieces of one name this near each other are one street
 PLACE_M = 2000.0            # a village address goes to a record named like the village this near
 EXPAND = {"Ä": "AE", "Ö": "OE", "Ü": "UE", "ß": "SS"}
+UMLAUTS = "ÄÖÜ"
 PUNCTUATION = " '.,-"
 
 
-def collation_key(text: str) -> list:
+def collation_key(text: str, umlauts_last: bool = False) -> list:
     """The order of the name lists: Ä, Ö, Ü as AE, OE, UE; space and punctuation before
-    letters, digits after them (measured on Luxembourg's 630 lists)."""
+    letters, digits after them (measured on Luxembourg's 630 lists). ``umlauts_last``:
+    Ä, Ö, Ü as letters of their own after Z, the order of the Czech lists (all 6,252
+    of them follow it, 19 of them break the other rule)."""
     out = []
     for ch in text:
+        if umlauts_last and ch in UMLAUTS:
+            out.append(100 + ord("Z") + 1 + UMLAUTS.index(ch))
+            continue
         for c in EXPAND.get(ch, ch):
             if c in PUNCTUATION:
                 out.append(PUNCTUATION.index(c))
@@ -68,14 +75,25 @@ class _To:
         self.record, self.item = record, item
 
 
-class Session:
-    """The decoded blocks of one country, open for changes."""
+class BlockTooLarge(LitError):
+    """A block that would pass the largest block of the file after the update."""
 
-    def __init__(self, lit, first: int, last: int):
+    def __init__(self, block: int, size: int, limit: int):
+        super().__init__("block %d would have %d bytes, more than any block of the file" % (block, size))
+        self.block, self.size, self.limit = block, size, limit
+
+
+class Session:
+    """The decoded blocks of one country, open for changes. ``budgets``: {block: bytes}
+    lower than the file's largest block, for blocks that came out too large before."""
+
+    def __init__(self, lit, first: int, last: int, budgets: Optional[dict] = None):
         self.lit, self.first, self.last = lit, first, last
         self.blocks = {i: lit.decode_block(i) for i in range(first, last + 1)}
         self.sizes = {i: len(lit.block(i)) for i in self.blocks}
         self.limit = max(size for _, size in lit.blocks())
+        self.budgets = budgets or {}
+        self.key = collation_key            # see choose_collation
         self.old = {}                   # (block, old entry) -> (record, item or None)
         self.where = {}                 # id(record) -> block
         self.changed = {}               # id(record) -> record: controls to compute again
@@ -151,7 +169,7 @@ class Session:
         return (x, y) if 0 <= x <= limit and 0 <= y <= limit else None
 
     def room(self, block: int, need: int) -> bool:
-        return self.sizes[block] + self.grown[block] + need + 256 <= self.limit
+        return self.sizes[block] + self.grown[block] + need + 256 <= self.budgets.get(block, self.limit)
 
     def touch(self, record, grow: int = 0) -> None:
         self.changed[id(record)] = record
@@ -212,7 +230,7 @@ class Session:
             data = encode_block(schema, b)
             if data != self.lit.block(bi):
                 if len(data) > self.limit:
-                    raise LitError("block %d would have %d bytes, more than any block of the file" % (bi, len(data)))
+                    raise BlockTooLarge(bi, len(data), self.limit)
                 out[bi] = data
         return out, {bi: {o: n for o, n in m.items() if o != n} for bi, m in remap.items() if any(o != n for o, n in m.items())}
 
@@ -374,8 +392,8 @@ class PagedList:
         """Add an entry at its place in the order. ``make(page)`` returns (member value or
         raw name, target value). Returns (page, item), or None when there is no room."""
         entries = self.entries()
-        keys = [collation_key(e[0]) for e in entries]
-        at = bisect.bisect_right(keys, collation_key(text))
+        keys = [self.s.key(e[0]) for e in entries]
+        at = bisect.bisect_right(keys, self.s.key(text))
         if at < len(entries):
             page = entries[at][1]
             k = next(i for i, it in enumerate(page.items) if it is entries[at][2])
@@ -519,6 +537,17 @@ class Commune:
         return []
 
 
+def choose_collation(session: Session, found: list):
+    """Set ``session.key`` to the order the country's own lists follow: the one of
+    ``collation_key`` under which none of them is out of order (Luxembourg's rule when
+    both or neither fit)."""
+    def fits(key):
+        return all(all(key(a[0]) <= key(b[0]) for a, b in zip(c.names, c.names[1:])) for c in found)
+    last = functools.partial(collation_key, umlauts_last=True)
+    session.key = last if not fits(collation_key) and fits(last) else collation_key
+    return session.key
+
+
 def communes(session: Session) -> list:
     return [Commune(session, r) for b in session.blocks.values() for r in list(b.records)
             if r.type == TOWN and r.get(57) == 1 and r.get(54, 7) is not None and session.inside(r.get(54, 7))]
@@ -642,20 +671,22 @@ def _nearest_on(segments: list, p) -> tuple:
 
 
 def update_streets(lit, first: int, last: int, roads: list, addresses: list, incoming: dict,
-                   report: Optional[dict] = None, places: list = ()) -> dict:
+                   report: Optional[dict] = None, places: list = (), budgets: Optional[dict] = None) -> dict:
     """New bytes of every block that changes when the streets of ``roads`` (built roads:
     ``osm_xac.build_group``'s ``report[tile]["roads"]``) and the house numbers of
     ``addresses`` (``osm_house_numbers.address_points``) are brought into the country in
     blocks ``first`` … ``last``. ``incoming``: ``lit_country.incoming_index``.
     ``places``: addresses of villages without street names
     (``osm_house_numbers.place_points``); each number goes to the nearest street record
-    named like its place, within ``PLACE_M`` (the disc's street for such a village)."""
+    named like its place, within ``PLACE_M`` (the disc's street for such a village).
+    ``budgets``: see ``Session``."""
     from .model_osm import normalize_name
     from .street_names import disc_text
     report = report if report is not None else {}
     count = Counter()
-    s = Session(lit, first, last)
+    s = Session(lit, first, last, budgets)
     all_communes = communes(s)
+    choose_collation(s, all_communes)
     by_key = defaultdict(list)          # normalized name -> [(commune, name entry index, record, native position)]
     cell = 2000
     grid = defaultdict(list)            # all street records by place
@@ -742,8 +773,8 @@ def update_streets(lit, first: int, last: int, roads: list, addresses: list, inc
             count["new_same_name_elsewhere_in_commune"] += 1
             continue
         # the street record: before the record of the next name in the list
-        keys = [collation_key(n[0]) for n in c.names]
-        at = bisect.bisect_right(keys, collation_key(text))
+        keys = [s.key(n[0]) for n in c.names]
+        at = bisect.bisect_right(keys, s.key(text))
         spot_record = None
         for text2, page2, item2, records2 in c.names[at:]:
             if not s.inside(item2[-1].value):
@@ -882,8 +913,8 @@ def _add_crossing(s: Session, record, name_ref) -> bool:
     target = s.hit(name_ref)
     if any(s.hit(it[0].value) == target for it in record.items):
         return False
-    key = collation_key(s.name_text(*target))
-    at = sum(1 for it in record.items if collation_key(s.name_text(*s.hit(it[0].value))) <= key)
+    key = s.key(s.name_text(*target))
+    at = sum(1 for it in record.items if s.key(s.name_text(*s.hit(it[0].value))) <= key)
     record.items.insert(at, [Field(86, 0, name_ref)])
     s.touch(record, 3)
     return True
@@ -936,9 +967,21 @@ def lit_for_tiles(lit, country: str, report: dict, osm, incoming: dict) -> dict:
     from .gdb_country import built_roads
     from .osm_house_numbers import address_points, place_points
     first, last = country_blocks(lit, country)
-    stats = report.setdefault("entry", {})
-    blocks = update_streets(lit, first, last, built_roads(report), address_points(osm, places=False), incoming, stats,
-                            places=place_points(osm))
+    roads, addresses, places = built_roads(report), address_points(osm, places=False), place_points(osm)
+    # a block that comes out larger than the file's largest is done again with a lower
+    # budget, so that additions to it stop earlier (they are counted as not added)
+    budgets = {}
+    for attempt in range(8):
+        stats = {}
+        try:
+            blocks = update_streets(lit, first, last, roads, addresses, incoming, stats, places=places, budgets=budgets)
+            break
+        except BlockTooLarge as e:
+            budgets[e.block] = budgets.get(e.block, e.limit) - (e.size - e.limit) - 256
+    else:
+        raise LitError("blocks too large after %d attempts: %s" % (attempt + 1, sorted(budgets)))
+    stats["blocks_held_back"] = dict(budgets)
+    report["entry"] = stats
     stats["check"] = check_update(lit, first, last, blocks, stats["renumbered"])
     return blocks
 
@@ -1014,8 +1057,9 @@ def check_update(lit, first: int, last: int, new_blocks: dict, remap: dict) -> d
             count["references_from_outside"] += 1 if a and first <= a.block <= last else 0
 
     before, after = {id(c.record): c for c in communes(old)}, communes(new)
+    new.key = choose_collation(old, list(before.values()))
     for c in after:
-        keys = [collation_key(n[0]) for n in c.names]
+        keys = [new.key(n[0]) for n in c.names]
         if keys != sorted(keys) or not c.usable:
             raise LitError("a street list is out of order or its index does not follow the rule")
         if any(not n[3] for n in c.names if new.inside(n[2][-1].value)):
