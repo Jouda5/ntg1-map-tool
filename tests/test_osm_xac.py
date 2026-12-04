@@ -154,6 +154,24 @@ class BorderRemapTests(unittest.TestCase):
         self.assertEqual(got, {0x51c0: (1, 0x257c), 0x51f4: (1, 0x257c), 0x10: (2, 0x30), 0x20: (2, 0x40)})
 
 
+class PairEndsTests(unittest.TestCase):
+    def test_ends_cut_apart_on_one_road_pair_and_meet(self):
+        from types import SimpleNamespace as N
+        from ntg1.osm_xac import _pair_ends
+        y = 5_520_000                                   # about 49.7 degrees north: 1 unit about 1 m
+        a = N(free_cuts={"a1": (10, 1, 2), "a2": (20, 5, 6), "a3": (30, 7, 8), "a4": (40, 9, 10)},
+              nodes={"a1": (100, y), "a2": (500, y), "a3": (900, y), "a4": (1300, y)})
+        b = N(free_cuts={"b1": (10, 1, 2), "b2": (21, 6, 99), "b3": (31, 77, 88), "b4": (40, 11, 12)},
+              nodes={"b1": (100, y), "b2": (540, y), "b3": (900, y), "b4": (1600, y)})
+        exact, loose = _pair_ends({"A": a, "B": b}, ["A", "B"])
+        # the same piece at the same place; another way that meets the road at an OSM node,
+        # 40 m on; not a road of the same way or node; the same way but too far apart
+        self.assertEqual(exact, [[("A", "a1"), ("B", "b1")]])
+        self.assertEqual(loose, [[("A", "a2"), ("B", "b2")]])
+        self.assertEqual(b.nodes["b2"], (500, y))       # the later tile's end moves to the other's place
+        self.assertEqual(b.nodes["b4"], (1600, y))
+
+
 class DiscTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls):

@@ -414,6 +414,26 @@ roads", [LIT.md](LIT.md) "A country in many blocks").
   only the original border nodes are used. Luxembourg without service
   roads and tracks: 2 new pairs (almost every crossing has an old border
   node once those are matched properly).
+  The two tiles do not always cut at the same point. Each simplifies the
+  road with its own neighbours and may take a road's side from a border
+  node, so the ends can lie apart on the same OSM way, or on two ways that
+  meet at an OSM node. Czechia had 1,166 exact pairs and 1,519 open ends,
+  among them motorway D35 between `CZ15` and `CZ1D` (one carriageway cut
+  1 m apart, the other 53 m). `_pair_ends` now also pairs such ends, the
+  nearest first, up to `PAIR_M` (150 m). The end in the later tile moves
+  to the other's place (`_Cuts.moved`, part of the input's cache name).
+  Czechia: 129 more pairs (`report["new_border_pairs_apart"]`).
+  Still open between rebuilt tiles (Czechia, about 100 ends within 40 m of
+  a road of the same class across the edge, 22 of them main roads):
+  - *the other tile's road runs on past the end.* The original's border
+    nodes all have one link (899 of 899 in eight tiles), so that road
+    would have to be cut back first.
+  - *an old border pair is on different roads in the two tiles.* Each
+    tile snaps an old border node to a road on its own; where OSM's road
+    lies away from the old one (D4 at `CZ0F`/`CZ0G`: the motorway in
+    one, a slip road in the other) or at junctions, they differ.
+  Both need the shared edge of two rebuilt tiles decided once for both
+  tiles, not once per tile.
 - **Levels 3 and 4 over the group.** The disc chooses these levels over the
   group, not per tile ([XAC-ROUTING.md](XAC-ROUTING.md)). `group_selection`
   joins the tiles at the border nodes they share at the level and keeps

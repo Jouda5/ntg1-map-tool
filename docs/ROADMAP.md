@@ -546,6 +546,18 @@ not bit-exact.
   - [ ] roads that cross towards a tile that is not rebuilt end at the
         tile edge unless the original has a border node there (a new
         border node needs the neighbour laid out again);
+  - [ ] roads that cross between two rebuilt tiles (found on `czechia-osm`
+        v3, Dec 4: motorway D35 ends on both sides of the `CZ15`/`CZ1D`
+        edge). Done: ends that the two tiles cut apart on one road now pair
+        too (`osm_xac._pair_ends`, [XAC-WRITER.md](XAC-WRITER.md) "New
+        border nodes"): 129 more pairs in Czechia, D35 among them. Open:
+        about 100 ends where the shared edge comes out different in the two
+        tiles. Either an old border pair sits on different roads (D4 at
+        `CZ0F`/`CZ0G`), or one tile's road runs on past the other's end
+        (a motorway junction at `CZ18`/`CZ19`). The fix is to decide the
+        edge of two rebuilt tiles once for both: snap old border nodes
+        jointly, or replace old pairs between rebuilt tiles by new pairs
+        at every level. A design task, maybe one for Fable;
   - [x] the LIT streets of a country with more than one block, and its
         GDB tiles on layers 0–4, from the roads the tiles were built with
         (Dec 3, `lit_update`, `gdb_country`, test disc `luxembourg-osm`):

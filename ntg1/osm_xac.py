@@ -1364,7 +1364,66 @@ class _Cuts:
         self.free_cuts = graph.free_cuts
         self.nodes = {n: graph.nodes[n] for n in graph.free_cuts}
         self.new_border = set()
+        self.moved = {}                 # free cut -> its new place (``_pair_ends``)
         self.counts = (len(graph.nodes), len(graph.links))
+
+
+PAIR_M = 150.0      # how far apart two ends of one road may be cut and still be made a pair
+
+
+def _pair_ends(graphs: dict, tiles: list) -> list:
+    """The new border node pairs among the tiles' free cuts: [[(tile, node), (tile, node)]].
+
+    Both tiles cut a road that crosses between them, each at its own estimate of the
+    edge. Where the two estimates agree, the two ends lie on the same piece of road at the
+    same place (``free_cuts`` key and place equal), and they pair as they are. Where they
+    do not, because each tile simplifies the road with its own neighbours or takes its
+    side from a border node, the ends lie apart: on the same OSM way, or on two ways that
+    meet at an OSM node. These pair too, the nearest first, up to ``PAIR_M``; the end in
+    the later tile moves to the place of the other (``_Cuts.moved``), so the pair has one
+    place. Ends that stay open are towards tiles outside the group, or where the other
+    tile's road runs on past the end (its road has no end there)."""
+    from .osm_tile import _metres
+    ends = collections.defaultdict(list)            # (road piece, place) -> [(tile, node)]
+    for t in tiles:
+        for n, key in graphs[t].free_cuts.items():
+            ends[(key, graphs[t].nodes[n])].append((t, n))
+    pairs = sorted([sorted(v) for v in ends.values() if len(v) == 2 and v[0][0] != v[1][0]])
+    taken = {e for v in pairs for e in v}
+    by = collections.defaultdict(set)               # OSM way or OSM node -> open ends
+    for t in tiles:
+        for n, key in graphs[t].free_cuts.items():
+            if (t, n) not in taken:
+                by[("way", key[0])].add((t, n))
+                for o in key[1:]:
+                    if o is not None:
+                        by[("node", o)].add((t, n))
+    order = {t: i for i, t in enumerate(tiles)}
+    near = set()
+    for group in by.values():
+        group = sorted(group)
+        for i, (ta, na) in enumerate(group):
+            for tb, nb in group[i + 1:]:
+                if ta == tb:
+                    continue
+                (ax, ay), (bx, by_) = graphs[ta].nodes[na], graphs[tb].nodes[nb]
+                kx, ky = _metres(ay * 0.000009)
+                d = math.hypot((ax - bx) * kx, (ay - by_) * ky)
+                if d <= PAIR_M:
+                    near.add((d, (ta, na), (tb, nb)) if order[ta] < order[tb] else (d, (tb, nb), (ta, na)))
+    loose = []
+    for d, a, b in sorted(near):
+        if a in taken or b in taken:
+            continue
+        taken |= {a, b}
+        loose.append([a, b])
+        (ta, na), (tb, nb) = a, b
+        place = graphs[ta].nodes[na]
+        if graphs[tb].nodes[nb] != place:
+            graphs[tb].nodes[nb] = place
+            if isinstance(graphs[tb], _Cuts):
+                graphs[tb].moved[nb] = place
+    return pairs, loose
 
 
 class _GroupTile:
@@ -1384,8 +1443,9 @@ def _graph_name(t) -> str:
     return "%s-%s-graph" % (t, _JOB["stamps"][t])
 
 
-def _input_name(t, new_border) -> str:
-    return "%s-%s-%s-input" % (t, _JOB["stamps"][t], _stamp(sorted(new_border)))
+def _input_name(t, new_border, moved=None) -> str:
+    joins = _stamp(sorted(new_border), sorted(moved.items())) if moved else _stamp(sorted(new_border))
+    return "%s-%s-%s-input" % (t, _JOB["stamps"][t], joins)
 
 
 def _load(name: str, directory: Optional[str] = None):
@@ -1421,12 +1481,13 @@ def _input_job(t):
     def make():
         sides, graph = (_JOB["sides"][t], cuts) if _JOB["cache"] is None else _load(_graph_name(t))
         graph.new_border |= cuts.new_border
+        graph.nodes.update(getattr(cuts, "moved", {}))
         nt = new_tile_input(_JOB["disc"], t + "_1.xac", _osm_of(t), sides, include=_JOB["include"],
                             simplify_m=_JOB["simplify_m"], graph=graph, region=_JOB["regions"][t])
         return nt, (None if t in _JOB["whole"] else level_selection(nt.tile, _JOB["tables"], 2)[0])
     if _JOB["cache"] is None:
         return make()
-    nt, level2 = _cached(_input_name(t, cuts.new_border), make)
+    nt, level2 = _cached(_input_name(t, cuts.new_border, cuts.moved), make)
     return _GroupTile(nt.tile, level2 if level2 is not None else set(nt.tile.links)), level2, _link_at(nt)
 
 
@@ -1506,12 +1567,9 @@ def build_group(disc, tiles: list, osm, include=None, simplify_m: Optional[float
         for t in halves:
             sides[t] = halves[t]["sides"]
         regions, whole = _JOB["regions"], _JOB["whole"]
-        ends = collections.defaultdict(list)            # (road piece, place) -> [(tile, node)]
-        for t in tiles:
-            for n, key in graphs[t].free_cuts.items():
-                ends[(key, graphs[t].nodes[n])].append((t, n))
-        pairs = {k: v for k, v in ends.items() if len(v) == 2 and v[0][0] != v[1][0]}
-        for v in pairs.values():
+        exact, loose = _pair_ends(graphs, tiles)
+        pairs = exact + loose
+        for v in pairs:
             for t, n in v:
                 graphs[t].new_border.add(n)
         # the long-distance levels: level 2 per tile, levels 3 and 4 over all the tiles; the
@@ -1530,9 +1588,11 @@ def build_group(disc, tiles: list, osm, include=None, simplify_m: Optional[float
             if progress and len(tiles) > 1:
                 progress("%s: input%s" % (t, "" if level2[t] is None else ", %d level-2 links" % len(level2[t])))
         new_border = {t: set(graphs[t].new_border) for t in tiles}
+        moved = {t: dict(getattr(graphs[t], "moved", {})) for t in tiles}
+        key_of = {(t, n): graphs[t].free_cuts[n] for v in pairs for t, n in v}
         del graphs
         _JOB.pop("graphs")
-        joins = [tuple(v) for v in pairs.values() if whole.get(v[0][0]) is not None and whole.get(v[0][0]) == whole.get(v[1][0])]
+        joins = [tuple(v) for v in pairs if whole.get(v[0][0]) is not None and whole.get(v[0][0]) == whole.get(v[1][0])]
         marks = []                                      # (tile, node, level), for the inputs as built
 
         def mark(level, chosen_links):
@@ -1565,7 +1625,7 @@ def build_group(disc, tiles: list, osm, include=None, simplify_m: Optional[float
                         progress("level %d over the group: %s links" % (level, {t[6:]: len(v) for t, v in within.items()}))
                 return levels
             levels = higher() if cache is None else _cached(
-                "group-%s" % _stamp([(t, _JOB["stamps"][t]) for t in tiles], sorted(map(sorted, pairs.values())),
+                "group-%s" % _stamp([(t, _JOB["stamps"][t]) for t in tiles], sorted(map(sorted, pairs)),
                                     include_key), higher)
             for level in (3, 4):
                 for t in tiles:
@@ -1581,7 +1641,7 @@ def build_group(disc, tiles: list, osm, include=None, simplify_m: Optional[float
 
     def input_name(t):
         _JOB.update(stamps=stamps)
-        name = _input_name(t, new_border[t])
+        name = _input_name(t, new_border[t], moved[t])
         _JOB.clear()
         return name
 
@@ -1629,8 +1689,8 @@ def build_group(disc, tiles: list, osm, include=None, simplify_m: Optional[float
         shutil.rmtree(scratch, ignore_errors=True)
     # the new border nodes name each other, at every level both have
     changes = collections.defaultdict(dict)         # (tile, level) -> {(block ordinal, word): slots}
-    for (key, _), ((ta, _), (tb, _)) in pairs.items():
-        a, b = report[ta]["new_border"][key], report[tb]["new_border"][key]
+    for (ta, na), (tb, nb) in pairs:
+        a, b = report[ta]["new_border"][key_of[(ta, na)]], report[tb]["new_border"][key_of[(tb, nb)]]
         levels = [lv for lv in (1, 2, 3, 4) if lv in a and lv in b]
         for t, mine, theirs, other in ((ta, a, b, tb), (tb, b, a, ta)):
             slots = {lv: (report[other]["level_ids"][lv][theirs[lv][0]], 2 * theirs[lv][1]) for lv in levels}
@@ -1647,6 +1707,7 @@ def build_group(disc, tiles: list, osm, include=None, simplify_m: Optional[float
             new = _slots_in_block(raw[off + 20:off + size], {w: v for (_, w), v in ch.items()})
             out[name] = raw[:off + 20] + new + raw[off + size:]
     report["extra_blocks"], report["new_border_pairs"] = extra, len(pairs)
+    report["new_border_pairs_apart"] = len(loose)
     if cache is not None:               # the tiles' areas wait in the cache until now
         _JOB.update(cache=cache, stamps=stamps)
         for t in tiles:
@@ -1654,9 +1715,9 @@ def build_group(disc, tiles: list, osm, include=None, simplify_m: Optional[float
                 sides[t] = _load(_graph_name(t))[0]
         _JOB.clear()
     report["sides"] = sides
-    report["new_border_levels"] = dict(collections.Counter(max(lv for lv in (1, 2, 3, 4) if lv in report[v[0][0]]["new_border"][k[0]]
-                                                               and lv in report[v[1][0]]["new_border"][k[0]])
-                                                           for k, v in pairs.items()))
+    report["new_border_levels"] = dict(collections.Counter(max(lv for lv in (1, 2, 3, 4)
+                                                               if all(lv in report[t]["new_border"][key_of[(t, n)]] for t, n in v))
+                                                           for v in pairs))
     return out
 
 

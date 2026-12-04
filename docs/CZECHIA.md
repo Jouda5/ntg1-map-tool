@@ -162,6 +162,16 @@ from an estimated 6–8 h to 51 min.
 | New street names | 9,318 | |
 | New border node pairs between Czech tiles | 1,166 (level 1) | |
 
+**Roads between two Czech tiles** (found after image v3): besides the
+1,166 pairs, 1,519 road ends stayed open at tile edges. About 1,100 face
+Germany, Austria, Poland or Slovakia, or have no road across within 40 m.
+The rest should cross: the two tiles cut the road apart (motorway D35
+between `CZ15` and `CZ1D`), or they disagree about the edge. The ends cut
+apart now pair as well (`_pair_ends`): 129 more pairs from the same graphs.
+The routing of images v1–v3 does not have them. The disagreements, about
+100 ends with D4 and a motorway junction among them, are still open
+(ROADMAP M6).
+
 The tiles that grow most are rural ones with many service roads and paved
 tracks (`CZ1B` 16 → 24 blocks, `CZ1G` 17 → 25); none shrinks. Six tiles
 have no house-number section on the original (`CZ01`, `CZ0K`, `CZ0S`,
