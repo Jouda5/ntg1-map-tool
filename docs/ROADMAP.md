@@ -546,18 +546,22 @@ not bit-exact.
   - [ ] roads that cross towards a tile that is not rebuilt end at the
         tile edge unless the original has a border node there (a new
         border node needs the neighbour laid out again);
-  - [ ] roads that cross between two rebuilt tiles (found on `czechia-osm`
+  - [x] roads that cross between two rebuilt tiles (found on `czechia-osm`
         v3, Dec 4: motorway D35 ends on both sides of the `CZ15`/`CZ1D`
-        edge). Done: ends that the two tiles cut apart on one road now pair
-        too (`osm_xac._pair_ends`, [XAC-WRITER.md](XAC-WRITER.md) "New
-        border nodes"): 129 more pairs in Czechia, D35 among them. Open:
-        about 100 ends where the shared edge comes out different in the two
-        tiles. Either an old border pair sits on different roads (D4 at
-        `CZ0F`/`CZ0G`), or one tile's road runs on past the other's end
-        (a motorway junction at `CZ18`/`CZ19`). The fix is to decide the
-        edge of two rebuilt tiles once for both: snap old border nodes
-        jointly, or replace old pairs between rebuilt tiles by new pairs
-        at every level. A design task, maybe one for Fable;
+        edge, the D4 south of Praha likewise). Four causes, all in
+        [XAC-WRITER.md](XAC-WRITER.md) (recipe steps 2 and 3, "One edge
+        for two tiles"):
+        - the two tiles cut a road apart: such ends pair too (`_pair_ends`);
+        - each tile chose the road of a shared old border node on its own
+          (137 of 3,339 pairs differed): decided once for both (`_agree`),
+          and the tiles that had chosen otherwise are built again;
+        - two tiles' areas were not each other's reverse (neighbours
+          without a shared border node; points both tiles have): 688 road
+          nodes were in two tiles, now none;
+        - 451 old border nodes without a partner were taken as crossings
+          and cut today's roads: left out.
+        Czechia: 1,376 new border pairs (1,166 before), no main road ends
+        at an edge with a Czech road across it (22 before). Image v4;
   - [x] the LIT streets of a country with more than one block, and its
         GDB tiles on layers 0–4, from the roads the tiles were built with
         (Dec 3, `lit_update`, `gdb_country`, test disc `luxembourg-osm`):
@@ -615,7 +619,11 @@ not bit-exact.
         their neighbours ([LIT.md](LIT.md)), so all 1.92 M house numbers
         are in (554 k were left out before). Open from it: new LIT block
         numbers for a country that outgrows the sum of its blocks, and the
-        old house-number reader's nibble 5;
+        old house-number reader's nibble 5.
+        Image v4 (Dec 5): roads cross between the country's tiles (the M6
+        item "roads that cross between two rebuilt tiles"): routing, map
+        and destination entry built again, 2 h 55 min with the extract
+        already cut, read back in full;
 - [ ] ODbL attribution and share-alike obligations for distributed images.
 
 ## M6b — Country selection and disc budget

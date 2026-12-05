@@ -153,24 +153,43 @@ from an estimated 6–8 h to 51 min.
 | Layout, one tile after the other | 28 min |
 | **Total** | **2 h 25 min** |
 
+Image v4 (Dec 5), with the edge between two tiles decided for both: tile
+graphs 11 min (each tile's area now reads all tiles around it), agreement
+5 min (55 tiles' graphs a second time), inputs 37 min, level 3 50 min,
+level 4 2 min, layout 29 min: 2 h 15 min with the extract already cut.
+
 | | Built | Original |
 |---|---|---|
 | Level-1 blocks | **1,448** (211 spare block numbers taken) | 1,237 |
 | Largest tile | `CZ0A`, 33 blocks (limit 34): no split | 30 |
 | Links | 2.53 M | 2.32 M |
 | House numbers added from OSM | 1.24 M | |
-| New street names | 9,318 | |
-| New border node pairs between Czech tiles | 1,166 (level 1) | |
+| New street names | 9,318 (v4: 9,292) | |
+| New border node pairs between Czech tiles | 1,166 (v4: 1,376), level 1 | |
+| Road ends at a tile edge | 1,519 (v4: 782) | |
 
-**Roads between two Czech tiles** (found after image v3): besides the
-1,166 pairs, 1,519 road ends stayed open at tile edges. About 1,100 face
-Germany, Austria, Poland or Slovakia, or have no road across within 40 m.
-The rest should cross: the two tiles cut the road apart (motorway D35
-between `CZ15` and `CZ1D`), or they disagree about the edge. The ends cut
-apart now pair as well (`_pair_ends`): 129 more pairs from the same graphs.
-The routing of images v1–v3 does not have them. The disagreements, about
-100 ends with D4 and a motorway junction among them, are still open
-(ROADMAP M6).
+**Roads between two Czech tiles** (found after image v3, fixed in v4):
+besides the 1,166 pairs, 1,519 road ends stayed open at tile edges on
+images v1–v3. About 1,100 face Germany, Austria, Poland or Slovakia, or
+have no road across. The rest should have crossed, main roads among them:
+motorway D35 between `CZ15` and `CZ1D`, the D4 south of Praha, a motorway
+junction near Olomouc, Wilsonova in Praha. Four causes
+([XAC-WRITER.md](XAC-WRITER.md), recipe steps 2 and 3 and "One edge for
+two tiles"):
+
+| Cause | Images v1–v3 | v4 |
+|---|---|---|
+| The two tiles cut a road at two points | 129 crossings lost | paired |
+| Each tile chose the road of a shared old border node on its own | 137 of 3,339 pairs on different roads, or on a road in one tile only | 0 of 3,341 |
+| Two tiles' areas overlapped | 688 road nodes built into two tiles | 0 |
+| Old border nodes without a partner taken as crossings | 451 roads cut there | left out |
+
+Image v4 has 1,376 new border pairs and 782 road ends at tile edges: 596
+towards a tile outside the country or nothing, 19 inside the tile's own
+area, 160 tracks and service roads that only one of two tiles took in for
+a border node, and 7 other minor roads towards a Czech tile. No main road
+ends at an edge with a Czech road across it (22 before). The country has
+4,436 links fewer than on v3 (the area built twice is built once).
 
 The tiles that grow most are rural ones with many service roads and paved
 tracks (`CZ1B` 16 → 24 blocks, `CZ1G` 17 → 25); none shrinks. Six tiles
@@ -217,7 +236,23 @@ those of the new streets, 0.51 M before), none left out for lack of room. Three 
 
 ### 5. The disc
 
-**Use `outputs/test-czechia-osm-v3.iso`** (4,679,456,768 bytes, 20.9 MB below a single-layer DVD; sha256 `14d81308…ab1968`). It is v2 with
+**Use `outputs/test-czechia-osm-v4.iso`** (4,679,368,704 bytes, 21 MB
+below a single-layer DVD; sha256 `394f26ca…b44fb1`; Dec 5). Roads cross
+between the country's tiles on it ("Roads between two Czech tiles" above);
+routing, map and destination entry were built again from the new tiles
+and read back in full (80 min) like v2 below: the software and GPS
+archives are the original's byte for byte, 5,574 members change, every
+border slot of the 2,761 changed tiles names a node at the same place
+(1,488,198 slots), all 66 tiles have their paths at levels 2–4, 2.34 M
+nodes and 2.53 M links, all 84,169 POIs on a link, no wrong border pair,
+no unresolved global POI. Motorway D35 at the `CZ15`/`CZ1D` edge has a
+border node pair for each carriageway, where v3 had four dead ends.
+Destination entry: 14,947 streets and 1.92 M house numbers added, 18
+full blocks relieved as on v3.
+
+`outputs/test-czechia-osm-v3.iso` (4,679,456,768 bytes; sha256
+`14d81308…ab1968`) has the same destination entry and map content, but
+roads between two Czech tiles end at the edge in about 270 places. It is v2 with
 the destination entry of all house numbers: the routing tiles and the map
 are the same bytes, read back as described below for v2; only the LIT
 archive and the manifest differ (compared container by container), its

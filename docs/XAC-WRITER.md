@@ -291,7 +291,17 @@ reference rebuilders in `ntg1/xac_refs.py`, tests `tests/test_osm_xac.py`.
    old tile boundary (the OSM country boundary does not: only 4 of 53
    border nodes lay on it). It is an estimate; with the nodes alone, as
    until Dec 2 night, it sat up to a few hundred metres off between sparse
-   nodes (a motorway).
+   nodes (a motorway). Two tiles' areas have to be each other's reverse (a
+   place in one of them and not in the other), which takes two things
+   (Dec 4 night):
+   - the neighbours are all detailed tiles whose boxes come within 3,000
+     units of the tile's, not only those it shares a border node with.
+     `CZ18` and `CZ1B` lie side by side along a military area with no old
+     road between them: each took the other's roads for its own, and 655
+     road nodes of a 12 × 10 km area were built into both;
+   - a point that the tile and a neighbour both have is left out, as the
+     border nodes are (the disc has other nodes of two tiles at one place).
+     Counted for both, it made each tile claim the roads around it.
 3. **Border nodes** (rewritten Dec 2 night, `osm_tile._border_splits`).
    Each old border node looks for the road through it: the nearest OSM way
    within 25 m that runs into the tile as the old road did (the direction
@@ -301,6 +311,24 @@ reference rebuilders in `ntg1/xac_refs.py`, tests `tests/test_osm_xac.py`.
    (at least the first node each way, then up to 150 m or the first
    junction, going on where two OSM ways meet end to end). The border node
    keeps its tail, so the neighbours still connect.
+   - Only border nodes that have a partner count (Dec 4 night,
+     `old_border_nodes`). A node whose tail names no node at any level is
+     the end of an old road where the disc has nothing beyond it: 451 of
+     the 7,850 border nodes of Czechia's tiles, none in Luxembourg's, all
+     with one link. Taken as a crossing, such a node cut today's road, in
+     the middle of a tile too (an expressway that ended there in the old
+     data). They are left out of the new tile: no tile points at them.
+   - Along one road the tile's side changes at every border node. A border
+     node whose next neighbour on the road, within 300 m, has the tile on
+     the same side does not take that road and looks further. On the D4
+     south of Praha two old crossings 122 m apart both took the same
+     carriageway; the second one's own road was 1 m away (the other
+     carriageway, at a junction on the tile edge).
+   - Where the roads of two border nodes meet, a node takes its side from
+     the border node nearer along the road (the first node each way before
+     any other). The tile across has the same border nodes with the sides
+     reversed and so gives the node the other side. Before, "mine" won in
+     both tiles and both kept the node.
    - A border node on a way the selection leaves out (a field track that
      the old disc has as a road) takes that way in, with the left-out ways
      that lead from it to the nearest road. The same for a border node
@@ -422,18 +450,46 @@ roads", [LIT.md](LIT.md) "A country in many blocks").
   1 m apart, the other 53 m). `_pair_ends` now also pairs such ends, the
   nearest first, up to `PAIR_M` (150 m). The end in the later tile moves
   to the other's place (`_Cuts.moved`, part of the input's cache name).
-  Czechia: 129 more pairs (`report["new_border_pairs_apart"]`).
-  Still open between rebuilt tiles (Czechia, about 100 ends within 40 m of
-  a road of the same class across the edge, 22 of them main roads):
-  - *the other tile's road runs on past the end.* The original's border
-    nodes all have one link (899 of 899 in eight tiles), so that road
-    would have to be cut back first.
-  - *an old border pair is on different roads in the two tiles.* Each
-    tile snaps an old border node to a road on its own; where OSM's road
-    lies away from the old one (D4 at `CZ0F`/`CZ0G`: the motorway in
-    one, a slip road in the other) or at junctions, they differ.
-  Both need the shared edge of two rebuilt tiles decided once for both
-  tiles, not once per tile.
+  Czechia: 129 more pairs at first, 159 with the edge decided for both
+  tiles (`report["new_border_pairs_apart"]`).
+- **One edge for two tiles** (Dec 4 night, `_agree`). An old border node
+  and its partner in the next tile are at one place, and a route crosses
+  from the road of the one to the road of the other. Each tile used to
+  choose that road on its own. Of Czechia's 3,339 pairs between two
+  rebuilt tiles, 137 came out on different roads or on a road in one tile
+  only: the D4 motorway in one tile and its slip road in the other, with
+  the second tile's motorway ending at the edge. Now the pair is decided
+  once:
+  1. each tile's graph reports, per border node, the roads it could take
+     and the one it took (`OsmTileGraph.border_roads`, `border_on`: way,
+     direction, the road's next OSM node on the tile's side and beyond);
+  2. `_agree` compares the two tiles of every shared pair. One road
+     through the place (the same piece of one way in opposite directions,
+     or two ways that go on into each other at an OSM node, each tile with
+     its own): kept. Else the road of one of them: the one the other tile
+     can take too, else the nearer, else the only one. The piece of the
+     road is decided with it (a place at a bend is as near to two);
+  3. tiles whose own choice was another are built again with the decided
+     roads given (`agreed`; the graph takes them whatever the old road's
+     direction says there) and compared again, up to four rounds. A tile
+     that cannot take the decided road (its next node there belongs to the
+     other tile through another border node: two old crossings where OSM
+     has one) leaves the pair off the roads, and so does the other tile.
+  A doubled pair (two nodes of each tile at one place, on Wilsonova in
+  Praha) is matched the way round in which more of them lie on one road.
+  Czechia after it (`report["border_agreement"]`): 3,197 of 3,341 pairs on
+  one road, 144 on none (8 of them by decision), none on a road in one
+  tile only; 55 of the 66 tiles built a second time, which costs minutes
+  (graphs only). No road node is in two tiles (688 before, with the area
+  fixes of recipe step 2), and no main road ends at an edge with a Czech
+  road across it (22 before). Of the 782 road ends left, 596 face a tile
+  outside the country or nothing, 19 lie inside the tile's own area, 160
+  are tracks and service roads that only one tile took in for a border
+  node, and 7 are other minor roads towards a Czech tile.
+  What cannot be joined: a road that runs on past the other tile's end.
+  The original's border nodes all have one link (899 of 899 in eight
+  tiles), so a crossing cannot sit in the middle of a road; the decisions
+  above keep that from happening.
 - **Levels 3 and 4 over the group.** The disc chooses these levels over the
   group, not per tile ([XAC-ROUTING.md](XAC-ROUTING.md)). `group_selection`
   joins the tiles at the border nodes they share at the level and keeps
