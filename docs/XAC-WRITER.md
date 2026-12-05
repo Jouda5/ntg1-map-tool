@@ -495,7 +495,8 @@ roads", [LIT.md](LIT.md) "A country in many blocks").
   road in one tile only; 55 of the 66 tiles built a second time, which
   costs minutes (graphs only). (With the second-choice rule, added after
   v4 on Luxembourg, the same graphs give 3,199 on one road, 6 off by
-  decision and 1,402 new pairs; the main roads are the same.) No road node is in two tiles (688 before, with the area
+  decision and 1,402 new pairs; the main roads are the same. Image v5 is
+  built with it.) No road node is in two tiles (688 before, with the area
   fixes of recipe step 2), and no main road ends at an edge with a Czech
   road across it (22 before). Of the 782 road ends left, 596 face a tile
   outside the country or nothing, 19 lie inside the tile's own area, 160

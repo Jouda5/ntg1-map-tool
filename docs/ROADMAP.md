@@ -562,6 +562,7 @@ not bit-exact.
           and cut today's roads: left out.
         Czechia: 1,376 new border pairs (1,166 before), no main road ends
         at an edge with a Czech road across it (22 before). Image v4;
+        image v5 with the final rules of the Luxembourg rebuild: 1,402;
   - [x] the LIT streets of a country with more than one block, and its
         GDB tiles on layers 0–4, from the roads the tiles were built with
         (Dec 3, `lit_update`, `gdb_country`, test disc `luxembourg-osm`):
@@ -623,7 +624,8 @@ not bit-exact.
         Image v4 (Dec 5): roads cross between the country's tiles (the M6
         item "roads that cross between two rebuilt tiles"): routing, map
         and destination entry built again, 2 h 55 min with the extract
-        already cut, read back in full;
+        already cut, read back in full. Image v5 (Dec 5): the same with
+        the final edge rules (1,402 new border pairs), read back in full;
 - [ ] ODbL attribution and share-alike obligations for distributed images.
 
 ## M6b — Country selection and disc budget

@@ -157,6 +157,8 @@ Image v4 (Dec 5), with the edge between two tiles decided for both: tile
 graphs 11 min (each tile's area now reads all tiles around it), agreement
 5 min (55 tiles' graphs a second time), inputs 37 min, level 3 50 min,
 level 4 2 min, layout 29 min: 2 h 15 min with the extract already cut.
+Image v5 (Dec 5), with the final edge rules from the Luxembourg rebuild:
+routing 2 h 14 min, destination entry 8 min, map 20 min, disc 12 min.
 
 | | Built | Original |
 |---|---|---|
@@ -164,9 +166,9 @@ level 4 2 min, layout 29 min: 2 h 15 min with the extract already cut.
 | Largest tile | `CZ0A`, 33 blocks (limit 34): no split | 30 |
 | Links | 2.53 M | 2.32 M |
 | House numbers added from OSM | 1.24 M | |
-| New street names | 9,318 (v4: 9,292) | |
-| New border node pairs between Czech tiles | 1,166 (v4: 1,376), level 1 | |
-| Road ends at a tile edge | 1,519 (v4: 782) | |
+| New street names | 9,318 (v4: 9,292, v5: 9,293) | |
+| New border node pairs between Czech tiles | 1,166 (v4: 1,376, v5: 1,402), level 1 | |
+| Road ends at a tile edge | 1,519 (v4: 782, v5: 774) | |
 
 **Roads between two Czech tiles** (found after image v3, fixed in v4):
 besides the 1,166 pairs, 1,519 road ends stayed open at tile edges on
@@ -190,6 +192,15 @@ area, 160 tracks and service roads that only one of two tiles took in for
 a border node, and 7 other minor roads towards a Czech tile. No main road
 ends at an edge with a Czech road across it (22 before). The country has
 4,436 links fewer than on v3 (the area built twice is built once).
+
+Image v5 has the three rules the Luxembourg rebuild added after v4 (a
+second choice before a pair goes off the roads, an agreed track taken in
+with the ways that join it, and the nearer-node rule only between tiles
+built together; [XAC-WRITER.md](XAC-WRITER.md) "One edge for two tiles").
+3,199 of the 3,341 shared pairs are on one road (v4: 3,197), 6 off the
+roads by decision (v4: 8), none on a road in one tile only; 1,402 new
+border pairs and 774 road ends at tile edges. Its main roads and its
+crossings to other countries are the same as on v4.
 
 The tiles that grow most are rural ones with many service roads and paved
 tracks (`CZ1B` 16 → 24 blocks, `CZ1G` 17 → 25); none shrinks. Six tiles
@@ -236,7 +247,14 @@ those of the new streets, 0.51 M before), none left out for lack of room. Three 
 
 ### 5. The disc
 
-**Use `outputs/test-czechia-osm-v4.iso`** (4,679,368,704 bytes, 21 MB
+**Use `outputs/test-czechia-osm-v5.iso`** (4,679,372,800 bytes; sha256
+`941a53dc…fa2129`; Dec 5). It is v4 built again with the final edge rules
+(above): read back in full (78 min) with the same results as v4 below,
+1,488,250 border slots at the same place, 2.35 M nodes and 2.53 M links,
+no wrong border pair, no unresolved global POI, 5,574 members changed and
+the software and GPS archives the original's byte for byte.
+
+`outputs/test-czechia-osm-v4.iso` (4,679,368,704 bytes, 21 MB
 below a single-layer DVD; sha256 `394f26ca…b44fb1`; Dec 5). Roads cross
 between the country's tiles on it ("Roads between two Czech tiles" above);
 routing, map and destination entry were built again from the new tiles

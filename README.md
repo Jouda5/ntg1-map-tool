@@ -50,7 +50,7 @@ eventually from OpenStreetMap, that can be burned and used in NTG1 cars.
   destination entry with 15,000 new streets and 1.9 M house numbers (full
   blocks hand records to their neighbours); about four hours from nothing
   (test disc `czechia-osm`). Tiles built together decide their shared
-  edge once for both, so roads cross between them (image v4, Dec 5).
+  edge once for both, so roads cross between them (image v5, Dec 5).
 - **Open:** a map tile beyond the format's size limit, more than one split
   per routing tile ([docs/TILES.md](docs/TILES.md)), places, postcodes,
   POIs, map areas and labels from OSM, all of Europe.
