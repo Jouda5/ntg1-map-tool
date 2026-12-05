@@ -30,7 +30,20 @@ time ([HARDWARE-TESTS.md](HARDWARE-TESTS.md), "Log").
 Done so far: **M1a** brick-risk desk analysis and the trailing-sector check,
 **M2** disc builder and the M1c test discs, the **M6b** missing-tile desk
 check ([SUBSETS.md](SUBSETS.md)), and **M3** GDB and LIT both decoded for
-reading (all Dec 1).
+reading (all Dec 1). Since then: region subsets of the original data
+(Dec 2, M6b); attribute meanings, routing records and turn restrictions
+(M4); the XAC, GDB and LIT writers and Monaco's tile from OSM (M3, M5); the
+routing hierarchy per tile and over a group, tiles that grow, tile
+splitting, and whole countries from OSM in all three databases, Luxembourg
+and Czechia (Dec 3–5, M6); on the unit, M1b and the `added-tile` and
+`rename-all` discs (Dec 4).
+
+**Next** ([STATUS.md](STATUS.md) "Where we are" has the list): the app's
+version 1 (M8, [APP-PLAN.md](APP-PLAN.md) A0–A7), which needs no new format
+work; and for an app that builds chosen countries from OSM, a general
+per-country step, regions and OSM countries in one build (the freed block
+numbers), denser tile splitting, new LIT blocks, roads towards tiles that
+are not rebuilt, and ODbL attribution.
 
 ### What needs the unit, and what doesn't
 
@@ -84,9 +97,12 @@ burn as soon as the drive works:
    test disc 3.
 3. **GDB writer**: re-encoding, file rebuild, label edits and road
    polylines from the model at the most detailed layer *done Dec 1* (test
-   disc 4); left: coarser layers with simplification, areas and labels.
-4. **OSM importer** and Monaco end to end (M5) → test disc 5.
-5. **Hierarchy and global writers, country subsets** (M6, M6b) → test disc 6.
+   disc 4); coarser layers 0–4 with simplification *done Dec 3*; left:
+   areas and labels.
+4. **OSM importer** and Monaco end to end (M5) → test disc 5 (*done Dec 2*).
+5. **Hierarchy and global writers, country subsets** (M6, M6b) → test disc 6
+   (*done Dec 3–5* for Luxembourg and Czechia, region subsets Dec 2; left:
+   the items under M6 and M6b).
 6. **End-user app** (M8) can be built in parallel at any point: it wraps the
    `ntg1` builder.
 

@@ -4,7 +4,9 @@ December 2, 2026. This is the design of a new application that guides a user
 from their original navigation DVD to a new ISO with the regions they choose.
 It is separate from the existing tools: `ntg1/` stays the library and CLI,
 `viewer/` stays the developer's inspection tool. The step-by-step build plan
-is in [APP-PLAN.md](APP-PLAN.md). Nothing described here is implemented yet.
+is in [APP-PLAN.md](APP-PLAN.md). Nothing described here is implemented yet
+(checked Dec 5: no `ntg1app`, and the `ntg1` additions of milestone A0 are
+not made).
 
 Working title: **NTG1 Disc Builder**. Python package: `ntg1app`.
 
@@ -25,13 +27,22 @@ The app only offers what the `ntg1` backend can do today.
   thorough read-back checks.
 
 **It can't, because the backend can't yet:**
-- **Make new maps from OpenStreetMap.** The OSM generators work for one tile
-  (Monaco, test discs only). Open in the roadmap: tiles that grow (M5), the
-  routing hierarchy and global writers (M6), LIT for multi-block countries
-  and GDB layers 1–6 (M3), POIs (M7), downloads. Version 1 therefore produces
-  a *smaller disc with the original 2017 map data*, not an updated map. The
-  build pipeline has a named slot for the OSM step (§5.4), so it can be
-  added without redesign.
+- **Make new maps from OpenStreetMap.** Since Dec 3–5 the backend builds
+  whole countries from OSM in routing, map display and destination entry
+  (Luxembourg and Czechia, test discs `luxembourg-osm`, `czechia-osm`), but
+  each country is a test-disc function of its own and not a step the app
+  can call. Missing before the app can offer it (STATUS.md "Where we are",
+  ROADMAP M6/M6b): a general per-country step, a build that keeps chosen
+  regions and rebuilds countries together (the block numbers freed by
+  left-out regions are needed: the full disc has only 806 spare and
+  Czechia takes 211), splitting of dense tiles beyond one split, new
+  destination-entry blocks for a country that outgrows its own, roads
+  towards tiles that are not rebuilt, downloads of the extracts, build time
+  and memory (Czechia: about 3 h and up to 10.7 GB), and ODbL attribution.
+  POIs, places and postcodes would stay the original's. Version 1
+  therefore produces a *smaller disc with the original 2017 map data*, not
+  an updated map. The build pipeline has a named slot for the OSM step
+  (§5.4), so it can be added without redesign.
 - Select single countries inside a region (eastern Europe, UK/Ireland,
   Italy/Greece … are one region each).
 - Shrink the destination-entry database (it keeps its 797 MB).
@@ -41,8 +52,10 @@ The app only offers what the `ntg1` backend can do today.
   builder is written for `ED722`).
 - Burn the disc.
 
-**Nothing has been tested on a head unit yet.** The app must say so on its
-first screen and on the result screen, until the hardware tests in
+**The discs this app makes have not been tested on a head unit yet.** (Dec
+4: a burned unmodified disc and two edited test discs load; the region
+subset discs are not tried.) The app must say so on its first screen and on
+the result screen, until the subset tests in
 [HARDWARE-TESTS.md](HARDWARE-TESTS.md) have passed.
 
 ## 2. Users and principles

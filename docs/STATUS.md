@@ -1,13 +1,63 @@
-# Project assessment — December 1, 2026
+# Project assessment — December 1, 2026 (updated December 5)
 
-This is the hand-over review written when the project moved from the
+"Where we are" is the current state; the rest is the hand-over review of
+Dec 1, with its tables kept up to date. This is the hand-over review written when the project moved from the
 ChatGPT/Codex agent to Claude. It replaces the old status files
 (`CURRENT-STATE.md`, `IMPLEMENTATION-PLAN.md`, `ACTIVE-IMPLEMENTATION-GOAL.md`,
 `LATEST-IMPLEMENTATION-STATE.md`, dated goal files and approach reviews). Those
 are in git history (commit `94bd719` and earlier). The plan forward is in
 [ROADMAP.md](ROADMAP.md); the format summary is in [FORMAT.md](FORMAT.md).
 
-## Short version
+## Where we are (updated Dec 5)
+
+- **Whole countries are built from OpenStreetMap**, in all three
+  databases: routing (XAC), map display (GDB) and destination entry
+  (LIT). Luxembourg (three tiles, two of them split) and Czechia (66 tiles,
+  about 3 h with six worker processes) are built this way, and their test
+  discs read back in full. Tiles built together decide their shared edges
+  once for both, so roads cross between them (Dec 5). Each country is
+  still a test-disc function of its own (`ntg1/testdiscs.py`): extract,
+  tiles, splits and the destination-entry country name are written in
+  code.
+- **Region subsets of the original data work** (`ntg1/subset.py`, Dec 2):
+  any of the 16 regions, with block numbers compacted, the detailed map
+  of left-out areas blanked and their countries cut from destination
+  entry.
+- **Hardware (Dec 4):** a burned unmodified V19 loads, and so do
+  `added-tile` (boot, map) and `rename-all` (the new name in destination
+  entry and on the map). Generated roads, routing, the integrity checks
+  and the subset discs are not tested yet
+  ([HARDWARE-TESTS.md](HARDWARE-TESTS.md)).
+- **The end-user app** ([APP.md](APP.md), [APP-PLAN.md](APP-PLAN.md)) is
+  specified, not started. Its version 1 (regions of the original data)
+  needs nothing new from the format work: milestone A0 adds progress
+  hooks, the size estimate and the disc check to `ntg1`, and A1–A7 build
+  the app.
+- **Blocking an app that builds chosen countries from OSM** (ROADMAP M6,
+  M6b):
+  - a general country step (a table of countries with their tiles,
+    extract, destination-entry name, address and label rules) in place of
+    the per-country test-disc functions;
+  - a build that keeps chosen regions and rebuilds countries from OSM
+    together: never done yet. Block numbers are one u16 range for the
+    whole disc with 806 spare, and Czechia alone took 211, so countries
+    from OSM need the numbers that left-out regions free. The extra
+    blocks of a grown tile take placeholder numbers from the 806 today,
+    so this needs code;
+  - dense countries: a routing tile holds at most 34 blocks and only one
+    straight split per tile exists; a destination-entry country that
+    outgrows its blocks needs new block numbers (not written); a full map
+    tile drops its least roads;
+  - roads towards a tile that is not rebuilt end at the tile edge unless
+    the original has a crossing there; new crossings at routing levels
+    2–4;
+  - build time and memory (a Czech build peaks at 10.7 GB; the app asks
+    for 8 GB), downloads of the extracts;
+  - ODbL attribution before any image is distributed.
+  POIs, places, postcodes, map areas and labels stay the original's for
+  now; that limits the content, not the app.
+
+## Short version (hand-over, Dec 1)
 
 - **Reading the disc works well.** The Python reader opens and verifies the V19
   ISO and decodes road geometry, street and place names, POIs and house numbers
@@ -19,7 +69,8 @@ are in git history (commit `94bd719` and earlier). The plan forward is in
   vector blocks, attributes, street, locality and house-number sections, but they
   have only been run on two real tiles and on small hand-written graphs. At
   hand-over nothing could rebuild a disc whose members change size or position.
-  Since Dec 1, `ntg1.build` can (ROADMAP M2).
+  Since Dec 1, `ntg1.build` can (ROADMAP M2); since Dec 3–4 whole countries
+  are generated (above).
 - **No disc had ever been tested in a car or head unit** at hand-over. Since
   Dec 4 (new burner): a burned unmodified V19 loads, `added-tile` boots and
   shows the map, and `rename-all` shows the new name in destination entry
@@ -118,7 +169,7 @@ Validated by the previous agent, and spot-checked again in this review where mar
 | Link attributes | **Meanings established** (Dec 1, [ATTRIBUTES.md](ATTRIBUTES.md)) by matching 86,703 links to OSM: direction of travel, speed category, ramp, controlled access, dual carriageway, class; roundabout/tunnel/bridge/unpaved flags. A few bits open; turn restrictions are in the node records (below) | New roads need correct one-way and class |
 | Road model | **Started** (Dec 1, [MODEL.md](MODEL.md)): one model filled from XAC tiles or OSM; on Luxembourg the two agree on 94 % of road length, 83 % of classes, 93 % of directions | Input for all generators |
 | Routing quantities (costs/ETA in local records, summaries) | Approximate formula fits about 99.86 % of paths; the original compiler's exact arithmetic is not reproduced | Needed for new roads, but only approximately (see ROADMAP) |
-| Road vector blocks (`VEKTORBLOCK`) | **Writer** (Dec 2): every checked block re-encodes byte for byte (5,658 blocks), also after a symbolic relayout; a tile's blocks are built from a road graph with routing records and read back identically ([XAC-WRITER.md](XAC-WRITER.md)). Every reference to road addresses is inventoried and can be moved: a relayout of Monaco keeps them all (test disc `relayout-monaco`). Monaco's routing tile is built from OSM with its level-2 tile and every reference (test disc `monaco-osm-routing`). New street names are sorted into the name table with every name ID renumbered, so search finds them; OSM house numbers are added to the disc's own; level 2 gets routing records. A tile's blocks are sorted into the bands the unit loads along a route, and its level-3/4 units are rebuilt too (Dec 2; a Czech suburban tile of 17 blocks read back with all paths and border slots). A tile can take more blocks than the original (up to 34, the disc's largest): the block numbers of the whole disc move up behind it (the same tile with service roads: 21 blocks). The old border nodes take the OSM road through them (Dec 2 night; before that half of them were left without a road). A whole country builds together (Dec 3, Luxembourg's three tiles: new border nodes between them, levels 3 and 4 chosen over the group). The roads of every class and above are one connected network again, as on the disc (Dec 3 evening, [ATTRIBUTES.md](ATTRIBUTES.md)): before, a rebuilt main road changed class at every piece the disc lacks. A large country builds in parallel worker processes with a cache, the same byte for byte (Dec 4): Czechia's 66 tiles, map and destination entry in about 2 h 55 min, test disc `czechia-osm` read back in full ([CZECHIA.md](CZECHIA.md)). Open: tiles beyond 34 blocks (tile splitting), new border nodes towards tiles that are not rebuilt and at levels 2–4 | Routing and guidance on new roads |
+| Road vector blocks (`VEKTORBLOCK`) | **Writer** (Dec 2): every checked block re-encodes byte for byte (5,658 blocks), also after a symbolic relayout; a tile's blocks are built from a road graph with routing records and read back identically ([XAC-WRITER.md](XAC-WRITER.md)). Every reference to road addresses is inventoried and can be moved: a relayout of Monaco keeps them all (test disc `relayout-monaco`). Monaco's routing tile is built from OSM with its level-2 tile and every reference (test disc `monaco-osm-routing`). New street names are sorted into the name table with every name ID renumbered, so search finds them; OSM house numbers are added to the disc's own; level 2 gets routing records. A tile's blocks are sorted into the bands the unit loads along a route, and its level-3/4 units are rebuilt too (Dec 2; a Czech suburban tile of 17 blocks read back with all paths and border slots). A tile can take more blocks than the original (up to 34, the disc's largest): the block numbers of the whole disc move up behind it (the same tile with service roads: 21 blocks). The old border nodes take the OSM road through them (Dec 2 night; before that half of them were left without a road). A whole country builds together (Dec 3, Luxembourg's three tiles: new border nodes between them, levels 3 and 4 chosen over the group). The roads of every class and above are one connected network again, as on the disc (Dec 3 evening, [ATTRIBUTES.md](ATTRIBUTES.md)): before, a rebuilt main road changed class at every piece the disc lacks. A large country builds in parallel worker processes with a cache, the same byte for byte (Dec 4): Czechia's 66 tiles, map and destination entry in about 2 h 55 min, test disc `czechia-osm` read back in full ([CZECHIA.md](CZECHIA.md)). Tiles built together decide the road of every shared border node once for both, so roads cross between them (Dec 5; Czechia image v5, Luxembourg images rebuilt). Open: tiles beyond 34 blocks (tile splitting), new border nodes towards tiles that are not rebuilt and at levels 2–4 | Routing and guidance on new roads |
 | Local relationship records | **Understood and generated** (Dec 2): chain shortcuts per routing level and ways through junctions; rules reproduce about 99 % of the disc's records with every field ([XAC-ROUTING.md](XAC-ROUTING.md), `ntg1/local_records.py`). **Turn restrictions** found in the node records (Dec 2, one byte per forbidden turn, plus a z-level word; `ntg1/turn_restrictions.py`), written from OSM relations and respected by the junction-path rule | Routing on new roads |
 | Hierarchy (`_2` tiles, `.b`/`.v` smart containers, XAH `XAC-STRUKTUR`, groups) | Structure parsed. **Principle found** (Dec 2): every tile has four nested levels; a higher-level link is a merged run of lower links (`LAYER 1 VERWEISE` read and expanded), and a level keeps the roads on best routes between its border nodes, searched per routing level and per route option; level 2 is reproduced to 94–97 %, levels 3/4 use the same rule over groups of tiles ([XAC-ROUTING.md](XAC-ROUTING.md), `ntg1/higher_levels.py`). Open: the region of level 4, further route options, the tile tables in `ED722.xah`, when the router changes level | Long-distance routing |
 | Search indexes (`ZE-NAMEN-MMI`, `.ort`, `.plz`) | MMI storage and lookup understood; a tile's names, parents, search trees and auxiliary table are regenerated after a re-sort (Dec 2, `ntg1/name_order.py`; every prefix of every eligible name found on four tiles). `.ort` refers to tiles only by tile number (no change for a re-sort; needed again for subsets); `.plz` is empty on this disc | Destination entry |
