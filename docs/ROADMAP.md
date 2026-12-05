@@ -539,7 +539,7 @@ not bit-exact.
           `tile_split.split_tiles`): Luxembourg with service roads and
           paved tracks needs 53 and 36 blocks for `LU00` and `LU02`; both
           are split (new tiles `ZZ00`, `ZZ01`: 26, 28, 17 and 18 blocks,
-          `LU01` 7), 202 new border node pairs, test disc `luxembourg-osm`
+          `LU01` 7), 202 new border node pairs (image v5: 205), test disc `luxembourg-osm`
           (images v2 and v3);
     - [ ] more than one split per tile; a tile split along something
           other than a straight cell line; hardware test;

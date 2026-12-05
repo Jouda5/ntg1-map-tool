@@ -176,7 +176,9 @@ pedestrian streets, 2 m; all four tiles built together):
 
 59 new border node pairs: 57 between the halves and 2 between `ZZ00` and
 `LU02`; 39 exist at level 1 only, 2 up to level 2, 2 up to level 3 and 16
-at all four levels.
+at all four levels. (Image v4, Dec 5, with the roads at the tiles' shared
+edges decided for both tiles, [XAC-WRITER.md](XAC-WRITER.md) "One edge
+for two tiles": 60 pairs.)
 
 The search data of the two halves (the parent: 5,495 names, 1,321 POIs):
 
@@ -252,7 +254,8 @@ the disc's last.
 
 `LU00` is cut along x = 442,091 (cells 1,004 / 802), `LU02` along
 y = 5,509,900 (cells 294 / 319). 202 new border node pairs join the halves:
-140 at level 1 only, 17 up to level 2, 16 up to level 3, 29 up to level 4.
+140 at level 1 only, 17 up to level 2, 16 up to level 3, 29 up to level 4
+(image v5, Dec 5, with the shared edges decided for both tiles: 205).
 195 street names are in both halves of `LU00`, 207 in both of `LU02`.
 
 **Not done, and what is not known:**

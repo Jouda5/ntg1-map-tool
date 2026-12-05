@@ -328,7 +328,12 @@ reference rebuilders in `ntg1/xac_refs.py`, tests `tests/test_osm_xac.py`.
      the border node nearer along the road (the first node each way before
      any other). The tile across has the same border nodes with the sides
      reversed and so gives the node the other side. Before, "mine" won in
-     both tiles and both kept the node.
+     both tiles and both kept the node. This holds for border nodes whose
+     partner is in a tile built together with this one (`shared`). The
+     partner of any other border node stays on its road as the disc has
+     it, so the first node on the tile's side of such a node is the tile's
+     whatever another border node says (a crossing from `LU00` into
+     Belgium lost its road without this).
    - A border node on a way the selection leaves out (a field track that
      the old disc has as a road) takes that way in, with the left-out ways
      that lead from it to the nearest road. The same for a border node
@@ -471,16 +476,26 @@ roads", [LIT.md](LIT.md) "A country in many blocks").
      road is decided with it (a place at a bend is as near to two);
   3. tiles whose own choice was another are built again with the decided
      roads given (`agreed`; the graph takes them whatever the old road's
-     direction says there) and compared again, up to four rounds. A tile
-     that cannot take the decided road (its next node there belongs to the
-     other tile through another border node: two old crossings where OSM
-     has one) leaves the pair off the roads, and so does the other tile.
+     direction says there) and compared again, up to five rounds. A tile
+     may not be able to take the decided road: its next node there belongs
+     to the other tile through another border node (two old crossings at
+     one junction). Then that road is out and the other tile's own choice
+     is tried: at a junction on the `LU00`/`LU01` edge the nearer road
+     was `LU00`'s secondary road, which `LU01` could not take, while
+     `LU00` can take `LU01`'s road as a few metres up to the junction it
+     has. With no road left, both tiles leave the pair off the roads; on
+     one side only it would cut that tile's road for nothing.
+     A way that the road selection leaves out can be agreed too (a track
+     the old disc has as a road): the tile takes it in with the ways that
+     join it to its roads, as it does for its own border nodes.
   A doubled pair (two nodes of each tile at one place, on Wilsonova in
   Praha) is matched the way round in which more of them lie on one road.
-  Czechia after it (`report["border_agreement"]`): 3,197 of 3,341 pairs on
-  one road, 144 on none (8 of them by decision), none on a road in one
-  tile only; 55 of the 66 tiles built a second time, which costs minutes
-  (graphs only). No road node is in two tiles (688 before, with the area
+  Czechia after it (`report["border_agreement"]`, image v4): 3,197 of
+  3,341 pairs on one road, 144 on none (8 of them by decision), none on a
+  road in one tile only; 55 of the 66 tiles built a second time, which
+  costs minutes (graphs only). (With the second-choice rule, added after
+  v4 on Luxembourg, the same graphs give 3,199 on one road, 6 off by
+  decision and 1,402 new pairs; the main roads are the same.) No road node is in two tiles (688 before, with the area
   fixes of recipe step 2), and no main road ends at an edge with a Czech
   road across it (22 before). Of the 782 road ends left, 596 face a tile
   outside the country or nothing, 19 lie inside the tile's own area, 160
@@ -535,6 +550,13 @@ the original (167, 35 and 84; the original: 166, 35 and 82); software and
 GPS archives, the GDB and the LIT unchanged. The reader's note about
 house-number records it does not decode names alias records with a long
 distance, which the original `LU00` has too. Not tested on the unit.
+
+Built again on Dec 5 with the shared edges decided for both tiles ("One
+edge for two tiles" above; image `test-luxembourg-osm-routing-v4.iso`):
+`LU00` 31, `LU01` 5 and `LU02` 23 blocks, three new pairs, 89 shared old
+pairs all settled, the same border nodes on a road as in the table (180 of
+181, 39 of 39, 87 of 87). Read back the same way: 2,502 changed members,
+648,310 border slots of 1,230 tiles at the same place, no errors.
 
 The higher levels hold about 1.5 times the original's links. Part is the
 group rule's excess, part the denser OSM geometry; the long-distance
