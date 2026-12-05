@@ -247,7 +247,7 @@ def placements(g: OsmTileGraph) -> dict:
 
 def _border_splits(chains: list, old_border: dict, k: tuple, inside, side: dict, uses: dict,
                    inward: Optional[dict] = None, agreed: Optional[dict] = None,
-                   roads: Optional[dict] = None, on: Optional[dict] = None) -> dict:
+                   roads: Optional[dict] = None, on: Optional[dict] = None, shared: Optional[set] = None) -> dict:
     """Where the old border nodes lie on the roads: {chain index: {segment index: [(t, key,
     direction)], "drop": {node indexes}}}. ``direction`` is -1 when the tile's part of the
     road is towards the chain's start, +1 towards its end.
@@ -262,7 +262,11 @@ def _border_splits(chains: list, old_border: dict, k: tuple, inside, side: dict,
     border nodes meet, a node takes its side from the border node nearer along the road
     (the first node each way before any other), so that the tile on the other side,
     which has the same border nodes with the sides reversed, gives the node the other
-    side: no node is in both tiles or in neither.
+    side: no node is in both tiles or in neither. That holds between tiles that are
+    built together (``shared``: the border nodes whose partner is in such a tile; None:
+    no tile is). The partner of any other border node stays as the disc has it, on its
+    road, so the first node on the tile's side of such a border node is the tile's
+    whatever another border node says: the crossing keeps its road.
 
     ``agreed``: {key: (way id, direction, metres, inner, outer)} for border nodes whose
     road is decided (by the tiles built together): the node goes on that way and no
@@ -440,7 +444,7 @@ def _border_splits(chains: list, old_border: dict, k: tuple, inside, side: dict,
             nodes = walk(ci, j, d, at, t, stops, BORDER_FORCE_M, dists)[0]
             row.append(nodes)
             for i, (n, far) in enumerate(zip(nodes, dists)):
-                rank = (min(i, 1), far, at)
+                rank = (-1 if i == 0 and is_mine and (shared is None or key not in shared) else min(i, 1), far, at)
                 if n not in best or rank < best[n][0]:
                     best[n] = (rank, is_mine)
         walks.append((ci, j, t, key, direction, row[0], row[1]))
@@ -478,7 +482,7 @@ class HalfSides:
 
 def tile_graph_from_osm(osm, sides: Sides, old_border: dict,
                         include=VEHICLE, simplify_m: float = SIMPLIFY_M, inward: Optional[dict] = None,
-                        agreed: Optional[dict] = None) -> OsmTileGraph:
+                        agreed: Optional[dict] = None, shared: Optional[set] = None) -> OsmTileGraph:
     """``sides`` says which points belong to the tile; ``old_border``: key -> (x, y) native
     of the old tile's border nodes; ``inward``: key -> a point of the old road inside the
     tile, some way from the border node (which way the road runs into the tile).
@@ -489,13 +493,13 @@ def tile_graph_from_osm(osm, sides: Sides, old_border: dict,
     roads there, and a crossing that leads nowhere is of no use to the neighbouring tile.
 
     ``agreed``: {key: (way id, direction, metres, inner, outer)}, the road of border nodes
-    that the tiles built together have agreed on (``_border_splits``); a left-out way among them is
-    taken in."""
-    not_taken = left_out(include)
-    extra = {r[0] for r in (agreed or {}).values() if r[0] in osm.ways and not_taken(osm.ways[r[0]][0])}
-    estimate = {}
+    that the tiles built together have agreed on (``_border_splits``); a left-out way
+    among them is taken in like one a border node lies on, with the ways that join it to
+    the roads. ``shared``: the keys of the border nodes whose partner is in a tile that
+    is built together with this one (``_border_splits``)."""
+    extra, estimate = set(), {}
     for _ in range(4):
-        g = _graph_once(osm, sides, old_border, include, simplify_m, inward, extra, estimate, agreed)
+        g = _graph_once(osm, sides, old_border, include, simplify_m, inward, extra, estimate, agreed, shared)
         more = (g.added | _ways_to_main_part(osm, g, include, extra | g.added)) - extra
         if not more:
             break
@@ -563,7 +567,7 @@ def _ways_to_main_part(osm, g: OsmTileGraph, include, have: set) -> set:
 
 
 def _graph_once(osm, sides: Sides, old_border: dict, include, simplify_m: float, inward: Optional[dict],
-                extra_ways: set, estimate: dict, agreed: Optional[dict] = None) -> OsmTileGraph:
+                extra_ways: set, estimate: dict, agreed: Optional[dict] = None, shared: Optional[set] = None) -> OsmTileGraph:
     """The graph with the ways of ``include`` and ``extra_ways`` (ids of left-out ways);
     ``estimate`` caches the sides of nodes between calls."""
     def ways_of(test, ids=()):
@@ -645,11 +649,14 @@ def _graph_once(osm, sides: Sides, old_border: dict, include, simplify_m: float,
     if others and old_border:
         def keys_of(found):
             return {key for entry in found.values() for j, rows in entry.items() if j != "drop" for _, key, _ in rows}
-        have = keys_of(_border_splits(chains, old_border, k, estimated, {}, uses, inward, agreed)) | set(agreed or ())
+        # (as the tile would on its own, whatever road is agreed for a border node: the
+        # ways it takes in for the node are the same then, and an agreed way is one more)
+        have = keys_of(_border_splits(chains, old_border, k, estimated, {}, uses, inward))
         left = {key: xy for key, xy in old_border.items() if key not in have}
         ouses = count_uses(others)
         ochains = chains_of(others, ouses)
         hit = {ochains[ci][0] for ci in _border_splits(ochains, left, k, estimated, {}, ouses, inward)} if left else set()
+        hit |= {road[0] for road in (agreed or {}).values() if road[0] in others}
         if hit:
             at_node = {}
             for wid, (_, refs) in others.items():
@@ -683,7 +690,7 @@ def _graph_once(osm, sides: Sides, old_border: dict, include, simplify_m: float,
     #    roughly where the tile ends (up to a few hundred metres off between sparse nodes),
     #    so near a border node the road's nodes take their side from it.
     on = {}
-    splits = _border_splits(chains, old_border, k, estimated, side, uses, inward, agreed, g.border_roads, on)
+    splits = _border_splits(chains, old_border, k, estimated, side, uses, inward, agreed, g.border_roads, on, shared)
     used_k = set()
     for ci, (wid, tags, chain, pts) in enumerate(chains):
         here = splits.get(ci, {})

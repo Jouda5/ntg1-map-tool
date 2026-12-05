@@ -1259,7 +1259,7 @@ def set_border_slots(member: bytes, changes: dict) -> bytes:
 
 
 CLIP_MARGIN = 0.1           # degrees around a tile's old roads: its part of the extract
-CACHE_VERSION = 2           # bump when what the per-tile phases of build_group compute changes
+CACHE_VERSION = 3           # bump when what the per-tile phases of build_group compute changes
 LAYOUT_VERSION = 2          # bump when build() changes (the layouts kept in the cache)
 _JOB = {}                   # what build_group's worker processes read (inherited by fork)
 
@@ -1362,7 +1362,7 @@ def _tile_stamp(t) -> str:
     with open(clips[t], "rb") as f:
         part = hashlib.sha1(f.read()).hexdigest()
     sides = h and (h["parent"], h["sides"].axis, h["sides"].at, h["sides"].low)
-    return _stamp(CACHE_VERSION, t, old, part, _JOB["include_key"], _JOB["simplify_m"], sides)
+    return _stamp(CACHE_VERSION, t, old, part, _JOB["include_key"], _JOB["simplify_m"], sides, sorted(_JOB["shared"][t]))
 
 
 class _Cuts:
@@ -1382,7 +1382,7 @@ class _Cuts:
         self.roads = graph.border_roads
 
 
-AGREE_ROUNDS = 4
+AGREE_ROUNDS = 5
 AGREED_SLACK_M = 5.0        # an agreed road may lie this much further from the border node than measured
 NO_ROAD = (None, 0, 0.0, None, None)     # agreed for a border node: it stays off the roads
 
@@ -1408,7 +1408,8 @@ def _one_crossing(a: tuple, b: tuple) -> bool:
     return a[4] is not None and a[4] == b[4]
 
 
-def _agree(graphs: dict, tiles: list, tried: Optional[dict] = None) -> tuple:
+def _agree(graphs: dict, tiles: list, tried: Optional[dict] = None, own: Optional[dict] = None,
+           failed: Optional[dict] = None) -> tuple:
     """One road for each old border node pair that two of the tiles share: ({tile: {key:
     (way id, direction, metres, inner, outer)}}, as ``osm_tile._border_splits`` takes
     them, counts by how the pair was decided).
@@ -1422,23 +1423,28 @@ def _agree(graphs: dict, tiles: list, tried: Optional[dict] = None) -> tuple:
     ending at the edge. So the pair is decided here, once for both:
 
     * the two already lie on one road through the place (``_one_crossing``): kept;
-    * else the road of one of them: the one that the other tile found to run into it
-      there as well, in the opposite direction (``border_roads``), else the nearer of
-      the two, else the road of the tile whose node lies on one. The other tile takes
+    * else the road one of them took on its own: the one that the other tile found to
+      run into it there as well, in the opposite direction (``border_roads``), else
+      the nearer of the two, else the road of the tile whose node lies on one. The other tile takes
       it whatever the old road's direction says there: a crossing that works is worth
       more than its doubt, and at a junction on the edge it gets the junction (its own
       roads meet the crossing there);
     * neither on a road: left as it is.
 
     ``build_group`` builds the tiles whose own choice was another again, with the
-    decided roads given (``agreed``). ``tried``: what the tiles were given so far. A
-    tile that was given the road and still is not on it cannot take it (the road's next
-    node on its side belongs to the other tile already, through another border node:
-    two old crossings where OSM has one). Then neither tile puts the node on a road
-    (``NO_ROAD``): on one side only, it would cut that tile's road for a crossing that
-    leads nowhere."""
+    decided roads given (``agreed``), and asks again. ``tried``: what the tiles were
+    given so far; ``own``: {tile: (the roads its border nodes took, those they could
+    take)} when the tiles were built on their own, from which a pair is decided also
+    in later rounds; ``failed``: {(tile, key): roads}, filled here. A tile that was
+    given a road and still is not on it cannot take it (the road's next node on its
+    side belongs to the other tile already, through another border node: two old
+    crossings at a junction). That road is out (``failed``) and the other tile's is
+    tried. When none is left, neither tile puts the node on a road (``NO_ROAD``): on
+    one side only, it would cut that tile's road for a crossing that leads nowhere."""
     view = {t: _border_view(graphs[t]) for t in tiles}
     tried = tried or {}
+    own = own or {t: view[t][1:] for t in tiles}
+    failed = failed if failed is not None else {}
     at = collections.defaultdict(list)
     for t in tiles:
         for key, xy in view[t][0].items():
@@ -1470,34 +1476,41 @@ def _agree(graphs: dict, tiles: list, tried: Optional[dict] = None) -> tuple:
         if on_a is None and on_b is None:
             counts["no road"] += 1
             continue
-        # the roads as tile A sees them: (way id, A's direction) -> metres
-        ra = {(r[1], r[2]): r[0] for r in view[ta][2].get(ka, ())}
-        rb = {(r[1], -r[2]): r[0] for r in view[tb][2].get(kb, ())}
-        pa, pb = on_a and on_a[:2], on_b and (on_b[0], -on_b[1])
         if on_a is not None and on_b is not None and _one_crossing(on_a, on_b):
             counts["agree"] += 1                        # also two ways that meet there: each keeps its own
-            decided[ta][ka] = pa + (ra.get(pa, BORDER_SNAP) + AGREED_SLACK_M,) + on_a[2:4]
-            decided[tb][kb] = (pb[0], -pb[1], rb.get(pb, BORDER_SNAP) + AGREED_SLACK_M) + on_b[2:4]
+            for t, k, on in ((ta, ka, on_a), (tb, kb, on_b)):
+                metres = next((r[0] for r in view[t][2].get(k, ()) if r[1:3] == on[:2]), BORDER_SNAP)
+                decided[t][k] = on[:2] + (metres + AGREED_SLACK_M,) + on[2:4]
             continue
+        # a road a tile was given and is not on is out; roads as tile A sees them
+        out = failed.setdefault((ta, ka), set())
+        for g, t, k, turn in ((given[0], ta, ka, 1), (given[1], tb, kb, -1)):
+            if g is not None and not _on_its_road(graphs[t], k, g):
+                out.add((g[0], g[1] * turn))
+        # the tiles' own choices: (way id, A's direction) -> metres, and the roads taken
+        ra = {(r[1], r[2]): r[0] for r in own[ta][1].get(ka, ())}
+        rb = {(r[1], -r[2]): r[0] for r in own[tb][1].get(kb, ())}
+        on_a, on_b = own[ta][0].get(ka), own[tb][0].get(kb)
+        pa, pb = on_a and on_a[:2], on_b and (on_b[0], -on_b[1])
         # the road of one of the two: one that the other tile can take as well (the same
         # piece of it: as far from the place for both), else the nearer
         options = []
         for road, mine, theirs in ((pa, ra, rb), (pb, rb, ra)):
-            if road is not None:
+            if road is not None and road not in out:
                 metres = mine.get(road, BORDER_SNAP)
                 options.append((not (road in theirs and abs(theirs[road] - metres) <= AGREED_SLACK_M), metres, road))
+        if not options:
+            decided[ta][ka] = decided[tb][kb] = NO_ROAD
+            counts["no road for both"] += 1
+            continue
         other, metres, choice = min(options)
-        how = "a road both take" if not other else "the nearer of two roads" if len(options) == 2 else "the road of the one tile"
+        counts["a road both take" if not other else "the nearer of two roads" if pa is not None and pb is not None
+               else "the road of the one tile"] += 1
         # the piece of the road as well: that of the tile whose road it is, the other
         # tile's on the far side of the border node (inner and outer the other way round)
         piece = on_a[2:4] if pa == choice else on_b[3:1:-1]
         decided[ta][ka] = tuple(choice) + (metres + AGREED_SLACK_M,) + piece
         decided[tb][kb] = (choice[0], -choice[1], metres + AGREED_SLACK_M) + piece[::-1]
-        if any(g is not None and g[:2] == decided[t][k][:2] and not _on_its_road(graphs[t], k, decided[t][k])
-               for g, (t, k) in zip(given, ((ta, ka), (tb, kb)))):
-            decided[ta][ka] = decided[tb][kb] = NO_ROAD
-            how = "no road for both"
-        counts[how] += 1
     return decided, counts
 
 
@@ -1617,6 +1630,13 @@ def _load(name: str, directory: Optional[str] = None):
         return pickle.load(f)
 
 
+def _places_job(t):
+    """{key: place} of the tile's old border nodes (a half of a split tile: its own)."""
+    h = _JOB["halves"].get(t)
+    border = old_border_nodes(_JOB["disc"], t + "_1.xac")[0]
+    return {key: xy for key, xy in border.items() if h["sides"].half(xy)} if h else border
+
+
 def _graph_job(t):
     """Phase 1 of build_group for one tile: its sides and its graph from OSM (with a
     cache: None and the graph's ``_Cuts``, the rest stays in the cache). With roads
@@ -1637,7 +1657,7 @@ def _graph_job(t):
         if h:
             border = {key: xy for key, xy in border.items() if h["sides"].half(xy)}
         return sides, osm_tile.tile_graph_from_osm(_osm_of(t), sides, border, inward=inward, agreed=agreed,
-                                                   **_JOB["options"])
+                                                   shared=_JOB["shared"][t], **_JOB["options"])
     if _JOB["cache"] is None:
         return make()
     return None, _Cuts(_cached(_graph_name(t), make)[1])
@@ -1728,6 +1748,14 @@ def build_group(disc, tiles: list, osm, include=None, simplify_m: Optional[float
                 regions={t: (halves[t]["sides"].half if t in halves else None) for t in tiles})
     weight = {t: next(m.size for m in disc.members if m.name == t + "_1.xac") for t in tiles}.get
     try:
+        # the old border nodes that two of the tiles share: each tile is told its own
+        at = collections.defaultdict(set)
+        places = dict(zip(tiles, _run(_places_job, tiles, workers)))
+        for t in tiles:
+            for xy in places[t].values():
+                at[xy].add(t)
+        _JOB["shared"] = {t: {key for key, xy in places[t].items() if len(at[xy]) > 1} for t in tiles}
+        del at, places
         if cache is not None:
             _JOB["stamps"] = dict(zip(tiles, _run(_tile_stamp, tiles, workers)))
         # the old tile boundaries, before anything is rebuilt, and the roads from OSM
@@ -1742,8 +1770,9 @@ def build_group(disc, tiles: list, osm, include=None, simplify_m: Optional[float
         # and the tiles that had chosen another are built again with it
         agreed = _JOB["agreed"] = {}
         _JOB["sides"] = sides
+        own, failed = {t: _border_view(graphs[t])[1:] for t in tiles}, {}
         for again in range(AGREE_ROUNDS + 1):
-            decided, agreement = _agree(graphs, tiles, agreed)
+            decided, agreement = _agree(graphs, tiles, agreed, own, failed)
             redo = [t for t in tiles if agreed.get(t) != decided[t]
                     and not all(_on_its_piece(graphs[t], key, road) for key, road in decided[t].items())]
             if not redo or again == AGREE_ROUNDS:

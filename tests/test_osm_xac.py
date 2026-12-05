@@ -121,6 +121,28 @@ class RuleTests(unittest.TestCase):
         g = osm_tile.tile_graph_from_osm(osm, sides, {7: (620, y), 8: (700, y + 8)}, inward={7: (590, y), 8: (670, y + 8)})
         self.assertEqual(osm_tile.placements(g), {7: (1, -1), 8: (5, -1)})
 
+    def test_a_junction_two_border_nodes_claim(self):
+        # border node 7 has the junction (node 6) on the tile's side, border node 8 on the
+        # road that leaves it northwards has it on the other side, and is nearer to it
+        from types import SimpleNamespace as NS
+        y = 5550000
+        ll = lambda x, yy: (x / 72000.0, yy * 0.000009)
+        nodes = {i: ll(100 * i, y) for i in range(11)}
+        nodes[20] = ll(600, y + 300)
+        osm = NS(nodes=nodes, ways={1: ({"highway": "primary"}, list(range(11))), 2: ({"highway": "primary"}, [6, 20])})
+        sides = osm_tile.Sides([(100 * i, y) for i in range(4)], [(100 * i, y) for i in range(7, 11)])
+        border, inward = {7: (620, y), 8: (600, y + 10)}, {7: (590, y), 8: (600, y + 50)}
+        # on its own, or when 7's partner is in a tile that stays as it is: both keep their road
+        for shared in (None, {8}):
+            g = osm_tile.tile_graph_from_osm(osm, sides, border, inward=inward, shared=shared)
+            self.assertEqual(osm_tile.placements(g), {7: (1, -1), 8: (2, 1)})
+            self.assertIn(6, g.nodes)
+        # both partners in tiles built together: the nearer border node decides, as it
+        # does in the other tile, which has the junction then; 7 is left without its road
+        g = osm_tile.tile_graph_from_osm(osm, sides, border, inward=inward, shared={7, 8})
+        self.assertEqual(osm_tile.placements(g), {8: (2, 1)})
+        self.assertNotIn(6, g.nodes)
+
     def test_blocks_per_band(self):
         from ntg1 import xac_tile
         from ntg1.core import InvalidError
@@ -265,6 +287,10 @@ class AgreeTests(unittest.TestCase):
         self.assertFalse(_on_its_road(a, 2, NO_ROAD))
         self.assertTrue(_on_its_road(b, 12, NO_ROAD))
         self.assertEqual(_agree({"A": a, "B": b}, ["A", "B"], {"A": {2: NO_ROAD}})[0]["B"][12], NO_ROAD)     # and it stays so
+        # B was given A's road for node 18 and cannot take it: now A is given B's
+        again, _ = _agree({"A": a, "B": b}, ["A", "B"], {"B": {18: decided["B"][18]}})
+        self.assertEqual((again["A"][8][:2], again["B"][18][:2]), ((91, -1), (91, 1)))
+        self.assertEqual((again["A"][8][3:], again["B"][18][3:]), (("j", "z"), ("z", "j")))
         # a road both could take but neither did is not the answer: the nearer of their own
         a.border_roads[4].append((12.0, 55, -1, "x", "y", None))
         b.border_roads[14].append((12.0, 55, 1, "y", "x", None))
