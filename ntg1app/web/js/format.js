@@ -35,11 +35,12 @@ export function ymd(date) {
   return date.getFullYear() + p(date.getMonth() + 1) + p(date.getDate());
 }
 
-// NTG1-<codes>-<yyyymmdd>.iso: country codes of the selection, at most 8, then +N.
-export function defaultFileName(codes, date) {
+// NTG1-<codes>[-OSM]-<yyyymmdd>.iso: country codes of the selection, at most 8, then +N;
+// -OSM when the map data comes from OpenStreetMap.
+export function defaultFileName(codes, date, osm) {
   const list = codes.slice(0, 8);
   const more = codes.length > 8 ? "+" + (codes.length - 8) : "";
-  return "NTG1-" + list.join("-") + (more ? "-" + more : "") + "-" + ymd(date) + ".iso";
+  return "NTG1-" + list.join("-") + (more ? "-" + more : "") + (osm ? "-OSM" : "") + "-" + ymd(date) + ".iso";
 }
 
 // A file name the backend accepts: no path separators, not empty.

@@ -5,7 +5,9 @@ from their original navigation DVD to a new ISO with the regions they choose.
 It is separate from the existing tools: `ntg1/` stays the library and CLI,
 `viewer/` stays the developer's inspection tool. The step-by-step build plan
 is in [APP-PLAN.md](APP-PLAN.md). Version 1 (sections 1–10) is implemented
-in `ntg1app/` (Dec 6); section 11 is planned.
+in `ntg1app/` (Dec 6); section 11 is planned. Section 12, whole regions
+rebuilt from OpenStreetMap (the first version with OSM data), is in the app
+as an experimental choice since Dec 6.
 
 Working title: **NTG1 Disc Builder**. Python package: `ntg1app`.
 
@@ -24,26 +26,23 @@ The app only offers what the `ntg1` backend can do today.
   software and GPS archives are carried unchanged (brick-risk rule).
 - Check the result: re-open it, verify the manifest, optionally run the
   thorough read-back checks.
+- **Experimental, since Dec 6:** the same selection of whole regions with
+  every country in them **rebuilt from OpenStreetMap** (routing, map
+  display, destination entry), the extracts downloaded on the user's click
+  (§12). Tried end to end for region 3 (Luxembourg) only.
 
 **It can't, because the backend can't yet:**
-- **Make new maps from OpenStreetMap.** Since Dec 3–5 the backend builds
-  whole countries from OSM in routing, map display and destination entry
-  (Luxembourg and Czechia, test discs `luxembourg-osm`, `czechia-osm`).
-  Since Dec 6 that is one step the app can call for any of the disc's
-  countries, also together with a region subset
-  (`osm_country.build(disc, codes, keep_regions)`,
-  [COUNTRIES.md](COUNTRIES.md)). Missing before the app can offer it
-  (STATUS.md "Where we are", ROADMAP M6/M6b): splitting of dense tiles
-  beyond one split, new
-  destination-entry blocks for a country that outgrows its own, roads
-  towards tiles that are not rebuilt, downloads of the extracts, build time
-  and memory (Czechia: about 3 h and up to 10.7 GB), and ODbL attribution.
-  POIs, places and postcodes would stay the original's. Version 1
-  therefore produces a *smaller disc with the original 2017 map data*, not
-  an updated map. The build pipeline has a named slot for the OSM step
-  (§5.4), so it can be added without redesign.
+- **Build every region from OpenStreetMap for sure.** A region other than 3
+  is an attempt: a dense tile that needs more than one split stops the
+  build, a country whose destination entry outgrows its blocks is not
+  handled, and a large region takes hours and up to about 11 GB of memory
+  (ROADMAP M6/M6b, [COUNTRIES.md](COUNTRIES.md)). POIs, places and
+  postcodes stay the original's. The image does not carry the ODbL
+  attribution yet, so it is for the user's own use (§12).
 - Select single countries inside a region (eastern Europe, UK/Ireland,
-  Italy/Greece … are one region each).
+  Italy/Greece … are one region each). Decided Dec 6: the first version
+  with OSM data offers whole regions too, every country in them from OSM;
+  countries inside a region come after it.
 - Shrink the destination-entry database (it keeps its 797 MB).
 - Leave out kinds of data inside a kept region: POIs or chosen POI
   categories, house numbers, map-display detail (planned, §11).
@@ -68,7 +67,9 @@ the result screen, until the subset tests in
 - The app never changes or overwrites the source image, never overwrites an
   existing file, and writes outputs only where the user chose.
 - The app works **offline**. It loads nothing from the network: no CDN, no
-  map tiles, no telemetry. The preview map is drawn from the user's own disc.
+  map tiles, no telemetry. The preview map is drawn from the user's own
+  disc. The one exception is the download of OpenStreetMap extracts, only
+  on the user's click (§12.4).
 - Every long step shows progress, can be cancelled, and survives closing the
   window (the job keeps running; reopening shows it).
 - One implementation of each rule: the app calls `ntg1` functions and never
@@ -350,6 +351,8 @@ need backend work and hardware tests first.
 
 ### 5.4 Build pipeline
 
+With *Map data: OpenStreetMap* the build is `ntg1app/osm.py` instead (§12).
+
 One function in `ntg1app/pipeline.py` runs the build as named phases; each
 phase reports progress and can be cancelled between units of work:
 
@@ -517,7 +520,17 @@ value 1 = detailed map kept, 2 = will be blank. Results are cached per
   lines. `result` for a build: `{"path", "bytes", "sha256", "verified_files",
   "tiles", "countries", "report": {...}, "seconds": {...}}`.
 - `POST /api/job/cancel` → sets the cancel flag; the job ends as
-  `cancelled` at its next progress call.
+  `cancelled` at its next progress call (an OSM build: at once, §12.3).
+- `"source": "original" | "osm"` in `POST /api/build` (default
+  `original`); with `osm` the build is §12's, `gdb` and `lit` are forced on
+  and `deep_check` off, and it is refused with `osm_extracts_missing` until
+  every extract is there, `osm_unavailable` on Windows.
+- `POST /api/osm/plan` `{"regions": [...]}` → `{"available", "regions",
+  "countries", "tiles", "extracts": [{"name", "path", "url", "file",
+  "present", "bytes"}], "missing", "folder", "tested", "minutes_rough",
+  "memory_wanted_bytes"}` (§12.2).
+- `POST /api/osm/download` `{"regions": [...]}` → starts job `download`
+  (phase `download`, bytes of the current file) for the missing extracts.
 - `POST /api/ping`, `POST /api/bye`, `POST /api/quit` (§4.4; `{"force":
   true}` quits during a job).
 - `POST /api/cache/clear` → deletes the analysis files of the cache folder
@@ -579,6 +592,12 @@ codes, never display text. Minimum set:
 | `job_running` | Something is still running. |
 | `cancelled` | Stopped. Nothing was saved. |
 | `internal` | Something went wrong. (technical text under Advanced) |
+| `osm_unavailable` | Building from OpenStreetMap is not available on this system yet. |
+| `osm_extracts_missing` | Download the OpenStreetMap extracts first. |
+| `osm_tile_too_large` | A map tile has more roads than the builder can fit yet (`<what>`). Choose other regions or the original map. |
+| `osm_memory` | The build ran out of memory. Close other programs, or choose a smaller region. |
+| `osm_failed` | The OpenStreetMap build failed (`<what>`). |
+| `download_failed` | The download of `<name>` failed. Check the internet connection and try again. |
 
 ## 9. Later, in this order (not in version 1)
 
@@ -589,9 +608,11 @@ codes, never display text. Minimum set:
    that needs testing with real drives on each OS.
 3. Map zoom and pan; translations (Czech, German).
 4. Read-back check of a burned disc (M1b) and a burning guide per OS.
-5. **OpenStreetMap update** in the `[osm]` pipeline slot, when the backend
-   can generate whole regions; with it a download manager, ODbL attribution
-   and a real capacity limit.
+5. **OpenStreetMap update**: in the app since Dec 6 as an experimental
+   choice (§12): whole regions, every country in them rebuilt from OSM,
+   with downloads of the extracts. Left: attribution on the disc itself,
+   a real capacity limit from the built tiles, the regions that need more
+   than one split per tile, build time and memory for large regions.
 6. Other disc versions; countries inside a region.
 7. **Optional content** (§11): a *Contents* step where the user leaves out
    POIs or chosen POI categories, later house numbers and map-display
@@ -854,3 +875,79 @@ Backend contract (proposed names; the backend milestone fixes them):
 4. Map-display toggles (land use, rivers) ride on the same filter.
 5. POI stage 2 (LIT shrink), house numbers, import settings for the OSM
    step, each with its own test disc before its switch appears.
+
+## 12. Whole regions from OpenStreetMap (first version with OSM data)
+
+Decided Dec 6 (ROADMAP "First version with OSM data"): the user picks
+**whole regions** as the original disc has them, and **every country in
+them is rebuilt from OpenStreetMap**; the other regions are left out. No
+disc mixes OSM countries with 2017 ones. Countries inside a region come
+later. Backend: `osm_country.build_regions(disc, regions)`, the same as
+`python3 -m ntg1 osm-regions ISO R,... OUT` ([COUNTRIES.md](COUNTRIES.md)).
+App: `ntg1app/osm.py`, `ntg1app/downloads.py`,
+`web/js/components/osmpanel.js`.
+
+### 12.1 What works, and what may not (Dec 6)
+
+- **Region 3 (Luxembourg)** is built this way and read back in full
+  (COUNTRIES.md "Results"); the app's build of it is checked against the
+  CLI (APP-PLAN A9). It is the only region tried.
+- Any other region is an **attempt**: the app offers it and says so. It
+  needs its extracts (from tens of MB to several GB per country), takes hours
+  (Czechia's 66 tiles: about 3 h with six workers, 10.7 GB of memory at the
+  peak), and stops with `osm_tile_too_large` if a dense tile needs more than
+  one split (a dense capital's tile may; not known before the build).
+  A country whose destination entry outgrows its blocks is not
+  handled yet either (COUNTRIES.md "Open").
+- macOS and Linux only: the backend forks its worker processes.
+- The discs have not run on a head unit yet.
+
+### 12.2 In the flow
+
+- **Regions**: above the map, *Map data* with two choices: *Original map
+  (2017/2018)* (default, §3.3 as before) and *OpenStreetMap
+  (experimental)*. With OpenStreetMap the list column shows, for the
+  selection: the countries rebuilt, the Geofabrik extracts with ✓ or "to
+  download", a *Download the missing files* button with progress and
+  cancel, a rough time (3 min per tile with roads, at least 10 min), a
+  memory warning under 12 GB, "not tried yet" for regions other than 3,
+  and the ODbL line. *Continue* waits until every extract is there. The
+  size meter stays the original-data estimate, marked as such. The
+  Advanced options for the map and destination entry are not shown (the
+  OSM step always cuts both).
+- **Save as**: default name `NTG1-<codes>-OSM-<yyyymmdd>.iso`; the time and
+  memory line of an OSM build; no thorough check.
+- **Building**: phases *Preparing the OpenStreetMap data* → *Road network
+  from OpenStreetMap* → *Map display and destination entry* → *Writing the
+  image* → *Checking the image*.
+- **Done**: "Map data of the kept regions: OpenStreetMap", the attribution
+  (© OpenStreetMap contributors, ODbL 1.0) and the request not to share the
+  image while the disc does not show the attribution itself; equivalent
+  command `python3 -m ntg1 osm-regions <iso> <regions> <out>`.
+
+### 12.3 The build
+
+- `osm.build` runs `build_regions` and `DiscBuilder.write` in a **forked
+  child process** that leads its own process group; the backend's worker
+  processes join it. Cancel kills the group (SIGTERM, then SIGKILL) and
+  removes `<out>.partial`, so it takes effect at once even in the hours of
+  the road searches. Quitting the app during the build stops the group the
+  same way (`osm.stop_all`), so no build outlives the app. The
+  verification runs in the app process as for the original data.
+- The child reports the backend's progress lines over a pipe; `osm.Progress`
+  maps them to phases: the road phase counts each tile three times (roads
+  read, input, layout) plus the two group levels, and starts again with
+  more tiles when a tile is split; the map phase counts the countries'
+  destination entry and the five map layers.
+- Extracts are read from `<cache>/osm` and the build's work is kept in
+  `<cache>/build/<codes>` (the CLI's folders), so an attempt that stops and
+  a second build of the same regions reuse what was done.
+
+### 12.4 Downloads
+
+Only on the user's click, only the Geofabrik files `osm_country.COUNTRIES`
+names (`https://download.geofabrik.de/…-latest.osm.pbf`), one after the
+other into `<cache>/osm/<name>.download`. Each is checked against the MD5
+file Geofabrik publishes beside it and renamed into place only then; cancel
+or an error leaves nothing. Proxies come from the environment only. This is
+the app's only network access; the rest of the app stays offline (§2).

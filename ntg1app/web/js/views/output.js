@@ -3,7 +3,7 @@ import { h, replace } from "../dom.js";
 import { t } from "../i18n.js";
 import { bytes, defaultFileName, joinPath, validFileName, withIso } from "../format.js";
 import { createFileBrowser } from "../components/filebrowser.js";
-import { buildRequest, nameCodes } from "../state.js";
+import { buildRequest, isOsm, nameCodes } from "../state.js";
 
 export function mount(root, ctx) {
   const state0 = ctx.store.get();
@@ -12,7 +12,7 @@ export function mount(root, ctx) {
   let output = { ...state0.output };
   if (!output.dir) output.dir = server.disc.output_dir || server.settings.last_output_dir || "";
   if (!output.nameTouched || !output.name) {
-    output.name = defaultFileName(nameCodes(state0.selection, regions), new Date());
+    output.name = defaultFileName(nameCodes(state0.selection, regions), new Date(), isOsm(state0.options));
     output.nameTouched = false;
   }
   ctx.store.set({ output });
@@ -102,8 +102,10 @@ export function mount(root, ctx) {
     const items = [];
     if (startError) items.push(h("p", { class: "error", role: "alert" }, ctx.errorText(startError)));
     for (const p of (check && check.problems) || []) items.push(h("p", { class: "error" }, ctx.errorText(p)));
-    if (a.memory_bytes && a.memory_bytes < a.memory_wanted_bytes) {
-      items.push(h("p", { class: "warn-text" }, t("save.memoryLow", { memory: bytes(a.memory_bytes, 0) })));
+    const osm = isOsm(s.options);
+    const wanted = osm ? a.osm_memory_wanted_bytes : a.memory_wanted_bytes;
+    if (a.memory_bytes && a.memory_bytes < wanted) {
+      items.push(h("p", { class: "warn-text" }, t("save.memoryLow", { memory: bytes(a.memory_bytes, 0), wanted: bytes(wanted, 0) })));
     }
     replace(problems, items);
     const o = s.options;
@@ -111,16 +113,16 @@ export function mount(root, ctx) {
       h("input", { type: "checkbox", checked, disabled, onchange: (e) => set(e.target.checked) }), " ", label);
     replace(opts,
       box(t("save.optVerify"), !!o.verify, (v) => ctx.store.set((st) => ({ options: { ...st.options, verify: v } }))),
-      box(t("save.optDeep"), !!(o.verify && o.deep_check), (v) => ctx.store.set((st) => ({ options: { ...st.options, deep_check: v } })), !o.verify));
+      osm ? null : box(t("save.optDeep"), !!(o.verify && o.deep_check), (v) => ctx.store.set((st) => ({ options: { ...st.options, deep_check: v } })), !o.verify));
     const path = check && check.path ? check.path : joinPath(output.dir, withIso(output.name), a.sep || "/");
     const nCountries = s.selection.length ? regions.filter((r) => s.selection.includes(r.id)).reduce((n, r) => n + r.countries.length, 0) : 0;
     replace(summary,
       h("h2", { class: "small-heading" }, t("save.summaryHeading")),
-      h("p", {}, t("save.summary1", { regions: s.selection.length, countries: nCountries })),
+      h("p", {}, t(osm ? "save.summaryOsm" : "save.summary1", { regions: s.selection.length, countries: nCountries })),
       h("p", { class: "mono" }, path),
       check && check.need_bytes ? h("p", { class: "muted" }, t("save.sizeLine", {
         size: bytes(check.need_bytes / 1.05), free: check.free_bytes === null ? "?" : bytes(check.free_bytes) })) : null,
-      h("p", { class: "muted" }, t("save.time")),
+      h("p", { class: "muted" }, osm ? t("save.timeOsm") : t("save.time")),
       h("p", { class: "muted" }, t("save.summary2")));
     const blocked = checking || !check || (check.problems && check.problems.length) || !s.selection.length;
     buildBtn.disabled = !!blocked;

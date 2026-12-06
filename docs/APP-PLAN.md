@@ -700,6 +700,48 @@ Ferries are **not** an option of this milestone or any other for the
 original map data: the unit has its own route setting for them, and
 removing them would cut off islands (APP.md §11.5). Do not add one.
 
+## A9. Whole regions from OpenStreetMap (first version with OSM data)
+
+Specification: APP.md §12. Decided Dec 6: the MVP with OSM data offers the
+16 regions of the original disc, every country in a chosen region rebuilt
+from OSM. Done Dec 6 as an experimental *Map data* choice; the original
+data stays the default.
+
+| Part | Work |
+|---|---|
+| `ntg1app/osm.py` | `plan` (countries, extracts, tiles, rough time, tested), `Progress` (backend lines → phases), `run` (forked child in its own process group, pipe, cancel kills the group), `build` (log, verify, result with `source: osm`) |
+| `ntg1app/downloads.py` | `fetch`: Geofabrik extract + its MD5, `.download` then rename |
+| `service.py`, `server.py` | `source` in `/api/build`; `/api/osm/plan`, `/api/osm/download`; `osm_available` in the app info |
+| `web/js/components/osmpanel.js`, `views/regions.js` | the *Map data* choice and the OpenStreetMap panel; *Continue* only with every extract present |
+| `views/output.js`, `views/done.js`, `state.js`, `format.js`, strings | `-OSM` file names, time and memory lines, phase names, attribution, request fields |
+| Tests | `tests/test_app_osm.py` (progress lines, phase times, the child's result, cancel of the child and its worker, an error, downloads with good and bad MD5, missing file and cancel against a local server, the plan of regions 3 and 6, request checks); `state.test.mjs` and `format.test.mjs` |
+
+Nothing in `ntg1/` changed: the app calls `osm_country.build_regions` and
+reads its progress lines. If the backend's progress wording changes,
+`osm.Progress` and its test follow.
+
+**Acceptance A9:** region 3 built through the app's backend gives the same
+SHA-256 as `python3 -m ntg1 osm-regions ISO 3 OUT` with the same code and
+cache; a cancel during the road phase ends the child and its workers within
+seconds and leaves no file; a region whose extracts are missing cannot
+continue past *Regions*.
+
+**Status (Dec 6):** passed.
+- Region 3 through the app's backend (`osm.build`, the child process):
+  1,124,214,784 bytes, SHA-256 `5f962672…74487a`, 9 of 9 checksums, 759 s
+  with a warm build cache (`LU00` split as `ZZ00` on the way, 110 new border
+  pairs, 18 extra blocks). `python3 -m ntg1 osm-regions … 3` right after:
+  the same SHA-256 (also the one of `test-region3-osm.iso` in COUNTRIES.md).
+- Cancel through the running app at "roads 4/14" (103 s in): the job was
+  `cancelled` 0.5 s later, the child and its workers were gone, no file.
+- Belgium with Luxembourg (regions 1 and 3): the panel lists
+  `belgium-latest.osm.pbf` as missing and *Continue* stays off; with region
+  3 alone it is on. The Belgian extract was not downloaded.
+
+Open: a download through the app has not been run against Geofabrik (only
+against a local server; each real download needs the user's go-ahead), a
+second region has not been tried, Windows has no OSM build.
+
 ## 3. Known pitfalls (collected while planning)
 
 - `NpzFile` re-reads an array on every index (§A0.2).

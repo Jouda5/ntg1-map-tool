@@ -25,12 +25,14 @@ Needs Python 3.8 or newer and numpy.
 | `jobs.py` | `Job` / `JobRunner`: one background job, phases with weights, progress, cancel, log |
 | `analysis.py` | disc profile, ownership cells (cached as `analysis-<fingerprint>.npz`), regions, preview raster, estimates, coverage |
 | `pipeline.py` | the build job: `ntg1.subset.builder` → `DiscBuilder.write` → checks |
+| `osm.py` | the OpenStreetMap build of whole regions (docs/APP.md §12): plan, a forked child running `ntg1.osm_country.build_regions` in its own process group, progress lines → phases, cancel |
+| `downloads.py` | Geofabrik extract downloads, checked against their MD5 |
 | `fsbrowse.py` | folder listing, places, free space, "show in folder" |
 | `pngio.py` | greyscale PNG writer |
 | `errors.py` | `ApiError(code, status, …)`: the stable error codes of docs/APP.md §8 |
 | `web/` | the UI: `index.html`, `css/app.css`, ES modules in `js/` (no build step, no dependencies) |
 | `web/js/views/` | one module per step: `start`, `source` (Your disc), `regions`, `output` (Save as), `build`, `done` |
-| `web/js/components/` | stepper, file browser, region map, size meter, progress card, dialogs |
+| `web/js/components/` | stepper, file browser, region map, size meter, progress card, dialogs, the map-data choice and OpenStreetMap panel (`osmpanel.js`) |
 | `web/js/state.js` | pure UI logic (selection, painting the map, step after reload, request bodies) |
 
 The UI talks to the backend only through the JSON API (docs/APP.md §6; plus
@@ -45,7 +47,7 @@ A missing key shows as `[screen.key]`. Error codes are looked up as `errors.<cod
 ## Tests
 
 ```bash
-python3 -m unittest tests.test_app_jobs tests.test_app_server tests.test_app_pipeline tests.test_app_analysis
+python3 -m unittest tests.test_app_jobs tests.test_app_server tests.test_app_pipeline tests.test_app_analysis tests.test_app_osm
 ```
 
 ```bash
@@ -54,7 +56,8 @@ node --test ntg1app/web/tests/*.test.mjs
 
 `tests/test_app_analysis.py` needs the V19 image and either a cached analysis (open the
 disc in the app once) or `NTG1_SLOW=1`. A full build is not part of the unit tests; the
-acceptance builds are listed in docs/APP-PLAN.md A5.
+acceptance builds are listed in docs/APP-PLAN.md A5 and A9. `tests/test_app_osm.py`
+stands in a fake child for the OSM build and a local server for Geofabrik.
 
 ## Packaging
 

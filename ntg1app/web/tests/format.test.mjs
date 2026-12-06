@@ -24,6 +24,7 @@ test("default file name", () => {
   assert.equal(defaultFileName(["FR", "MO", "AN", "BE", "NL", "LU", "CH", "LI", "DE"], d),
     "NTG1-FR-MO-AN-BE-NL-LU-CH-LI-+1-20261202.iso");
   assert.equal(defaultFileName(["LU"], d), "NTG1-LU-20261202.iso");
+  assert.equal(defaultFileName(["LU"], d, true), "NTG1-LU-OSM-20261202.iso");
 });
 
 test("file names", () => {

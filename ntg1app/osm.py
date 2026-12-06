@@ -1,0 +1,355 @@
+"""Whole regions rebuilt from OpenStreetMap: the first version with OSM data
+(docs/APP.md section 12, ROADMAP "First version with OSM data").
+
+The user picks regions as the original disc has them; every country in them is rebuilt
+from OSM and the other regions are left out (``ntg1.osm_country.build_regions``, the
+same as ``python3 -m ntg1 osm-regions``). The build runs in a forked child process
+of its own: it takes hours for a large region and starts worker processes, and a cancel
+must stop all of them at once (the child leads a process group, and the group is
+killed). The child reports by messages over a pipe; ``Progress`` turns the backend's
+progress lines into phase fractions.
+
+Not on Windows: the backend forks its worker processes."""
+from __future__ import annotations
+
+import atexit
+import os
+import re
+import signal
+import sys
+import time
+import traceback
+from typing import Optional
+
+from .errors import ApiError
+from .jobs import JobCancelled
+
+AVAILABLE = hasattr(os, "fork") and sys.platform != "win32"
+# regions built this way and read back in full (docs/COUNTRIES.md "Results"): an attempt
+# at any other region may stop on a tile that needs more than one split, or on time
+TESTED_REGIONS = {3}
+# Czechia: 66 tiles in about 3 h with six workers, at most 10.7 GB (Dec 5); a rough rule
+MINUTES_PER_TILE = 3.0
+MINUTES_MIN = 10.0
+MEMORY_WANTED = 12 * 1024 ** 3
+WEIGHTS = {"prepare": 5, "roads": 70, "mapentry": 10, "write": 12, "verify": 3}
+
+_TILE = r"ED722_\w{4}"
+_GRAPH = re.compile(r"^%s: \d+ nodes, \d+ links from OSM$" % _TILE)
+_INPUT = re.compile(r"^%s: input" % _TILE)
+_LEVEL = re.compile(r"^level [34] over the group")
+_LAYOUT = re.compile(r"^%s: \d+ blocks$" % _TILE)
+_AGAIN = re.compile(r"built again with (.+) split$")
+
+
+def extracts_dir() -> str:
+    from . import paths
+    return os.path.join(paths.cache_dir(), "osm")
+
+
+def build_cache(codes) -> str:
+    from . import paths
+    return os.path.join(paths.cache_dir(), "build", "-".join(codes))
+
+
+def phases(opts: dict) -> list:
+    keys = ["prepare", "roads", "mapentry", "write"] + (["verify"] if opts["verify"] else [])
+    return [(k, WEIGHTS[k]) for k in keys]
+
+
+def command(source: str, out: str, regions: list, opts: dict) -> str:
+    parts = ["python3", "-m", "ntg1", "osm-regions", source, ",".join(str(r) for r in regions), out]
+    if not opts["keep_trailing"]:
+        parts.append("--no-trailing")
+    return " ".join('"%s"' % p if " " in p else p for p in parts)
+
+
+def plan(disc, analysis, regions: list) -> dict:
+    """What an OSM build of these regions needs: countries, extracts (present or not),
+    tiles, a rough time, and whether this was tried."""
+    from ntg1 import osm_country as oc
+    codes = oc.region_codes(disc, regions, analysis.table)
+    folder = extracts_dir()
+    extracts, seen = [], set()
+    for c in codes:
+        for p in oc.country(c).extracts:
+            if p in seen:
+                continue
+            seen.add(p)
+            f = oc.extract_file(p, folder)
+            extracts.append({"name": os.path.basename(f), "path": p, "url": oc.extract_url(p), "file": f,
+                             "present": os.path.exists(f),
+                             "bytes": os.path.getsize(f) if os.path.exists(f) else None})
+    tiles = sum(len(oc.country_tiles(disc, c, analysis.table)) for c in codes)
+    minutes = max(MINUTES_MIN, tiles * MINUTES_PER_TILE)
+    return {"available": AVAILABLE, "regions": regions, "countries": codes, "tiles": tiles,
+            "extracts": extracts, "missing": sum(1 for e in extracts if not e["present"]),
+            "folder": folder, "tested": set(regions) <= TESTED_REGIONS,
+            "minutes_rough": int(round(minutes)), "memory_wanted_bytes": MEMORY_WANTED}
+
+
+class Progress:
+    """The backend's progress lines (``osm_country``, ``osm_xac.build_group``,
+    ``gdb_country``, ``lit_update``) as phases and counts. The road phase counts each
+    tile three times (its roads read, its input, its layout) and the two group levels;
+    a restart with a tile split adds the new tiles and starts the count again."""
+
+    def __init__(self, tiles: int, countries: int):
+        self.tiles, self.countries = tiles, countries
+        self.phase, self.done = "prepare", 0
+
+    @property
+    def total(self) -> int:
+        if self.phase == "roads":
+            return 3 * self.tiles + (2 if self.tiles > 1 else 0)
+        if self.phase == "mapentry":
+            return self.countries + 5
+        return 0
+
+    def feed(self, line: str) -> tuple:
+        """(phase, done, total) after a progress line."""
+        m = _AGAIN.search(line)
+        if m:
+            self.phase, self.done = "roads", 0
+            self.tiles += len(m.group(1).split(","))
+        elif _GRAPH.match(line) or _INPUT.match(line) or _LEVEL.match(line) or _LAYOUT.match(line):
+            if self.phase == "prepare":
+                self.phase, self.done = "roads", 0
+            self.done += 1
+        elif line.startswith("destination entry ") or line.startswith("map layer "):
+            if self.phase != "mapentry":
+                self.phase, self.done = "mapentry", 0
+            self.done += 1
+        total = self.total
+        return self.phase, min(self.done, total), total
+
+
+# -- the child process ----------------------------------------------------------------------
+
+def _child(conn, source: str, regions: list, path: str, keep_trailing: bool, cache: str, extracts: str) -> None:
+    """Runs in the forked child: build, write, report; never returns."""
+    code = 1
+    try:
+        os.setpgrp()                        # the worker processes it starts join this group
+        signal.signal(signal.SIGTERM, signal.SIG_DFL)
+        from ntg1 import osm_country as oc
+        from ntg1.core import Disc
+        disc = Disc(source, require_full_integrity=False)
+        disc.verify_full_integrity(use_cache=True)      # the backend needs a verified disc; cached
+        report = {}
+        builder = oc.build_regions(disc, set(regions), report, progress=lambda s: conn.send(("line", str(s))),
+                                   cache=cache, extracts=extracts)
+        conn.send(("line", "splits %s, %s new border pairs, %d extra blocks" % (
+            report.get("split_pairs"), report.get("new_border_pairs"),
+            sum(len(v) for v in report.get("extra_blocks", {}).values()))))
+        conn.send(("write", 0, 0))
+        last = [0.0]
+
+        def written(done, total, detail=""):
+            now = time.time()
+            if now - last[0] > 0.25 or done == total:
+                last[0] = now
+                conn.send(("write", done, total))
+        sha = builder.write(path, keep_trailing=keep_trailing, progress=written)
+        summary = {k: report.get(k) for k in ("split_pairs", "new_border_pairs", "entry", "left_out_members_touched",
+                                              "subset", "border_agreement")}
+        summary["extra_blocks"] = sum(len(v) for v in report.get("extra_blocks", {}).values())
+        tiles = report.get("country_tiles") or {}
+        conn.send(("done", {"sha256": sha, "report": _safe(summary),
+                            "country_tiles": {c: len(v) for c, v in tiles.items()}}))
+        code = 0
+    except BaseException as e:              # noqa: B902 - the child ends here in every case
+        try:
+            conn.send(("error", type(e).__name__, str(e), traceback.format_exc()))
+        except Exception:
+            pass
+    finally:
+        try:
+            conn.close()
+        finally:
+            os._exit(code)
+
+
+_RUNNING = {}                               # child pid -> output path
+
+
+def stop_all() -> None:
+    """Stop every build child (the app quits): no build may outlive the app."""
+    for pid, path in list(_RUNNING.items()):
+        _stop(pid)
+        _RUNNING.pop(pid, None)
+        try:
+            os.remove(path + ".partial")
+        except OSError:
+            pass
+
+
+atexit.register(stop_all)
+
+
+def _safe(x):
+    import json
+    return json.loads(json.dumps(x, default=str))
+
+
+def _stop(pid: int) -> None:
+    """End the child and every worker it started."""
+    for sig, wait in ((signal.SIGTERM, 5.0), (signal.SIGKILL, 5.0)):
+        for kill in (os.killpg, os.kill):   # the group, and the child in case it has none yet
+            try:
+                kill(pid, sig)
+            except (ProcessLookupError, PermissionError):
+                pass
+        end = time.time() + wait
+        while time.time() < end:
+            try:
+                done, _ = os.waitpid(pid, os.WNOHANG)
+            except ChildProcessError:
+                return
+            if done:
+                return
+            time.sleep(0.1)
+
+
+def run(job, source: str, regions: list, path: str, keep_trailing: bool, tiles: int, countries: int,
+        cache: str, extracts: str, poll: float = 0.5) -> dict:
+    """Build in a child process; ``job`` gets the phases and lines. Returns the child's
+    result dict. A cancel stops the child's whole process group and removes the partial
+    file."""
+    import multiprocessing
+    import warnings
+    if not AVAILABLE:
+        raise ApiError("osm_unavailable")
+    ctx = multiprocessing.get_context("fork")
+    parent, child = ctx.Pipe(duplex=False)
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore", DeprecationWarning)     # fork from a threaded process
+        pid = os.fork()
+    if pid == 0:
+        parent.close()
+        _child(child, source, regions, path, keep_trailing, cache, extracts)
+    child.close()
+    _RUNNING[pid] = path
+    started = pid
+    progress = Progress(tiles, countries)
+    job.set_phase("prepare")
+    result = None
+    try:
+        while True:
+            if job.cancel_requested:
+                raise JobCancelled()
+            if not parent.poll(poll):
+                continue
+            try:
+                msg = parent.recv()
+            except EOFError:
+                _, status = os.waitpid(pid, 0)
+                pid = 0
+                if os.WIFSIGNALED(status) and os.WTERMSIG(status) == signal.SIGKILL:
+                    raise ApiError("osm_memory", detail="the build process was killed (out of memory?)")
+                raise ApiError("osm_failed", detail="the build process ended without a result (status %d)" % status,
+                               vars={"what": "status %d" % status})
+            kind = msg[0]
+            if kind == "line":
+                job.log_line(msg[1])
+                phase, done, total = progress.feed(msg[1])
+                if phase != job.phase:
+                    job.set_phase(phase)
+                job.progress(done, total, msg[1])
+            elif kind == "write":
+                if job.phase != "write":
+                    job.set_phase("write")
+                job.progress(msg[1], msg[2])
+            elif kind == "done":
+                result = msg[1]
+                break
+            elif kind == "error":
+                _, name, text, tb = msg
+                job.log_line("%s: %s" % (name, text))
+                if name == "TileTooLarge" or "too large" in text:
+                    raise ApiError("osm_tile_too_large", detail=tb, vars={"what": text})
+                if "extracts not found" in text:
+                    raise ApiError("osm_extracts_missing", detail=tb)
+                if name == "MemoryError":
+                    raise ApiError("osm_memory", detail=tb)
+                raise ApiError("osm_failed", detail=tb, vars={"what": "%s: %s" % (name, text)})
+    except BaseException:
+        if pid:
+            _stop(pid)
+            pid = 0
+        for p in (path + ".partial",):
+            try:
+                os.remove(p)
+            except OSError:
+                pass
+        raise
+    finally:
+        _RUNNING.pop(started, None)
+        parent.close()
+        if pid:
+            try:
+                os.waitpid(pid, 0)
+            except ChildProcessError:
+                pass
+    return result
+
+
+def build(job, session, regions: list, path: str, opts: dict) -> dict:
+    """The build job for ``source: osm`` (pipeline.build for the original data)."""
+    from ntg1.core import Disc, InvalidError
+    from . import paths
+    from .pipeline import _rename_failed
+    disc, analysis = session.disc, session.analysis
+    info = plan(disc, analysis, regions)
+    if info["missing"]:
+        raise ApiError("osm_extracts_missing", vars={"n": info["missing"]})
+    stamp = time.strftime("%Y%m%d-%H%M%S")
+    log_path = os.path.join(paths.logs_dir(), "build-%s.log" % stamp)
+    try:
+        job.log_file = open(log_path, "w", encoding="utf-8")
+    except OSError:
+        log_path = None
+    job.log_line("source %s" % disc.path)
+    job.log_line("output %s" % path)
+    job.log_line("regions %s from OpenStreetMap: countries %s, %d tiles" % (
+        ",".join(map(str, regions)), " ".join(info["countries"]), info["tiles"]))
+    t0 = time.time()
+    out = run(job, disc.path, regions, path, opts["keep_trailing"], info["tiles"], len(info["countries"]),
+              build_cache(info["countries"]), info["folder"])
+    size = os.path.getsize(path)
+    job.log_line("wrote %s (%d bytes), sha256 %s" % (path, size, out["sha256"]))
+    new_tiles = len((out["report"] or {}).get("split_pairs") or [])
+    kept = sum(r["tiles"] for r in analysis.regions if r["id"] in set(regions))
+    result = {"path": path, "bytes": size, "sha256": out["sha256"], "verified_files": None, "checked": False,
+              "deep": None, "regions": regions, "options": opts, "tiles": kept + new_tiles,
+              "countries": info["countries"], "report": out["report"], "seconds": {}, "log_path": log_path,
+              "source": "osm", "command": command(disc.path, path, regions, opts)}
+    try:
+        if opts["verify"]:
+            job.set_phase("verify")
+            check = Disc(path, require_full_integrity=False)
+            try:
+                check.verify_full_integrity(use_cache=False, progress=job.progress)
+                result["verified_files"] = check.verifiedMD5Count
+                result["checked"] = True
+                job.log_line("%d manifest checksums match" % check.verifiedMD5Count)
+            finally:
+                check.close()
+    except JobCancelled:
+        job.error = {"code": "cancelled_unchecked", "message": "", "detail": "", "vars": {"path": path}}
+        raise
+    except (InvalidError, ValueError, KeyError) as e:
+        failed = _rename_failed(path)
+        raise ApiError("check_failed", detail="%s: %s" % (type(e).__name__, e), vars={"path": failed})
+    now = time.time()
+    result["seconds"] = phase_seconds(job.phase_started, now)
+    result["seconds"]["total"] = round(now - t0, 1)
+    job.log_line("finished in %.0f s" % (now - t0))
+    return result
+
+
+def phase_seconds(started: dict, now: float) -> dict:
+    """{phase: seconds} from the times the phases started."""
+    order = sorted(started.items(), key=lambda kv: kv[1])
+    ends = [t for _, t in order[1:]] + [now]
+    return {k: round(end - t, 1) for (k, t), end in zip(order, ends)}

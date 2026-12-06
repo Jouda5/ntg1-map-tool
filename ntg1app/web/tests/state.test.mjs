@@ -2,7 +2,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import {
   toggleRegion, selectAll, regionTitle, nameCodes, regionOfPixel, isBorder, paint, stepFor,
-  estimateRequest, buildRequest, DEFAULT_OPTIONS, regionOfCountry,
+  estimateRequest, buildRequest, DEFAULT_OPTIONS, regionOfCountry, osmReady, isOsm,
 } from "../js/state.js";
 import { next, prev, STEPS } from "../js/steps.js";
 import { t, fill } from "../js/i18n.js";
@@ -81,4 +81,25 @@ test("strings", () => {
   assert.equal(t("errors.not_iso"), "This file is not a disc image.");
   assert.equal(t("no.such.key"), "[no.such.key]");
   assert.equal(fill("{a} and {b}", { a: 1 }), "1 and {b}");
+});
+
+test("OpenStreetMap source: build request, readiness, download step", () => {
+  const out = { dir: "/tmp", name: "a.iso" };
+  const orig = buildRequest([3], { ...DEFAULT_OPTIONS, gdb: false, deep_check: true }, out);
+  assert.equal(orig.source, "original");
+  assert.equal(orig.options.gdb, false);
+  assert.equal(orig.options.deep_check, true);
+  const osm = buildRequest([3], { ...DEFAULT_OPTIONS, source: "osm", gdb: false, lit: false, deep_check: true }, out);
+  assert.equal(osm.source, "osm");
+  assert.deepEqual([osm.options.gdb, osm.options.lit, osm.options.deep_check], [true, true, false]);
+  assert.equal(isOsm(DEFAULT_OPTIONS), false);
+  const plan = { available: true, regions: [3], missing: 0 };
+  assert.equal(osmReady(plan, [3], null), true);
+  assert.equal(osmReady(plan, [1, 3], null), false);                  // plan of another selection
+  assert.equal(osmReady({ ...plan, missing: 1 }, [3], null), false);
+  assert.equal(osmReady(plan, [3], { kind: "download", state: "running" }), false);
+  assert.equal(osmReady({ ...plan, available: false }, [3], null), false);
+  assert.equal(osmReady(null, [3], null), false);
+  const server = { disc: { verified: true }, analysis: {}, job: { kind: "download", state: "running" } };
+  assert.equal(stepFor(server, "save"), "regions");
 });

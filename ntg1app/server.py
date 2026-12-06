@@ -150,6 +150,16 @@ def _build(app, q, b):
     return {"job": app.session.build(b).to_json()}
 
 
+@route("POST", "/api/osm/plan")
+def _osm_plan(app, q, b):
+    return app.session.osm_plan(b)
+
+
+@route("POST", "/api/osm/download")
+def _osm_download(app, q, b):
+    return {"job": app.session.osm_download(b).to_json()}
+
+
 @route("GET", "/api/job")
 def _job(app, q, b):
     job = app.session.runner.current
@@ -337,3 +347,5 @@ def serve(app: App) -> None:
     finally:
         httpd.shutdown()
         httpd.server_close()
+        from .osm import stop_all
+        stop_all()                      # a forced quit during an OpenStreetMap build

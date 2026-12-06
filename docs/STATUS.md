@@ -36,7 +36,9 @@ are in git history (commit `94bd719` and earlier). The plan forward is in
   and verify the disc image, choose regions on a map drawn from the disc,
   build and check a smaller image. Its builds equal the CLI's byte for
   byte. Packaged builds (PyInstaller, CI for six targets) are prepared but
-  not run yet.
+  not run yet. Since Dec 6 it also offers, as an experiment, the same
+  whole regions with every country rebuilt from OSM, downloading the
+  extracts it needs (APP.md §12); tried for region 3 (Luxembourg) only.
 - **Blocking an app that builds chosen countries from OSM** (ROADMAP M6,
   M6b). Decided Dec 6: the first version with OSM data offers **whole
   regions** (the 16 of the original disc), **every country in them
@@ -57,7 +59,8 @@ are in git history (commit `94bd719` and earlier). The plan forward is in
     region end at the edge, as nothing is beyond); new crossings at
     routing levels 2–4 between rebuilt tiles;
   - build time and memory (a Czech build peaks at 10.7 GB; the app asks
-    for 8 GB), downloads of the extracts;
+    for 12 GB for an OSM build); ~~downloads of the extracts~~ (in the app,
+    Dec 6);
   - ODbL attribution before any image is distributed.
   POIs, places, postcodes, map areas and labels stay the original's for
   now; that limits the content, not the app.

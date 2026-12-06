@@ -761,12 +761,19 @@ wait for M6c.
       of regions 0,1,2,3,5,14 gives the same SHA-256 as `python3 -m ntg1
       subset`, also from the packaged macOS app (Dec 6: PyInstaller 6.22,
       Python 3.12, numpy 2.5; a 31 MB `.app`, built in 20 s).
+- [x] **Whole regions from OpenStreetMap in the app** (Dec 6, APP.md §12,
+      APP-PLAN A9): an experimental *Map data* choice; every country in the
+      chosen regions rebuilt by `osm_country.build_regions` in a child
+      process that cancels at once; the Geofabrik extracts downloaded on
+      the user's click and checked against their MD5. Tried for region 3
+      (Luxembourg); any other region is an attempt (one split per tile,
+      hours, memory).
 - [ ] Read the DVD in the app (raw drive read per OS); today the user makes
       an `.iso` first (help text in the app).
 - [ ] Country picker inside a region (needs per-country subsets, M6b; after
       the first version with OSM data, which offers whole regions).
-- [ ] Download manager for the open data, and a streaming build that runs on
-      ordinary consumer hardware (an all-Europe build is large).
+- [ ] A streaming build that runs on ordinary consumer hardware (an
+      all-Europe build is large); the download manager exists (A9).
 - [ ] Burning guide (M1b media notes) and read-back check.
 - [ ] Packaged builds run on each target (CI), signing and notarisation;
       ODbL attribution in the app and on the disc when OSM data is used.

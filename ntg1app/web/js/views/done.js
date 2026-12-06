@@ -31,6 +31,7 @@ export function mount(root, ctx) {
       h("p", {}, bytes(r.bytes)),
       h("p", {}, r.checked ? t("done.checked", { n: r.verified_files }) : t("done.notChecked")),
       h("p", {}, t("done.kept", { list: kept.join(", "), tiles: r.tiles })),
+      r.source === "osm" ? h("p", {}, t("done.osmSource")) : null,
       h("p", {}, left ? t("done.left", { n: left }) : t("done.leftNone"))),
     h("div", { class: "actions left" },
       h("button", { type: "button", class: "secondary", onclick: async () => {
@@ -39,6 +40,9 @@ export function mount(root, ctx) {
       h("button", { type: "button", class: "secondary", onclick: saveReport }, t("done.report")),
       h("button", { type: "button", class: "primary", onclick: () => ctx.go("regions") }, t("done.another"))),
     status,
+    r.source === "osm" ? h("div", { class: "card warn" },
+      h("h2", { class: "small-heading" }, t("done.osmHeading")),
+      h("p", {}, t("done.osmAttribution")), h("p", {}, t("done.osmShare"))) : null,
     h("div", { class: "card" },
       h("h2", { class: "small-heading" }, t("done.nextHeading")),
       h("ul", {}, h("li", {}, t("done.next1")), h("li", {}, t("done.next2")), h("li", { class: "warn-text" }, t("done.next3")))),

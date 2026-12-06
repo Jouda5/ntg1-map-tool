@@ -1,8 +1,11 @@
 // The UI state and pure helpers (no DOM; tested in Node).
 import { STEPS } from "./steps.js";
 
+// source: "original" (the disc's 2017 map data) or "osm" (every country of the chosen
+// regions rebuilt from OpenStreetMap)
 export const DEFAULT_OPTIONS = {
   gdb: true, lit: true, keep_trailing: true, coverage: false, verify: true, deep_check: false,
+  source: "original",
 };
 
 // 16 region colours (distinct hues of similar weight, readable on light and dark).
@@ -148,7 +151,11 @@ export function paint(values, width, height, countryRegion, selected, hoverRegio
 // Which step to show for a server state, given the step the UI was on before.
 export function stepFor(server, wanted) {
   const job = server && server.job;
-  if (job && job.state === "running") return job.kind === "build" ? "building" : "disc";
+  if (job && job.state === "running") {
+    if (job.kind === "build") return "building";
+    if (job.kind === "download") return "regions";
+    return "disc";
+  }
   const ready = !!(server && server.analysis && server.disc && server.disc.verified);
   if (wanted === "done") return server && server.last_result ? "done" : ready ? "regions" : "start";
   if (wanted === "building") {
@@ -166,11 +173,31 @@ export function estimateRequest(selection, options) {
            keep_trailing: options.keep_trailing, coverage: options.coverage };
 }
 
+export function isOsm(options) {
+  return options.source === "osm";
+}
+
 export function buildRequest(selection, options, output) {
+  const osm = isOsm(options);
   return {
     regions: [...selection].sort((a, b) => a - b),
     output_dir: output.dir, output_name: output.name,
-    options: { gdb: options.gdb, lit: options.lit, keep_trailing: options.keep_trailing,
-               verify: options.verify, deep_check: options.verify && options.deep_check },
+    source: osm ? "osm" : "original",
+    // the OSM build always cuts the map and destination entry, and has no thorough check
+    options: { gdb: osm || options.gdb, lit: osm || options.lit, keep_trailing: options.keep_trailing,
+               verify: options.verify, deep_check: !osm && options.verify && options.deep_check },
   };
+}
+
+// Whether the OSM build can start: a plan for this selection with every extract present
+// and no download running.
+export function osmReady(plan, selection, job) {
+  if (!plan || !plan.available) return false;
+  if (job && job.kind === "download" && job.state === "running") return false;
+  return sameSelection(plan.regions, selection) && plan.missing === 0;
+}
+
+// The rough build time of a plan, in seconds.
+export function osmSeconds(plan) {
+  return plan ? plan.minutes_rough * 60 : null;
 }

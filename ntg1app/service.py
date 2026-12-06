@@ -13,12 +13,13 @@ import sys
 import threading
 from typing import Optional
 
-from . import __version__, analysis as an, fsbrowse, paths, pngio
+from . import __version__, analysis as an, fsbrowse, osm, paths, pngio
 from .errors import ApiError
 from .jobs import JobRunner
 
 ESTIMATE_KEYS = {"regions", "gdb", "lit", "keep_trailing", "coverage"}
-BUILD_KEYS = {"regions", "output_dir", "output_name", "options"}
+BUILD_KEYS = {"regions", "output_dir", "output_name", "options", "source"}
+SOURCES = ("original", "osm")
 OPTION_DEFAULTS = {"gdb": True, "lit": True, "keep_trailing": True, "verify": True, "deep_check": False}
 SPACE_MARGIN = 1.05
 MEMORY_WANTED = 8 * 1024 ** 3
@@ -83,7 +84,8 @@ class Session:
         return {"version": __version__, "platform": sys.platform, "machine": platform.machine(),
                 "python": platform.python_version(), "capacity_bytes": an.CAPACITY,
                 "memory_bytes": physical_memory(), "memory_wanted_bytes": MEMORY_WANTED,
-                "cache_dir": paths.cache_dir(), "home": fsbrowse.home(), "sep": os.sep}
+                "cache_dir": paths.cache_dir(), "home": fsbrowse.home(), "sep": os.sep,
+                "osm_available": osm.AVAILABLE, "osm_memory_wanted_bytes": osm.MEMORY_WANTED}
 
     def disc_json(self) -> Optional[dict]:
         if self.profile is None:
@@ -302,11 +304,24 @@ class Session:
             raise ApiError("bad_request", detail="options must be an object")
         _unknown(options, set(OPTION_DEFAULTS), "option")
         opts = {k: _bool(options, k, v) for k, v in OPTION_DEFAULTS.items()}
+        source = body.get("source", "original")
+        if source not in SOURCES:
+            raise ApiError("bad_request", detail="source must be one of %s" % ", ".join(SOURCES))
         regions = self._regions(body)
         if self.runner.running:
             raise ApiError("job_running", 409)
         if not self.verified:
             raise ApiError("no_disc", 409, detail="the disc is not verified")
+        if source == "osm":
+            from . import osm
+            if not osm.AVAILABLE:
+                raise ApiError("osm_unavailable")
+            # the region subset's switches and checks do not apply: the OSM step always
+            # cuts the map and destination entry to the regions
+            opts.update(gdb=True, lit=True, deep_check=False)
+            missing = osm.plan(self.disc, self.analysis, regions)["missing"]
+            if missing:
+                raise ApiError("osm_extracts_missing", vars={"n": missing})
         check = self.check_output({"output_dir": body.get("output_dir"), "output_name": body.get("output_name"),
                                    "regions": regions, "gdb": opts["gdb"], "keep_trailing": opts["keep_trailing"]})
         if check["problems"]:
@@ -316,14 +331,37 @@ class Session:
         self._remember("last_output_dir", os.path.dirname(path))
         with self.lock:
             self.last_result = None
-        phases = pipeline.phases(opts)
 
         def finish(job):
             if job.state == "done":
                 with self.lock:
                     self.last_result = job.result
-        return self.runner.start("build", phases, lambda job: pipeline.build(job, self, regions, path, opts),
-                                 on_finish=finish)
+        if source == "osm":
+            from . import osm
+            return self.runner.start("build", osm.phases(opts), lambda job: osm.build(job, self, regions, path, opts),
+                                     on_finish=finish)
+        return self.runner.start("build", pipeline.phases(opts),
+                                 lambda job: pipeline.build(job, self, regions, path, opts), on_finish=finish)
+
+    # -- OpenStreetMap -------------------------------------------------------------------
+    def osm_plan(self, body: dict) -> dict:
+        """What an OSM build of the regions needs (``osm.plan``)."""
+        from . import osm
+        _unknown(body, {"regions"}, "osm")
+        regions = self._regions(body)
+        with self.lock:
+            return osm.plan(self.disc, self.require_analysis(), regions)
+
+    def osm_download(self, body: dict):
+        """Start downloading the extracts the regions need that are not there yet."""
+        from . import downloads, osm
+        plan = self.osm_plan(body)
+        items = [e for e in plan["extracts"] if not e["present"]]
+        if not items:
+            raise ApiError("bad_request", detail="nothing to download")
+        if self.runner.running:
+            raise ApiError("job_running", 409)
+        return self.runner.start("download", [("download", 1)], lambda job: downloads.fetch(job, items))
 
     def clear_cache(self) -> dict:
         """Delete the analysis files of the cache folder (not the open disc's analysis in
