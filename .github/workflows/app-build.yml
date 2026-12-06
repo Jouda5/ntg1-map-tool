@@ -1,0 +1,73 @@
+# Builds the NTG1 Disc Builder for six targets with PyInstaller (it cannot cross-compile,
+# so each target builds on its own runner). Runs on tags app-v* and by hand.
+# Runner labels checked Dec 2026 against GitHub's list of standard hosted runners.
+name: app-build
+
+on:
+  push:
+    tags: ["app-v*"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { target: macos-arm64,   runner: macos-15,          archive: zip }
+          - { target: macos-x64,     runner: macos-15-intel,    archive: zip }
+          - { target: windows-x64,   runner: windows-latest,    archive: zip }
+          - { target: windows-arm64, runner: windows-11-arm,    archive: zip }
+          - { target: linux-x64,     runner: ubuntu-22.04,      archive: tar }
+          - { target: linux-arm64,   runner: ubuntu-22.04-arm,  archive: tar }
+    runs-on: ${{ matrix.runner }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Install
+        run: python -m pip install --upgrade pip pyinstaller numpy
+      - name: Unit tests (tests that need the disc image skip themselves)
+        run: python -m unittest tests.test_app_jobs tests.test_app_server tests.test_app_pipeline
+      - name: Build
+        run: pyinstaller --noconfirm packaging/ntg1app.spec
+      - name: Smoke test
+        shell: bash
+        run: |
+          case "${{ matrix.target }}" in
+            macos-*)   BIN="dist/NTG1 Disc Builder.app/Contents/MacOS/NTG1 Disc Builder" ;;
+            windows-*) BIN="dist/NTG1 Disc Builder/NTG1 Disc Builder.exe" ;;
+            *)         BIN="dist/NTG1 Disc Builder/NTG1 Disc Builder" ;;
+          esac
+          "$BIN" --no-browser --port 5099 --token ci &
+          for i in $(seq 1 30); do
+            if curl -fsS -H "X-NTG1-Token: ci" http://127.0.0.1:5099/api/state > state.json; then break; fi
+            sleep 1
+          done
+          python -c "import json; s = json.load(open('state.json')); assert s['app']['version']; print(s['app'])"
+          curl -fsS http://127.0.0.1:5099/js/main.js > /dev/null
+          curl -fsS -X POST -H "X-NTG1-Token: ci" -H "Content-Type: application/json" -d '{"force": true}' http://127.0.0.1:5099/api/quit
+      - name: Archive
+        shell: bash
+        run: |
+          cd dist
+          NAME="NTG1-Disc-Builder-${{ matrix.target }}"
+          if [ "${{ matrix.archive }}" = zip ]; then
+            if [ "${RUNNER_OS}" = macOS ]; then
+              ditto -c -k --keepParent "NTG1 Disc Builder.app" "$NAME.zip"
+            else
+              7z a "$NAME.zip" "NTG1 Disc Builder"
+            fi
+          else
+            tar czf "$NAME.tar.gz" "NTG1 Disc Builder"
+          fi
+      - uses: actions/upload-artifact@v4
+        with:
+          name: NTG1-Disc-Builder-${{ matrix.target }}
+          path: |
+            dist/*.zip
+            dist/*.tar.gz
