@@ -41,6 +41,12 @@ Check a build without a browser:
 
 then open `http://127.0.0.1:5099/?t=test`.
 
+Checked Dec 6 on an Apple-silicon Mac (PyInstaller 6.22.3, Python 3.12.2, numpy
+2.5.5): the `.app` is 31 MB and builds in about 20 s; started with
+`--no-browser`, it opened the V19 image and built regions 0,1,2,3,5,14 with the
+same SHA-256 as `python3 -m ntg1 subset` (`2011cd32…08c793`). Keep `--workpath` and
+`--distpath` on a local disk when the repository is on a network share.
+
 ## Unsigned builds
 
 The builds are not signed yet, so the systems warn on first start:

@@ -730,8 +730,10 @@ wait for M6c.
       supported release, software version), a region map drawn from the
       disc with a size meter, Advanced options, build with progress and
       cancel, checks, result screen; PyInstaller spec and a CI workflow for
-      six targets (not run yet: needs a push). The app's build of regions
-      0,1,2,3,5,14 gives the same SHA-256 as `python3 -m ntg1 subset`.
+      six targets (the workflow not run yet: needs a push). The app's build
+      of regions 0,1,2,3,5,14 gives the same SHA-256 as `python3 -m ntg1
+      subset`, also from the packaged macOS app (Dec 6: PyInstaller 6.22,
+      Python 3.12, numpy 2.5; a 31 MB `.app`, built in 20 s).
 - [ ] Read the DVD in the app (raw drive read per OS); today the user makes
       an `.iso` first (help text in the app).
 - [ ] Country picker inside a region (needs per-country subsets, M6b).
