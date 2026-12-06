@@ -382,7 +382,8 @@ GDB_MEMBER, LIT_MEMBER = "ED722_15_v32a.gdb", "ED722a.LIT"
 
 def builder(disc, keep_regions=None, progress=None, gdb: bool = True, lit: bool = True,
             replaced: Optional[dict] = None, extra: Optional[dict] = None, added: Optional[dict] = None,
-            cells: Optional[dict] = None):
+            cells: Optional[dict] = None, gdb_tiles: Optional[dict] = None, lit_blocks: Optional[dict] = None,
+            base: Optional[dict] = None):
     """A ``DiscBuilder`` for the subset that keeps these regions (None: all of them). With
     ``gdb`` the detailed map tiles of left-out areas are blanked (ntg1/subset_gdb.py), with
     ``lit`` the left-out countries are cut from destination entry's country lists
@@ -401,14 +402,24 @@ def builder(disc, keep_regions=None, progress=None, gdb: bool = True, lit: bool 
 
     ``added``: new members ({name: (bytes, a member whose archive it joins)}) of tiles the
     disc does not have (``tile_add``, ``tile_split``); the tile table is then read from the
-    result, with its new rows."""
+    result, with its new rows.
+
+    ``gdb_tiles``: new map tiles (``gdb_writer.build_gdb``'s ``replace``) and
+    ``lit_blocks``: new destination-entry blocks ({block: bytes}), of countries rebuilt
+    from OSM (``osm_country``). They go in with the cuts: a map tile that the cut blanks
+    stays blank, and the country lists are cut from the new blocks.
+
+    ``base``: ``kept_members(disc, keep_regions)``, when ``replaced``, ``extra`` and
+    ``added`` were built on that numbering (``osm_country`` builds countries on a subset
+    this way, so that the block numbers of left-out regions are free for them)."""
     from .build import DiscBuilder
-    replaced, added = dict(replaced or {}), dict(added or {})
+    from .xac_relayout import overlay
+    base = dict(base or {})
+    replaced, added = dict(base, **(replaced or {})), dict(added or {})
     if added:
-        from .xac_relayout import overlay
         view = overlay(disc, replaced, added)
     else:
-        view = disc
+        view = overlay(disc, base) if base else disc
     table = tile_table(view)
     everything = keep_regions is None or set(keep_regions) == set(table.region.values())
     s = Subset(set(table.region.values()) if keep_regions is None else set(keep_regions), table, extra=dict(extra or {}),
@@ -444,25 +455,60 @@ def builder(disc, keep_regions=None, progress=None, gdb: bool = True, lit: bool 
         b.replace_member(name, data)
     for name, (data, beside) in added.items():
         b.add_member(name, data, beside)
+    demand(not ((gdb_tiles and GDB_MEMBER in replaced) or (lit_blocks and LIT_MEMBER in replaced)),
+           "New GDB or LIT bytes and new tiles or blocks for it")
     if cut_gdb:
         from . import subset_gdb
         step = (lambda done, total, detail: progress("gdb", done, total, detail)) if progress else None
-        data, s.report["gdb"] = subset_gdb.cut(disc, s.table, s.keep, cells=cells, progress=step)
+        data, s.report["gdb"] = subset_gdb.cut(disc, s.table, s.keep, cells=cells, progress=step, tiles=gdb_tiles)
         b.replace_member(GDB_MEMBER, data)
-    if cut_lit:
+    elif gdb_tiles:
+        from .gdb import GdbFile
+        from .gdb_writer import build_gdb
+        b.replace_member(GDB_MEMBER, b"".join(build_gdb(GdbFile.from_disc(disc), gdb_tiles)))
+    if cut_lit or lit_blocks:
         from . import subset_lit
         from .lit import LitFile
+        from .lit_update import Patched
         from .lit_writer import replace_blocks
-        if progress:
-            progress("lit", 0, 2, "country lists")
         f = LitFile.from_disc(disc)
-        blocks, s.report["lit"] = subset_lit.cut_countries(f, s.country_codes())
+        blocks = dict(lit_blocks or {})
+        if cut_lit:
+            if progress:
+                progress("lit", 0, 2, "country lists")
+            cut, s.report["lit"] = subset_lit.cut_countries(Patched(f, blocks) if blocks else f, s.country_codes())
+            blocks.update(cut)
         if progress:
             progress("lit", 1, 2, LIT_MEMBER)
         b.replace_member(LIT_MEMBER, replace_blocks(f, blocks))
         if progress:
             progress("lit", 2, 2, LIT_MEMBER)
     return b, s
+
+
+def kept_members(disc, keep_regions, progress=None) -> dict:
+    """{member: bytes}: the routing members of the kept regions with their block numbers
+    as the subset numbers them, the rows of left-out tiles emptied and border slots
+    towards them emptied; everything else as on the disc (the members of left-out regions
+    are still there, for reading). A working numbering for building countries from OSM
+    on a subset: every block number the left-out regions used is free (``spare_blocks``
+    of the result's tile table). Pass the result as ``builder(..., base=…)``."""
+    table = tile_table(disc)
+    s = Subset(set(keep_regions), table)
+    rewrite, _ = s.member_plan(disc)
+    members = {m.name: m for m in disc.members}
+    big = members["ED722_4.b"]
+    empty_names = empty_unit_names(disc.read(big.offset, big.size))
+    out = {}
+    for i, name in enumerate(rewrite):
+        m = members[name]
+        raw = disc.read(m.offset, m.size)
+        data = s.rewrite(name, raw, empty_names)
+        if data != raw:
+            out[name] = data
+        if progress:
+            progress("xac", i + 1, len(rewrite), name)
+    return out
 
 
 def estimate_size(disc, subset: Subset, gdb_report: Optional[dict] = None, keep_trailing: bool = True) -> int:

@@ -26,7 +26,7 @@ from dataclasses import dataclass, field
 from struct import pack
 from typing import Optional
 
-from .core import demand
+from .core import InvalidError, demand
 from .costs import CostTables
 from .local_records import Graph, short_records, wide_records, wide_words, WIDE_CONTROL
 from . import xac_vector as xv
@@ -34,6 +34,10 @@ from . import xac_vector as xv
 GROUP_NODES = 64
 BLOCK_BYTES = 30000          # target size; the format allows 32 KB
 MAX_TILE_BLOCKS = 34         # the largest tile of the disc (block lists step by up to 63)
+
+
+class TooMuchData(InvalidError):
+    """A tile's roads do not fit the blocks it may have (``MAX_TILE_BLOCKS`` at most)."""
 
 
 @dataclass
@@ -133,8 +137,9 @@ def allot_blocks(sizes: list, k: int, spare: int = 0) -> list:
     fullest bands; with more, up to ``spare`` extra blocks are taken (a tile that grows)."""
     total = sum(sizes)
     need = [-(-s // BLOCK_BYTES) if s else 0 for s in sizes]
-    demand(sum(need) <= k + spare, "Too much data for %d blocks (about %d bytes in %d bands, %d per block fit)"
-           % (k + spare, total, sum(1 for s in sizes if s), BLOCK_BYTES))
+    if sum(need) > k + spare:
+        raise TooMuchData("Too much data for %d blocks (about %d bytes in %d bands, %d per block fit)"
+                          % (k + spare, total, sum(1 for s in sizes if s), BLOCK_BYTES))
     for _ in range(k - sum(need)):
         i = max((i for i in range(len(sizes)) if sizes[i]), key=lambda i: sizes[i] / need[i])
         need[i] += 1

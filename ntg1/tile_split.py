@@ -239,11 +239,13 @@ def split(disc, parent: str, code: str, osm, include=None, simplify_m: Optional[
 
 def split_tiles(disc, pairs: list, osm, include=None, simplify_m: Optional[float] = None, with_tiles=(),
                 lines: Optional[dict] = None, report: Optional[dict] = None, progress=None, workers: int = 1,
-                cache: Optional[str] = None) -> tuple:
+                cache: Optional[str] = None, clips: Optional[dict] = None, max_links: Optional[int] = None) -> tuple:
     """``split`` for several tiles at once: ``pairs`` is [(parent code, new code)], each
     parent split once; all halves and ``with_tiles`` are built together. ``lines``:
     {parent code: (axis, coordinate)}. ``report["splits"][new code]`` holds what ``split``
-    reports for one tile. ``workers``, ``cache``: as for ``osm_xac.build_group``."""
+    reports for one tile. ``workers``, ``cache``, ``max_links``: as for
+    ``osm_xac.build_group``; ``clips``: {tile: file} of ``osm_xac.write_clips`` for the
+    parents and ``with_tiles`` (``osm`` may then be None; a new tile reads its parent's)."""
     from . import osm_tile, osm_xac
     from .xac_relayout import overlay
     report = report if report is not None else {}
@@ -280,7 +282,13 @@ def split_tiles(disc, pairs: list, osm, include=None, simplify_m: Optional[float
             options = {"include": include} if include else {}
             if simplify_m is not None:
                 options["simplify_m"] = simplify_m
-            line = choose_line(osm_tile.tile_graph_from_osm(osm, base, border, inward=inward, **options), raster.box[:2])
+            source = osm
+            if source is None:
+                import pickle
+                with open(clips[ptile], "rb") as f:
+                    source = pickle.load(f)
+            line = choose_line(osm_tile.tile_graph_from_osm(source, base, border, inward=inward, **options), raster.box[:2])
+            del source
         axis, at = line
         points = tile_add.owned_points(raster)
         high = {p for p in points if p[axis] >= at}
@@ -298,9 +306,11 @@ def split_tiles(disc, pairs: list, osm, include=None, simplify_m: Optional[float
         halves[ptile] = {"parent": parent, "sides": osm_tile.HalfSides(base, axis, at, True)}
         order += [ntile, ptile]
     view = overlay(disc, replaced, added)
+    if clips is not None:
+        clips = dict(clips, **{"ED722_" + code: clips["ED722_" + parent] for parent, code in pairs})
     built = osm_xac.build_group(view, order + list(with_tiles), osm, include=include, simplify_m=simplify_m,
                                 report=report, spare=spare, progress=progress, halves=halves, workers=workers,
-                                cache=cache)
+                                cache=cache, clips=clips, max_links=max_links)
     for name, data in built.items():
         if name in added:
             added[name] = (data, added[name][1])
@@ -318,10 +328,14 @@ def split_tiles(disc, pairs: list, osm, include=None, simplify_m: Optional[float
     section = bytes(xah[sec_at:sec_at + size])
     before, rows = neighbour_rows(section), neighbour_rows(section)
     touched = []
+    final_rows = tile_table(final).rows
     for _, code in pairs:
         number, pnumber = parts[code]["number"], parts[code]["parent_number"]
         touched += [t for t in [number, pnumber] + before[pnumber] if t not in touched]
     for t in touched:
+        if all(final_rows[(t, lv)][0] == 0 for lv in (1, 2, 3, 4)):
+            continue        # no blocks: a tile without roads, or one a region subset leaves out
+            # (on its working view, subset.kept_members, such a tile keeps its old slots)
         now = slot_tiles(final, tile_name(t), owner)
         rows[t] = [x for x in rows.get(t, []) if x in now] + sorted(x for x in now if x not in rows.get(t, []))
     new_section = neighbours_section(section, rows)

@@ -1,0 +1,376 @@
+"""Countries from OpenStreetMap, any of the disc's (ROADMAP M6): routing, map and
+destination entry of chosen countries rebuilt from OSM extracts.
+
+    python3 -m ntg1 osm-countries ISO CODE,... OUT.iso
+    python3 -m ntg1 osm-countries --list
+
+A country is named by its **NAVTEQ code**, the two letters that start its tile codes:
+``CZ`` Czechia, ``LU`` Luxembourg, ``AU`` Austria, ``SP`` Spain, ``DM`` Denmark … (the
+destination-entry country table holds the same codes, ``subset_lit.country_blocks``).
+``COUNTRIES`` gives each the Geofabrik extracts that cover it; the extracts are read from
+``EXTRACT_DIR`` as Geofabrik names them (``czech-republic-latest.osm.pbf``) and are not
+downloaded here.
+
+What the step does for the countries, together (``build``):
+
+1. each extract is read once (``road_extract``: roads, addresses, turn
+   restrictions) and cut into the parts of the tiles (``osm_xac.write_clips``), in a
+   process of its own; a country with several extracts gets the parts joined;
+2. the routing tiles of all the countries are built as one group
+   (``osm_xac.build_group``), in ``workers`` processes, with the work of each tile kept
+   in ``cache``; neighbouring countries thus get roads across their border;
+3. a tile whose roads cannot fit the 34 blocks a tile may have is **split** in two
+   (``tile_split.split_tiles``; new codes ``ZZ00``, ``ZZ01`` …, sorting after the
+   disc's). The build stops right after reading a tile's roads when it has more links
+   than any tile could hold (``MAX_LINKS``), and at the layout for one that is close
+   and still does not fit; it starts again with that tile split. A half that does not
+   fit either is an error (one split per tile so far);
+4. the map (GDB layers 0-4) and destination entry (LIT) from the roads as built:
+   ``map_and_entry``, one country after the other for the entry, all of them at once
+   for the map;
+5. the block numbers of the whole disc renumbered behind the tiles that grew
+   (``subset.builder``).
+
+The roads taken (``roads``): the street network, service roads other than parking
+aisles and driveways, and paved tracks; shapes simplified to 3 m. With these settings
+the step gives the ``luxembourg-osm`` and ``czechia-osm`` test discs. A disc has 806
+spare block numbers: Czechia takes 211, Luxembourg 22, so a large country fills them;
+more needs regions left out (the M6b open item).
+"""
+from __future__ import annotations
+
+import os
+from dataclasses import dataclass
+from typing import Optional
+
+from .core import InvalidError
+from .xac_tile import MAX_TILE_BLOCKS
+
+EXTRACT_DIR = "~/.cache/ntg1/osm"
+BUILD_DIR = "~/.cache/ntg1/build"
+GEOFABRIK = "https://download.geofabrik.de/"
+SIMPLIFY_M = 3.0                                        # Luxembourg's LU00 needed it at 2 m
+LEFT_OUT = frozenset({"service", "track", "pedestrian"})  # taken back by ``roads`` where wanted
+WORKERS = min(6, os.cpu_count() or 1)                   # about 5 GB each for the densest tiles
+# links of a tile's road graph per block where Czech tiles grew: 1,590-1,955 (Dec 6), so
+# beyond this many links no tile fits; a tile below it may still not (its layout tells)
+LINKS_PER_BLOCK = 1950
+MAX_LINKS = LINKS_PER_BLOCK * MAX_TILE_BLOCKS
+GDB_MEMBER = "ED722_15_v32a.gdb"
+LIT_MEMBER = "ED722a.LIT"
+
+
+@dataclass(frozen=True)
+class Country:
+    code: str               # NAVTEQ code, the start of the tile codes
+    name: str
+    iso: str                # ISO 3166-1
+    extracts: tuple         # Geofabrik paths that cover the country
+
+
+COUNTRIES = {c.code: c for c in (
+    Country("AB", "Albania", "AL", ("europe/albania",)),
+    Country("AN", "Andorra", "AD", ("europe/andorra",)),
+    Country("AU", "Austria", "AT", ("europe/austria",)),
+    Country("BA", "Bosnia and Herzegovina", "BA", ("europe/bosnia-herzegovina",)),
+    Country("BE", "Belgium", "BE", ("europe/belgium",)),
+    Country("BG", "Bulgaria", "BG", ("europe/bulgaria",)),
+    Country("CH", "Switzerland", "CH", ("europe/switzerland",)),
+    # NAVTEQ 2017 has Serbia, Montenegro and Kosovo as one country
+    Country("CS", "Serbia and Montenegro", "RS", ("europe/serbia", "europe/montenegro", "europe/kosovo")),
+    Country("CZ", "Czechia", "CZ", ("europe/czech-republic",)),
+    Country("DE", "Germany", "DE", ("europe/germany",)),
+    Country("DM", "Denmark", "DK", ("europe/denmark",)),
+    Country("EE", "Estonia", "EE", ("europe/estonia",)),
+    Country("FI", "Finland", "FI", ("europe/finland",)),
+    Country("FR", "France", "FR", ("europe/france",)),
+    Country("GI", "Gibraltar", "GI", ("europe/spain",)),           # no extract of its own (not checked)
+    Country("GR", "Greece", "GR", ("europe/greece",)),
+    Country("HR", "Croatia", "HR", ("europe/croatia",)),
+    Country("HU", "Hungary", "HU", ("europe/hungary",)),
+    Country("IR", "Ireland", "IE", ("europe/ireland-and-northern-ireland",)),
+    Country("IT", "Italy", "IT", ("europe/italy",)),
+    Country("LI", "Liechtenstein", "LI", ("europe/liechtenstein",)),
+    Country("LT", "Lithuania", "LT", ("europe/lithuania",)),
+    Country("LU", "Luxembourg", "LU", ("europe/luxembourg",)),
+    Country("LV", "Latvia", "LV", ("europe/latvia",)),
+    Country("MK", "North Macedonia", "MK", ("europe/macedonia",)),
+    Country("MO", "Monaco", "MC", ("europe/monaco",)),
+    Country("NL", "Netherlands", "NL", ("europe/netherlands",)),
+    Country("NO", "Norway", "NO", ("europe/norway",)),
+    Country("PL", "Poland", "PL", ("europe/poland",)),
+    Country("PO", "Portugal", "PT", ("europe/portugal",)),
+    Country("RO", "Romania", "RO", ("europe/romania",)),
+    Country("SI", "Slovenia", "SI", ("europe/slovenia",)),
+    Country("SK", "Slovakia", "SK", ("europe/slovakia",)),
+    Country("SM", "San Marino", "SM", ("europe/italy",)),          # inside the Italy extract (not checked)
+    Country("SP", "Spain", "ES", ("europe/spain",)),
+    Country("SW", "Sweden", "SE", ("europe/sweden",)),
+    # the UK tiles reach Northern Ireland and the Channel Islands
+    Country("UK", "United Kingdom", "GB", ("europe/united-kingdom", "europe/isle-of-man", "europe/guernsey-jersey")),
+    Country("VA", "Vatican City", "VA", ("europe/italy",)),        # inside the Italy extract (not checked)
+)}
+
+
+def roads(tags: dict) -> bool:
+    """The roads a country is built with: the street network, service roads other than
+    parking aisles and driveways, and paved tracks (``osm_tile.minor_roads``)."""
+    from .osm_tile import VEHICLE, minor_roads
+    return tags.get("highway") in VEHICLE - LEFT_OUT or minor_roads(tags)
+
+
+def extract_file(path: str, directory: str = EXTRACT_DIR) -> str:
+    """The local file of a Geofabrik extract (``europe/czech-republic``)."""
+    return os.path.join(os.path.expanduser(directory), path.rsplit("/", 1)[-1] + "-latest.osm.pbf")
+
+
+def extract_url(path: str) -> str:
+    return GEOFABRIK + path + "-latest.osm.pbf"
+
+
+def country(code: str) -> Country:
+    if code not in COUNTRIES:
+        raise InvalidError("unknown country code %r; the disc's: %s" % (code, " ".join(sorted(COUNTRIES))))
+    return COUNTRIES[code]
+
+
+def missing_extracts(codes, directory: str = EXTRACT_DIR) -> list:
+    """[(file, url)] of the extracts the countries need that are not in ``directory``."""
+    out = []
+    for path in dict.fromkeys(p for c in codes for p in country(c).extracts):
+        f = extract_file(path, directory)
+        if not os.path.exists(f):
+            out.append((f, extract_url(path)))
+    return out
+
+
+def country_tiles(disc, code: str, table=None) -> list:
+    """The country's routing tiles that have roads (names like ``ED722_CZ00``), in tile
+    order. The disc's empty tiles (no block at any level) stay as they are."""
+    from .subset import tile_table
+    table = table or tile_table(disc)
+    return ["ED722_" + c for t, c in enumerate(table.codes) if c[:2] == code and table.rows[(t, 1)][0]]
+
+
+def new_codes(table, taken=()):
+    """Codes for new tiles that sort after every tile of the disc: ``ZZ00``, ``ZZ01`` …"""
+    digits = "0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ"
+    used = set(table.codes) | set(taken)
+    for a in digits:
+        for b in digits:
+            code = "ZZ" + a + b
+            if code not in used and code > max(table.codes):
+                yield code
+
+
+# -- the extracts ------------------------------------------------------------------------------
+
+def road_extract(path: str):
+    """Roads, addresses and turn restrictions of an OSM extract. A large extract is read
+    once (minutes) and kept pickled beside it (half a minute to load)."""
+    import pickle
+    from .osm_pbf import read_osm
+    path = os.path.expanduser(path)
+    kept = path + ".roads.pkl"
+    large = os.path.getsize(path) > 200 << 20
+    if large and os.path.exists(kept) and os.path.getmtime(kept) > os.path.getmtime(path):
+        with open(kept, "rb") as f:
+            return pickle.load(f)
+    osm = read_osm(path, ways=lambda t: "highway" in t or "addr:housenumber" in t,
+                   relations=lambda t: t.get("type") == "restriction",
+                   node_tags=lambda t: "addr:housenumber" in t)
+    if large:
+        with open(kept + ".new", "wb") as f:
+            pickle.dump(osm, f, protocol=pickle.HIGHEST_PROTOCOL)
+        os.replace(kept + ".new", kept)
+    return osm
+
+
+def _merge(parts: list):
+    from .osm_pbf import OsmData
+    out = OsmData()
+    for p in parts:
+        out.nodes.update(p.nodes)
+        out.node_tags.update(p.node_tags)
+        out.ways.update(p.ways)
+        out.relations.update(p.relations)
+    return out
+
+
+def clips(disc, codes, directory: str, extracts: str = EXTRACT_DIR, progress=None, tiles: Optional[dict] = None) -> dict:
+    """{tile: file} of each tile's part of its country's extracts (``osm_xac.write_clips``)
+    in ``directory``. Each extract is read in a process of its own (a process that has
+    held a whole extract keeps its memory); parts already cut from the same extract are
+    used again. ``tiles``: {code: tile names} (default ``country_tiles``)."""
+    import multiprocessing
+    import pickle
+    from .osm_xac import write_clips
+    tiles = tiles or {c: country_tiles(disc, c) for c in codes}
+    users = {}                                      # extract -> tiles
+    for c in codes:
+        for path in country(c).extracts:
+            users.setdefault(path, []).extend(tiles[c])
+    cut = {}
+    for path, ts in users.items():
+        source = extract_file(path, extracts)
+        where = os.path.join(directory, path.rsplit("/", 1)[-1])
+        files = {t: os.path.join(where, "%s.osm.pkl" % t) for t in ts}
+        if not all(os.path.exists(f) and os.path.getmtime(f) > os.path.getmtime(source) for f in files.values()):
+            if progress:
+                progress("cutting %s into %d tiles' parts" % (os.path.basename(source), len(ts)))
+            child = multiprocessing.get_context("fork").Process(
+                target=lambda: write_clips(disc, ts, road_extract(source), where))
+            child.start()
+            child.join()
+            if child.exitcode != 0:
+                raise RuntimeError("cutting %s into the tiles' parts failed" % source)
+        cut[path] = files
+    out = {}
+    for c in codes:
+        paths = country(c).extracts
+        for t in tiles[c]:
+            if len(paths) == 1:
+                out[t] = cut[paths[0]][t]
+                continue
+            out[t] = os.path.join(directory, "%s.osm.pkl" % t)
+            if not all(os.path.exists(out[t]) and os.path.getmtime(out[t]) > os.path.getmtime(cut[p][t]) for p in paths):
+                parts = []
+                for p in paths:
+                    with open(cut[p][t], "rb") as f:
+                        parts.append(pickle.load(f))
+                with open(out[t] + ".new", "wb") as f:
+                    pickle.dump(_merge(parts), f, protocol=pickle.HIGHEST_PROTOCOL)
+                os.replace(out[t] + ".new", out[t])
+    return out
+
+
+# -- routing -------------------------------------------------------------------------------------
+
+def build_routing(disc, codes, report: dict, progress=None, workers: int = WORKERS, cache: Optional[str] = None,
+                  extracts: str = EXTRACT_DIR, include=roads, simplify_m: Optional[float] = SIMPLIFY_M,
+                  splits=()) -> tuple:
+    """(replaced members, added members, extra block numbers) for ``subset.builder``: the
+    routing tiles of the countries ``codes`` from OSM, built together. ``splits``:
+    [(parent code, new code)] to split from the start; tiles that turn out too large are
+    split as well (module notes). ``report["split_pairs"]`` gives the splits made and
+    ``report["country_tiles"]`` {code: tiles, the new halves included}."""
+    from . import osm_xac
+    from .subset import spare_blocks, tile_table
+    from .tile_split import split_tiles
+    codes = list(dict.fromkeys(codes))
+    missing = missing_extracts(codes, extracts)
+    if missing:
+        raise InvalidError("extracts not found (download them first): " + ", ".join(u for _, u in missing))
+    cache = os.path.expanduser(cache or os.path.join(BUILD_DIR, "-".join(codes)))
+    os.makedirs(cache, exist_ok=True)
+    table = tile_table(disc)
+    tiles = {c: country_tiles(disc, c, table) for c in codes}
+    files = clips(disc, codes, os.path.join(cache, "clips"), extracts, progress, tiles)
+    every = [t for c in codes for t in tiles[c]]
+    splits, codes_left = list(splits), new_codes(table, [n for _, n in splits])
+    options = dict(include=include, simplify_m=simplify_m, progress=progress, workers=workers, cache=cache,
+                   clips=files, max_links=MAX_LINKS)
+    while True:
+        report.clear()
+        try:
+            if splits:
+                parents = {"ED722_" + p for p, _ in splits}
+                replaced, added, extra = split_tiles(disc, list(splits), None, with_tiles=[t for t in every if t not in parents],
+                                                     report=report, **options)
+            else:
+                replaced, added = osm_xac.build_group(disc, every, None, spare=spare_blocks(table), report=report, **options), {}
+                extra = report["extra_blocks"]
+            break
+        except osm_xac.TileTooLarge as e:
+            halves = {"ED722_" + x for pair in splits for x in pair}
+            if any(t in halves for t in e.tiles):
+                raise InvalidError("a half of a split tile is still too large (more than one split per tile "
+                                   "is not done yet): %s" % e) from e
+            for t in e.tiles:
+                splits.append((t[6:], next(codes_left)))
+            if progress:
+                progress("%s; built again with %s split" % (e, ", ".join(t[6:] for t in e.tiles)))
+    report["split_pairs"] = list(splits)
+    report["country_tiles"] = {c: tiles[c] + ["ED722_" + n for p, n in splits if "ED722_" + p in tiles[c]] for c in codes}
+    return replaced, added, extra
+
+
+# -- map and destination entry ---------------------------------------------------------------------
+
+def map_and_entry(disc, report: dict, progress=None, include=roads, extracts: str = EXTRACT_DIR) -> tuple:
+    """({map tile: bytes} for ``gdb_writer.build_gdb``, {LIT block: bytes}) with the roads
+    of a ``build_routing`` report: the map's road layers 0-4 of all the countries' area
+    (with the roads the tiles leave out and the map draws, from each extract once) and
+    each country's streets, house numbers and crossings in destination entry.
+    ``report["entry"]``: {code: counts}."""
+    import functools
+    from .gdb import GdbFile
+    from .gdb_country import gdb_for_tiles, left_out_segments, report_area
+    from .lit import LitFile
+    from .lit_country import default_index_cache, incoming_index
+    from .lit_update import lit_for_tiles
+    from .osm_tile import wanted
+    from .testdiscs import _lit_from_iso
+    area, taken = report_area(report), (wanted(include) if include is not None else None)
+    lit = LitFile.from_disc(disc)
+    incoming = incoming_index(functools.partial(_lit_from_iso, disc.path), cache=default_index_cache(lit))
+    left, done, blocks, entry = [], set(), {}, {}
+    for code, tiles in report["country_tiles"].items():
+        parts = []
+        for path in country(code).extracts:
+            osm = road_extract(extract_file(path, extracts))
+            if path not in done:
+                left += left_out_segments(osm, area, taken)
+                done.add(path)
+            parts.append(osm)
+        osm = parts[0] if len(parts) == 1 else _merge(parts)
+        del parts
+        own = {t: v for t, v in report.items() if t in set(tiles)}
+        new = lit_for_tiles(lit, code, own, osm, incoming)
+        del osm
+        both = set(new) & set(blocks)
+        if both:
+            raise InvalidError("destination-entry blocks changed for two countries: %s" % sorted(both)[:10])
+        blocks.update(new)
+        entry[code] = own["entry"]
+        if progress:
+            progress("destination entry %s: %s" % (code, {k: v for k, v in own["entry"].items() if k != "renumbered"}))
+    report["entry"] = entry
+    return gdb_for_tiles(GdbFile.from_disc(disc), report, None, progress, include, left_out=left), blocks
+
+
+def build(disc, codes, keep_regions=None, report: Optional[dict] = None, progress=None, workers: int = WORKERS,
+          cache: Optional[str] = None, extracts: str = EXTRACT_DIR, splits=()):
+    """A ``DiscBuilder`` with the countries ``codes`` rebuilt from OSM in all three
+    databases (module notes). ``keep_regions``: a region subset (``subset.builder``)
+    that holds the countries; the countries are then built on the subset's numbering
+    (``subset.kept_members``), so every block number of the left-out regions is free
+    for their tiles. ``splits``: as for ``build_routing``. ``report["subset"]``: the
+    subset's report."""
+    from . import subset
+    from .xac_relayout import overlay
+    report = report if report is not None else {}
+    base, view = None, disc
+    if keep_regions is not None:
+        table = subset.tile_table(disc)
+        outside = {c for c in codes if any(table.region[t] not in set(keep_regions)
+                                           for t, code in enumerate(table.codes) if code[:2] == c)}
+        if outside:
+            raise InvalidError("countries outside the kept regions: %s" % " ".join(sorted(outside)))
+        if progress:
+            progress("renumbering the kept regions")
+        base = subset.kept_members(disc, keep_regions)
+        view = overlay(disc, base)
+    replaced, added, extra = build_routing(view, codes, report, progress, workers, cache, extracts, splits=splits)
+    if keep_regions is not None:
+        # members of left-out regions keep their old numbering on the view, and the build may
+        # have touched them (global POI references): they leave the disc in any case
+        _, removed = subset.Subset(set(keep_regions), subset.tile_table(view)).member_plan(view)
+        dropped = sorted(set(replaced) & set(removed))
+        replaced = {k: v for k, v in replaced.items() if k not in set(removed)}
+        report["left_out_members_touched"] = dropped
+    tiles, blocks = map_and_entry(view, report, progress, extracts=extracts)
+    b, s = subset.builder(disc, keep_regions, replaced=replaced, extra=extra, added=added, gdb_tiles=tiles,
+                          lit_blocks=blocks, base=base)
+    report["subset"] = s.report
+    return b

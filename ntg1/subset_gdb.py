@@ -176,22 +176,29 @@ def blank_tiles(gdb, kept, removed, layers=LAYERS, box=None) -> tuple:
     return replace, report
 
 
-def cut(disc, table, keep_tiles: set, gdb=None, cells=None, progress=None) -> tuple:
+def cut(disc, table, keep_tiles: set, gdb=None, cells=None, progress=None, tiles: Optional[dict] = None) -> tuple:
     """(new GDB bytes, report). ``cells``: ``raster_cells`` output, read from the disc when
     not given. ``progress(done, total, detail)``: over tiles while the rasters are read,
     then over bytes of the new GDB (the total is computed from the blanked tiles, so it
-    can be a few bytes off the final size); it may raise to stop."""
+    can be a few bytes off the final size); it may raise to stop. ``tiles``: other
+    replacement tiles (``gdb_writer.build_gdb``'s ``replace``: roads from OSM, for
+    example); a tile that is blanked stays blank."""
     from .gdb import GdbFile
     from .gdb_writer import build_gdb
     gdb = gdb or GdbFile.from_disc(disc)
     if cells is None:
         cells = raster_cells(disc, table, gdb, progress=progress)
     kept, removed = ownership_from_cells(cells, keep_tiles, gdb)
-    replace, report = blank_tiles(gdb, kept, removed)
+    blank, report = blank_tiles(gdb, kept, removed)
+    replace = dict(tiles or {})
+    if tiles:
+        report["OSM tiles kept blank"] = sum(1 for k in blank if k in replace)
+    replace.update(blank)
     if progress is None:
         return b"".join(build_gdb(gdb, replace)), report
     size = gdb.size if gdb.size is not None else 0
-    total = max(1, size - sum(v["bytes"] - len(EMPTY_TILE) * v["tiles blanked"] for v in report.values()))
+    total = max(1, size - sum(v["bytes"] - len(EMPTY_TILE) * v["tiles blanked"] for v in report.values()
+                              if isinstance(v, dict)))
     parts, done = [], 0
     progress(0, total, "map display")
     for chunk in build_gdb(gdb, replace):

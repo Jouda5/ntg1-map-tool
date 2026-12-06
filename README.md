@@ -51,6 +51,10 @@ eventually from OpenStreetMap, that can be burned and used in NTG1 cars.
   blocks hand records to their neighbours); about four hours from nothing
   (test disc `czechia-osm`). Tiles built together decide their shared
   edge once for both, so roads cross between them (image v5, Dec 5).
+- **Any country by its code** (Dec 6, [docs/COUNTRIES.md](docs/COUNTRIES.md)):
+  `python3 -m ntg1 osm-countries ISO CZ OUT.iso` builds the disc's
+  countries from their Geofabrik extracts, splits the tiles that need it,
+  and with `--regions` keeps only chosen regions in the same build.
 - **Open:** a map tile beyond the format's size limit, more than one split
   per routing tile ([docs/TILES.md](docs/TILES.md)), places, postcodes,
   POIs, map areas and labels from OSM, all of Europe.

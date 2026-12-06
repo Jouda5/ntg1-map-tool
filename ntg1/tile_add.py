@@ -152,9 +152,17 @@ def xah_with_tile(raw: bytes, code: str, like: int, model: int) -> tuple:
 
 def empty_model(disc) -> int:
     """A tile of the disc without roads at any level (its rows and members are the pattern
-    for a new tile)."""
+    for a new tile). On a working view of a region subset (``subset.kept_members``) the
+    left-out tiles have empty rows too but still their roads: the tile's own header has to
+    say it has none."""
     table = tile_table(disc, strict=False)
-    return next(t for t in range(len(table.codes)) if all(table.rows[(t, lv)][0] == 0 for lv in (1, 2, 3, 4)))
+    members = {m.name: m for m in disc.members}
+    for t in range(len(table.codes)):
+        if all(table.rows[(t, lv)][0] == 0 for lv in (1, 2, 3, 4)):
+            m = members.get("ED722_%s_1.xac" % table.codes[t])
+            if m is not None and unpack_from(">I", disc.read(m.offset, 116), 112)[0] == 0:
+                return t
+    demand(False, "No tile without roads on the disc")
 
 
 # -- the tile's members and units ---------------------------------------------------------------

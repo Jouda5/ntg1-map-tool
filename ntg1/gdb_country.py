@@ -611,18 +611,25 @@ def built_roads(report: dict) -> list:
     return [r for v in report.values() if isinstance(v, dict) and "roads" in v for r in v["roads"]]
 
 
-def gdb_for_tiles(gdb, report: dict, osm=None, progress=None, include=None) -> dict:
+def report_area(report: dict) -> Area:
+    """The area of the tiles of a ``build_group`` report."""
+    return Area(list(report["sides"].values()))
+
+
+def gdb_for_tiles(gdb, report: dict, osm=None, progress=None, include=None, left_out: Optional[list] = None) -> dict:
     """Replacement map tiles for the area of the tiles of a ``build_group`` report
     (``osm``: the extract, for the roads the tiles leave out and the map draws:
-    ``left_out_segments``; ``include``: the selection the tiles were built with).
+    ``left_out_segments``; ``include``: the selection the tiles were built with;
+    ``left_out``: those segments already found, from several extracts for example).
     ``report["map"]`` gets the counts per layer."""
-    area = Area(list(report["sides"].values()))
+    area = report_area(report)
     box = area_box(area)
     shields = shield_letters(gdb, box, area)
     segs = segments(built_roads(report), shields)
     if osm is not None:
         from .osm_tile import wanted
         segs += left_out_segments(osm, area, wanted(include) if include is not None else None)
+    segs += left_out or []
     stats = report.setdefault("map", {})
     stats["shields"] = shields
     return rebuild_area(gdb, segs, area, box, report=stats, progress=progress)

@@ -1263,7 +1263,9 @@ def _encode(s: Session, page, text: str, why: Optional[list] = None) -> Optional
 
 
 def country_blocks(lit, name: str) -> tuple:
-    """(first, last) block of the country called ``name`` in the LIT's English list."""
+    """(first, last) block of the country called ``name`` in the LIT's English list, or
+    with the NAVTEQ code ``name`` (two letters, the start of its XAC tile codes: ``CZ``,
+    ``LU``; the country table of ``subset_lit.country_blocks``)."""
     from .lit_records import iter_names
     root = lit.decode_block(0).records[0]
     english = next(it for it in root.items if bytes(next(f.value for f in it if f.id == 55)) == b"eng")
@@ -1271,7 +1273,13 @@ def country_blocks(lit, name: str) -> tuple:
     for text, target, _, _, _ in iter_names(lit, next(f.value for f in english if f.id == 60), {}):
         starts[target.block] = text
     order = sorted(starts)
-    first = next(b for b in order if starts[b] == name)
+    if len(name) == 2:
+        from .subset_lit import country_blocks as by_code
+        first = by_code(lit)[name]
+        if first not in starts:
+            raise LitError("country %s starts at block %d, which no country name leads to" % (name, first))
+    else:
+        first = next(b for b in order if starts[b] == name)
     later = [b for b in order if b > first]
     if later:
         return first, later[0] - 1
@@ -1280,7 +1288,7 @@ def country_blocks(lit, name: str) -> tuple:
 
 
 def lit_for_tiles(lit, country: str, report: dict, osm, incoming: dict) -> dict:
-    """New LIT blocks for ``country`` (its name in the English country list) from the
+    """New LIT blocks for ``country`` (its name in the English country list, or its code) from the
     roads of a ``build_group`` report and the address points of ``osm``; the result is
     read back and compared (``check_update``). ``report["entry"]`` gets the counts."""
     from .gdb_country import built_roads

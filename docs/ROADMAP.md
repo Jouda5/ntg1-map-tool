@@ -39,11 +39,11 @@ and Czechia (Dec 3–5, M6); on the unit, M1b and the `added-tile` and
 `rename-all` discs (Dec 4).
 
 **Next** ([STATUS.md](STATUS.md) "Where we are" has the list): the app's
-version 1 (M8, [APP-PLAN.md](APP-PLAN.md) A0–A7), which needs no new format
-work; and for an app that builds chosen countries from OSM, a general
-per-country step, regions and OSM countries in one build (the freed block
-numbers), denser tile splitting, new LIT blocks, roads towards tiles that
-are not rebuilt, and ODbL attribution.
+version 1 is done (M8, Dec 6). For an app that builds chosen countries from
+OSM, the general country step and regions with OSM countries in one build
+are done (Dec 6, [COUNTRIES.md](COUNTRIES.md)); left: denser tile
+splitting, new LIT blocks, roads towards tiles that are not rebuilt, and
+ODbL attribution.
 
 ### What needs the unit, and what doesn't
 
@@ -615,6 +615,15 @@ not bit-exact.
       all 87 in `LU02`. `report["border_joined"]` and
       `osm_xac.check_borders` show it for every build. The routing discs
       built before are replaced (`monaco-osm-routing` v7, the home discs).
+- [x] **The general country step** (Dec 6, `ntg1/osm_country.py`,
+      [COUNTRIES.md](COUNTRIES.md)): any of the disc's 38 countries by its
+      code (`python3 -m ntg1 osm-countries ISO CZ,SK OUT`), with the
+      Geofabrik extracts each needs, several countries built as one group,
+      a tile split when it cannot fit (found from its link count right after
+      the roads are read, or at its layout, then built again), the map over
+      all of them and destination entry per country. The `luxembourg-osm`
+      and `czechia-osm` kinds go through it. With `--regions`, chosen
+      regions are kept in the same build (M6b).
 - [ ] Country, then Europe. Performance: streaming builds, local scratch disk
       for temporaries, keep only final images on the network drive.
   - [x] Czechia measured (Dec 4, [CZECHIA.md](CZECHIA.md)): 66 tiles; two
@@ -664,6 +673,13 @@ and builds a disc that fits.
         tiles, `.b`/`.v`/`.poi` left out, global block numbers compacted in
         every holder, border slots into removed tiles emptied. Test disc
         `subset-west`.
+      - [x] **Regions and countries from OSM in one build** (Dec 6,
+        [COUNTRIES.md](COUNTRIES.md)): the kept regions are renumbered
+        first (`subset.kept_members`), the countries are built on that
+        numbering, so every block number of the left-out regions is free
+        for their tiles, and the subset renumbers again from it
+        (`subset.builder(base=…)`); map tiles the subset blanks stay blank,
+        and the country lists are cut from the countries' new entry blocks.
       - [ ] Country selection inside a region (eastern Europe, UK/Ireland,
         Italy/Greece…): filter `.poi`, `.ort` and the region's `.b`/`.v`.
       - [x] Blank the GDB and cut the LIT country lists for removed

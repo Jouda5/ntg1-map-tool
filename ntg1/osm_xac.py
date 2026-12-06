@@ -26,7 +26,7 @@ from dataclasses import dataclass, field
 from struct import pack, pack_into, unpack_from
 from typing import Optional
 
-from .core import demand
+from .core import InvalidError, demand
 from .osm_tile import BORDER_SNAP_M as BORDER_SNAP
 from . import attribute_encode as ae
 from . import xac_tile, xac_vector as xv
@@ -1365,6 +1365,16 @@ def _tile_stamp(t) -> str:
     return _stamp(CACHE_VERSION, t, old, part, _JOB["include_key"], _JOB["simplify_m"], sides, sorted(_JOB["shared"][t]))
 
 
+class TileTooLarge(InvalidError):
+    """Tiles whose roads need more blocks than a tile may have (``xac_tile.MAX_TILE_BLOCKS``):
+    ``tiles`` (names like ``ED722_LU00``). Such a tile has to be split
+    (``tile_split.split_tiles``)."""
+
+    def __init__(self, tiles, message: str):
+        super().__init__(message)
+        self.tiles = list(tiles)
+
+
 class _Cuts:
     """What build_group keeps of a tile's graph while the graph itself waits in the cache:
     the free cuts with their places, and the new border nodes found among them."""
@@ -1695,7 +1705,7 @@ def _link_at(nt) -> dict:
 def build_group(disc, tiles: list, osm, include=None, simplify_m: Optional[float] = None,
                 report: Optional[dict] = None, spare: Optional[list] = None, progress=None,
                 halves: Optional[dict] = None, workers: int = 1, clips: Optional[dict] = None,
-                cache: Optional[str] = None) -> dict:
+                cache: Optional[str] = None, max_links: Optional[int] = None) -> dict:
     """New member bytes for several tiles from OSM, a country for example (``tiles``:
     names like ``ED722_LU00``). The tiles are built one after the other, each against the
     result so far, so they point at each other's new border nodes.
@@ -1725,7 +1735,12 @@ def build_group(disc, tiles: list, osm, include=None, simplify_m: Optional[float
     ``report[tile]`` is each tile's build report; ``report["extra_blocks"]`` goes to
     ``subset.builder(..., extra=…)`` with the result (see ``build``); ``report["sides"]``
     are the tiles' areas (``osm_tile.Sides``) and ``report[tile]["roads"]`` the roads as
-    built, from which the map and the destination entry of the area are made."""
+    built, from which the map and the destination entry of the area are made.
+
+    ``max_links``: stop with ``TileTooLarge`` right after the roads are read from OSM
+    when a tile has more links than this (the hours of the group's searches are not
+    spent on a build that cannot fit). A tile that passes and still needs more blocks
+    than it may have stops the build with ``TileTooLarge`` when it is laid out."""
     from . import higher_levels as hl
     from .costs import CostTables
     from .xac_relayout import overlay
@@ -1764,6 +1779,12 @@ def build_group(disc, tiles: list, osm, include=None, simplify_m: Optional[float
             if progress:
                 counts = getattr(graphs[t], "counts", None) or (len(graphs[t].nodes), len(graphs[t].links))
                 progress("%s: %d nodes, %d links from OSM" % ((t,) + counts))
+        if max_links is not None:
+            links = {t: (getattr(graphs[t], "counts", None) or (0, len(graphs[t].links)))[1] for t in tiles}
+            over = [t for t in tiles if links[t] > max_links]
+            if over:
+                raise TileTooLarge(over, "More links than a tile can hold (%d): %s" % (
+                    max_links, ", ".join("%s %d" % (t, links[t]) for t in over)))
         for t in halves:
             sides[t] = halves[t]["sides"]
         # the old border nodes that two of the tiles share: one road for both (_agree),
@@ -1890,13 +1911,16 @@ def build_group(disc, tiles: list, osm, include=None, simplify_m: Optional[float
                         prepared=(input_of(t), chosen[t]),
                         half={"region": regions[t], "takes_over": h.get("takes_over")} if h else None)
             return new, rep
-        if cache is None:
-            new = lay_out()[0]
-        else:
-            chain = _stamp(chain, t, input_name(t), sorted((lv, sorted(map(repr, v))) for lv, v in chosen[t].items()),
-                           sorted(repr(m) for m in marks if m[0] == t), bool(h))
-            new, kept = _cached("%s-%s-layout" % (t, chain), lay_out, cache)
-            rep.update(kept)
+        try:
+            if cache is None:
+                new = lay_out()[0]
+            else:
+                chain = _stamp(chain, t, input_name(t), sorted((lv, sorted(map(repr, v))) for lv, v in chosen[t].items()),
+                               sorted(repr(m) for m in marks if m[0] == t), bool(h))
+                new, kept = _cached("%s-%s-layout" % (t, chain), lay_out, cache)
+                rep.update(kept)
+        except xac_tile.TooMuchData as e:
+            raise TileTooLarge([t], "%s: %s" % (t, e)) from e
         out.update(new)
         extra.update(rep["extra_blocks"])
         used = {i for ids in rep["extra_blocks"].values() for i in ids}

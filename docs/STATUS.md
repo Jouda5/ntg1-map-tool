@@ -1,4 +1,4 @@
-# Project assessment — December 1, 2026 (updated December 5)
+# Project assessment — December 1, 2026 (updated December 6)
 
 "Where we are" is the current state; the rest is the hand-over review of
 Dec 1, with its tables kept up to date. This is the hand-over review written when the project moved from the
@@ -8,17 +8,20 @@ ChatGPT/Codex agent to Claude. It replaces the old status files
 are in git history (commit `94bd719` and earlier). The plan forward is in
 [ROADMAP.md](ROADMAP.md); the format summary is in [FORMAT.md](FORMAT.md).
 
-## Where we are (updated Dec 5)
+## Where we are (updated Dec 6)
 
 - **Whole countries are built from OpenStreetMap**, in all three
   databases: routing (XAC), map display (GDB) and destination entry
   (LIT). Luxembourg (three tiles, two of them split) and Czechia (66 tiles,
   about 3 h with six worker processes) are built this way, and their test
   discs read back in full. Tiles built together decide their shared edges
-  once for both, so roads cross between them (Dec 5). Each country is
-  still a test-disc function of its own (`ntg1/testdiscs.py`): extract,
-  tiles, splits and the destination-entry country name are written in
-  code.
+  once for both, so roads cross between them (Dec 5). Since Dec 6 one
+  **general step** builds any of the disc's 38 countries by its code
+  (`ntg1/osm_country.py`, `python3 -m ntg1 osm-countries`,
+  [COUNTRIES.md](COUNTRIES.md)): its Geofabrik extracts, its tiles, the
+  splits it needs (decided by the build), its destination-entry blocks;
+  several countries are built as one group, and with chosen regions kept
+  in the same build.
 - **Region subsets of the original data work** (`ntg1/subset.py`, Dec 2):
   any of the 16 regions, with block numbers compacted, the detailed map
   of left-out areas blanked and their countries cut from destination
@@ -36,15 +39,12 @@ are in git history (commit `94bd719` and earlier). The plan forward is in
   not run yet.
 - **Blocking an app that builds chosen countries from OSM** (ROADMAP M6,
   M6b):
-  - a general country step (a table of countries with their tiles,
-    extract, destination-entry name, address and label rules) in place of
-    the per-country test-disc functions;
-  - a build that keeps chosen regions and rebuilds countries from OSM
-    together: never done yet. Block numbers are one u16 range for the
-    whole disc with 806 spare, and Czechia alone took 211, so countries
-    from OSM need the numbers that left-out regions free. The extra
-    blocks of a grown tile take placeholder numbers from the 806 today,
-    so this needs code;
+  - ~~a general country step~~ and ~~a build that keeps chosen regions
+    and rebuilds countries from OSM together~~: done Dec 6
+    ([COUNTRIES.md](COUNTRIES.md)); the countries are built on the kept
+    regions' numbering, so the block numbers of left-out regions are free
+    for them. Not tried yet with a country larger than Czechia (no other
+    extract on disk);
   - dense countries: a routing tile holds at most 34 blocks and only one
     straight split per tile exists; a destination-entry country that
     outgrows its blocks needs new block numbers (not written); a full map

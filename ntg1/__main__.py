@@ -13,6 +13,13 @@
   build ISO OUT [--replace MEMBER=FILE ...] [--no-trailing]
                                  write a new image with replaced members (new CRCs, layout, MD5s)
   testdisc ISO KIND OUT          hardware test discs (see ntg1/testdiscs.py)
+  osm-countries ISO CODE,... OUT [--regions R,...] [--splits PARENT:NEW,...] [--workers N]
+                [--cache DIR] [--extracts DIR]
+                                 countries rebuilt from OpenStreetMap: routing, map, destination
+                                 entry (ntg1/osm_country.py); CODE is the disc's country code;
+                                 --regions keeps only these regions (as ``subset``); --splits
+                                 splits tiles from the start (else as the build finds them)
+  osm-countries --list           the country codes and the Geofabrik extracts each needs
   regions ISO                    the 16 map regions: countries, tiles, XAC size
   subset ISO OUT REGION,... [--keep-gdb] [--keep-lit]
                                  a disc with only these regions: road data (block numbers
@@ -63,6 +70,12 @@ def _member(disc: Disc, name: str):
 
 
 def main(argv: list[str]) -> int:
+    if argv[:2] == ["osm-countries", "--list"]:
+        from .osm_country import COUNTRIES, extract_file, extract_url
+        for c in COUNTRIES.values():
+            have = all(os.path.exists(extract_file(p)) for p in c.extracts)
+            print(f"{c.code}  {c.name:24s} {'have ' if have else 'need '}{' '.join(extract_url(p) for p in c.extracts)}")
+        return 0
     if len(argv) < 2 or argv[0] in ("-h", "--help"):
         print(__doc__)
         return 0
@@ -169,6 +182,25 @@ def main(argv: list[str]) -> int:
         check = Disc(out, require_full_integrity=False)
         check.verify_full_integrity(use_cache=False)
         print(f"re-opened: {check.verifiedMD5Count} manifest MD5s OK, {len(check.members)} members")
+    elif command == "osm-countries":
+        from .osm_country import EXTRACT_DIR, WORKERS, build
+        codes, out = rest[0].split(","), rest[1]
+        opts = dict(zip(rest[2::2], rest[3::2]))
+        report = {}
+        regions = {int(x) for x in opts["--regions"].split(",")} if "--regions" in opts else None
+        splits = [tuple(x.split(":")) for x in opts["--splits"].split(",")] if "--splits" in opts else ()
+        builder = build(disc, codes, regions, report, progress=print, workers=int(opts.get("--workers", WORKERS)),
+                        cache=opts.get("--cache"), extracts=opts.get("--extracts", EXTRACT_DIR), splits=splits)
+        print(f"splits {report['split_pairs']}, {report['new_border_pairs']} new border pairs, "
+              f"{sum(len(v) for v in report['extra_blocks'].values())} extra blocks")
+        if report.get("left_out_members_touched"):
+            print(f"left-out members the build touched (not written): {report['left_out_members_touched']}")
+        sha = builder.write(out, keep_trailing="--no-trailing" not in rest)
+        print(f"wrote {out}  sha256 {sha}")
+        check = Disc(out, require_full_integrity=False)
+        check.verify_full_integrity(use_cache=False)
+        print(f"re-opened: {check.verifiedMD5Count} manifest MD5s OK, {len(check.members)} members")
+        return 0
     elif command == "regions":
         from .subset import regions
         for r, e in sorted(regions(disc).items()):

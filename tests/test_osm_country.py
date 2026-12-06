@@ -1,0 +1,105 @@
+"""The general country step (ntg1/osm_country.py): the country table, the tiles of a
+country, new tile codes, extracts, and finding a country's destination-entry blocks by
+its code."""
+from __future__ import annotations
+
+import os
+import tempfile
+import unittest
+
+from ntg1 import osm_country as oc
+from ntg1.osm_pbf import OsmData
+
+from tests import support
+
+
+class TableTests(unittest.TestCase):
+    def test_extract_names(self):
+        self.assertTrue(oc.extract_file("europe/czech-republic", "/x").endswith("/x/czech-republic-latest.osm.pbf"))
+        self.assertEqual(oc.extract_url("europe/luxembourg"),
+                         "https://download.geofabrik.de/europe/luxembourg-latest.osm.pbf")
+        with tempfile.TemporaryDirectory() as d:
+            open(os.path.join(d, "italy-latest.osm.pbf"), "wb").close()
+            self.assertEqual(oc.missing_extracts(["IT", "SM", "VA"], d), [])
+            missing = oc.missing_extracts(["UK"], d)
+            self.assertEqual([os.path.basename(f) for f, _ in missing],
+                             ["united-kingdom-latest.osm.pbf", "isle-of-man-latest.osm.pbf",
+                              "guernsey-jersey-latest.osm.pbf"])
+        with self.assertRaises(Exception):
+            oc.country("XX")
+
+    def test_selection(self):
+        self.assertTrue(oc.roads({"highway": "residential"}))
+        self.assertTrue(oc.roads({"highway": "service"}))                       # a yard or access road
+        self.assertFalse(oc.roads({"highway": "service", "service": "driveway"}))
+        self.assertTrue(oc.roads({"highway": "track", "tracktype": "grade1"}))      # paved
+        self.assertFalse(oc.roads({"highway": "track"}))
+        self.assertFalse(oc.roads({"highway": "pedestrian"}))                   # on the map only
+
+    def test_merge(self):
+        a, b = OsmData(), OsmData()
+        a.nodes.update({1: (14.0, 50.0), 2: (14.1, 50.0)})
+        a.ways[10] = ({"highway": "primary"}, [1, 2])
+        b.nodes.update({2: (14.1, 50.0), 3: (14.2, 50.0)})
+        b.ways[11] = ({"highway": "primary"}, [2, 3])
+        m = oc._merge([a, b])
+        self.assertEqual(sorted(m.nodes), [1, 2, 3])
+        self.assertEqual(sorted(m.ways), [10, 11])
+
+
+class DiscTests(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        from ntg1.subset import tile_table
+        cls.disc = support.disc()
+        cls.table = tile_table(cls.disc)
+
+    def test_every_country_of_the_disc_is_in_the_table(self):
+        self.assertEqual({c[:2] for c in self.table.codes}, set(oc.COUNTRIES))
+
+    def test_country_tiles(self):
+        self.assertEqual(len(oc.country_tiles(self.disc, "CZ", self.table)), 66)
+        self.assertEqual(oc.country_tiles(self.disc, "LU", self.table), ["ED722_LU00", "ED722_LU01", "ED722_LU02"])
+        # the disc's empty tiles (no block at any level) are left as they are
+        albania = oc.country_tiles(self.disc, "AB", self.table)
+        self.assertLess(len(albania), sum(1 for c in self.table.codes if c[:2] == "AB"))
+
+    def test_new_codes_sort_last(self):
+        codes = oc.new_codes(self.table)
+        self.assertEqual([next(codes), next(codes)], ["ZZ00", "ZZ01"])
+        self.assertEqual(next(oc.new_codes(self.table, ["ZZ00"])), "ZZ01")
+        self.assertTrue(all(c < "ZZ00" for c in self.table.codes))
+
+
+class SubsetViewTests(unittest.TestCase):
+    def test_the_kept_regions_numbering_frees_the_rest(self):
+        """Countries from OSM on a region subset are built on the kept regions' numbering
+        (``subset.kept_members``): every block number of the left-out regions is free, and
+        a new tile still takes one of the disc's own empty tiles as its pattern."""
+        from ntg1 import subset, tile_add
+        from ntg1.xac_relayout import overlay
+        disc = support.disc()
+        table = subset.tile_table(disc)
+        base = subset.kept_members(disc, {3})                   # Luxembourg's region
+        view = overlay(disc, base)
+        kept = subset.tile_table(view)
+        lu = [t for t, c in enumerate(table.codes) if c[:2] == "LU"]
+        self.assertEqual(kept.total, sum(table.rows[(t, lv)][0] for t in lu for lv in (1, 2, 3, 4)))
+        self.assertGreater(len(subset.spare_blocks(kept)), 64000)
+        model = tile_add.empty_model(view)
+        self.assertTrue(all(table.rows[(model, lv)][0] == 0 for lv in (1, 2, 3, 4)))
+
+
+class EntryTests(unittest.TestCase):
+    def test_country_by_code(self):
+        from ntg1.lit import LitFile
+        from ntg1.lit_update import country_blocks
+        from ntg1.subset_lit import country_blocks as table
+        lit = LitFile.from_disc(support.disc())
+        self.assertEqual(country_blocks(lit, "LU"), country_blocks(lit, "LUXEMBOURG"))
+        self.assertEqual(country_blocks(lit, "CZ"), country_blocks(lit, "CZECH REPUBLIC"))
+        self.assertEqual(set(table(lit)), set(oc.COUNTRIES))
+
+
+if __name__ == "__main__":
+    unittest.main()

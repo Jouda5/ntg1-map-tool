@@ -28,13 +28,13 @@ The app only offers what the `ntg1` backend can do today.
 **It can't, because the backend can't yet:**
 - **Make new maps from OpenStreetMap.** Since Dec 3–5 the backend builds
   whole countries from OSM in routing, map display and destination entry
-  (Luxembourg and Czechia, test discs `luxembourg-osm`, `czechia-osm`), but
-  each country is a test-disc function of its own and not a step the app
-  can call. Missing before the app can offer it (STATUS.md "Where we are",
-  ROADMAP M6/M6b): a general per-country step, a build that keeps chosen
-  regions and rebuilds countries together (the block numbers freed by
-  left-out regions are needed: the full disc has only 806 spare and
-  Czechia takes 211), splitting of dense tiles beyond one split, new
+  (Luxembourg and Czechia, test discs `luxembourg-osm`, `czechia-osm`).
+  Since Dec 6 that is one step the app can call for any of the disc's
+  countries, also together with a region subset
+  (`osm_country.build(disc, codes, keep_regions)`,
+  [COUNTRIES.md](COUNTRIES.md)). Missing before the app can offer it
+  (STATUS.md "Where we are", ROADMAP M6/M6b): splitting of dense tiles
+  beyond one split, new
   destination-entry blocks for a country that outgrows its own, roads
   towards tiles that are not rebuilt, downloads of the extracts, build time
   and memory (Czechia: about 3 h and up to 10.7 GB), and ODbL attribution.
