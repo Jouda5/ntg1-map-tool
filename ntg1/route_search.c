@@ -1,0 +1,193 @@
+/* The searches of higher_levels._Search.through in C: from each source border node the
+ * cheapest way to every (link, entry end), then the links on the cheapest route to every
+ * other border node. Built by ``python3 -m ntg1 build-native`` (ntg1/native.py) and
+ * loaded with ctypes; without it the same search runs in Python.
+ *
+ * The result must be the Python search's, link for link (two routes of equal cost are
+ * common enough to matter), so this code follows it step by step:
+ * - the queue pops the lowest (cost, push number), as Python's heapq of (d, n, state);
+ * - the links at a node are tried in the order the caller gives (``graph.at`` order);
+ * - a cost is (d + link cost) + bend penalty, with the bend computed as Python's
+ *   ``abs((hj - h + 180) % 360 - 180)`` (Python's % of floats takes the divisor's sign),
+ *   and no fused multiply-add (FP_CONTRACT off, and -ffp-contract=off when built);
+ * - of equal arrivals at a target the first in the caller's order is taken, and a
+ *   route traced back stops at a state traced before from the same source.
+ */
+#ifdef _MSC_VER
+#pragma fp_contract(off)
+#else
+#pragma STDC FP_CONTRACT OFF
+#endif
+
+#include <math.h>
+#include <stdint.h>
+#include <stdlib.h>
+
+#ifdef _WIN32
+#define EXPORT __declspec(dllexport)
+#else
+#define EXPORT __attribute__((visibility("default")))
+#endif
+
+typedef struct {
+    double d;
+    int64_t n;
+    int32_t s;
+} Item;
+
+typedef struct {
+    Item *items;
+    int64_t size, cap;
+} Heap;
+
+static int before(const Item *a, const Item *b) {
+    return a->d < b->d || (a->d == b->d && a->n < b->n);
+}
+
+static int push(Heap *h, double d, int64_t n, int32_t s) {
+    if (h->size == h->cap) {
+        int64_t cap = h->cap ? 2 * h->cap : 1024;
+        Item *items = (Item *)realloc(h->items, (size_t)cap * sizeof(Item));
+        if (!items)
+            return -1;
+        h->items = items;
+        h->cap = cap;
+    }
+    int64_t k = h->size++;
+    Item it = {d, n, s};
+    while (k > 0) {
+        int64_t up = (k - 1) / 2;
+        if (!before(&it, &h->items[up]))
+            break;
+        h->items[k] = h->items[up];
+        k = up;
+    }
+    h->items[k] = it;
+    return 0;
+}
+
+static Item pop(Heap *h) {
+    Item top = h->items[0];
+    Item last = h->items[--h->size];
+    int64_t k = 0;
+    for (;;) {
+        int64_t c = 2 * k + 1;
+        if (c >= h->size)
+            break;
+        if (c + 1 < h->size && before(&h->items[c + 1], &h->items[c]))
+            c++;
+        if (!before(&h->items[c], &last))
+            break;
+        h->items[k] = h->items[c];
+        k = c;
+    }
+    if (h->size > 0)
+        h->items[k] = last;
+    return top;
+}
+
+static double bend(double rate, double h, double hj) {
+    double t = hj - h;
+    t = t + 180.0;
+    double m = fmod(t, 360.0);
+    if (m != 0.0) {
+        if (m < 0.0)
+            m = m + 360.0;
+    } else {
+        m = 0.0;
+    }
+    double turn = fabs(m - 180.0);
+    return rate * turn;
+}
+
+/* States are (link, entry end) pairs numbered 0 .. n_states-1, nodes 0 .. n_nodes-1.
+ * st_link, st_exit, st_head, st_rate: each state's link, the node it leaves the link at,
+ *   its heading, and the bend rate of its link's class.
+ * en_ptr[node] .. en_ptr[node + 1]: the states that may be entered at the node, in
+ *   order, with the link's cost (en_cost).
+ * ar_ptr[node] .. ar_ptr[node + 1]: the states that arrive at the node, in order.
+ * sources: the nodes to search from; border: the targets (a source is skipped as its
+ *   own target). used_links[link] is set to 1 for each link on a traced route.
+ * Returns 0, or -1 when memory runs out. */
+EXPORT int ntg1_through(int32_t n_nodes, int32_t n_states,
+                        const int32_t *st_link, const int32_t *st_exit, const double *st_head,
+                        const double *st_rate,
+                        const int32_t *en_ptr, const int32_t *en_state, const double *en_cost,
+                        const int32_t *ar_ptr, const int32_t *ar_state,
+                        const int32_t *sources, int32_t n_sources,
+                        const int32_t *border, int32_t n_border,
+                        uint8_t *used_links) {
+    (void)n_nodes;
+    int rc = 0;
+    double *dist = (double *)malloc((size_t)(n_states ? n_states : 1) * sizeof(double));
+    int32_t *prev = (int32_t *)malloc((size_t)(n_states ? n_states : 1) * sizeof(int32_t));
+    int32_t *seen = (int32_t *)calloc((size_t)(n_states ? n_states : 1), sizeof(int32_t));
+    int32_t *traced = (int32_t *)calloc((size_t)(n_states ? n_states : 1), sizeof(int32_t));
+    Heap heap = {NULL, 0, 0};
+    if (!dist || !prev || !seen || !traced) {
+        rc = -1;
+        goto done;
+    }
+    for (int32_t q = 0; q < n_sources; q++) {
+        int32_t stamp = q + 1, source = sources[q];
+        int64_t n = 0;
+        heap.size = 0;
+        for (int32_t k = en_ptr[source]; k < en_ptr[source + 1]; k++) {
+            int32_t s = en_state[k];
+            dist[s] = en_cost[k];
+            prev[s] = -1;
+            seen[s] = stamp;
+            if (push(&heap, en_cost[k], n++, s)) {
+                rc = -1;
+                goto done;
+            }
+        }
+        while (heap.size > 0) {
+            Item it = pop(&heap);
+            int32_t s = it.s;
+            if (it.d > dist[s])
+                continue;
+            int32_t link = st_link[s], node = st_exit[s];
+            double h = st_head[s], rate = st_rate[s];
+            for (int32_t k = en_ptr[node]; k < en_ptr[node + 1]; k++) {
+                int32_t t = en_state[k];
+                if (st_link[t] == link)
+                    continue;
+                double nd = it.d + en_cost[k];
+                nd = nd + bend(rate, h, st_head[t]);
+                if (seen[t] != stamp || nd < dist[t]) {
+                    dist[t] = nd;
+                    prev[t] = s;
+                    seen[t] = stamp;
+                    if (push(&heap, nd, n++, t)) {
+                        rc = -1;
+                        goto done;
+                    }
+                }
+            }
+        }
+        for (int32_t b = 0; b < n_border; b++) {
+            int32_t target = border[b];
+            if (target == source)
+                continue;
+            int32_t best = -1;
+            for (int32_t k = ar_ptr[target]; k < ar_ptr[target + 1]; k++) {
+                int32_t s = ar_state[k];
+                if (seen[s] == stamp && (best < 0 || dist[s] < dist[best]))
+                    best = s;
+            }
+            while (best >= 0 && traced[best] != stamp) {
+                traced[best] = stamp;
+                used_links[st_link[best]] = 1;
+                best = prev[best];
+            }
+        }
+    }
+done:
+    free(dist);
+    free(prev);
+    free(seen);
+    free(traced);
+    free(heap.items);
+    return rc;
+}

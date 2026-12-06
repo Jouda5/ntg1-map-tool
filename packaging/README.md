@@ -16,8 +16,18 @@ python3.12 -m venv .venv
 ```
 
 ```bash
-.venv/bin/python -m pip install pyinstaller numpy
+.venv/bin/python -m pip install pyinstaller numpy setuptools
 ```
+
+```bash
+.venv/bin/python -m ntg1 build-native
+```
+
+The second step compiles the route search of the OpenStreetMap builds
+(`ntg1/route_search.c`, needs the platform's C compiler: Xcode's command line
+tools, gcc, or Visual Studio's build tools); the spec takes the library into the
+app when it is there. Without it the app searches in Python: the same result,
+about 30 times slower in that step.
 
 ```bash
 .venv/bin/pyinstaller --noconfirm packaging/ntg1app.spec

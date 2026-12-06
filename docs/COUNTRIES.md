@@ -5,6 +5,7 @@ and M6b. Nothing built this way has run on a head unit yet (the
 `luxembourg-osm` and `czechia-osm` discs it rebuilds are waiting there).
 
 ```sh
+python3 -m ntg1 build-native        # once per computer: the compiled route search (optional)
 python3 -m ntg1 osm-countries --list
 python3 -m ntg1 osm-regions mbndvdca-entg1v19_valid.iso 1,2,3 outputs/new.iso
 python3 -m ntg1 osm-countries mbndvdca-entg1v19_valid.iso CZ outputs/new.iso
@@ -199,6 +200,16 @@ Done (Dec 6), each giving the same image byte for byte:
   links the one first in the old cell order is still taken).
 - The split lines and the parents' sides are found for all split tiles at
   once, in the workers.
+- The searches for levels 2–4 in C (`ntg1/route_search.c`, loaded by
+  `ntg1/native.py` with ctypes; `python3 -m ntg1 build-native` compiles
+  it; the app's CI is set to compile it for each target, not run yet):
+  every step of the Python search
+  kept (the queue's order of equal costs, the order of the links at a
+  node, the same floating-point sums with no fused multiply-add), so the
+  same links are chosen. Luxembourg's largest tile (57k links, 181 border
+  nodes, all 16 searches) 382 s → 14 s on one core; the searches over the
+  group run in threads instead of forked processes. Without the library
+  (no compiler, `NTG1_NATIVE=0`) the Python search runs.
 - The number of workers follows the memory as well as the cores
   (`osm_country.default_workers`: one core left free, 6 GB for the main
   process, 2 GB for the computer, 3.5 GB per worker): 1 on 8 GB, 2 on
@@ -206,9 +217,6 @@ Done (Dec 6), each giving the same image byte for byte:
   process instead of failing.
 
 Next, by gain:
-- The searches for levels 2–4 in compiled code (scipy's Dijkstra on the
-  graph of link ends, or a small C extension): about 30 times faster, and
-  they grow faster than the region (region 6, Germany).
 - Layout in parallel: each tile could take block numbers of its own, and
   the final renumbering (`subset.builder`) closes the gaps.
 - Map and destination entry next to levels 3 and 4: they need only the

@@ -96,6 +96,61 @@ class RuleTests(unittest.TestCase):
         finally:
             hl.WORKERS, hl.PARALLEL_FROM = saved
 
+    def test_compiled_search_is_the_python_search(self):
+        """The compiled search (``native``, when built) finds the same links as the Python
+        one on lattices full of equal-cost routes and bends, alone and in threads."""
+        import random
+        from ntg1 import native
+        lib = native.library()
+        if lib is None:
+            self.skipTest("the route search is not compiled (python3 -m ntg1 build-native)")
+        for seed in range(12):
+            rnd = random.Random(seed)
+            links, xy = {}, {}
+            for x in range(12):
+                for y in range(12):
+                    xy[(x, y)] = (500.0 * x + rnd.choice((0, 0, 40, -70)), 500.0 * y + rnd.choice((0, 0, 30)))
+                    for dx, dy in ((1, 0), (0, 1), (1, 1)):
+                        if x + dx < 12 and y + dy < 12 and rnd.random() < (0.9 if dx + dy == 1 else 0.15):
+                            word = rnd.choice((LOCAL, MAIN, LOCAL | 0x10, MAIN | 0x08, LOCAL | 0x18))
+                            links[(x, y, dx, dy)] = GLink((x, y, dx, dy), (x, y), (x + dx, y + dy), word)
+            border = {(0, y) for y in range(12)} | {(11, y) for y in range(12)} | {(5, 0), (6, 11)}
+            g = Graph(links, xy, border=border)
+            tables = type("T", (), {"primaryValues": [rnd.choice((10, 50, 77)) for _ in range(512)],
+                                    "auxiliaryValues": [rnd.choice((0, 3, 77)) for _ in range(8)]})
+            cost = hl.link_costs(g, tables)
+            nodes = sorted((n for n in g.border if n in g.at), key=str)
+            g.border = set(nodes)                       # as transit_links gives it
+            python = hl._Search(g, cost, tables.auxiliaryValues).through(nodes, nodes)
+            compiled = hl._NativeSearch(lib, g, cost, tables.auxiliaryValues)
+            self.assertEqual(compiled.through(nodes, nodes), python, seed)
+            saved = hl.WORKERS
+            hl.WORKERS = 3
+            try:
+                self.assertEqual(hl._through_native(lib, g, cost, tables.auxiliaryValues), python, seed)
+            finally:
+                hl.WORKERS = saved
+
+    def test_compiled_search_on_a_disc_tile(self):
+        require_iso()
+        from ntg1 import native
+        from ntg1.costs import CostTables
+        from ntg1.geometry import GeometryDecoder
+        from tests.support import disc
+        if native.library() is None:
+            self.skipTest("the route search is not compiled (python3 -m ntg1 build-native)")
+        d = disc()
+        g = Graph.from_decoded(GeometryDecoder.decode(d, next(m for m in d.members if m.name == "ED722_MO00_1.xac")))
+        tables = CostTables.decode(d)
+        fast = hl.transit_links(g, tables, hl.ALL_LEVELS, (hl.is_tunnel,))
+        try:
+            native._LIB, native._TRIED = None, True             # the Python search
+            slow = hl.transit_links(g, tables, hl.ALL_LEVELS, (hl.is_tunnel,))
+        finally:
+            native.reset()
+        self.assertEqual(fast, slow)
+        self.assertGreater(len(fast), 1000)
+
     def test_merging(self):
         g = grid_graph()
         runs = hl.merged_links(g, {0, 1, 2, 3})

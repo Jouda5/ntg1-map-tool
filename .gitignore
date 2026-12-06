@@ -4,6 +4,7 @@
 
 # Python
 __pycache__/
+ntg1/_route_search-*
 *.pyc
 .venv/
 *.egg-info/

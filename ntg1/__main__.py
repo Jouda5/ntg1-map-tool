@@ -20,6 +20,8 @@
                                  --regions keeps only these regions (as ``subset``); --splits
                                  splits tiles from the start (else as the build finds them)
   osm-countries --list           the country codes and the Geofabrik extracts each needs
+  build-native                   compile the route search for the long-distance levels (C, optional:
+                                 without it the same search runs in Python, about 30 times slower)
   osm-regions ISO REGION,... OUT [--workers N] [--cache DIR] [--extracts DIR]
                                  a disc of whole regions (see ``regions``), every country in them
                                  from OpenStreetMap, the other regions left out
@@ -78,6 +80,11 @@ def main(argv: list[str]) -> int:
         for c in COUNTRIES.values():
             have = all(os.path.exists(extract_file(p)) for p in c.extracts)
             print(f"{c.code}  {c.name:24s} {'have ' if have else 'need '}{' '.join(extract_url(p) for p in c.extracts)}")
+        return 0
+    if argv[:1] == ["build-native"]:
+        from . import native
+        print("built", native.build(verbose=True))
+        print("loaded" if native.library() is not None else "NOT loaded")
         return 0
     if len(argv) < 2 or argv[0] in ("-h", "--help"):
         print(__doc__)

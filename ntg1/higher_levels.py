@@ -232,8 +232,81 @@ def _through_part(args) -> set:
     return _SHARED.through(sources, border)
 
 
+class _NativeSearch:
+    """``_Search`` in compiled code (``native``): the graph as arrays of states (link,
+    entry end) and nodes, in the order the Python search takes them."""
+
+    def __init__(self, lib, graph: Graph, cost: dict, bend: list):
+        from array import array
+        self.lib, self.links = lib, list(graph.links)
+        link_index = {i: k for k, i in enumerate(self.links)}
+        nodes = list(graph.at)
+        self.node_index = node_index = {n: k for k, n in enumerate(nodes)}
+        state = {}
+        st_link, st_exit, st_head, st_rate = array("i"), array("i"), array("d"), array("d")
+        for i, l in graph.links.items():
+            for e in (0, 1):
+                if travel(l.word, e) in (0, 1):
+                    state[(i, e)] = len(state)
+                    st_link.append(link_index[i])
+                    st_exit.append(node_index[l.node(1 - e)])
+                    st_head.append(graph.heading(i, e))
+                    st_rate.append(bend[l.cls])
+        en_ptr, en_state, en_cost, ar_ptr, ar_state = array("i", [0]), array("i"), array("d"), array("i", [0]), array("i")
+        for n in nodes:
+            for i, e in graph.at[n]:
+                s = state.get((i, e))
+                if s is not None:
+                    en_state.append(s)
+                    en_cost.append(cost[i])
+                s = state.get((i, 1 - e))
+                if s is not None:
+                    ar_state.append(s)
+            en_ptr.append(len(en_state))
+            ar_ptr.append(len(ar_state))
+        self.arrays = (st_link, st_exit, st_head, st_rate, en_ptr, en_state, en_cost, ar_ptr, ar_state)
+        self.n_nodes, self.n_states = len(nodes), len(state)
+
+    def through(self, sources, border) -> set:
+        import ctypes
+        from array import array
+        srcs = array("i", [self.node_index[n] for n in sources])
+        targets = array("i", [self.node_index[n] for n in border])
+        used = (ctypes.c_uint8 * max(1, len(self.links)))()
+
+        def ptr(a, kind):
+            return ctypes.cast((kind * max(1, len(a))).from_buffer(a) if len(a) else (kind * 1)(),
+                               ctypes.POINTER(kind))
+        i32, dbl = ctypes.c_int32, ctypes.c_double
+        st_link, st_exit, st_head, st_rate, en_ptr, en_state, en_cost, ar_ptr, ar_state = self.arrays
+        rc = self.lib.ntg1_through(self.n_nodes, self.n_states, ptr(st_link, i32), ptr(st_exit, i32),
+                                   ptr(st_head, dbl), ptr(st_rate, dbl), ptr(en_ptr, i32), ptr(en_state, i32),
+                                   ptr(en_cost, dbl), ptr(ar_ptr, i32), ptr(ar_state, i32),
+                                   ptr(srcs, i32), len(srcs), ptr(targets, i32), len(targets), used)
+        demand(rc == 0, "The route search ran out of memory")
+        return {self.links[k] for k in range(len(self.links)) if used[k]}
+
+
+def _through_native(lib, graph: Graph, cost: dict, bend: list) -> set:
+    """``_through_routes`` with the compiled search; with ``WORKERS`` > 1 the sources are
+    shared out among threads (the library runs without Python's lock)."""
+    border = sorted(graph.border, key=str)
+    search = _NativeSearch(lib, graph, cost, bend)
+    if WORKERS <= 1 or len(border) < 2 * WORKERS:
+        return search.through(border, border)
+    from concurrent.futures import ThreadPoolExecutor
+    chunks = [border[k::WORKERS * 4] for k in range(WORKERS * 4)]
+    with ThreadPoolExecutor(WORKERS) as pool:
+        parts = list(pool.map(lambda c: search.through(c, border), chunks))
+    return set().union(*parts)
+
+
 def _through_routes(graph: Graph, cost: dict, bend: list) -> set:
     global _SHARED
+    from . import native
+    lib = native.library()
+    if lib is not None:
+        return _through_native(lib, graph, cost, bend)
     border = sorted(graph.border, key=str)
     search = _Search(graph, cost, bend)
     if WORKERS <= 1 or len(border) < PARALLEL_FROM:
