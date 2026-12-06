@@ -31,7 +31,12 @@ seen the design discussion.
    `.claude/launch.json` and use `preview_start`:
    `{"name": "ntg1app", "runtimeExecutable": "python3", "runtimeArgs":
    ["-m", "ntg1app", "--no-browser", "--port", "5080", "--token", "dev"],
-   "port": 5080}`. Open `http://127.0.0.1:5080/?t=dev`.
+   "port": 5080}`. Open `http://127.0.0.1:5080/?t=dev`. (Dec 6: the preview
+   launcher cannot start a process inside the network share; run
+   `python3 -m ntg1app --no-browser --stay --port 5080 --token dev` from the
+   shell in the background and use the attach-only entry `ntg1app-attach`
+   of `.claude/launch.json`. `--stay` keeps the server up when the tab
+   closes.)
 7. Test images are written to `outputs/app-test-<what>.iso`. Never overwrite;
    pick a new name each time.
 8. One commit per milestone, after its acceptance list passes. Update
@@ -529,7 +534,10 @@ selection reducer, the region title rule and formatters.
 `pipeline.build(job, session, regions, output_path, options)`; phases and
 starting weights (recalibrate from the timings of the first real run, which
 the log prints): `xac` 35, `gdb` 8, `lit` 4, `write` 28, `verify` 25,
-`deep` 0 or 100 (when enabled, scale the others down).
+`deep` 0 or 100 (when enabled, scale the others down). (Dec 6, first run from
+the app: road data 134 s, map display 23 s, destination entry 10 s, writing
+142 s, checking 4 s, 314 s in all; the weights are now 40/7/3/42/8, thorough
+check 300.)
 
 ```python
 checks first (ApiError before the job starts): no_regions, output_exists, output_is_source,

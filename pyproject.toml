@@ -11,10 +11,17 @@ dependencies = []
 
 [project.optional-dependencies]
 viewer = ["flask>=3.0"]
+app = ["numpy>=1.24"]
 dev = ["pytest>=7"]
 
+[project.scripts]
+ntg1-disc-builder = "ntg1app.__main__:main"
+
 [tool.setuptools]
-packages = ["ntg1"]
+packages = ["ntg1", "ntg1app"]
+
+[tool.setuptools.package-data]
+ntg1app = ["web/*.html", "web/css/*", "web/js/*.js", "web/js/views/*.js", "web/js/components/*.js"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

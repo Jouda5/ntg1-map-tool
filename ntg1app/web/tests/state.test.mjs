@@ -1,0 +1,84 @@
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import {
+  toggleRegion, selectAll, regionTitle, nameCodes, regionOfPixel, isBorder, paint, stepFor,
+  estimateRequest, buildRequest, DEFAULT_OPTIONS, regionOfCountry,
+} from "../js/state.js";
+import { next, prev, STEPS } from "../js/steps.js";
+import { t, fill } from "../js/i18n.js";
+
+const names = { FR: "France", MO: "Monaco", AN: "Andorra", BE: "Belgium", PL: "Poland", CZ: "Czech Republic",
+  HU: "Hungary", SK: "Slovakia", RO: "Romania" };
+const regions = [
+  { id: 0, countries: ["FR", "MO", "AN"], tiles: 504 },
+  { id: 1, countries: ["BE"], tiles: 60 },
+  { id: 6, countries: ["PL", "CZ", "HU", "SK", "RO"], tiles: 700 },
+];
+
+test("selection reducer", () => {
+  assert.deepEqual(toggleRegion([3, 1], 0), [0, 1, 3]);
+  assert.deepEqual(toggleRegion([0, 1, 3], 1), [0, 3]);
+  assert.deepEqual(selectAll(regions), [0, 1, 6]);
+});
+
+test("region titles", () => {
+  assert.deepEqual(regionTitle(regions[0], names), { title: "France, Monaco, Andorra", more: 0, all: ["France", "Monaco", "Andorra"] });
+  const big = regionTitle(regions[2], names);
+  assert.equal(big.title, "Poland");
+  assert.equal(big.more, 4);
+  assert.equal(regionTitle({ countries: ["XX"] }, names).title, "XX");
+});
+
+test("file name codes: largest region first", () => {
+  assert.deepEqual(nameCodes([0, 1, 6], regions), ["PL", "CZ", "HU", "SK", "RO", "FR", "MO", "AN", "BE"]);
+});
+
+test("pixels, borders and painting", () => {
+  // 3 x 2 image: countries 1 (region 0) and 2 (region 1), one empty pixel
+  const values = new Uint8Array([1, 1, 2, 1, 0, 2]);
+  const cr = regionOfCountry([{ index: 1, region: 0 }, { index: 2, region: 1 }]);
+  assert.equal(regionOfPixel(values, 3, 2, 0, cr), 1);
+  assert.equal(regionOfPixel(values, 3, 1, 1, cr), null);
+  assert.equal(regionOfPixel(values, 3, -1, 0, cr), null);
+  assert.equal(isBorder(values, 3, 0), false);
+  assert.equal(isBorder(values, 3, 2), true);       // left neighbour is another country
+  const buf = paint(values, 3, 2, cr, [0], null, null);
+  assert.equal(buf[4 * 4 + 3], 0);                   // empty pixel transparent
+  assert.deepEqual([...buf.slice(0, 3)], [31, 119, 180]);   // region 0 selected
+  const unsel = paint(values, 3, 2, cr, [], null, null);
+  assert.deepEqual([...unsel.slice(0, 3)], [208, 208, 208]);
+  const hov = paint(values, 3, 2, cr, [0], 0, null);
+  assert.ok(hov[0] < 31 && hov[2] < 180);
+});
+
+test("step after a reload", () => {
+  const ready = { disc: { verified: true }, analysis: {}, job: null, last_result: null };
+  assert.equal(stepFor({ job: { kind: "build", state: "running" } }, "start"), "building");
+  assert.equal(stepFor({ job: { kind: "open", state: "running" } }, "regions"), "disc");
+  assert.equal(stepFor(ready, "save"), "save");
+  assert.equal(stepFor({ disc: null, analysis: null, job: null }, "save"), "start");
+  assert.equal(stepFor({ ...ready, job: { kind: "build", state: "done" }, last_result: {} }, "building"), "done");
+  assert.equal(stepFor(ready, "done"), "regions");
+});
+
+test("steps walk in order", () => {
+  assert.equal(next("regions"), "save");
+  assert.equal(prev("regions"), "disc");
+  assert.equal(next("done"), "done");
+  assert.equal(STEPS.length, 6);
+});
+
+test("requests carry only known keys", () => {
+  assert.deepEqual(Object.keys(estimateRequest([3, 0], DEFAULT_OPTIONS)).sort(),
+    ["coverage", "gdb", "keep_trailing", "lit", "regions"]);
+  const b = buildRequest([3, 0], { ...DEFAULT_OPTIONS, verify: false, deep_check: true }, { dir: "/x", name: "a.iso" });
+  assert.deepEqual(b.regions, [0, 3]);
+  assert.equal(b.options.deep_check, false);
+  assert.deepEqual(Object.keys(b.options).sort(), ["deep_check", "gdb", "keep_trailing", "lit", "verify"]);
+});
+
+test("strings", () => {
+  assert.equal(t("errors.not_iso"), "This file is not a disc image.");
+  assert.equal(t("no.such.key"), "[no.such.key]");
+  assert.equal(fill("{a} and {b}", { a: 1 }), "1 and {b}");
+});

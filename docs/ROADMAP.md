@@ -725,13 +725,21 @@ is a region picker for the original map data (`ntg1/subset.py`); the
 OpenStreetMap step joins when M5/M6 can generate whole regions. Options for
 the content of kept regions (POIs and others) are planned in APP.md §11 and
 wait for M6c.
-- [ ] Read and verify the user's original DVD: drive read, vendor MD5
-      manifest, supported release and software version.
-- [ ] Country picker with a disc-capacity meter (M6b estimates).
+- [x] **Version 1 implemented (Dec 6, `ntg1app/`)**: milestones A0–A7 of
+      APP-PLAN.md. Open and verify a disc image (vendor MD5 manifest,
+      supported release, software version), a region map drawn from the
+      disc with a size meter, Advanced options, build with progress and
+      cancel, checks, result screen; PyInstaller spec and a CI workflow for
+      six targets (not run yet: needs a push). The app's build of regions
+      0,1,2,3,5,14 gives the same SHA-256 as `python3 -m ntg1 subset`.
+- [ ] Read the DVD in the app (raw drive read per OS); today the user makes
+      an `.iso` first (help text in the app).
+- [ ] Country picker inside a region (needs per-country subsets, M6b).
 - [ ] Download manager for the open data, and a streaming build that runs on
       ordinary consumer hardware (an all-Europe build is large).
 - [ ] Burning guide (M1b media notes) and read-back check.
-- [ ] macOS/Windows packaging; ODbL attribution in the app and on the disc.
+- [ ] Packaged builds run on each target (CI), signing and notarisation;
+      ODbL attribution in the app and on the disc when OSM data is used.
 
 ---
 

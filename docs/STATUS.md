@@ -28,11 +28,12 @@ are in git history (commit `94bd719` and earlier). The plan forward is in
   entry and on the map). Generated roads, routing, the integrity checks
   and the subset discs are not tested yet
   ([HARDWARE-TESTS.md](HARDWARE-TESTS.md)).
-- **The end-user app** ([APP.md](APP.md), [APP-PLAN.md](APP-PLAN.md)) is
-  specified, not started. Its version 1 (regions of the original data)
-  needs nothing new from the format work: milestone A0 adds progress
-  hooks, the size estimate and the disc check to `ntg1`, and A1–A7 build
-  the app.
+- **The end-user app** ([APP.md](APP.md), [APP-PLAN.md](APP-PLAN.md)):
+  version 1 is implemented (Dec 6, `ntg1app/`, `python3 -m ntg1app`): open
+  and verify the disc image, choose regions on a map drawn from the disc,
+  build and check a smaller image. Its builds equal the CLI's byte for
+  byte. Packaged builds (PyInstaller, CI for six targets) are prepared but
+  not run yet.
 - **Blocking an app that builds chosen countries from OSM** (ROADMAP M6,
   M6b):
   - a general country step (a table of countries with their tiles,

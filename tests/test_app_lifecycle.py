@@ -1,0 +1,66 @@
+"""ntg1app quit rules (docs/APP.md section 4.4) and the single-instance lock."""
+from __future__ import annotations
+
+import os
+import tempfile
+import threading
+import unittest
+from unittest import mock
+
+
+class QuitTests(unittest.TestCase):
+    def app(self, **kw):
+        from ntg1app.server import App
+        from ntg1app.service import Session
+        with mock.patch.dict(os.environ, {"NTG1_CACHE_DIR": self.tmp.name}):
+            return App(Session(), "t", 0, **kw)
+
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+
+    def tearDown(self):
+        self.tmp.cleanup()
+
+    def test_bye_then_no_ping(self):
+        a = self.app()
+        now = a.last_request
+        self.assertFalse(a.should_quit(now + 5))
+        a.bye_at = now + 1
+        self.assertFalse(a.should_quit(now + 10))          # within the grace period
+        self.assertTrue(a.should_quit(now + 20))
+        a.last_ping = now + 3                               # a reload pinged after the bye
+        self.assertFalse(a.should_quit(now + 20))
+
+    def test_idle(self):
+        a = self.app()
+        self.assertTrue(a.should_quit(a.last_request + 31 * 60))
+
+    def test_never_during_a_job_or_with_stay(self):
+        a = self.app()
+        gate = threading.Event()
+        job = a.session.runner.start("k", [("a", 1)], lambda j: gate.wait(5))
+        a.bye_at = a.last_request
+        self.assertFalse(a.should_quit(a.last_request + 3600))
+        gate.set()
+        while job.state == "running":
+            pass
+        self.assertTrue(a.should_quit(a.last_request + 3600))
+        self.assertFalse(self.app(stay=True).should_quit(a.last_request + 3600))
+
+    def test_quit_request(self):
+        a = self.app(stay=True)
+        a.quit.set()
+        self.assertTrue(a.should_quit())
+
+    def test_stale_lock_is_ignored(self):
+        from ntg1app import __main__ as m, paths
+        with mock.patch.dict(os.environ, {"NTG1_CACHE_DIR": self.tmp.name}):
+            paths.write_json(paths.lock_path(), {"pid": 1, "port": 9, "token": "x"})
+            self.assertIsNone(m.running_instance())
+            m.write_lock(5555, "tok")
+            m.remove_lock(5555)
+            self.assertFalse(os.path.exists(paths.lock_path()))
+
+
+if __name__ == "__main__":
+    unittest.main()

@@ -1,0 +1,25 @@
+{
+  "version": "0.0.1",
+  "configurations": [
+    {
+      "name": "ntg1app",
+      "runtimeExecutable": "python3",
+      "runtimeArgs": [
+        "-m",
+        "ntg1app",
+        "--no-browser",
+        "--stay",
+        "--port",
+        "5080",
+        "--token",
+        "dev"
+      ],
+      "port": 5080
+    },
+    {
+      "name": "ntg1app-attach",
+      "url": "http://127.0.0.1:5080",
+      "port": 5080
+    }
+  ]
+}

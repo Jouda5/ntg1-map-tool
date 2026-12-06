@@ -64,6 +64,8 @@ Read [docs/STATUS.md](docs/STATUS.md) for the full assessment,
 | Path | What |
 |---|---|
 | `ntg1/` | Python package: readers, integrity (`fldb_crc`), firmware unpacker, writer prototypes, CLI (`python3 -m ntg1`) |
+| `ntg1app/` | **NTG1 Disc Builder**, the end-user app: a local web UI that turns the user's disc image into a smaller one with chosen regions ([ntg1app/README.md](ntg1app/README.md), [docs/APP.md](docs/APP.md)) |
+| `packaging/` | PyInstaller spec and notes for double-click builds of the app; CI in `.github/workflows/app-build.yml` |
 | `viewer/` | Flask map viewer on top of `ntg1` ([viewer/README.md](viewer/README.md)) |
 | `tests/` | Unit/regression tests (stdlib `unittest`, pytest-compatible); real-data tests read members from the ISO and cache them in `tests/fixtures/` (git-ignored) |
 | `legacy/repacker/` | The previous agent's byte-exact member repacker and the fixed rename-ISO writer. Reference for the M2 disc builder, not for extension |
@@ -108,6 +110,10 @@ names = NameDecoder.decode(disc, tile)         # street / locality name tables
 ```
 
 Viewer: `pip install -e '.[viewer]'`, then `python3 viewer/app.py` → http://127.0.0.1:5057.
+
+End-user app (needs numpy): `python3 -m ntg1app` opens the NTG1 Disc Builder in the
+browser: choose the disc image, the regions to keep, where to save, and it builds and
+checks the new image ([ntg1app/README.md](ntg1app/README.md)).
 
 ## Notes
 

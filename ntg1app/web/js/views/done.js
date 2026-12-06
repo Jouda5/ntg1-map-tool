@@ -1,0 +1,53 @@
+// Step 6: the result, and what to do next.
+import { h } from "../dom.js";
+import { t, lookup } from "../i18n.js";
+import { bytes, duration } from "../format.js";
+
+export function mount(root, ctx) {
+  const state = ctx.store.get();
+  const r = state.server.last_result || (state.job && state.job.result);
+  if (!r) {
+    root.appendChild(h("section", { class: "view done" }, h("h1", {}, t("done.heading")), h("p", {}, t("app.loading"))));
+    ctx.refresh().then((s) => { if (!s.last_result) ctx.go("regions"); });
+    return {};
+  }
+  const names = lookup("countries") || {};
+  const all = (state.server.analysis ? state.server.analysis.countries : []).map((c) => c.code);
+  const kept = r.countries.map((c) => names[c] || c);
+  const left = all.length ? all.length - r.countries.length : 0;
+  const status = h("p", { class: "error", "aria-live": "polite" });
+
+  function saveReport() {
+    const blob = new Blob([JSON.stringify(r, null, 2)], { type: "application/json" });
+    const a = h("a", { href: URL.createObjectURL(blob), download: r.path.split(/[\\/]/).pop().replace(/\.iso$/i, "") + "-report.json" });
+    document.body.appendChild(a); a.click(); a.remove();
+    setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+  }
+
+  root.appendChild(h("section", { class: "view done" },
+    h("h1", {}, t("done.heading")),
+    h("div", { class: "card ok" },
+      h("p", { class: "status-line" }, h("span", { class: "badge ok" }, "✓"), h("strong", { class: "mono" }, r.path)),
+      h("p", {}, bytes(r.bytes)),
+      h("p", {}, r.checked ? t("done.checked", { n: r.verified_files }) : t("done.notChecked")),
+      h("p", {}, t("done.kept", { list: kept.join(", "), tiles: r.tiles })),
+      h("p", {}, left ? t("done.left", { n: left }) : t("done.leftNone"))),
+    h("div", { class: "actions left" },
+      h("button", { type: "button", class: "secondary", onclick: async () => {
+        try { await ctx.api.post("/api/fs/reveal", { path: r.path }); } catch (e) { status.textContent = ctx.errorText(e); }
+      } }, t("done.reveal")),
+      h("button", { type: "button", class: "secondary", onclick: saveReport }, t("done.report")),
+      h("button", { type: "button", class: "primary", onclick: () => ctx.go("regions") }, t("done.another"))),
+    status,
+    h("div", { class: "card" },
+      h("h2", { class: "small-heading" }, t("done.nextHeading")),
+      h("ul", {}, h("li", {}, t("done.next1")), h("li", {}, t("done.next2")), h("li", { class: "warn-text" }, t("done.next3")))),
+    h("div", { class: "adv card" },
+      h("p", {}, h("strong", {}, t("done.sha") + ": "), h("span", { class: "mono" }, r.sha256)),
+      h("p", {}, h("strong", {}, t("done.command") + ":")), h("pre", {}, r.command),
+      r.deep ? h("div", {}, h("p", {}, h("strong", {}, t("done.deep") + ":")), h("pre", {}, JSON.stringify(r.deep, null, 1))) : null,
+      h("p", {}, h("strong", {}, t("done.seconds") + ": "),
+        Object.entries(r.seconds || {}).map(([k, v]) => k + " " + duration(v)).join(", ")),
+      r.log_path ? h("p", {}, h("strong", {}, t("done.log") + ": "), h("span", { class: "mono" }, r.log_path)) : null)));
+  return {};
+}

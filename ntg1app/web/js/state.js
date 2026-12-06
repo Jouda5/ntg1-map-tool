@@ -1,0 +1,176 @@
+// The UI state and pure helpers (no DOM; tested in Node).
+import { STEPS } from "./steps.js";
+
+export const DEFAULT_OPTIONS = {
+  gdb: true, lit: true, keep_trailing: true, coverage: false, verify: true, deep_check: false,
+};
+
+// 16 region colours (distinct hues of similar weight, readable on light and dark).
+export const REGION_COLOURS = [
+  [31, 119, 180], [255, 127, 14], [44, 160, 44], [214, 39, 40], [148, 103, 189], [140, 86, 75],
+  [227, 119, 194], [23, 190, 207], [188, 189, 34], [230, 85, 13], [173, 73, 74], [99, 121, 57],
+  [206, 109, 189], [0, 128, 128], [57, 59, 121], [107, 110, 207],
+];
+export const UNSELECTED = [208, 208, 208];
+export const BORDER = [70, 70, 70];
+
+export function initialState() {
+  return {
+    server: null,           // the last /api/state
+    step: "start",
+    advanced: false,
+    selection: [],          // region ids
+    options: { ...DEFAULT_OPTIONS },
+    estimate: { seq: 0, pending: false, data: null, error: null },
+    output: { dir: "", name: "", nameTouched: false },
+    job: null,
+    offline: false,
+    stopped: false,
+  };
+}
+
+// -- selection -------------------------------------------------------------------------
+export function toggleRegion(selection, id) {
+  const s = new Set(selection);
+  if (s.has(id)) s.delete(id); else s.add(id);
+  return [...s].sort((a, b) => a - b);
+}
+
+export function selectAll(regions) {
+  return regions.map((r) => r.id).sort((a, b) => a - b);
+}
+
+export function sameSelection(a, b) {
+  if (a.length !== b.length) return false;
+  const s = new Set(a);
+  return b.every((x) => s.has(x));
+}
+
+export function selectedCountries(selection, regions) {
+  const s = new Set(selection);
+  const out = [];
+  for (const r of regions) if (s.has(r.id)) out.push(...r.countries);
+  return out;
+}
+
+// Country codes for the file name: kept countries, largest region first and within a
+// region by tile count.
+export function nameCodes(selection, regions) {
+  const s = new Set(selection);
+  return regions.filter((r) => s.has(r.id))
+    .sort((a, b) => b.tiles - a.tiles || a.id - b.id)
+    .flatMap((r) => r.countries);
+}
+
+// A region's title: its countries by tile count (largest first; the backend sends them
+// in that order); more than `max` -> "<largest> and N more".
+export function regionTitle(region, names, max = 4) {
+  const list = region.countries.map((c) => names[c] || c);
+  if (list.length <= max) return { title: list.join(", "), more: 0, all: list };
+  return { title: list[0], more: list.length - 1, all: list };
+}
+
+// -- preview map ------------------------------------------------------------------------
+export function regionOfCountry(countries) {
+  // country index (1..n) -> region id
+  const out = new Map();
+  for (const c of countries) out.set(c.index, c.region);
+  return out;
+}
+
+export function regionOfPixel(values, width, x, y, countryRegion) {
+  if (x < 0 || y < 0 || x >= width) return null;
+  const v = values[y * width + x];
+  if (v === undefined || v === 0) return null;
+  const r = countryRegion.get(v);
+  return r === undefined ? null : r;
+}
+
+export function isBorder(values, width, i) {
+  const v = values[i];
+  if (!v) return false;
+  const x = i % width;
+  if (x > 0 && values[i - 1] !== v) return true;
+  if (i >= width && values[i - width] !== v) return true;
+  return false;
+}
+
+// diagonal stripes, wide enough to survive the map being drawn at about a third of its size
+export function hatch(i, width) {
+  return ((i % width) + Math.floor(i / width)) % 18 < 6;
+}
+
+export function colourFor(region, selected, hovered) {
+  let c = selected ? REGION_COLOURS[region % REGION_COLOURS.length] : UNSELECTED;
+  if (hovered) c = c.map((x) => Math.round(x * 0.72));
+  return c;
+}
+
+// Paint the country raster into an RGBA buffer: no data transparent, selected regions in
+// colour, others grey, hovered region darker, borders where the country changes;
+// coverage (optional, same size): value 2 = hatched.
+export function paint(values, width, height, countryRegion, selected, hoverRegion, coverage, out) {
+  const sel = new Set(selected);
+  const n = width * height;
+  const buf = out || new Uint8ClampedArray(n * 4);
+  const cache = new Map();
+  for (let i = 0; i < n; i++) {
+    const v = values[i];
+    const o = i * 4;
+    if (!v) {
+      if (coverage && coverage[i] === 2 && hatch(i, width)) {
+        buf[o] = 120; buf[o + 1] = 120; buf[o + 2] = 120; buf[o + 3] = 160;
+      } else {
+        buf[o + 3] = 0;
+      }
+      continue;
+    }
+    let c;
+    if (isBorder(values, width, i)) c = BORDER;
+    else {
+      const r = countryRegion.get(v);
+      const key = v;
+      c = cache.get(key);
+      if (!c) {
+        c = r === undefined ? UNSELECTED : colourFor(r, sel.has(r), r === hoverRegion);
+        cache.set(key, c);
+      }
+      if (coverage && coverage[i] === 2 && hatch(i, width)) {
+        c = [Math.round(c[0] * 0.45), Math.round(c[1] * 0.45), Math.round(c[2] * 0.45)];
+      }
+    }
+    buf[o] = c[0]; buf[o + 1] = c[1]; buf[o + 2] = c[2]; buf[o + 3] = 255;
+  }
+  return buf;
+}
+
+// -- steps after a reload -----------------------------------------------------------------
+// Which step to show for a server state, given the step the UI was on before.
+export function stepFor(server, wanted) {
+  const job = server && server.job;
+  if (job && job.state === "running") return job.kind === "build" ? "building" : "disc";
+  const ready = !!(server && server.analysis && server.disc && server.disc.verified);
+  if (wanted === "done") return server && server.last_result ? "done" : ready ? "regions" : "start";
+  if (wanted === "building") {
+    if (job && job.kind === "build" && job.state !== "running") return job.state === "done" ? "done" : "building";
+    return ready ? "save" : "start";
+  }
+  if (wanted === "regions" || wanted === "save") return ready ? wanted : (server && server.disc ? "disc" : "start");
+  if (STEPS.includes(wanted)) return wanted;
+  return "start";
+}
+
+// -- requests ----------------------------------------------------------------------------
+export function estimateRequest(selection, options) {
+  return { regions: [...selection].sort((a, b) => a - b), gdb: options.gdb, lit: options.lit,
+           keep_trailing: options.keep_trailing, coverage: options.coverage };
+}
+
+export function buildRequest(selection, options, output) {
+  return {
+    regions: [...selection].sort((a, b) => a - b),
+    output_dir: output.dir, output_name: output.name,
+    options: { gdb: options.gdb, lit: options.lit, keep_trailing: options.keep_trailing,
+               verify: options.verify, deep_check: options.verify && options.deep_check },
+  };
+}

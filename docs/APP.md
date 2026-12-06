@@ -4,9 +4,8 @@ December 2, 2026. This is the design of a new application that guides a user
 from their original navigation DVD to a new ISO with the regions they choose.
 It is separate from the existing tools: `ntg1/` stays the library and CLI,
 `viewer/` stays the developer's inspection tool. The step-by-step build plan
-is in [APP-PLAN.md](APP-PLAN.md). Nothing described here is implemented yet
-(checked Dec 5: no `ntg1app`, and the `ntg1` additions of milestone A0 are
-not made).
+is in [APP-PLAN.md](APP-PLAN.md). Version 1 (sections 1–10) is implemented
+in `ntg1app/` (Dec 6); section 11 is planned.
 
 Working title: **NTG1 Disc Builder**. Python package: `ntg1app`.
 
@@ -489,9 +488,15 @@ value 1 = detailed map kept, 2 = will be blank. Results are cached per
 
 ### 6.6 Build and job
 
-- `POST /api/build` `{"regions": [...], "output_path": "...", "options":
-  {"gdb": true, "lit": true, "keep_trailing": true, "verify": true,
-  "deep_check": false}}` → starts job `build`. 400 with a `code` when a
+- `POST /api/output/check` `{"output_dir", "output_name", "regions", "gdb",
+  "keep_trailing"}` → `{"path", "problems": [{"code", "vars"}], "free_bytes",
+  "need_bytes", "memory_bytes"}`: the checks of *Save as* without starting
+  anything (the UI calls it as the user types).
+- `POST /api/build` `{"regions": [...], "output_dir": "...", "output_name":
+  "...", "options": {"gdb": true, "lit": true, "keep_trailing": true,
+  "verify": true, "deep_check": false}}` → starts job `build`. Folder and
+  name travel separately and are joined by the backend, which refuses names
+  with path separators (`bad_name`). 400 with a `code` when a
   precondition fails (`output_exists`, `output_not_writable`,
   `not_enough_space`, `no_regions`, `output_is_source`). Request keys the
   server does not know are an error (400 `bad_request`), here and in
@@ -513,7 +518,10 @@ value 1 = detailed map kept, 2 = will be blank. Results are cached per
   "tiles", "countries", "report": {...}, "seconds": {...}}`.
 - `POST /api/job/cancel` → sets the cancel flag; the job ends as
   `cancelled` at its next progress call.
-- `POST /api/ping`, `POST /api/bye`, `POST /api/quit` (§4.4).
+- `POST /api/ping`, `POST /api/bye`, `POST /api/quit` (§4.4; `{"force":
+  true}` quits during a job).
+- `POST /api/cache/clear` → deletes the analysis files of the cache folder
+  (About panel).
 
 ## 7. Data the app keeps
 
