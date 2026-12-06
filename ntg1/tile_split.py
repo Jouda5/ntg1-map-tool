@@ -222,6 +222,33 @@ def choose_line(graph, origin: tuple, cell: int = 1000) -> tuple:
     return best[1], best[2]
 
 
+_LINES = {}                     # what split_tiles' processes read (inherited by fork)
+
+
+def _line_of(parent: str) -> tuple:
+    """(the tile's sides, its line) for the tile ``parent`` (a code like ``LU00``), the
+    line from ``_LINES["lines"]`` or by ``choose_line`` from its roads in OSM; in a
+    process of its own when split_tiles has workers."""
+    from . import osm_tile, osm_xac
+    disc, ptile = _LINES["disc"], "ED722_" + parent
+    sides = osm_xac.tile_sides(disc, ptile)
+    if _LINES["lines"].get(parent) is not None:
+        return sides, _LINES["lines"][parent]
+    pm = next(m for m in disc.members if m.name == ptile + "_1.xac")
+    raster = tile_add.tile_raster(disc.read(pm.offset, pm.size))
+    border, inward = osm_xac.old_border_nodes(disc, ptile + "_1.xac")
+    options = {"include": _LINES["include"]} if _LINES["include"] else {}
+    if _LINES["simplify_m"] is not None:
+        options["simplify_m"] = _LINES["simplify_m"]
+    source = _LINES["osm"]
+    if source is None:
+        import pickle
+        with open(_LINES["clips"][ptile], "rb") as f:
+            source = pickle.load(f)
+    graph = osm_tile.tile_graph_from_osm(source, sides, border, inward=inward, **options)
+    return sides, choose_line(graph, raster.box[:2])
+
+
 def split(disc, parent: str, code: str, osm, include=None, simplify_m: Optional[float] = None,
           with_tiles=(), line: Optional[tuple] = None, report: Optional[dict] = None, progress=None) -> tuple:
     """Split the tile ``parent`` (a code like ``LU00``) in two, both halves built from OSM:
@@ -257,6 +284,14 @@ def split_tiles(disc, pairs: list, osm, include=None, simplify_m: Optional[float
     replaced, added, halves, order = {}, {}, {}, []
     parts = report["splits"] = {}
     lines = dict(lines or {})
+    # the parents' sides and lines first, all at once: each depends on its own tile only
+    size = {m.name: m.size for m in disc.members}
+    _LINES.update(disc=disc, osm=osm, clips=clips, include=include, simplify_m=simplify_m, lines=lines)
+    try:
+        bases = dict(zip([p for p, _ in pairs], osm_xac._run(_line_of, [p for p, _ in pairs], workers,
+                                                            lambda p: size["ED722_%s_1.xac" % p])))
+    finally:
+        _LINES.clear()
 
     def current(name):
         return replaced.get(name) or disc.read(members[name].offset, members[name].size)
@@ -277,21 +312,8 @@ def split_tiles(disc, pairs: list, osm, include=None, simplify_m: Optional[float
         # the line, and the cells of each half
         pm = members[ptile + "_1.xac"]
         raster = tile_add.tile_raster(disc.read(pm.offset, pm.size))
-        base = osm_xac.tile_sides(disc, ptile)
-        line = lines.get(parent)
-        if line is None:
-            border, inward = osm_xac.old_border_nodes(disc, ptile + "_1.xac")
-            options = {"include": include} if include else {}
-            if simplify_m is not None:
-                options["simplify_m"] = simplify_m
-            source = osm
-            if source is None:
-                import pickle
-                with open(clips[ptile], "rb") as f:
-                    source = pickle.load(f)
-            line = choose_line(osm_tile.tile_graph_from_osm(source, base, border, inward=inward, **options), raster.box[:2])
-            del source
-        axis, at = line
+        base, (axis, at) = bases[parent]
+        line = axis, at
         points = tile_add.owned_points(raster)
         high = {p for p in points if p[axis] >= at}
         demand(high and points - high, "The line leaves one half without cells")

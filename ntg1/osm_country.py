@@ -52,7 +52,48 @@ BUILD_DIR = "~/.cache/ntg1/build"
 GEOFABRIK = "https://download.geofabrik.de/"
 SIMPLIFY_M = 3.0                                        # Luxembourg's LU00 needed it at 2 m
 LEFT_OUT = frozenset({"service", "track", "pedestrian"})  # taken back by ``roads`` where wanted
-WORKERS = min(6, os.cpu_count() or 1)                   # about 5 GB each for the densest tiles
+# memory of a build (Benelux, Dec 6): the main process about 5.5 GB, each worker up to 3.4 GB
+# while it holds a dense tile's roads; the computer's own needs on top
+BUILD_BASE_BYTES, WORKER_BYTES, SYSTEM_BYTES = 6 << 30, 7 << 29, 2 << 30
+MAX_WORKERS = 16
+
+
+def physical_memory() -> Optional[int]:
+    """The computer's memory in bytes, None if unknown."""
+    try:
+        return os.sysconf("SC_PAGE_SIZE") * os.sysconf("SC_PHYS_PAGES")
+    except (AttributeError, ValueError, OSError):
+        pass
+    if os.name == "nt":
+        import ctypes
+
+        class Status(ctypes.Structure):
+            _fields_ = [("length", ctypes.c_ulong), ("load", ctypes.c_ulong), ("total", ctypes.c_ulonglong),
+                        ("free", ctypes.c_ulonglong), ("page_total", ctypes.c_ulonglong),
+                        ("page_free", ctypes.c_ulonglong), ("virtual_total", ctypes.c_ulonglong),
+                        ("virtual_free", ctypes.c_ulonglong), ("extended", ctypes.c_ulonglong)]
+        status = Status(length=ctypes.sizeof(Status))
+        if ctypes.windll.kernel32.GlobalMemoryStatusEx(ctypes.byref(status)):
+            return status.total
+    return None
+
+
+def default_workers(memory: Optional[int] = None, cores: Optional[int] = None, fork: Optional[bool] = None) -> int:
+    """Worker processes for a build on this computer: one core left for the rest of the
+    computer, and as many as its memory holds next to the main process (one when it is
+    unknown). Without ``fork`` (Windows) the build runs in one process: its workers are
+    forked."""
+    import multiprocessing
+    memory = physical_memory() if memory is None else memory
+    cores = (os.cpu_count() or 1) if cores is None else cores
+    fork = ("fork" in multiprocessing.get_all_start_methods()) if fork is None else fork
+    if not fork or not memory:
+        return 1
+    fits = (memory - BUILD_BASE_BYTES - SYSTEM_BYTES) // WORKER_BYTES
+    return int(max(1, min(cores - 1, fits, MAX_WORKERS)))
+
+
+WORKERS = default_workers()
 # links of a tile's road graph per block where Czech tiles grew: 1,590-1,955 (Dec 6), so
 # beyond this many links no tile fits; a tile below it may still not (its layout tells)
 LINKS_PER_BLOCK = 1950
@@ -228,6 +269,10 @@ def clips(disc, codes, directory: str, extracts: str = EXTRACT_DIR, progress=Non
         if not all(os.path.exists(f) and os.path.getmtime(f) > os.path.getmtime(source) for f in files.values()):
             if progress:
                 progress("cutting %s into %d tiles' parts" % (os.path.basename(source), len(ts)))
+            if "fork" not in multiprocessing.get_all_start_methods():   # Windows: in this process
+                write_clips(disc, ts, road_extract(source), where)
+                cut[path] = files
+                continue
             child = multiprocessing.get_context("fork").Process(
                 target=lambda: write_clips(disc, ts, road_extract(source), where))
             child.start()

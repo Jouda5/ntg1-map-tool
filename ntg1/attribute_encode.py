@@ -409,56 +409,94 @@ def inherit(word: int, pair: tuple, link, tags: dict) -> int:
 
 # -- matching new road pieces to disc links (for ``inherit``) ---------------------------
 
+def _cells_of(a: tuple, b: tuple, size: int) -> set:
+    """The cells of a ``size`` grid that the segment a-b passes through, with the cells
+    around them (a margin of one cell, so rounding never drops one)."""
+    (ax, ay), (bx, by) = a, b
+    if ax > bx:
+        (ax, ay), (bx, by) = (bx, by), (ax, ay)
+    out = set()
+    for cx in range(ax // size, bx // size + 1):
+        if ax == bx:
+            ylo, yhi = min(ay, by), max(ay, by)
+        else:
+            x0, x1 = max(ax, cx * size), min(bx, (cx + 1) * size)
+            y0, y1 = ay + (by - ay) * (x0 - ax) / (bx - ax), ay + (by - ay) * (x1 - ax) / (bx - ax)
+            ylo, yhi = min(y0, y1), max(y0, y1)
+        for cy in range(int(ylo // size) - 1, int(yhi // size) + 2):
+            for dx in (-1, 0, 1):
+                out.add((cx + dx, cy))
+    return out
+
+
 def match_segments(segments: list, decoded, max_m: float = 10.0) -> dict:
     """``segments``: (id, (x1, y1), (x2, y2)) in native units. Returns id -> (disc edge,
     same direction) for pieces that lie on a disc link: at least two of three points along
-    the piece within ``max_m`` of the same link, parallel to it (|cos| >= 0.85)."""
+    the piece within ``max_m`` of the same link, parallel to it (|cos| >= 0.85).
+
+    Of two links equally near a point (at a shared end, say) the one first in the order
+    of a grid of 600-unit cells (about 600 m) is taken, the order of the first version of
+    this search; the links near a point are found with a grid of small cells, each link
+    filed under the cells it passes through (a large cell held hundreds of links)."""
     import math
-    cell = 600                                  # native units (about 8 m in x, 5 m in y)
-    grid = collections.defaultdict(list)
+    cell, fine = 600, 32                        # native units (about 1 m at 50° N)
+    edges = decoded.edges
     pts = [(p.x, p.y) for p in decoded.points]
-    for e in decoded.edges:
-        a, b = pts[e.from_], pts[e.to]
-        for cx in range(min(a[0], b[0]) // cell - 1, max(a[0], b[0]) // cell + 2):
-            for cy in range(min(a[1], b[1]) // cell - 1, max(a[1], b[1]) // cell + 2):
-                grid[(cx, cy)].append(e)
     lat = (sum(p[1] for p in pts) / max(1, len(pts))) * 0.000009
     kx, ky = 111320 / 72000 * math.cos(math.radians(lat)), 111320 * 0.000009
-
-    def metres(p, q):
-        return (q[0] - p[0]) * kx, (q[1] - p[1]) * ky
+    starts, vectors, boxes = [], [], []
+    grid = collections.defaultdict(list)
+    for k, e in enumerate(edges):
+        a, b = pts[e.from_], pts[e.to]
+        dx, dy = (b[0] - a[0]) * kx, (b[1] - a[1]) * ky
+        starts.append(a)
+        vectors.append((dx, dy, dx * dx + dy * dy))
+        boxes.append((min(a[0], b[0]) // cell - 1, max(a[0], b[0]) // cell + 1,
+                      min(a[1], b[1]) // cell - 1, max(a[1], b[1]) // cell + 1))
+        for c in _cells_of(a, b, fine):
+            grid[c].append(k)
+    r_old = int(max_m / min(kx, ky) / cell) + 1
+    r = int(max_m / min(kx, ky) / fine) + 1
+    hypot = math.hypot
     out = {}
     for sid, a, b in segments:
-        sx, sy = metres(a, b)
-        slen = math.hypot(sx, sy)
+        sx, sy = (b[0] - a[0]) * kx, (b[1] - a[1]) * ky
+        slen = hypot(sx, sy)
         if slen < 1:
             continue
         votes = collections.Counter()
         cosines = collections.defaultdict(list)
         for f in (0.2, 0.5, 0.8):
             p = (a[0] + f * (b[0] - a[0]), a[1] + f * (b[1] - a[1]))
+            wx, wy = int(p[0] // cell), int(p[1] // cell)
+            gx, gy = int(p[0] // fine), int(p[1] // fine)
             best = None
-            r = int(max_m / min(kx, ky) / cell) + 1
             seen = set()
-            for cx in range(int(p[0] // cell) - r, int(p[0] // cell) + r + 1):
-                for cy in range(int(p[1] // cell) - r, int(p[1] // cell) + r + 1):
-                    for e in grid.get((cx, cy), ()):
-                        if id(e) in seen:
+            for cx in range(gx - r, gx + r + 1):
+                for cy in range(gy - r, gy + r + 1):
+                    for k in grid.get((cx, cy), ()):
+                        if k in seen:
                             continue
-                        seen.add(id(e))
-                        ea, eb = pts[e.from_], pts[e.to]
-                        ax, ay = metres(p, ea)
-                        dx, dy = metres(ea, eb)
-                        L = dx * dx + dy * dy
+                        seen.add(k)
+                        ea = starts[k]
+                        dx, dy, L = vectors[k]
+                        ax, ay = (ea[0] - p[0]) * kx, (ea[1] - p[1]) * ky
                         t = 0 if L == 0 else max(0.0, min(1.0, -(ax * dx + ay * dy) / L))
-                        d = math.hypot(ax + t * dx, ay + t * dy)
-                        if d <= max_m and (best is None or d < best[0]):
-                            best = (d, e, (dx, dy))
+                        d = hypot(ax + t * dx, ay + t * dy)
+                        if d > max_m or (best is not None and d > best[0]):
+                            continue
+                        x0, x1, y0, y1 = boxes[k]
+                        if x0 > wx + r_old or x1 < wx - r_old or y0 > wy + r_old or y1 < wy - r_old:
+                            continue            # outside the large cells around the point
+                        rank = (max(wx - r_old, x0), max(wy - r_old, y0), k)
+                        if best is None or (d, rank) < (best[0], best[1]):
+                            best = (d, rank, k)
             if best:
-                votes[best[1].recordOffset] += 1
-                dx, dy = best[2]
-                cosines[best[1].recordOffset].append((sx * dx + sy * dy) / (slen * math.hypot(dx, dy) + 1e-9))
-                cosines.setdefault("edge:%d" % best[1].recordOffset, best[1])
+                e = edges[best[2]]
+                votes[e.recordOffset] += 1
+                dx, dy, _ = vectors[best[2]]
+                cosines[e.recordOffset].append((sx * dx + sy * dy) / (slen * hypot(dx, dy) + 1e-9))
+                cosines.setdefault("edge:%d" % e.recordOffset, e)
         if not votes:
             continue
         ro, n = votes.most_common(1)[0]

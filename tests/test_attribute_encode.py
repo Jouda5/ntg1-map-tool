@@ -108,6 +108,99 @@ class RuleTests(unittest.TestCase):
         self.assertEqual((w & 0x18, (w >> 5) & 7, w & 0x10000), (0x08, 6, 0))
 
 
+def _match_reference(segments, decoded, max_m=10.0):
+    """The first version of ``match_segments`` (a grid of 600-unit cells, each link filed
+    under every cell of its box): the result the faster one must give."""
+    import collections
+    import math
+    cell = 600
+    grid = collections.defaultdict(list)
+    pts = [(p.x, p.y) for p in decoded.points]
+    for e in decoded.edges:
+        a, b = pts[e.from_], pts[e.to]
+        for cx in range(min(a[0], b[0]) // cell - 1, max(a[0], b[0]) // cell + 2):
+            for cy in range(min(a[1], b[1]) // cell - 1, max(a[1], b[1]) // cell + 2):
+                grid[(cx, cy)].append(e)
+    lat = (sum(p[1] for p in pts) / max(1, len(pts))) * 0.000009
+    kx, ky = 111320 / 72000 * math.cos(math.radians(lat)), 111320 * 0.000009
+
+    def metres(p, q):
+        return (q[0] - p[0]) * kx, (q[1] - p[1]) * ky
+    out = {}
+    for sid, a, b in segments:
+        sx, sy = metres(a, b)
+        slen = math.hypot(sx, sy)
+        if slen < 1:
+            continue
+        votes, cosines = collections.Counter(), collections.defaultdict(list)
+        for f in (0.2, 0.5, 0.8):
+            p = (a[0] + f * (b[0] - a[0]), a[1] + f * (b[1] - a[1]))
+            best, seen = None, set()
+            r = int(max_m / min(kx, ky) / cell) + 1
+            for cx in range(int(p[0] // cell) - r, int(p[0] // cell) + r + 1):
+                for cy in range(int(p[1] // cell) - r, int(p[1] // cell) + r + 1):
+                    for e in grid.get((cx, cy), ()):
+                        if id(e) in seen:
+                            continue
+                        seen.add(id(e))
+                        ea, eb = pts[e.from_], pts[e.to]
+                        ax, ay = metres(p, ea)
+                        dx, dy = metres(ea, eb)
+                        L = dx * dx + dy * dy
+                        t = 0 if L == 0 else max(0.0, min(1.0, -(ax * dx + ay * dy) / L))
+                        d = math.hypot(ax + t * dx, ay + t * dy)
+                        if d <= max_m and (best is None or d < best[0]):
+                            best = (d, e, (dx, dy))
+            if best:
+                votes[best[1].recordOffset] += 1
+                dx, dy = best[2]
+                cosines[best[1].recordOffset].append((sx * dx + sy * dy) / (slen * math.hypot(dx, dy) + 1e-9))
+                cosines.setdefault("edge:%d" % best[1].recordOffset, best[1])
+        if not votes:
+            continue
+        ro, n = votes.most_common(1)[0]
+        c = sum(cosines[ro]) / len(cosines[ro])
+        if n >= 2 and abs(c) >= 0.85:
+            out[sid] = (cosines["edge:%d" % ro], c > 0)
+    return out
+
+
+class MatchTests(unittest.TestCase):
+    def test_same_links_as_the_first_version(self):
+        """Random roads (short and long, many ends shared, so that two links are often
+        equally near) and pieces along and across them: the same links, the same way."""
+        import random
+        from types import SimpleNamespace as NS
+        rnd = random.Random(7)
+        x0, y0 = 330000, 5500000
+        points = [NS(x=x0 + rnd.randrange(0, 3000), y=y0 + rnd.randrange(0, 3000)) for _ in range(300)]
+        points += [NS(x=x0 + 20 * i, y=y0 + 20 * j) for i in range(15) for j in range(15)]       # a street grid
+        edges, offset = [], 0
+        for _ in range(900):
+            a = rnd.randrange(len(points))
+            b = (a + rnd.choice((1, 2, 15, 16, 150))) % len(points)
+            edges.append(NS(from_=a, to=b, recordOffset=offset))
+            offset += rnd.choice((8, 12))
+        decoded = NS(points=points, edges=edges)
+        segments = []
+        for k in range(1500):
+            e = rnd.choice(edges)
+            a, b = points[e.from_], points[e.to]
+            jx, jy = rnd.randrange(-12, 13), rnd.randrange(-12, 13)
+            if rnd.random() < 0.3:
+                a, b = b, a
+            if rnd.random() < 0.2:                  # across the road
+                segments.append((k, (a.x + jx, a.y + jy), (a.x - (b.y - a.y) // 4, a.y + (b.x - a.x) // 4)))
+            else:
+                segments.append((k, (a.x + jx, a.y + jy), (b.x + jx, b.y + jy)))
+        new, ref = ae.match_segments(segments, decoded), _match_reference(segments, decoded)
+        self.assertGreater(len(ref), 300)
+        self.assertEqual(new.keys(), ref.keys())
+        for k in ref:
+            self.assertIs(new[k][0], ref[k][0])
+            self.assertEqual(new[k][1], ref[k][1])
+
+
 class DiscTests(unittest.TestCase):
     def test_osm_pieces_match_monaco_links(self):
         require_iso()

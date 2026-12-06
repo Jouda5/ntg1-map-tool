@@ -163,6 +163,62 @@ on the disc.
   in the old numbering. The build also touches left-out members through
   global POI references; those changes are dropped, as the members are.
 
+## Build time and memory (Dec 6)
+
+The build is pure Python on the CPU. The app has to run on ordinary
+computers (macOS, Linux, Windows; ARM and x86; down to 8 GB of memory,
+often without a usable GPU), so the speed has to come from the CPU's cores
+and from less work: the work is graphs, dictionaries and byte encoding,
+nothing a GPU takes over.
+
+Measured on an M1 Pro (10 cores, 32 GB) with six workers:
+
+| Step | Czechia (66 tiles) | Benelux (87 tiles, 25 split) | Cores |
+|---|---|---|---|
+| read the extracts, cut each tile's part | (cached) | 30 min | 1 |
+| roads from OSM per tile | 12 min | 27 min, 11 min for the halves | 6 |
+| split lines | — | 58 min | 1 (now 6) |
+| each tile's input and level 2 | 34 min | | 6 |
+| levels 3 and 4 over the group | 53 min | | partly 6 |
+| layout | 28 min | | 1 |
+| destination entry, map | 8 + 20 min | | 1 |
+
+A profile of two Luxembourg tiles on one core: 43 % matching the new road
+pieces to the old disc links (`attribute_encode.match_segments`), 26 % the
+searches for levels 2–4 (`higher_levels`, a Dijkstra in Python from every
+border node), 15 % layout, 9 % the roads from OSM.
+
+Memory: the main process about 5.5 GB, each worker up to 3.4 GB while it
+holds a dense tile's roads (Benelux). The build cache took 15 GB, 13 GB of
+it the tiles' parts of the extracts.
+
+Done (Dec 6), each giving the same image byte for byte:
+- `match_segments` files each link under the small cells it passes
+  through, not under every 600 m cell of its box: 35–75 times faster on
+  real tiles (`NL0X` 306 s → 5 s), the same matches (of two equally near
+  links the one first in the old cell order is still taken).
+- The split lines and the parents' sides are found for all split tiles at
+  once, in the workers.
+- The number of workers follows the memory as well as the cores
+  (`osm_country.default_workers`: one core left free, 6 GB for the main
+  process, 2 GB for the computer, 3.5 GB per worker): 1 on 8 GB, 2 on
+  16 GB, 6 on 32 GB. Without `fork` (Windows) the build runs in one
+  process instead of failing.
+
+Next, by gain:
+- The searches for levels 2–4 in compiled code (scipy's Dijkstra on the
+  graph of link ends, or a small C extension): about 30 times faster, and
+  they grow faster than the region (region 6, Germany).
+- Layout in parallel: each tile could take block numbers of its own, and
+  the final renumbering (`subset.builder`) closes the gaps.
+- Map and destination entry next to levels 3 and 4: they need only the
+  tiles' roads, which are known after the inputs.
+- Less memory: a leaner format for the tiles' parts (pickled OSM objects
+  now) would let an 8 GB computer use workers, and smaller caches would let
+  large regions fit on a laptop's disk.
+- Extracts read in parallel blocks (each PBF block is compressed on its
+  own); helps every first build.
+
 ## Open
 
 - More than one split per tile, or a split along another line than a
@@ -172,5 +228,6 @@ on the disc.
   regions from OSM.
 - A country whose destination entry outgrows its blocks (new LIT blocks).
 - Downloads of the extracts (the app), build time and memory for large
-  countries (Czechia: about 3 h with six workers, 10.7 GB at the peak).
+  countries (Czechia: about 3 h with six workers, 10.7 GB at the peak;
+  see "Build time and memory").
 - ODbL attribution before any image is distributed.
