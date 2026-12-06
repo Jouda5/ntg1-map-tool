@@ -6,6 +6,7 @@ and M6b. Nothing built this way has run on a head unit yet (the
 
 ```sh
 python3 -m ntg1 osm-countries --list
+python3 -m ntg1 osm-regions mbndvdca-entg1v19_valid.iso 1,2,3 outputs/new.iso
 python3 -m ntg1 osm-countries mbndvdca-entg1v19_valid.iso CZ outputs/new.iso
 python3 -m ntg1 osm-countries mbndvdca-entg1v19_valid.iso LU outputs/new.iso --regions 1,2,3
 ```
@@ -68,6 +69,13 @@ aisles and driveways, and paved tracks (`osm_country.roads`), with shapes
 simplified to 3 m: the settings of the `luxembourg-osm` and `czechia-osm`
 discs, which the test-disc kinds now build through this step.
 
+**Whole regions** (`osm-regions`, `build_regions`): the first version
+with OSM data offers the regions of the original disc, every country in
+them from OSM, the rest left out (decided Dec 6). It is the step above
+with the countries of the regions (`region_codes`) and those regions kept.
+Monaco and Andorra come with France, Liechtenstein with Switzerland, San
+Marino and the Vatican with Italy, Gibraltar with Spain.
+
 ## Regions and OSM countries in one build
 
 Block numbers are one u16 range for the whole disc with 806 spare, and the
@@ -93,6 +101,20 @@ together:
 
 A country must lie in the kept regions.
 
+**Crossings towards left-out regions** (Dec 6). The first renumbering used
+to empty the border slots towards left-out tiles, as a subset does. The
+build then took those crossings for old road ends without a partner and
+dropped them, at every level. Levels 3 and 4 are the best routes between
+crossings, so Luxembourg alone (region 3) came out with no level-3 or
+level-4 network at all, and so would any disc of whole regions: the long
+roads to the outside are what those levels are made of. On the working
+view such a slot now names `subset.OUTSIDE` (0xFFFE, never a placeholder
+number) with its node offset kept; the build keeps the crossing as a
+border node at the levels it has and chooses levels 3 and 4 as on the full
+disc, and the final renumbering empties the slot, as on a subset of the
+original data. A road at such a crossing ends there; nothing is beyond it
+on the disc.
+
 ## Results (Dec 6)
 
 - **Luxembourg through the general step** with the splits of the
@@ -113,13 +135,25 @@ A country must lie in the kept regions.
   are the ones image v5 was built from byte for byte, and the build is
   called as before (no Czech tile passes the early limit; `CZ0A` has
   61,165 links). Not built again end to end (3 h).
+- **Region 3 alone, all from OSM** (`osm-regions … 3`, the form of the
+  first disc with OSM data; `outputs/test-region3-osm.iso`, 1,124,214,784
+  bytes, SHA-256 `5f962672…7487a`): Luxembourg from OSM and nothing else,
+  `LU00` split. Read back in full: 2,078 border slots of the four tiles,
+  levels 2–4 of every tile expand (as many paths as on the full disc:
+  `LU00` 1,164, 746 and 705), house numbers and POIs all on links, no
+  error. Built before the crossings towards left-out regions were kept,
+  the same disc had no path at levels 3 and 4.
 - **Benelux with Luxembourg from OSM** (`--regions 1,2,3`, image
-  `outputs/test-benelux-lu-osm.iso`, 1,260,736,512 bytes, SHA-256
-  `f05b48df…6df60b`): Belgium and the Netherlands as on the original,
+  `outputs/test-benelux-lu-osm-v2.iso`, 1,260,867,584 bytes, SHA-256
+  `7c54b349…1ca82ca4`): Belgium and the Netherlands as on the original,
   Luxembourg from OSM with `LU00` split, everything else left out. 88
-  tiles and 2,254 blocks on the disc; all 76,988 border slots of the kept
-  tiles name a node at their place, every level of the Luxembourg tiles
-  expands, house numbers and POIs all on links, no error. Destination
+  tiles and 2,253 blocks on the disc; all 77,366 border slots of the kept
+  tiles name a node at their place, levels 2–4 of the Luxembourg tiles
+  have as many paths as on the full disc, house numbers and POIs all on
+  links, no error. The first image (`test-benelux-lu-osm.iso`, SHA-256
+  `f05b48df…6df60b`) was built before the crossings towards left-out
+  regions were kept: its Luxembourg tiles lost part of their
+  long-distance levels. Destination
   entry lists Belgium, Luxembourg and the Netherlands; 59 blocks differ
   from the original (the two country-list blocks, Luxembourg's 24 and the
   33 that point into them). Two faults found on the way and fixed: a new
@@ -134,7 +168,8 @@ A country must lie in the kept regions.
 - More than one split per tile, or a split along another line than a
   straight cell line (a dense capital's tile).
 - Roads towards tiles that are not rebuilt end at the tile edge unless the
-  original has a crossing there (ROADMAP M6).
+  original has a crossing there (ROADMAP M6). Not needed with whole
+  regions from OSM.
 - A country whose destination entry outgrows its blocks (new LIT blocks).
 - Downloads of the extracts (the app), build time and memory for large
   countries (Czechia: about 3 h with six workers, 10.7 GB at the peak).

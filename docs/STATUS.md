@@ -38,7 +38,10 @@ are in git history (commit `94bd719` and earlier). The plan forward is in
   byte. Packaged builds (PyInstaller, CI for six targets) are prepared but
   not run yet.
 - **Blocking an app that builds chosen countries from OSM** (ROADMAP M6,
-  M6b):
+  M6b). Decided Dec 6: the first version with OSM data offers **whole
+  regions** (the 16 of the original disc), **every country in them
+  rebuilt from OSM**, the other regions left out (`python3 -m ntg1
+  osm-regions`); countries inside a region come after it.
   - ~~a general country step~~ and ~~a build that keeps chosen regions
     and rebuilds countries from OSM together~~: done Dec 6
     ([COUNTRIES.md](COUNTRIES.md)); the countries are built on the kept
@@ -49,9 +52,10 @@ are in git history (commit `94bd719` and earlier). The plan forward is in
     straight split per tile exists; a destination-entry country that
     outgrows its blocks needs new block numbers (not written); a full map
     tile drops its least roads;
-  - roads towards a tile that is not rebuilt end at the tile edge unless
-    the original has a crossing there; new crossings at routing levels
-    2–4;
+  - ~~roads towards a tile that is not rebuilt~~: not needed with whole
+    regions from OSM (every kept tile is rebuilt; roads towards a left-out
+    region end at the edge, as nothing is beyond); new crossings at
+    routing levels 2–4 between rebuilt tiles;
   - build time and memory (a Czech build peaks at 10.7 GB; the app asks
     for 8 GB), downloads of the extracts;
   - ODbL attribution before any image is distributed.

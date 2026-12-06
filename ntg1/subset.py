@@ -45,6 +45,10 @@ NEAR = 16                   # border pair tolerance in check(), native units
 FAR_PAIRS = {("SP39", "SP3A"), ("SP3A", "SP39")}
 TILE_FIRST_AT = 108         # XAC HEADER (framed): u32 first block of the tile's level
 LAST_BLOCK = 0xFFFE         # largest block number in use (0xFFFF: no block, in global POIs)
+# on the working view of ``kept_members``: a border slot towards a left-out region (the
+# crossing stays one for the build, which chooses levels 3 and 4 between crossings; the
+# final renumbering empties it). Never a placeholder of ``spare_blocks``.
+OUTSIDE = LAST_BLOCK
 
 
 def _sections_of(raw: bytes, start: int = 0) -> list:
@@ -128,8 +132,9 @@ def _unit_tiles(head: bytes, b: bool) -> list:
 def spare_blocks(table: TileTable) -> list:
     """Block numbers no tile uses, for the extra blocks of tiles that grow
     (``osm_xac.build(spare=…)``). The largest u16 stays free: 2-byte global POI references
-    use it for "no such block"."""
-    return list(range(table.total, LAST_BLOCK + 1))
+    use it for "no such block", and ``OUTSIDE`` marks a crossing towards a left-out region
+    on a working view."""
+    return list(range(table.total, OUTSIDE))
 
 
 def renumbering(table: TileTable, keep: set, extra: Optional[dict] = None, counted: bool = False) -> tuple:
@@ -170,9 +175,10 @@ def renumbering(table: TileTable, keep: set, extra: Optional[dict] = None, count
 
 # -- vector blocks ------------------------------------------------------------------------
 
-def patch_block(payload: bytes, bmap: dict) -> bytes:
+def patch_block(payload: bytes, bmap: dict, outside: Optional[int] = None) -> bytes:
     """A VEKTORBLOCK payload (without frame) with its own and its tile's first block number
-    and every border tail slot renumbered; slots naming a removed block become empty."""
+    and every border tail slot renumbered; slots naming a removed block become empty, or
+    with ``outside`` name that block number (``OUTSIDE``, ``kept_members``)."""
     from . import xac_vector as xv
     out = bytearray(payload)
     own, first = unpack_from(">HH", payload, 32)
@@ -193,6 +199,8 @@ def patch_block(payload: bytes, bmap: dict) -> bytes:
                     continue                                    # empty slot
                 if bid in bmap:
                     tail[1 + 2 * k] = bmap[bid]
+                elif outside is not None:
+                    tail[1 + 2 * k] = outside
                 else:
                     tail[1 + 2 * k], tail[2 + 2 * k] = 0, (0x8000 if k < 3 else 0)
             if tail != f.tail:
@@ -206,7 +214,7 @@ def patch_block(payload: bytes, bmap: dict) -> bytes:
     return new
 
 
-def patch_tile(raw: bytes, bmap: dict, first: int) -> bytes:
+def patch_tile(raw: bytes, bmap: dict, first: int, outside: Optional[int] = None) -> bytes:
     """A ``_1``/``_2`` tile member with its block numbers renumbered (same size); ``first``
     is the new first block of the tile's level (from its row)."""
     out = bytearray(raw)
@@ -214,11 +222,12 @@ def patch_tile(raw: bytes, bmap: dict, first: int) -> bytes:
         if name == "XAC HEADER":
             pack_into(">I", out, at + TILE_FIRST_AT, first)
         elif name == "VEKTORBLOCK":
-            out[at + 20:at + size] = patch_block(raw[at + 20:at + size], bmap)
+            out[at + 20:at + size] = patch_block(raw[at + 20:at + size], bmap, outside)
     return bytes(out)
 
 
-def patch_container(raw: bytes, bmap: dict, keep: set, empty_names: Optional[bytes]) -> bytes:
+def patch_container(raw: bytes, bmap: dict, keep: set, empty_names: Optional[bytes],
+                    outside: Optional[int] = None) -> bytes:
     """A ``.b`` container: kept tiles' units renumbered, other units emptied (a smart
     header and an empty ZF-NAMEN, as the disc stores a tile without roads at a level)."""
     secs = _sections_of(raw)
@@ -242,7 +251,7 @@ def patch_container(raw: bytes, bmap: dict, keep: set, empty_names: Optional[byt
             for name, at, size in parts:
                 sec = raw[at:at + size]
                 if name == "VEKTORBLOCK":
-                    sec = sec[:20] + patch_block(sec[20:], bmap)
+                    sec = sec[:20] + patch_block(sec[20:], bmap, outside)
                 data.append((name, sec))
         else:
             demand(empty_names is not None, "No empty unit to copy")
@@ -328,6 +337,7 @@ class Subset:
     report: dict = field(default_factory=dict)
     extra: dict = field(default_factory=dict)       # (tile, level) -> numbers of added blocks
     counted: bool = False                           # the table's rows count them (see renumbering)
+    outside: Optional[int] = None                   # slots towards left-out tiles (patch_block)
 
     def __post_init__(self):
         self.keep = set(self.table.tiles_of(self.keep_regions))
@@ -362,14 +372,14 @@ class Subset:
     def rewrite(self, name: str, raw: bytes, empty_names: Optional[bytes] = None) -> bytes:
         if name.endswith(".xac"):
             t, lv = self.table.codes.index(name[6:10]), int(name[11])
-            return patch_tile(raw, self.bmap, self.new_rows[(t, lv)][1])
+            return patch_tile(raw, self.bmap, self.new_rows[(t, lv)][1], self.outside)
         if name.endswith(".b"):
             if empty_names is None:
                 try:
                     empty_names = empty_unit_names(raw)
                 except ValueError:
                     pass
-            return patch_container(raw, self.bmap, self.keep, empty_names)
+            return patch_container(raw, self.bmap, self.keep, empty_names, self.outside)
         if name.endswith(".poi"):
             return patch_global_pois(raw, self.bmap)[0]
         if name == "ED722.xah":
@@ -488,13 +498,20 @@ def builder(disc, keep_regions=None, progress=None, gdb: bool = True, lit: bool 
 
 def kept_members(disc, keep_regions, progress=None) -> dict:
     """{member: bytes}: the routing members of the kept regions with their block numbers
-    as the subset numbers them, the rows of left-out tiles emptied and border slots
-    towards them emptied; everything else as on the disc (the members of left-out regions
-    are still there, for reading). A working numbering for building countries from OSM
-    on a subset: every block number the left-out regions used is free (``spare_blocks``
-    of the result's tile table). Pass the result as ``builder(..., base=…)``."""
+    as the subset numbers them and the rows of left-out tiles emptied; everything else as
+    on the disc (the members of left-out regions are still there, for reading). A working
+    numbering for building countries from OSM on a subset: every block number the
+    left-out regions used is free (``spare_blocks`` of the result's tile table). Pass the
+    result as ``builder(..., base=…)``.
+
+    Border slots towards left-out tiles name ``OUTSIDE`` (their node offsets kept): the
+    build still takes those crossings as border nodes, at the levels they have. Levels 3
+    and 4 are the best routes between crossings, so without them a disc of whole regions
+    would have no long-distance network at all. ``builder`` empties them, as on a subset
+    of the original data."""
     table = tile_table(disc)
-    s = Subset(set(keep_regions), table)
+    s = Subset(set(keep_regions), table, outside=OUTSIDE)
+    demand(s.new_rows and max(f + c for c, f in s.new_rows.values() if c) < OUTSIDE, "No room for the outside mark")
     rewrite, _ = s.member_plan(disc)
     members = {m.name: m for m in disc.members}
     big = members["ED722_4.b"]

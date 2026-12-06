@@ -3,6 +3,9 @@ from __future__ import annotations
 
 import unittest
 
+from struct import unpack_from
+
+from tests import support
 from tests.support import require_iso
 
 from ntg1 import subset as ss
@@ -21,13 +24,41 @@ class RuleTests(unittest.TestCase):
         self.assertEqual(rows[(0, 3)], (0, 4))
         self.assertEqual(rows[(2, 4)], (0, 6))
 
+    def test_a_slot_towards_a_left_out_tile(self):
+        """On the working view of ``kept_members`` such a slot names ``OUTSIDE``; the final
+        renumbering empties it, and a renumbering twice leaves an empty slot empty."""
+        from ntg1 import xac_vector as xv
+        disc = support.disc()
+        m = next(m for m in disc.members if m.name == "ED722_LU01_1.xac")
+        raw = disc.read(m.offset, m.size)
+        name, at, size = next(x for x in ss._sections_of(raw) if x[0] == "VEKTORBLOCK")
+        payload = raw[at + 20:at + size]
+        own = unpack_from(">HH", payload, 32)
+        bmap = {b: b for b in own}                  # only the block itself is kept
+
+        def slots(p):
+            origin = unpack_from(">2i", p, 20)
+            return [(f.tail[1 + 2 * k], f.tail[2 + 2 * k]) for g in xv.parse_block(p).groups for rn in g.nodes
+                    for f in [xv.node_fields(rn.words, origin)] if f.tail for k in range(4)]
+        before = slots(payload)
+        marked = slots(ss.patch_block(payload, bmap, ss.OUTSIDE))
+        emptied = slots(ss.patch_block(ss.patch_block(payload, bmap, ss.OUTSIDE), bmap))
+        for (b, w), (mb, mw), (eb, ew) in zip(before, marked, emptied):
+            if b == 0 and w & 0x7FFF == 0 or b in bmap:
+                self.assertEqual((mb, mw), (b, w))
+            else:
+                self.assertEqual((mb, mw), (ss.OUTSIDE, w))
+                self.assertEqual(eb, 0)
+                self.assertEqual(ew & 0x7FFF, 0)
+        self.assertTrue(any(mb == ss.OUTSIDE for mb, _ in marked))
+
     def test_renumbering_with_added_blocks(self):
         table = ss.TileTable(["AA00", "BB00"],
                              {(0, 1): (2, 0), (0, 2): (1, 2), (0, 3): (0, 3), (0, 4): (0, 3),
                               (1, 1): (2, 3), (1, 2): (1, 5), (1, 3): (1, 6), (1, 4): (0, 7)},
                              {0: 0, 1: 0})
         self.assertEqual(ss.spare_blocks(table)[:2], [7, 8])
-        self.assertEqual(ss.spare_blocks(table)[-1], 0xFFFE)
+        self.assertEqual(ss.spare_blocks(table)[-1], 0xFFFD)                # 0xFFFE: OUTSIDE, 0xFFFF: no block
         rows, bmap = ss.renumbering(table, {0, 1}, {(0, 1): [7, 8]})     # tile 0 grew by two
         self.assertEqual(bmap, {0: 0, 1: 1, 7: 2, 8: 3, 2: 4, 3: 5, 4: 6, 5: 7, 6: 8})
         self.assertEqual(rows[(0, 1)], (4, 0))

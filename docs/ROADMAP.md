@@ -18,6 +18,14 @@ restrictions, street and place names, addresses and house numbers,
 postcodes, POIs, the map display and destination entry, everything the
 original map offers that open data can fill.
 
+**First version with OSM data (decided Dec 6):** the user picks **whole
+regions** as the original disc has them (the 16 of `python3 -m ntg1
+regions`), and every country in them is rebuilt from OSM; the other
+regions are left out (`python3 -m ntg1 osm-regions`,
+[COUNTRIES.md](COUNTRIES.md)). No disc mixes OSM countries with 2017 ones,
+so roads never have to meet unmodified tiles. Single countries inside a
+region come after it.
+
 ## Current goal (from Dec 1, 2026)
 
 Work through the roadmap **without hardware**. Skip, and leave open, every
@@ -41,9 +49,10 @@ and Czechia (Dec 3–5, M6); on the unit, M1b and the `added-tile` and
 **Next** ([STATUS.md](STATUS.md) "Where we are" has the list): the app's
 version 1 is done (M8, Dec 6). For an app that builds chosen countries from
 OSM, the general country step and regions with OSM countries in one build
-are done (Dec 6, [COUNTRIES.md](COUNTRIES.md)); left: denser tile
-splitting, new LIT blocks, roads towards tiles that are not rebuilt, and
-ODbL attribution.
+are done (Dec 6, [COUNTRIES.md](COUNTRIES.md)); the first version offers
+whole regions, all from OSM (above). Left for that: a first multi-country
+region from OSM (needs its extracts), denser tile splitting, new LIT
+blocks, build time and memory for large regions, and ODbL attribution.
 
 ### What needs the unit, and what doesn't
 
@@ -559,7 +568,8 @@ not bit-exact.
           (images v2 and v3);
     - [ ] more than one split per tile; a tile split along something
           other than a straight cell line; hardware test;
-  - [ ] roads that cross towards a tile that is not rebuilt end at the
+  - [ ] (not needed for the first version with OSM data, Dec 6: every kept
+        tile is rebuilt) roads that cross towards a tile that is not rebuilt end at the
         tile edge unless the original has a border node there (a new
         border node needs the neighbour laid out again);
   - [x] roads that cross between two rebuilt tiles (found on `czechia-osm`
@@ -682,6 +692,7 @@ and builds a disc that fits.
         and the country lists are cut from the countries' new entry blocks.
       - [ ] Country selection inside a region (eastern Europe, UK/Ireland,
         Italy/Greece…): filter `.poi`, `.ort` and the region's `.b`/`.v`.
+        After the first version with OSM data (decided Dec 6).
       - [x] Blank the GDB and cut the LIT country lists for removed
         countries (Dec 2, [SUBSETS.md](SUBSETS.md)); test disc
         `subset-west-v3`.
@@ -752,7 +763,8 @@ wait for M6c.
       Python 3.12, numpy 2.5; a 31 MB `.app`, built in 20 s).
 - [ ] Read the DVD in the app (raw drive read per OS); today the user makes
       an `.iso` first (help text in the app).
-- [ ] Country picker inside a region (needs per-country subsets, M6b).
+- [ ] Country picker inside a region (needs per-country subsets, M6b; after
+      the first version with OSM data, which offers whole regions).
 - [ ] Download manager for the open data, and a streaming build that runs on
       ordinary consumer hardware (an all-Europe build is large).
 - [ ] Burning guide (M1b media notes) and read-back check.

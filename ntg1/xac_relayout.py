@@ -301,6 +301,8 @@ def resolved(disc, tile: str, global_poi_members=()) -> dict:
                     f = xv.node_fields(rn.words, origin)
                     if f.tail:
                         for k in range(4):
+                            if f.tail[1 + 2 * k] == 0 and f.tail[2 + 2 * k] & 0x7FFF == 0:
+                                continue        # an empty slot (block 0 is a real block on a subset disc)
                             if f.tail[1 + 2 * k] in ids:
                                 key = (ids.index(f.tail[1 + 2 * k]), f.tail[2 + 2 * k] & 0x7FFF)
                                 refs.append(((f.x, f.y), k, node_xy.get(key)))

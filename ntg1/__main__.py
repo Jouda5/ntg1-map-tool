@@ -20,6 +20,9 @@
                                  --regions keeps only these regions (as ``subset``); --splits
                                  splits tiles from the start (else as the build finds them)
   osm-countries --list           the country codes and the Geofabrik extracts each needs
+  osm-regions ISO REGION,... OUT [--workers N] [--cache DIR] [--extracts DIR]
+                                 a disc of whole regions (see ``regions``), every country in them
+                                 from OpenStreetMap, the other regions left out
   regions ISO                    the 16 map regions: countries, tiles, XAC size
   subset ISO OUT REGION,... [--keep-gdb] [--keep-lit]
                                  a disc with only these regions: road data (block numbers
@@ -182,12 +185,17 @@ def main(argv: list[str]) -> int:
         check = Disc(out, require_full_integrity=False)
         check.verify_full_integrity(use_cache=False)
         print(f"re-opened: {check.verifiedMD5Count} manifest MD5s OK, {len(check.members)} members")
-    elif command == "osm-countries":
-        from .osm_country import EXTRACT_DIR, WORKERS, build
-        codes, out = rest[0].split(","), rest[1]
-        opts = dict(zip(rest[2::2], rest[3::2]))
+    elif command in ("osm-countries", "osm-regions"):
+        from .osm_country import EXTRACT_DIR, WORKERS, build, region_codes
+        out, opts = rest[1], dict(zip(rest[2::2], rest[3::2]))
         report = {}
-        regions = {int(x) for x in opts["--regions"].split(",")} if "--regions" in opts else None
+        if command == "osm-regions":
+            regions = {int(x) for x in rest[0].split(",")}
+            codes = region_codes(disc, regions)
+            print(f"regions {sorted(regions)}: countries {' '.join(codes)}")
+        else:
+            codes = rest[0].split(",")
+            regions = {int(x) for x in opts["--regions"].split(",")} if "--regions" in opts else None
         splits = [tuple(x.split(":")) for x in opts["--splits"].split(",")] if "--splits" in opts else ()
         builder = build(disc, codes, regions, report, progress=print, workers=int(opts.get("--workers", WORKERS)),
                         cache=opts.get("--cache"), extracts=opts.get("--extracts", EXTRACT_DIR), splits=splits)

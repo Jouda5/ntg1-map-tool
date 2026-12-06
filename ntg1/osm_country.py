@@ -1,6 +1,7 @@
 """Countries from OpenStreetMap, any of the disc's (ROADMAP M6): routing, map and
 destination entry of chosen countries rebuilt from OSM extracts.
 
+    python3 -m ntg1 osm-regions ISO REGION,... OUT.iso      whole regions, all from OSM
     python3 -m ntg1 osm-countries ISO CODE,... OUT.iso
     python3 -m ntg1 osm-countries --list
 
@@ -161,6 +162,15 @@ def new_codes(table, taken=()):
             code = "ZZ" + a + b
             if code not in used and code > max(table.codes):
                 yield code
+
+
+def region_codes(disc, regions, table=None) -> list:
+    """The countries with roads in these regions (whole regions of the disc: what a disc
+    built entirely from OSM holds; ``build_regions``)."""
+    from .subset import tile_table
+    table = table or tile_table(disc)
+    regions = set(regions)
+    return sorted({c[:2] for t, c in enumerate(table.codes) if table.region[t] in regions and table.rows[(t, 1)][0]})
 
 
 # -- the extracts ------------------------------------------------------------------------------
@@ -374,3 +384,10 @@ def build(disc, codes, keep_regions=None, report: Optional[dict] = None, progres
                           lit_blocks=blocks, base=base)
     report["subset"] = s.report
     return b
+
+
+def build_regions(disc, regions, report: Optional[dict] = None, progress=None, **options):
+    """A ``DiscBuilder`` for a disc of whole regions, every country in them rebuilt from
+    OSM and every other region left out: the selection of the app's first version with
+    OSM data (countries inside a region come later). ``options``: as for ``build``."""
+    return build(disc, region_codes(disc, regions), set(regions), report, progress, **options)

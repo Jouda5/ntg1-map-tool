@@ -64,6 +64,12 @@ class DiscTests(unittest.TestCase):
         albania = oc.country_tiles(self.disc, "AB", self.table)
         self.assertLess(len(albania), sum(1 for c in self.table.codes if c[:2] == "AB"))
 
+    def test_region_codes(self):
+        self.assertEqual(oc.region_codes(self.disc, {3}, self.table), ["LU"])
+        self.assertEqual(oc.region_codes(self.disc, {0}, self.table), ["AN", "FR", "MO"])
+        self.assertEqual(oc.region_codes(self.disc, {11, 5}, self.table), ["CH", "IR", "LI", "UK"])
+        self.assertEqual(len(oc.region_codes(self.disc, {6}, self.table)), 15)
+
     def test_new_codes_sort_last(self):
         codes = oc.new_codes(self.table)
         self.assertEqual([next(codes), next(codes)], ["ZZ00", "ZZ01"])

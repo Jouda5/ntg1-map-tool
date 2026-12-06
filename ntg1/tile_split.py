@@ -16,7 +16,7 @@ from typing import Optional
 
 from .core import demand
 from . import name_order, tile_add
-from .subset import _sections_of, spare_blocks, tile_table
+from .subset import OUTSIDE, _sections_of, spare_blocks, tile_table
 
 
 def slot_tiles(view, tile: str, owner: dict) -> list:
@@ -34,6 +34,8 @@ def slot_tiles(view, tile: str, owner: dict) -> list:
             for rn in g.nodes:
                 f = xv.node_fields(rn.words, origin)
                 if f.tail and (f.tail[1] or f.tail[2] & 0x7FFF):
+                    if f.tail[1] == OUTSIDE:
+                        continue        # towards a left-out region (subset.kept_members)
                     t = owner.get(f.tail[1])
                     demand(t is not None, "Border slot names block %d, which no tile has" % f.tail[1])
                     if t not in found:
