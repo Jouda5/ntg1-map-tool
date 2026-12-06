@@ -25,18 +25,28 @@ CELL = 1000
 MARGIN = 1                      # cells of extra kept ground around the kept area
 
 
-def ownership(disc, table, keep_tiles: set, gdb, tiles=None):
-    """(kept, removed): summed-area tables of the 1 km cells owned by kept and by
-    left-out tiles, on a grid from the GDB's lower-left corner. ``tiles`` limits the tiles
-    read (all by default)."""
+def _grid(gdb) -> tuple:
+    h = gdb.header
+    return (h.max_y - h.min_y) // CELL + 3, (h.max_x - h.min_x) // CELL + 3
+
+
+def raster_cells(disc, table, gdb, tiles=None, progress=None) -> dict:
+    """{tile number: (gx, gy)}: int32 arrays of the grid cells (1 km, origin at the GDB's
+    lower-left corner) a detailed tile owns, from its ``RASTERINFOS``. Tiles with an empty
+    raster are left out. ``tiles`` limits the tiles read (all by default);
+    ``progress(done, total, tile code)`` is called per tile and may raise to stop.
+
+    This is the slow part of ``ownership`` (every tile's raster is read); the result
+    depends only on the disc, so it can be cached (``save_cells``)."""
     import numpy as np
     from . import rasterinfos as ri
     h = gdb.header
-    cols = (h.max_x - h.min_x) // CELL + 3
-    rows = (h.max_y - h.min_y) // CELL + 3
-    grids = {True: np.zeros((rows, cols), dtype=bool), False: np.zeros((rows, cols), dtype=bool)}
+    rows, cols = _grid(gdb)
     members = {m.name: m for m in disc.members}
+    out, n = {}, len(table.codes)
     for t, code in enumerate(table.codes):
+        if progress:
+            progress(t, n, code)
         if tiles is not None and t not in tiles:
             continue
         m = members.get("ED722_%s_1.xac" % code)
@@ -48,11 +58,24 @@ def ownership(disc, table, keep_tiles: set, gdb, tiles=None):
         r = ri.decode(disc.read(m.offset + sec.offset + 20, sec.size - 20))
         if not r.owned:
             continue
-        cells = np.array(sorted(r.owned), dtype=np.int64)
-        gx = (r.box[0] + CELL * cells[:, 0] - h.min_x) // CELL
-        gy = (r.box[1] + CELL * cells[:, 1] - h.min_y) // CELL
+        c = np.array(sorted(r.owned), dtype=np.int64)
+        gx = (r.box[0] + CELL * c[:, 0] - h.min_x) // CELL
+        gy = (r.box[1] + CELL * c[:, 1] - h.min_y) // CELL
         ok = (gx >= 0) & (gy >= 0) & (gx + 1 < cols) & (gy + 1 < rows)
-        gx, gy = gx[ok], gy[ok]
+        out[t] = (gx[ok].astype(np.int32), gy[ok].astype(np.int32))
+    if progress:
+        progress(n, n, "")
+    return out
+
+
+def ownership_from_cells(cells: dict, keep_tiles: set, gdb) -> tuple:
+    """(kept, removed): summed-area tables of the 1 km cells owned by kept and by
+    left-out tiles (``cells`` from ``raster_cells``), on a grid from the GDB's lower-left
+    corner. Kept ground is widened by ``MARGIN`` cells."""
+    import numpy as np
+    rows, cols = _grid(gdb)
+    grids = {True: np.zeros((rows, cols), dtype=bool), False: np.zeros((rows, cols), dtype=bool)}
+    for t, (gx, gy) in cells.items():
         g = grids[t in keep_tiles]
         for dx in (0, 1):               # a cell off the grid's alignment touches up to 4
             for dy in (0, 1):
@@ -71,6 +94,49 @@ def ownership(disc, table, keep_tiles: set, gdb, tiles=None):
         s[1:, 1:] = g.astype(np.int32).cumsum(0).cumsum(1)
         return s
     return sat(kept), sat(grids[False])
+
+
+def ownership(disc, table, keep_tiles: set, gdb, tiles=None):
+    """(kept, removed): summed-area tables of the 1 km cells owned by kept and by
+    left-out tiles, on a grid from the GDB's lower-left corner. ``tiles`` limits the tiles
+    read (all by default)."""
+    return ownership_from_cells(raster_cells(disc, table, gdb, tiles), keep_tiles, gdb)
+
+
+CELLS_FORMAT = 1
+
+
+def save_cells(path: str, cells: dict) -> None:
+    """Write ``raster_cells`` output to an ``.npz`` file (about 1 MB for the V19 disc).
+    Grid coordinates fit in int16 (the grid is about 5,900 x 5,100 cells)."""
+    import numpy as np
+    tiles = np.array(sorted(cells), dtype=np.int32)
+    counts = np.array([len(cells[t][0]) for t in tiles], dtype=np.int32)
+    gx = np.concatenate([cells[t][0] for t in tiles]) if len(tiles) else np.zeros(0, np.int32)
+    gy = np.concatenate([cells[t][1] for t in tiles]) if len(tiles) else np.zeros(0, np.int32)
+    if len(gx) and (gx.max() > 32767 or gy.max() > 32767 or gx.min() < 0 or gy.min() < 0):
+        raise ValueError("grid cells do not fit in int16")
+    with open(path, "wb") as f:
+        np.savez_compressed(f, format=np.array([CELLS_FORMAT], dtype=np.int32), tiles=tiles,
+                            counts=counts, gx=gx.astype(np.int16), gy=gy.astype(np.int16))
+
+
+def load_cells(path: str) -> dict:
+    """Read a file written by ``save_cells``."""
+    import numpy as np
+    with np.load(path) as z:
+        if int(z["format"][0]) != CELLS_FORMAT:
+            raise ValueError("cells file of another format")
+        # read each array once: an NpzFile decompresses an array every time it is indexed
+        tiles, counts, gx, gy = z["tiles"], z["counts"], z["gx"], z["gy"]
+    if len(tiles) != len(counts) or int(counts.sum()) != len(gx) or len(gx) != len(gy):
+        raise ValueError("cells file is inconsistent")
+    gx, gy = gx.astype(np.int32), gy.astype(np.int32)
+    out, at = {}, 0
+    for t, n in zip(tiles.tolist(), counts.tolist()):
+        out[t] = (gx[at:at + n], gy[at:at + n])
+        at += n
+    return out
 
 
 def _count(s, gdb, box) -> int:
@@ -110,14 +176,30 @@ def blank_tiles(gdb, kept, removed, layers=LAYERS, box=None) -> tuple:
     return replace, report
 
 
-def cut(disc, table, keep_tiles: set, gdb=None) -> tuple:
-    """(new GDB bytes, report)."""
+def cut(disc, table, keep_tiles: set, gdb=None, cells=None, progress=None) -> tuple:
+    """(new GDB bytes, report). ``cells``: ``raster_cells`` output, read from the disc when
+    not given. ``progress(done, total, detail)``: over tiles while the rasters are read,
+    then over bytes of the new GDB (the total is computed from the blanked tiles, so it
+    can be a few bytes off the final size); it may raise to stop."""
     from .gdb import GdbFile
     from .gdb_writer import build_gdb
     gdb = gdb or GdbFile.from_disc(disc)
-    kept, removed = ownership(disc, table, keep_tiles, gdb)
+    if cells is None:
+        cells = raster_cells(disc, table, gdb, progress=progress)
+    kept, removed = ownership_from_cells(cells, keep_tiles, gdb)
     replace, report = blank_tiles(gdb, kept, removed)
-    return b"".join(build_gdb(gdb, replace)), report
+    if progress is None:
+        return b"".join(build_gdb(gdb, replace)), report
+    size = gdb.size if gdb.size is not None else 0
+    total = max(1, size - sum(v["bytes"] - len(EMPTY_TILE) * v["tiles blanked"] for v in report.values()))
+    parts, done = [], 0
+    progress(0, total, "map display")
+    for chunk in build_gdb(gdb, replace):
+        parts.append(chunk)
+        done += len(chunk)
+        progress(min(done, total), total, "map display")
+    progress(total, total, "map display")
+    return b"".join(parts), report
 
 
 def check(gdb_new, gdb_old, replace_keys: Optional[set] = None, sample: int = 0) -> dict:

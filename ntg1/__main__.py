@@ -178,7 +178,7 @@ def main(argv: list[str]) -> int:
     elif command == "subset":
         from .subset import builder as subset_builder
         out, keep = rest[0], {int(x) for x in rest[1].split(",")}
-        builder, s = subset_builder(disc, keep, progress=lambda i, n, name: print(f"  {i}/{n} {name}", end="\r"),
+        builder, s = subset_builder(disc, keep, progress=lambda phase, i, n, name: print(f"  {phase} {i}/{n} {name}"[:78].ljust(78), end="\r"),
                                     gdb="--keep-gdb" not in rest, lit="--keep-lit" not in rest)
         print(f"\nkept {len(s.keep)} tiles, {len(s.bmap)} vector blocks (of {s.table.total}), "
               f"countries {' '.join(sorted(s.country_codes()))}")

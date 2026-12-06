@@ -367,13 +367,17 @@ class Disc:
         flush()
         return hits[:1000]
 
-    def md5(self, item: Item) -> str:
+    def md5(self, item: Item, progress=None) -> str:
+        """MD5 of an item. ``progress(done, total, detail)`` is called after every chunk
+        with the bytes hashed so far; it may raise to stop."""
         hasher = hashlib.md5()
         p = 0
         while p < item.size:
             n = min(4 * 1024 * 1024, item.size - p)
             hasher.update(self.read(item.offset + p, n))
             p += n
+            if progress:
+                progress(p, item.size, item.name)
         return hasher.hexdigest()
 
     def _verification_cache(self) -> tuple[str, str]:
@@ -406,17 +410,22 @@ class Disc:
         except OSError:
             pass  # caching is best effort
 
-    def verify_full_integrity(self, use_cache: bool = True) -> None:
+    def verify_full_integrity(self, use_cache: bool = True, progress=None) -> None:
         """Check every payload file against the vendor MD5 manifest.
 
         With ``use_cache`` a previous successful verification of the same
         path/size/mtime is reused, provided the manifest still lists exactly
-        the same digests.
+        the same digests. ``progress(done, total, detail)`` reports bytes hashed over all
+        payload files (``detail`` = the file name); a cache hit reports ``(total, total)``
+        once. It may raise to stop.
         """
         if use_cache and not self.damage:
             cached = self._load_verified()
             if cached and cached == self.expectedMD5:
                 self.verifiedMD5Count = len(cached)
+                if progress:
+                    total = sum(c.size for c in self.containers if c.kind != "md5")
+                    progress(total, total, "")
                 return
         demand(not self.damage, "ISO is not fully recovered: the selected ddrescue map marks "
                f"{sum(d.size for d in self.damage)} unresolved bytes")
@@ -424,10 +433,16 @@ class Disc:
         demand(bool(payloads), "ISO has no payload files to validate")
         demand(bool(self.expectedMD5), "ISO has no readable MD5 manifest; full-content validation is required")
         checked = 0
+        total, before = sum(c.size for c in payloads), 0
         for item in payloads:
             expected = self.expectedMD5.get(item.name.lower())
             demand(expected is not None, f"MD5 manifest does not cover ISO file: {item.name}")
-            actual = self.md5(item)
+            step = None
+            if progress:
+                def step(done, _n, detail, _base=before):
+                    progress(_base + done, total, detail)
+            actual = self.md5(item, step)
+            before += item.size
             demand(actual == expected, f"MD5 mismatch for ISO file: {item.name}")
             checked += 1
         demand(len(self.expectedMD5) == checked, "MD5 manifest contains entries that do not correspond to ISO files")

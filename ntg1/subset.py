@@ -381,11 +381,17 @@ GDB_MEMBER, LIT_MEMBER = "ED722_15_v32a.gdb", "ED722a.LIT"
 
 
 def builder(disc, keep_regions=None, progress=None, gdb: bool = True, lit: bool = True,
-            replaced: Optional[dict] = None, extra: Optional[dict] = None, added: Optional[dict] = None):
+            replaced: Optional[dict] = None, extra: Optional[dict] = None, added: Optional[dict] = None,
+            cells: Optional[dict] = None):
     """A ``DiscBuilder`` for the subset that keeps these regions (None: all of them). With
     ``gdb`` the detailed map tiles of left-out areas are blanked (ntg1/subset_gdb.py), with
     ``lit`` the left-out countries are cut from destination entry's country lists
     (ntg1/subset_lit.py); the reports are in ``Subset.report``.
+
+    ``progress(phase, done, total, detail)`` with ``phase`` ``"xac"`` (one call per
+    rewritten member, ``detail`` = its name), ``"gdb"`` (``subset_gdb.cut``) and ``"lit"``;
+    it may raise to stop. ``cells``: ``subset_gdb.raster_cells`` output (read from the disc
+    when not given).
 
     ``replaced`` holds new bytes for members ({name: bytes}, e.g. from ``osm_xac.build``),
     still in the disc's numbering; ``extra`` names the blocks that tiles in it gained
@@ -426,7 +432,7 @@ def builder(disc, keep_regions=None, progress=None, gdb: bool = True, lit: bool 
             b.replace_member(name, data)
             changed += 1
         if progress:
-            progress(i + 1, len(rewrite), name)
+            progress("xac", i + 1, len(rewrite), name)
     s.report["members_rewritten"] = changed
     for name in remove:
         demand(name not in replaced, "New data for %s, which the subset leaves out" % name)
@@ -440,18 +446,73 @@ def builder(disc, keep_regions=None, progress=None, gdb: bool = True, lit: bool 
         b.add_member(name, data, beside)
     if cut_gdb:
         from . import subset_gdb
-        data, s.report["gdb"] = subset_gdb.cut(disc, s.table, s.keep)
+        step = (lambda done, total, detail: progress("gdb", done, total, detail)) if progress else None
+        data, s.report["gdb"] = subset_gdb.cut(disc, s.table, s.keep, cells=cells, progress=step)
         b.replace_member(GDB_MEMBER, data)
-        if progress:
-            progress(len(rewrite), len(rewrite), GDB_MEMBER)
     if cut_lit:
         from . import subset_lit
         from .lit import LitFile
         from .lit_writer import replace_blocks
+        if progress:
+            progress("lit", 0, 2, "country lists")
         f = LitFile.from_disc(disc)
         blocks, s.report["lit"] = subset_lit.cut_countries(f, s.country_codes())
+        if progress:
+            progress("lit", 1, 2, LIT_MEMBER)
         b.replace_member(LIT_MEMBER, replace_blocks(f, blocks))
+        if progress:
+            progress("lit", 2, 2, LIT_MEMBER)
     return b, s
+
+
+def estimate_size(disc, subset: Subset, gdb_report: Optional[dict] = None, keep_trailing: bool = True) -> int:
+    """Image size for this selection from member sizes alone, without rewriting anything.
+    ``gdb_report`` is the report of ``subset_gdb.blank_tiles`` (None: the GDB is kept). The
+    ``.b`` containers are counted at their old size, so the result is up to about 2 MB
+    high."""
+    from . import fldb
+    from .iso import IsoTemplate
+    _, remove = subset.member_plan(disc)
+    remove = set(remove)
+    by_parent = {}
+    for m in disc.members:
+        by_parent.setdefault(m.parent, []).append(m)
+    sizes = {}
+    for c in disc.containers:
+        ms = by_parent.get(c.name, [])
+        has_gdb = gdb_report is not None and any(m.name == GDB_MEMBER for m in ms)
+        if not has_gdb and not any(m.name in remove for m in ms):
+            continue
+        kept = [m for m in ms if m.name not in remove]
+        total = fldb.align(fldb.TABLE_OFFSET + fldb.RECORD_SIZE * len(kept))
+        for m in kept:
+            size = m.size
+            if has_gdb and m.name == GDB_MEMBER:
+                size -= sum(v["bytes"] - 8 * v["tiles blanked"] for v in gdb_report.values())
+            total += fldb.align(size)
+        sizes[c.name] = total
+    return IsoTemplate(disc.read, disc.size).build(sizes, keep_trailing)[2]
+
+
+REQUIRED_MEMBERS = ("ED722.xah", "ED722_4.b", GDB_MEMBER, LIT_MEMBER)
+
+
+def supported(disc) -> tuple:
+    """(True, "") when the subset builder can handle this disc, else (False, reason):
+    ``"not_ntg1"`` (no FLDB map archives) or ``"unsupported_disc"`` (another release than
+    ED722, or a tile table that does not read as expected)."""
+    names = {m.name for m in disc.members}
+    if not any(n.endswith(".xac") for n in names):
+        return False, "not_ntg1"
+    if not all(n in names for n in REQUIRED_MEMBERS):
+        return False, "unsupported_disc"
+    try:
+        table = tile_table(disc)
+    except Exception:
+        return False, "unsupported_disc"
+    if len(set(table.region.values())) != 16:
+        return False, "unsupported_disc"
+    return True, ""
 
 
 # -- checking ---------------------------------------------------------------------------------
@@ -471,10 +532,10 @@ def node_offsets(payload: bytes) -> dict:
     return out
 
 
-def check(view, tiles, table: Optional[TileTable] = None) -> collections.Counter:
+def check(view, tiles, table: Optional[TileTable] = None, progress=None) -> collections.Counter:
     """Read a (subset) disc back: every vector block of these tiles carries the number its
     row says, and every border tail slot names a node with the same coordinates (within
-    ``NEAR`` units)."""
+    ``NEAR`` units). ``progress(done, total, tile code)`` is called per tile."""
     from . import xac_vector as xv
     table = table or tile_table(view)
     members = {m.name: m for m in view.members}
@@ -503,7 +564,10 @@ def check(view, tiles, table: Optional[TileTable] = None) -> collections.Counter
         return cache[(t, lv)]
 
     res = collections.Counter()
-    for t in tiles:
+    tiles = list(tiles)
+    for n, t in enumerate(tiles):
+        if progress:
+            progress(n, len(tiles), table.codes[t])
         for lv in (1, 2, 3, 4):
             count, first = table.rows[(t, lv)]
             blocks = blocks_of(t, lv) if count else []
@@ -534,4 +598,6 @@ def check(view, tiles, table: Optional[TileTable] = None) -> collections.Counter
                             demand(gap <= NEAR, "Border slot names another node")
                             res["slots" if not gap else "near slots"] += 1
                 res["blocks"] += 1
+    if progress:
+        progress(len(tiles), len(tiles), "")
     return res

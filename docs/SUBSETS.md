@@ -146,6 +146,23 @@ cut keep both sides and open sea stays. Only layers 0 and 1 (map scales to
 1:150,000) are blanked: they hold 98 % of the 1.17 GB of tiles; the overview
 layers 2–6 (22 MB) still show all of Europe when zoomed out.
 
+Reading every tile's raster is the slow part (1–3 minutes), and its result
+depends only on the disc, so it is a step of its own: `raster_cells(disc,
+table, gdb)` returns the owned grid cells per tile (cached by the app with
+`save_cells` / `load_cells`, about 1 MB), and `ownership_from_cells(cells,
+keep_tiles, gdb)` turns them into the kept/removed tables for one selection
+in about a second; `ownership()` is the two together. `subset.builder(…,
+cells=…)` takes cached cells.
+
+Without writing anything, `subset.estimate_size(disc, subset, gdb_report)`
+gives the image size from member sizes (FLDB layout `align(table) + Σ
+align(member)`; `gdb_report` from `blank_tiles`): 2,401,925,120 bytes for
+`subset-west-v3` (real 2,400,593,920; the `.b` containers are counted at their
+old size). `subset.supported(disc)` says whether the builder handles a disc
+(the V16 disc: no). Progress callbacks (`builder(progress=…)` with
+`(phase, done, total, detail)`, `DiscBuilder.write`, `Disc.verify_full_integrity`,
+`subset.check`) may raise to stop; `write` then leaves no file behind.
+
 `subset-west`: 46,937 of 123,736 layer-0 tiles and 6,717 of 11,146 layer-1
 tiles blanked (756 MB of tile data). Keeping every region blanks nothing.
 Layer 1 never had empty tiles on the original disc; the unit's tile parser

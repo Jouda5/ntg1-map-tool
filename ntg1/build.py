@@ -113,8 +113,10 @@ class DiscBuilder:
         _, _, total = self.template.build({k: v[0] for k, v in contents.items()}, keep_trailing)
         return total, self.template.stream(contents, keep_trailing)
 
-    def write(self, path: str, keep_trailing: bool = True) -> str:
-        """Write the image to a new file; returns its SHA-256."""
+    def write(self, path: str, keep_trailing: bool = True, progress=None) -> str:
+        """Write the image to a new file; returns its SHA-256. ``progress(done, total,
+        detail)`` reports bytes written; it may raise to stop, and the partial file is
+        removed."""
         if os.path.exists(path):
             raise FileExistsError(path)
         if os.path.realpath(path) == os.path.realpath(self.source.path):
@@ -129,6 +131,8 @@ class DiscBuilder:
                     f.write(chunk)
                     h.update(chunk)
                     written += len(chunk)
+                    if progress:
+                        progress(min(written, total), total, "")
             if written != total:
                 raise ValueError(f"wrote {written} bytes, expected {total}")
             os.rename(tmp, path)
