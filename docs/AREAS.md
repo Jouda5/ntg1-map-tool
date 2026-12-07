@@ -10,11 +10,9 @@ only, no code changed. Place names stay in the git-ignored
 
 Layer 0 at the 50 m scale (photo, kept out of the repository). A dark fill
 lies under the 2017 streets of the village and ends just past the last of
-them. Its edge is made of straight horizontal and vertical runs of about
-15–30 m, with steps between them, not of lines that follow the streets or
-plot boundaries. One narrow strip of fill runs along a 2017 street next to
-the new one. The new street (drawn from OSM, its houses built after 2017)
-and its side streets lie on the plain background.
+them; one narrow strip of it runs along a 2017 street next to the new one.
+The new street (drawn from OSM, its houses built after 2017) and its side
+streets lie on the plain background.
 
 ## Cause
 
@@ -29,12 +27,17 @@ and its side streets lie on the plain background.
    not a fault of the writer.
 2. **The fill is most likely polygon type `0x13`.** It is the most common
    polygon type on layer 0 (6.2 % of the layer's bytes, [APP.md](APP.md)
-   §11.2), unnamed, and its meaning was not established. A built-up area is
-   exactly that: no name, and wherever there are houses. To be confirmed on
-   the home tile (check below).
+   §11.2; 900 of 2,500 polygons within 20 km of home), never named, and its
+   meaning was not established. A built-up area is exactly that: no name,
+   and wherever there are houses. The check below found the nearest `0x13`
+   polygon 111 m from the new street, not containing it. (A look at the
+   original's map would make the colour certain.)
 3. So every street built after 2017 lies outside the fill. The same holds
    for water, forests, parks and industrial zones, which change more slowly.
 
+Confirmed on the discs (check below): the original has no `0x13` polygon
+over the new street on any layer, and v5 has the same polygons around home
+as the original, one for one. So this is not a regression of the build.
 Ruled out from the code: the rebuild drops or cuts no polygon, and the tile
 cap (the least roads give way) only removes road lines. The GDB is display
 data, so the missing fill should not affect routing or positioning (faults
@@ -69,9 +72,10 @@ does both simply:
    inside the rebuilt area.
 3. Close small gaps (grow by one or two cells, then shrink by as many) and
    drop specks below a minimum size.
-4. Trace the outlines into rings along cell edges (horizontal and vertical
-   edges only, runs merged). If the original fill is stepped, as the photo
-   suggests, the new fill looks the same.
+4. Trace the outlines into rings along cell edges, then simplify them
+   (Douglas-Peucker, as for road lines) so they do not look stepped: the
+   original `0x13` outlines are irregular, only 7 % of their edges run
+   exactly north–south or east–west, with a median edge of 40–60 m.
 5. Holes: the decoded format has one ring per polygon element; no hole was
    seen so far. Small holes are filled by step 3. A large one, such as a
    park in a town, needs nothing: the park polygon is drawn above the fill,
@@ -92,21 +96,23 @@ Two ways to write the result:
 
 ### In the tile
 
-- **Order.** Areas come first in a tile, so they are drawn first. New
-  `0x13` polygons go next to the original's `0x13` polygons, so that parks,
-  water and industrial zones still paint over them. The check below prints
-  the order in the home tile.
-- **Attribute.** Copy the full 32-bit attribute of the original's `0x13`
-  polygons in the same tile (the upper bytes may carry more than the type);
-  no name.
-- **Edge flags.** A point stream with header bit F carries 2 flag bits per
-  point; for polygons their meaning is not decoded. A likely reading: they
-  mark edges that lie on the tile border, which should not be outlined. The
-  fill in the photo shows no outline, so polygons without flags may be
-  enough; the check counts flagged points on and off the tile border.
-- **Layers.** Layer 0 and layer 1 at least (polygons are 29 % of layer 1),
-  and layers 2–4 where the original has `0x13` there (the check counts
-  them).
+- **Order.** Areas come first in a tile, so they are drawn first. In the
+  home tile the tile's background (`0x1f`, the country land, a rectangle
+  on the tile border) comes first, then built-up areas, industrial zones
+  (`0x14`) and forests (`0x11`) mixed, then water (`0x10`) last. New `0x13`
+  polygons go right after the background, so everything else still paints
+  over them.
+- **Attribute.** Exactly `0x13`: every polygon type has a single attribute
+  value, the type itself. No name.
+- **Edge flags.** Points carry 2 flag bits when the stream's header bit F
+  is set. Within 20 km, `0x13` points have flag 0 inside the tile (33,815)
+  and flag 2 on the tile border (1,450; 208 inside), and every point of the
+  background rectangle has flag 2. So flag 2 most likely marks an edge
+  along the tile border that is not to be outlined. New polygons clipped
+  to a tile set flag 2 on their points on the tile border and 0 elsewhere.
+- **Layers.** Layers 0 and 1 only: around home `0x13` is on layer 1 too
+  (1,024 polygons within 20 km) and on no higher layer, where only water
+  and the background remain.
 - **Tile size.** A stepped outline of a new estate has 10–40 points, about
   2 bytes each in point-stream mode 1: tens of bytes per tile. In the cap
   loop of `rebuild_tile`, new fill gives way before any road.
@@ -128,8 +134,9 @@ Two ways to write the result:
 
 ## Check before coding (read-only)
 
-On the Mac with the original ISO, `test-czechia-osm-v5.iso` and the Czech
-extract, around a point on the new home street:
+Run Dec 7 on the Mac Pro (script kept out of the repository, it needs the
+home position) with the original ISO, `test-czechia-osm-v5.iso` and the
+Czech extract, around a point on the new home street:
 
 1. The polygons of the home tile on layer 0, in draw order: type, point
    count, share of horizontal and vertical edges, edge length, flags.
@@ -144,4 +151,9 @@ extract, around a point on the new home street:
    original fill. This decides whether land use alone would have fixed the
    home street, or buildings are needed.
 
-Results go here once the check has run.
+Results (1–3, Dec 7): the street lies in no polygon but the tile
+background (`0x1f`) on any of layers 0–4, on both discs; the nearest
+`0x13` is 111 m off; the home tile's 25 polygons are the same on v5 (its
+element count fell from 632 to 567, the road lines alone). The rest is
+folded into the sections above. Item 4 waits for the Czech extract on that
+Mac.
