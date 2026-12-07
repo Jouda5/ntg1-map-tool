@@ -104,6 +104,52 @@ def parse_block(payload: bytes) -> RawBlock:
     return block
 
 
+def node_spans(payload: bytes) -> list:
+    """(start, end) byte offsets in ``payload`` of every node record's words (without
+    the backlink word), in the order ``parse_block`` lists them, with its checks; for
+    reading or patching words in place without building a ``RawBlock``."""
+    demand(len(payload) >= HEADER_BYTES and unpack_from(">H", payload, 0)[0] == 3, "Unsupported vector block")
+    spans, at = [], HEADER_BYTES
+    while True:
+        flags, nxt = unpack_from(">HH", payload, at)
+        demand(flags & 0xC000 == 0xC000, "Bad group marker")
+        start = at + GROUP_BYTES
+        end = len(payload) if nxt == 0 else nxt - FRAME_BYTES
+        trailer = end - 2
+        if nxt == 0 and unpack_from(">H", payload, trailer)[0] == 0:
+            trailer -= 2
+        group = []
+        for _ in range(flags & 0x3FFF):
+            pos = unpack_from(">H", payload, trailer)[0] * 2 - FRAME_BYTES
+            demand(start <= pos < trailer, "Bad node backlink")
+            group.append((pos, trailer))
+            trailer = pos - 2
+        demand(trailer + 2 == start, "Group not covered by its nodes")
+        spans += group[::-1]
+        if nxt == 0:
+            return spans
+        at = end
+
+
+def border_tails(payload: bytes) -> list:
+    """(byte offset, words) of every node record's border tail in ``payload``: the record's
+    last nine words, a zero word and four (block id, node offset) slots. Only records whose
+    ninth word from the end is zero are decoded (``node_fields``); a tail of another length
+    is refused. For patching slots in place, which gives the bytes ``encode_block`` would."""
+    origin = unpack_from(">2i", payload, 20)
+    words = unpack_from(">%dH" % (len(payload) // 2), payload)
+    out = []
+    for pos, end in node_spans(payload):
+        last = end // 2
+        if last - pos // 2 < 9 or words[last - 9]:
+            continue
+        tail = node_fields(list(words[pos // 2:last]), origin).tail
+        if tail:
+            demand(len(tail) == 9 and tail[0] == 0, "Unsupported border tail")
+            out.append((end - 18, list(tail)))
+    return out
+
+
 def encode_block(block: RawBlock) -> bytes:
     out = bytearray(block.header)
     for gi, group in enumerate(block.groups):

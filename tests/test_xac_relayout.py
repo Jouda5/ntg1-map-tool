@@ -8,6 +8,42 @@ from tests.support import require_iso
 from ntg1 import xac_refs
 
 
+def _remap_border_tails_reference(raw_block: bytes, block_ids: list, remap: dict, new_ids: Optional[list] = None) -> bytes:
+    """``xac_refs.remap_border_tails`` as first written: the block parsed and encoded again.
+    A neighbour's vector block payload: border slots that name a node of the relaid tile
+    (global block id in ``block_ids``, by ordinal) get the node's new byte offset.
+    ``new_ids``: the tile's block ids after the relayout, when it has more blocks now."""
+    from struct import unpack_from
+    from ntg1 import xac_vector as xv
+    from ntg1.core import demand
+    _, nodes = xac_refs._split(remap)
+    ordinal_of = {g: i for i, g in enumerate(block_ids)}
+    origin = unpack_from(">2i", raw_block, 20)
+    blk = xv.parse_block(raw_block)
+    changed = False
+    for g in blk.groups:
+        for rn in g.nodes:
+            f = xv.node_fields(rn.words, origin)
+            if not f.tail:
+                continue
+            tail = list(f.tail)
+            demand(len(tail) == 9 and tail[0] == 0, "Unsupported border tail")
+            for k in range(4):
+                bid, word = tail[1 + 2 * k], tail[2 + 2 * k]
+                if bid not in ordinal_of:
+                    continue
+                old = (ordinal_of[bid], (word & 0x7FFF) // 2)
+                if old in nodes:
+                    nb, nw = nodes[old]
+                    tail[1 + 2 * k] = (new_ids or block_ids)[nb]     # the node may be in another block now
+                    tail[2 + 2 * k] = (word & 0x8000) | (nw * 2)
+                    changed = True
+            if tail != f.tail:
+                f.tail = tail
+                rn.words = xv.node_words(f, origin)
+    return xv.encode_block(blk) if changed else raw_block
+
+
 class RuleTests(unittest.TestCase):
     def test_house_chain_element(self):
         # one-byte delta, two-byte delta, absolute, and widening when a delta does not fit
@@ -24,6 +60,40 @@ class DiscTests(unittest.TestCase):
         require_iso()
         from tests.support import disc
         cls.disc = disc()
+
+    def test_remap_in_place_is_the_reference(self):
+        """Neighbours' border slots remapped in place give the bytes of the first version:
+        every vector block of Luxembourg's and Belgium's tiles, against shuffled remaps of their neighbours'
+        nodes (and with the tile's blocks renumbered)."""
+        import random
+        from struct import unpack_from
+        from ntg1 import subset, xac_vector as xv
+        rng = random.Random(11)
+        blocks = []
+        for m in self.disc.members:
+            if m.name.startswith(("ED722_LU", "ED722_BE")) and m.name.endswith(".xac"):
+                raw = self.disc.read(m.offset, m.size)
+                blocks += [raw[at + 20:at + size] for name, at, size in subset._sections_of(raw) if name == "VEKTORBLOCK"]
+        named = sorted({tail[1 + 2 * k] for p in blocks for _, tail in xv.border_tails(p) for k in range(4)} - {0})
+        self.assertGreater(len(named), 50)
+        changed = 0
+        for _ in range(2):
+            ids = rng.sample(named, 40)
+            remap = {("L", (0, 5)): (0, 6)}
+            for p in blocks:
+                for _, tail in xv.border_tails(p):
+                    for k in range(4):
+                        if tail[1 + 2 * k] in ids and rng.random() < 0.6:
+                            key = (ids.index(tail[1 + 2 * k]), (tail[2 + 2 * k] & 0x7FFF) // 2)
+                            remap[("N", key)] = (rng.randrange(len(ids)), rng.randrange(1, 8000))
+            new_ids = rng.sample(ids, len(ids)) + [60001, 60002]      # renumbered, two added
+            for p in blocks:
+                for extra in (None, new_ids):
+                    want = _remap_border_tails_reference(p, ids, remap, extra)
+                    got = xac_refs.remap_border_tails(p, ids, remap, extra)
+                    self.assertEqual(got, want)
+                    changed += got != p
+        self.assertGreater(changed, 100)
 
     def test_house_numbers_identity(self):
         m = next(x for x in self.disc.members if x.name == "ED722_MO00_1.xac")

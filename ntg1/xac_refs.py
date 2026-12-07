@@ -275,30 +275,23 @@ def remap_border_tails(raw_block: bytes, block_ids: list, remap: dict, new_ids: 
     from . import xac_vector as xv
     _, nodes = _split(remap)
     ordinal_of = {g: i for i, g in enumerate(block_ids)}
-    origin = unpack_from(">2i", raw_block, 20)
-    blk = xv.parse_block(raw_block)
-    changed = False
-    for g in blk.groups:
-        for rn in g.nodes:
-            f = xv.node_fields(rn.words, origin)
-            if not f.tail:
+    out = None
+    for at, tail in xv.border_tails(raw_block):         # slots patched in place
+        changed = False
+        for k in range(4):
+            bid, word = tail[1 + 2 * k], tail[2 + 2 * k]
+            if bid not in ordinal_of:
                 continue
-            tail = list(f.tail)
-            demand(len(tail) == 9 and tail[0] == 0, "Unsupported border tail")
-            for k in range(4):
-                bid, word = tail[1 + 2 * k], tail[2 + 2 * k]
-                if bid not in ordinal_of:
-                    continue
-                old = (ordinal_of[bid], (word & 0x7FFF) // 2)
-                if old in nodes:
-                    nb, nw = nodes[old]
-                    tail[1 + 2 * k] = (new_ids or block_ids)[nb]     # the node may be in another block now
-                    tail[2 + 2 * k] = (word & 0x8000) | (nw * 2)
-                    changed = True
-            if tail != f.tail:
-                f.tail = tail
-                rn.words = xv.node_words(f, origin)
-    return xv.encode_block(blk) if changed else raw_block
+            old = (ordinal_of[bid], (word & 0x7FFF) // 2)
+            if old in nodes:
+                nb, nw = nodes[old]
+                tail[1 + 2 * k] = (new_ids or block_ids)[nb]     # the node may be in another block now
+                tail[2 + 2 * k] = (word & 0x8000) | (nw * 2)
+                changed = True
+        if changed:
+            out = out if out is not None else bytearray(raw_block)
+            pack_into(">9H", out, at, *tail)
+    return bytes(out) if out is not None else raw_block
 
 
 # -- rebuilding references for a tile with new roads -----------------------------------------

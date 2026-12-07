@@ -11,6 +11,48 @@ from tests.support import require_iso
 from ntg1 import subset as ss
 
 
+def _patch_block_reference(payload: bytes, bmap: dict, outside: Optional[int] = None) -> bytes:
+    """``subset.patch_block`` as first written: the block parsed and encoded again.
+    A VEKTORBLOCK payload (without frame) with its own and its tile's first block number
+    and every border tail slot renumbered; slots naming a removed block become empty, or
+    with ``outside`` name that block number (``OUTSIDE``, ``kept_members``)."""
+    from ntg1 import xac_vector as xv
+    from ntg1.core import demand
+    from struct import pack_into
+    out = bytearray(payload)
+    own, first = unpack_from(">HH", payload, 32)
+    pack_into(">HH", out, 32, bmap[own], bmap[first])
+    origin = unpack_from(">2i", payload, 20)
+    blk = xv.parse_block(bytes(out))
+    changed = False
+    for g in blk.groups:
+        for rn in g.nodes:
+            f = xv.node_fields(rn.words, origin)
+            if not f.tail:
+                continue
+            tail = list(f.tail)
+            demand(len(tail) == 9 and tail[0] == 0, "Unsupported border tail")
+            for k in range(4):
+                bid, word = tail[1 + 2 * k], tail[2 + 2 * k]
+                if bid == 0 and word & 0x7FFF == 0:
+                    continue                                    # empty slot
+                if bid in bmap:
+                    tail[1 + 2 * k] = bmap[bid]
+                elif outside is not None:
+                    tail[1 + 2 * k] = outside
+                else:
+                    tail[1 + 2 * k], tail[2 + 2 * k] = 0, (0x8000 if k < 3 else 0)
+            if tail != f.tail:
+                f.tail = tail
+                rn.words = xv.node_words(f, origin)
+                changed = True
+    if not changed:
+        return bytes(out)
+    new = xv.encode_block(blk)
+    demand(len(new) == len(payload), "Renumbered block changed size")
+    return new
+
+
 class RuleTests(unittest.TestCase):
     def test_renumbering(self):
         table = ss.TileTable(["AA00", "BB00", "CC00"],
@@ -51,6 +93,32 @@ class RuleTests(unittest.TestCase):
                 self.assertEqual(eb, 0)
                 self.assertEqual(ew & 0x7FFF, 0)
         self.assertTrue(any(mb == ss.OUTSIDE for mb, _ in marked))
+
+    def test_patch_in_place_is_the_reference(self):
+        """Every vector block of a region's tiles and containers, renumbered with a shuffled
+        map that also leaves blocks out, gives the bytes of the first version."""
+        import random
+        disc = support.disc()
+        payloads = []
+        for m in disc.members:
+            if m.name.startswith(("ED722_LU", "ED722_BE")) and m.name.endswith(".xac") or m.name == "ED722_1_3.b":
+                raw = disc.read(m.offset, m.size)
+                payloads += [raw[at + 20:at + size] for name, at, size in ss._sections_of(raw) if name == "VEKTORBLOCK"]
+        self.assertGreater(len(payloads), 300)
+        ids = sorted({unpack_from(">H", p, 32)[0] for p in payloads} | {unpack_from(">H", p, 34)[0] for p in payloads})
+        rng = random.Random(7)
+        for keep in (1.0, 0.7):
+            pool = list(range(1, 60000))
+            rng.shuffle(pool)
+            bmap = {b: n for b, n in zip(ids, pool)}
+            bmap.update({b: rng.randrange(1, 60000) for b in range(1, 40000) if b not in bmap and rng.random() < keep})
+            for outside in (None, ss.OUTSIDE):
+                changed = 0
+                for p in payloads:
+                    new = ss.patch_block(p, bmap, outside)
+                    self.assertEqual(new, _patch_block_reference(p, bmap, outside))
+                    changed += new[36:] != p[36:]
+                self.assertGreater(changed, 100)
 
     def test_renumbering_with_added_blocks(self):
         table = ss.TileTable(["AA00", "BB00"],

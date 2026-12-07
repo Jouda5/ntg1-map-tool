@@ -178,40 +178,30 @@ def renumbering(table: TileTable, keep: set, extra: Optional[dict] = None, count
 def patch_block(payload: bytes, bmap: dict, outside: Optional[int] = None) -> bytes:
     """A VEKTORBLOCK payload (without frame) with its own and its tile's first block number
     and every border tail slot renumbered; slots naming a removed block become empty, or
-    with ``outside`` name that block number (``OUTSIDE``, ``kept_members``)."""
+    with ``outside`` name that block number (``OUTSIDE``, ``kept_members``).
+
+    The slots are patched in place (``xac_vector.border_tails``). The first version,
+    which parsed and encoded the whole block, is kept in tests/test_subset.py; both give
+    the same bytes."""
     from . import xac_vector as xv
     out = bytearray(payload)
     own, first = unpack_from(">HH", payload, 32)
     pack_into(">HH", out, 32, bmap[own], bmap[first])
-    origin = unpack_from(">2i", payload, 20)
-    blk = xv.parse_block(bytes(out))
-    changed = False
-    for g in blk.groups:
-        for rn in g.nodes:
-            f = xv.node_fields(rn.words, origin)
-            if not f.tail:
-                continue
-            tail = list(f.tail)
-            demand(len(tail) == 9 and tail[0] == 0, "Unsupported border tail")
-            for k in range(4):
-                bid, word = tail[1 + 2 * k], tail[2 + 2 * k]
-                if bid == 0 and word & 0x7FFF == 0:
-                    continue                                    # empty slot
-                if bid in bmap:
-                    tail[1 + 2 * k] = bmap[bid]
-                elif outside is not None:
-                    tail[1 + 2 * k] = outside
-                else:
-                    tail[1 + 2 * k], tail[2 + 2 * k] = 0, (0x8000 if k < 3 else 0)
-            if tail != f.tail:
-                f.tail = tail
-                rn.words = xv.node_words(f, origin)
-                changed = True
-    if not changed:
-        return bytes(out)
-    new = xv.encode_block(blk)
-    demand(len(new) == len(payload), "Renumbered block changed size")
-    return new
+    for at, before in xv.border_tails(payload):
+        tail = list(before)
+        for k in range(4):
+            bid, word = tail[1 + 2 * k], tail[2 + 2 * k]
+            if bid == 0 and word & 0x7FFF == 0:
+                continue                                        # empty slot
+            if bid in bmap:
+                tail[1 + 2 * k] = bmap[bid]
+            elif outside is not None:
+                tail[1 + 2 * k] = outside
+            else:
+                tail[1 + 2 * k], tail[2 + 2 * k] = 0, (0x8000 if k < 3 else 0)
+        if tail != before:
+            pack_into(">9H", out, at, *tail)
+    return bytes(out)
 
 
 def patch_tile(raw: bytes, bmap: dict, first: int, outside: Optional[int] = None) -> bytes:

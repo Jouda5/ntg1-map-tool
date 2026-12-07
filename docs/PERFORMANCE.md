@@ -105,6 +105,17 @@ SHA-256 `40eb8f0d…2145e`).
   Belgium or the Netherlands took 20–25 min on one core. The readers'
   memory is small (one task's blocks), and the parent calls `gc.freeze()`
   before forking so that their garbage collection does not copy its objects.
+- **Border slots patched in place**: `subset.patch_block` (the
+  renumbering of every vector block on the disc while it is assembled)
+  and `xac_refs.remap_border_tails` (the neighbours' slots in each tile's
+  layout) parsed and encoded whole blocks to change a few tail words.
+  `xac_vector.border_tails` finds the tails (a node record whose ninth
+  word from the end is zero is decoded, no other) and the slots are
+  written in place. 5.5 times faster on the Netherlands' blocks; the
+  assembling of a Luxembourg disc took over 10 min, now 2 min; layout
+  about 43 s a tile instead of 70–96 s. The tests keep both first versions
+  and compare on all Benelux blocks with shuffled maps. Luxembourg rebuilt
+  with the same SHA-256 (`f41e3642…`, the reference since `c0459ac`).
 - **Progress in percent** (`6092644`): `python3 -m ntg1 progress
   [--watch]`, stage rates per computer in `~/.cache/ntg1/timings.json`.
 
@@ -115,13 +126,16 @@ SHA-256 `40eb8f0d…2145e`).
 Where: `osm_xac.build_group`, the loop `for t in tiles: … lay_out()`,
 and `osm_xac.build` for one tile.
 
-**1a. Less repeated work in a tile's layout** (small, safe). The profile
-shows the old tile's geometry decoded about 11 times per tile
-(`GeometryDecoder.decode`) and `tile_sides` at 27 s a tile. Decode once
-per tile and pass it along, and take the tile's sides from the build
-(`report["sides"]` / the graph cache already holds them) instead of
-computing them again. Expected: roughly half of the 96 s a tile. Profile
-one tile's `lay_out` first to confirm.
+**1a. Less repeated work in a tile's layout** (partly done). Profiled
+Dec 7 (Luxembourg, 5 tiles): the neighbours' border slots were a third of
+it (now patched in place, above). `tile_sides` does not run in the layout
+(it runs with the roads, `_graph_job`). What is left per tile: the old
+tile's geometry decoded twice (`GeometryDecoder.decode`, levels 1 and 2,
+plus `geometry.block`/`topology`), `nearest_link` for house numbers and
+POIs, `read_back`, `build_blocks`, the POI rebuild. No single large piece;
+1b is the next real gain. Under Python 3.14 cProfile also records other
+threads (the progress heartbeat): profile one function's calls with its own
+`cProfile.Profile` enabled around it, or set `NTG1_PROGRESS_EVERY=0`.
 
 **1b. Tiles laid out at the same time** (medium). The loop is serial
 only because:
@@ -205,9 +219,8 @@ python3 -m ntg1 osm-countries ISO LU ~/.cache/ntg1/out/lux-check.iso \
 
 Copy only what the change does not touch into the fresh cache (above: the
 clips and road graphs), so the changed steps really run. The expected
-SHA-256 is `40eb8f0d…2145e` (v5). Commit `c0459ac` (levels 3 and 4 chosen
-per region) may have changed this image; if the rebuild on master without
-your change differs from v5, take that build as the reference instead.
+SHA-256 was `40eb8f0d…2145e` (v5); since `c0459ac` (levels 3 and 4 chosen
+per region) it is `f41e3642c422…88c00c59`.
 Remove the check image and cache afterwards (disk).
 
 **Same result, two implementations.** For a function rewritten for speed,
