@@ -10,11 +10,96 @@ The first car test of `czechia-osm` v5 ([HARDWARE-TESTS.md](HARDWARE-TESTS.md),
   drawn.
 - A short route (about 4 km, inside the home area) is calculated and guided.
 
-This note is desk analysis only: no code changed, and nothing below was
-measured on the v5 image yet (the image and the source ISO are on the build
-Mac). It collects what the unit needs for a route that leaves the start's
-surroundings, where v5 departs from V19 there, which of those departures fit
-the two faults, and how to tell them apart.
+This note is analysis only: no code changed. It collects what the unit
+needs for a route that leaves the start's surroundings, where v5 departs
+from V19 there, which of those departures fit the two faults, and how to
+tell them apart. The desk checks were then run read-only on the v5 image
+and the original ISO the same evening ("Measured", next).
+
+## Measured (Dec 7 evening)
+
+Checks 1, 2, 3, 5 and 6 below, over the 66 Czech tiles and their 32
+foreign neighbours (scripts kept on the build Mac, outside the repository).
+
+**Result: candidate 1 holds, candidates 3 and 4 are ruled out, candidate 2
+is real at class 0 but does not cut off Praha or Brno.**
+
+- **Dead slots (check 1).** A slot is dead when the node it names has no
+  link at that level. V19 has none at any level; v5 has them at every
+  level, and every node without links on v5 is an old border node that kept
+  its tail:
+
+  | Level | Nodes without links, V19 | v5 | Dead slots of the node's own level, V19 | v5 |
+  |---|---:|---:|---:|---:|
+  | 1 | 0 of 2,146,291 | 225 of 2,345,004 | 0 of 6,905 | 221 of 9,709 |
+  | 2 | 0 of 38,742 | 724 of 37,627 | 0 of 6,196 | 364 of 6,199 |
+  | 3 | 0 of 7,150 | 196 of 10,118 | 0 of 1,094 | 34 of 1,095 |
+  | 4 | 0 of 3,716 | 69 of 3,459 | 0 of 759 | 68 of 760 |
+
+  The slots of levels 2, 3 and 4 that level-1 border nodes carry (the
+  crossings where a route changes level) name a node without links at that
+  level in 712, 191 and 68 cases on v5, none on V19 (6,552, 1,257 and 759
+  such slots). At levels 2–4 nearly all dead slots lead to a Czech partner
+  (364, 34, 68), almost none to a foreign one (9, 1, 1): the crossings
+  between two rebuilt tiles are the broken ones. Most per tile: level 2
+  `CZ0A` 49, `CZ0F` 47, `CZ19` 40, `CZ09` 37; level 3 `CZ0R` 22, `CZ08` 21;
+  level 4 `CZ0B` 36, `CZ10` 20, `CZ07` 20.
+- **The tiles of the two faults.** Praha (centre and north edge) is
+  `CZ0A`: 25 of its 153 level-2 crossings are dead on v5, 0 on V19. Brno is
+  `CZ09`: 20 of 124. The home tile: 13 of 106; of the 9 level-2 crossings
+  between the home tile and `CZ0A`, 2 are dead on v5, none on V19.
+- **Correction to "What a longer route needs", item 3.** V19 is not
+  symmetric on the own side: 355 slot-2 and 163 slot-3 entries of level-1
+  border nodes have no node of that level at the same place in their own
+  tile (nearly always more than 16 units away). V19's invariant is
+  therefore **every set slot names a partner node that has links at that
+  level**; v5 breaks exactly that.
+- **Class pieces (check 2).** The 66 tiles joined at their level-1 pairs
+  (V19 6,682 joins, v5 9,486; crossings abroad left out):
+
+  | Class ≤ | V19 | v5 |
+  |---|---|---|
+  | 0 | 1 piece, 2,452 km | 34 pieces, 23 over 1 km; largest 1,890, 208, 68, 60, 59 km |
+  | 1 | 1 piece, 8,416 km | 25 pieces, 7 over 1 km; largest 9,220 and 55 km |
+  | 2 | 1 piece, 22,557 km | 22 pieces, 5 over 1 km; largest 23,834 and 33 km |
+  | 3 | 1 piece, 58,671 km | 44 pieces, 9 over 1 km; largest 60,519 and 4 km |
+
+  Praha and Brno are in the largest piece at every class on both discs. The
+  class-0 fragments are long motorway stretches whose class changes inside
+  a tile, not at an edge: 208 km around Ostrava (`CZ18`, `CZ1Q`–`CZ1T`),
+  68 km in `CZ04`/`CZ05`, 58 km of the D3 near České Budějovice (`CZ00`,
+  `CZ02`). They do not explain faults 2 and 6, but a router at level 0 far
+  from both ends would leave the motorway there: fix them with the rest.
+- **Levels joined across tiles (check 3)**, at crossings with the level's
+  slot on both sides: level 2 V19 2 pieces, v5 3 (stubs of 0.1 km); level 3
+  V19 13 (small islands joined only abroad), v5 2; level 4 one piece on
+  both. Each level is connected in itself; Praha and Brno are in the main
+  piece. The fault is getting **on and off** a level, at the dead slots.
+- **Sizes (check 5).** No Czech tile on v5 exceeds V19's disc-wide maximum
+  in any field (level-1 blocks 33 against `SP4Y`'s 34, bytes before `c1`
+  277,496 against `SP75`'s 395,604, before `c3` 307,992 against 624,740,
+  level-3 units 9,744 bytes against 19,488). Czechia as a whole: bytes
+  before `c1` 12.65 → 13.47 MB, before `c3` 17.73 → 15.19 MB, level 3
+  183 → 258 KB (×1.4), levels 2 and 4 about equal. Only `CZ0A` is above
+  V19's 99th percentile of level-1 blocks (31). Candidate 3 is out.
+- **`L4 LOAD TABLE` (check 6)**, 9,952 bytes: a u16 header (1, 0, 0, 49,
+  0, 36, 0, 136), 49 tile numbers (1–209: tiles of `AB`, `AU`, `BA`, `BE`,
+  `CS`, `CH`, `AN`), then 1,225 lists of region numbers (0–15) ended by
+  `FFFF`; 1,225 = 50 × 49 / 2, so probably the level-4 regions to load per
+  pair of 50 entries. **No offsets or sizes**: no u32 at any alignment
+  equals an `ED722_4.b` offset or size. On v5 2,661 of the 2,905 entries of
+  `ED722_4.b` moved (mostly by −2,552 bytes), and nothing in the table
+  names them. Candidate 4 is out for this table; `FE_MIX_INFO`,
+  `VIA-LISTE`, `NACHBARN` and the group tables are the original's bytes
+  on v5, as expected.
+
+Also found by the roundabout analysis (`docs/ROUNDABOUTS.md` on its
+branch, `claude/project-thread-1bvkj4`): runs of levels
+2–4 can merge one-way and two-way pieces and take the first piece's
+direction (`higher_levels.kept_nodes` keeps no node where the direction of
+travel changes; `level2_tile` copies the first link's word). The home tile
+has 11, 2 and 3 such two-way links at levels 2, 3 and 4; V19's has none. A
+wrong direction is not a failed route, but it belongs to the same fix.
 
 ## What a longer route needs
 
@@ -34,11 +119,12 @@ From the firmware work so far ([XAC-ROUTING.md](XAC-ROUTING.md),
    levels 2–4 farther away), and it passes from one tile to the next at
    **border nodes**.
 3. **Crossings.** A border node's tail has four slots, one per level, each
-   naming the same node in the neighbouring tile at that level. On V19 a
-   slot is empty exactly where the crossing road is not in that level, so
-   **every slot of level k leads to a node that has links at level k** on
-   both sides. A route can only change from a tile at one level to a tile
-   at another where the crossing has both slots.
+   naming the same node in the neighbouring tile at that level. On V19
+   **every set slot of level k names a node that has links at level k**
+   (measured: "Measured" above; on its own side a level-1 border node may
+   carry a slot k with no level-k node at its place). A route can only
+   change from a tile at one level to a tile at another where the crossing
+   has the slot.
 4. **Presentation.** A route found on levels 2–4 is expanded to detailed
    links through `LAYER 1 VERWEISE` (anchors and the continuation rule), and
    along the route the unit keeps only the first block bands of each
@@ -259,14 +345,22 @@ home-tile disc (one tile from OSM, levels 3/4 chosen inside it) and
 
 ## Order of work proposed
 
-1. Desk checks 1, 2, 3 and 5 on v5 and the original (hours, no build).
-2. Check 4, the route search on the built data, around the failing pair.
-3. Fix what they show: slots of levels 2–4 set only where the road is in
-   the level (and new pairs given levels), classes agreed across tile
-   edges, sizes within V19's largest. Rebuild routing only from the cache
-   (the graphs and inputs stay), read back with checks 1–3 and 5 added to
-   the read-back, then a new image for the car.
-4. In parallel, `L4 LOAD TABLE` (check 6).
-5. If the car still fails long routes after that: read in the firmware when
+1. ~~Desk checks 1, 2, 3, 5 and 6~~ (done Dec 7 evening, "Measured").
+2. Check 4, the route search on the built data from the home tile to
+   `CZ0A` and `CZ09`, changing level only at live crossings: does
+   avoiding the dead slots alone still find both routes, and does using
+   them fail as the unit did?
+3. The fix (after approval): restore "every set slot names a node with
+   links at that level". After the levels are chosen, clear slot k on
+   both sides of every crossing whose node has no link at level k, and
+   drop the link-less old border nodes from the level's units (or make
+   such crossings terminals of the level's search where V19 had the road
+   in the level); give new border pairs the slots of the levels their road
+   is in; keep a node where a run's direction of travel changes; join the
+   motorway class across the class-0 breaks. Add check 1 (no dead slot at
+   any level) and check 2 (pieces per class) to the read-back. Rebuild
+   routing only from the cache (graphs and inputs stay), then a new image
+   for the car.
+4. If the car still fails long routes after that: read in the firmware when
    the router changes level and what each failure message means (REA,
    Rizin; the step ROADMAP marks for the stronger model).
