@@ -38,11 +38,18 @@ are in git history (commit `94bd719` and earlier). The plan forward is in
   any of the 16 regions, with block numbers compacted, the detailed map
   of left-out areas blanked and their countries cut from destination
   entry.
-- **Hardware (Dec 4):** a burned unmodified V19 loads, and so do
+- **Hardware (Dec 4, Dec 7):** a burned unmodified V19 loads, and so do
   `added-tile` (boot, map) and `rename-all` (the new name in destination
-  entry and on the map). Generated roads, routing, the integrity checks
-  and the subset discs are not tested yet
-  ([HARDWARE-TESTS.md](HARDWARE-TESTS.md)).
+  entry and on the map). **`czechia-osm` v5** (Dec 7), the first disc with
+  generated roads tested in the car, loads, draws the new OSM streets and
+  guides a short local route. Six faults found there are under analysis,
+  no code changed yet: a new roundabout is not treated as one; longer
+  routes fail ("cannot navigate") or start without a route line; the car's
+  position and a destination on a new street snap to roads of the 2017
+  data; new streets have no built-up area behind them (map areas are still
+  the original's). The integrity checks and the subset discs are not
+  tested yet ([HARDWARE-TESTS.md](HARDWARE-TESTS.md), "`czechia-osm` v5 in
+  the car").
 - **The end-user app** ([APP.md](APP.md), [APP-PLAN.md](APP-PLAN.md)):
   version 1 is implemented (Dec 6, `ntg1app/`, `python3 -m ntg1app`): open
   and verify the disc image, choose regions on a map drawn from the disc,
@@ -182,7 +189,7 @@ Validated by the previous agent, and spot-checked again in this review where mar
 
 | Area | State | Why it matters |
 |---|---|---|
-| Hardware acceptance | **First results Dec 4:** with a new reliable burner, a burned unmodified V19 loads and works (M1b passed), `added-tile` (2,906 tiles) boots and shows the map normally, and `rename-all` shows the edited name in destination entry (LIT) and on the map (GDB), so edited LIT and GDB archives are accepted. Untested: integrity checks, guidance on a renamed street, generated roads, routing | Every other result rests on assumptions about what the unit accepts; brick risk must be ruled out first (ROADMAP M1a) |
+| Hardware acceptance | **First results Dec 4:** with a new reliable burner, a burned unmodified V19 loads and works (M1b passed), `added-tile` (2,906 tiles) boots and shows the map normally, and `rename-all` shows the edited name in destination entry (LIT) and on the map (GDB), so edited LIT and GDB archives are accepted. **Dec 7:** `czechia-osm` v5 loads, shows the new OSM roads and guides a short local route; faults with a new roundabout, long routes, and position and destinations on new streets (under analysis, [HARDWARE-TESTS.md](HARDWARE-TESTS.md)). Untested: integrity checks, guidance on a renamed street, long routes on generated levels 2–4 | Every other result rests on assumptions about what the unit accepts; brick risk must be ruled out first (ROADMAP M1a) |
 | Brick risk (M1a desk) | Desk traces closed Dec 1 ([BRICK-RISK.md](BRICK-RISK.md)): a flash update needs a head-unit command plus a different software basket; disc identity comes from the unchanged software archive; asserts only log; the nav box persists settings/EEPROM/DTCs, no map geometry; book type only feeds read-error DTCs | Map-only discs keep the software archive identical, so they can't start an update on their own |
 | Display data `.gdb` (1.41 GB) | **Decoded for reading** (Dec 1): layers, clusters, tiles, polygons/polylines/points, names, georeference; checked on 4,856 tiles and V16, shown in the viewer. Attribute meanings only observed. **Writer** (Dec 1): tiles and the whole file re-encode (file byte-identical), labels can be renamed; road polylines of the most detailed layer are generated from the road model (Monaco test discs). **A country's roads on layers 0–4** (Dec 3, `ntg1/gdb_country.py`): the roads of rebuilt routing tiles with categories, road-number shields and per-layer simplification; Luxembourg, 157 tiles (test disc `luxembourg-osm`); Czechia, 2,998 tiles (Dec 4, `czechia-osm`). Tiles never pass the original's largest (32,117 bytes, 1,418 elements); in a full tile the least roads give way. Open: areas, labels and points from OSM, dividing a full tile ([GDB-LIT.md](GDB-LIT.md)) | Needed to show updated roads on the map |
 | `.LIT` (797 MB) | Role from firmware: destination-entry location index (spelling, HNR ranges, voice lists). **Decoded for reading** (Dec 1, [LIT.md](LIT.md)): the file carries its own record schema (`TTD`), which `ntg1/lit_records.py` interprets like the firmware does; countries, towns, postcodes, streets with crossings and house numbers, and POIs all decode. Some field meanings are open. **Writer** (Dec 1): every block re-encodes byte-identically, names can be renamed. **Generation** (Dec 2): street lists of single-block countries from the road model, with all references renumbered (Monaco test disc). **A country in many blocks** (Dec 3, `ntg1/lit_update.py`): its layout and list rules, and an update in place that adds the streets, house numbers and crossings of rebuilt road tiles and renumbers every reference (Luxembourg's 24 blocks: 1,893 streets and 17,766 house numbers added; test disc `luxembourg-osm`). A block that would pass the size limit hands records to its neighbours, with positions and names converted to the new block (Dec 4): Czechia's 250 blocks take 14,951 streets and 1.92 M house numbers (test disc `czechia-osm` v3). Open: postcodes, places and POIs from OSM; new block numbers for a country that outgrows the sum of its blocks | Needed for address search of updated data |

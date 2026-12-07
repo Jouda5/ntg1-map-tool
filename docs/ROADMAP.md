@@ -54,6 +54,18 @@ whole regions, all from OSM (above). Left for that: a first multi-country
 region from OSM (needs its extracts), denser tile splitting, new LIT
 blocks, build time and memory for large regions, and ODbL attribution.
 
+**First car test of a country from OSM (Dec 7):** `czechia-osm` v5 loads,
+draws the new streets and guides a short local route, but shows six faults
+([HARDWARE-TESTS.md](HARDWARE-TESTS.md), "`czechia-osm` v5 in the car"):
+(1) a new roundabout is routed against its direction; (2) longer routes
+fail with "cannot navigate" and (6) a long one starts without a route
+line; (3) the car's position and (5) a destination on a new street snap to
+2017 roads; (4) new streets have no built-up area behind them. They are
+being analysed (roundabouts; long routes on levels 2–4; snapping to new
+streets; built-up areas from OSM) before any code change. Faults 1, 2, 3,
+5 and 6 are likely on every disc from OSM, so they matter before more
+country builds.
+
 **From Dec 7** long builds run on a second computer, an older Intel Mac
 kept for them (the M1 Pro is needed for daily work; its caches were
 removed). The first task there: **progress in percent for every
@@ -69,7 +81,8 @@ destination entry the LIT and map labels the GDB, Dec 4; guidance not yet
 reported), does the unit tolerate
 missing tiles and changed global structures (M6b discs), the software version
 and dual-layer support, and whether it accepts generated data and behaves
-sensibly on it. These answers lower risk or choose between options; they
+sensibly on it (**accepts it**, Dec 7, `czechia-osm` v5; behaviour on it
+has faults, below). These answers lower risk or choose between options; they
 don't block desk work. Replacing whole countries with OSM means XAC, XAH, GDB
 and LIT all have to be regenerated anyway, and we always write correct CRCs
 and MD5s whether or not the unit checks them.
@@ -89,7 +102,7 @@ burn as soon as the drive works:
 | 4b | Monaco's road tile laid out again, all references moved (`relayout-monaco`) | XAC writer, reference inventory | ready |
 | 5 | Monaco from OSM: XAC, GDB and LIT entries | LIT, attribute meanings, OSM importer | ready (`monaco-osm`: map and destination entry; `monaco-osm-routing`: also routing) |
 | 6 | One small country from OSM (`luxembourg-osm-routing`: routing; `luxembourg-osm`: also map and destination entry) | hierarchy and global writers, M6b | ready; as a country-subset disc: open |
-| 6b | A large country from OSM (`czechia-osm`: routing, map and destination entry) | parallel build | ready |
+| 6b | A large country from OSM (`czechia-osm`: routing, map and destination entry) | parallel build | **v5 tested Dec 7**: loads, new streets on the map, short route guided; six faults under analysis ([HARDWARE-TESTS.md](HARDWARE-TESTS.md)) |
 
 ### Order of desk work
 

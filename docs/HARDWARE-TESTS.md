@@ -147,8 +147,73 @@ nearest known road.
 | 2026-12-04 | Unmodified V19 (`mbndvdca-entg1v19_valid.iso`) | new reliable burner (details not recorded) | not recorded | not recorded | **Works.** Burned copy loads and behaves normally (M1b passed). |
 | 2026-12-04 | `added-tile` | same burner | not recorded | not recorded | **Works.** Boots with no issue; Luxembourg viewed on the map at the closest zoom with no issue. **Not tested:** destination entry in Luxembourg, routes (tester is far from Luxembourg), POI search. The unit accepts 2,906 tiles and a tile code outside every country, at least for boot and map display. |
 | 2026-12-04 | `rename-all` | same burner | not recorded | not recorded | **Works.** Destination entry (street search) and the map label both show the new name with `EXTENSION` appended. So the unit loads edited LIT and GDB files, destination entry reads the LIT and the map label reads the GDB. **Not reported:** guidance to the renamed street and which name it announces (XAC). |
+| 2026-12-07 | `czechia-osm` v5 (`test-czechia-osm-v5.iso`) | not recorded | not recorded | not recorded | **Loads; partly works.** The first disc with generated roads, routing and destination entry tested on the unit, driven around the tester's home. The disc boots, the map shows streets that are new in OSM, and a short route (home village → a town about 4 km away) is calculated and guided. **Six faults** (below): a new roundabout is not treated as one, longer routes fail or draw no route line, the car's position and a destination on the new home street snap to roads of the 2017 data, and the new street has no built-up area behind it. |
 
-## Results so far (Dec 4, 2026)
+### `czechia-osm` v5 in the car (Dec 7)
+
+Tested at and around the tester's home (region 6), parked, with a few short
+drives. The home street is new in OSM (see "Home-location tests"); place
+names are in the git-ignored `outputs/HOME-TESTS.md`. The three photos the
+tester took are **upside down (south up)**, because of how the car was
+parked; they are kept out of the repository because they show the home area.
+
+**Works:**
+- The disc loads with no message, as the earlier discs did.
+- The map shows the streets that are new in OSM around home, which the
+  original disc lacks (GDB layer 0 at the 50 m scale).
+- A short route, from the home village to a town about 4 km away, is
+  calculated and guided.
+
+**Faults** (analysis started Dec 7, no code changed yet):
+
+1. **A new roundabout is not treated as a roundabout.** The home village's
+   only roundabout is new in OSM (the original has a plain junction there).
+   The map draws it as a small ring, but the calculated route runs through
+   it along the short side of the ring, against the direction of travel.
+   Either the roundabout flag and one-way direction of its links
+   ([ATTRIBUTES.md](ATTRIBUTES.md): pair word 0 bit 8, direction) are not
+   set from the OSM `junction=roundabout` way, or the route search ignores
+   them. Photo: route line across the ring at the junction of the main road
+   (the street name in the status bar is in the private notes).
+2. **Longer routes fail.** A route from home to a district on the edge of
+   Praha (about 12 km) could not be calculated: the unit showed an error
+   like "cannot navigate to this location" (not photographed). Several
+   destinations were tried, all picked on the map, on streets new in OSM and
+   on old ones. The short route of the same area works, so the fault is
+   likely in what a longer route uses: the rebuilt levels 2–4, the crossings
+   between Czech tiles, or the classes of the roads at the start.
+3. **The car's position is drawn on an old road.** Parked on the new home
+   street, the position marker sat on a nearby road that the 2017 data
+   already has, noticeably farther off than GPS error would explain; the
+   real position was on the new street next to it. The unit's map matching
+   apparently does not take the new street (it is drawn on the map, so the
+   GDB has it; whether the routing tile has it with a usable class and
+   direction is to be checked).
+4. **No built-up area behind the new street.** The dark background that
+   marks a built-up area stops before the new street; the new houses stand
+   on the plain background. Expected for now: map areas are still the
+   original's (STATUS, "Where we are"), only the road lines come from OSM.
+   Built-up areas from OSM (landuse, buildings) are a GDB writer task.
+5. **A destination on the new home street ends on an old road.** Guidance
+   to the home address put the destination flag at the right place, which
+   was also where the car stood, but the route (300 m) led from the
+   misplaced position marker (fault 3) to the nearest point of a road that
+   the 2017 data has, not onto the new street. Faults 3
+   and 5 look like one cause: the new street is not used for map matching or
+   as a route end.
+6. **A long route starts without a route line.** Guidance to Brno (about
+   200 km) started, but no blue route line was drawn on the map. Seen with
+   fault 2, the long-distance part of the route (levels 2–4) is the first
+   suspect.
+
+Analysis is split by cause: roundabouts (1); long routes (2 and 6);
+position and destination snapping to old roads (3 and 5); built-up areas
+(4). Not checked yet on this disc: destination entry by typing a new street
+name in other towns, house numbers, routes across the country and across
+borders, the tile edges listed under `czechia-osm`, and the moved
+destination-entry records.
+
+## Results so far (Dec 7, 2026)
 
 - **M1b passed:** a burned, unmodified V19 loads. The burner and media chain
   is good, so later failures point at the disc content, not the drive.
@@ -159,10 +224,17 @@ nearest known road.
   renamed street. The unit accepts our edited LIT (797 MB) and GDB (1.4 GB)
   archives, with regenerated CRCs and MD5. Destination entry is fed by the
   LIT and the map label by the GDB, as the firmware analysis predicted.
+- **`czechia-osm` v5 loads and partly works (Dec 7).** The unit accepts a
+  whole country rebuilt from OSM in all three databases: it boots, draws the
+  new roads, and calculates and guides a short local route. So generated
+  XAC, GDB and LIT data load and are used. Six faults (above): a new
+  roundabout is not treated as one, longer routes fail or draw no route
+  line, the position and a destination on a new street snap to 2017 roads,
+  and the map has no built-up area behind new streets.
 - Still unknown: the unit's software version and hardware revision (section
   0), whether the member CRC and manifest MD5 are checked, which name
-  guidance announces (XAC), and everything about generated roads: routing,
-  guidance and the OSM map and destination entry.
+  guidance announces (XAC), long routes on generated levels 2–4, and most
+  of the `czechia-osm` checklist.
 
 ## Suggested order from here
 
@@ -180,7 +252,9 @@ route calculation do not need the real place.
 4. Then, in this order: `gdb-monaco`, `monaco-osm`, `relayout-monaco`,
    `monaco-osm-routing`, and finally the whole-country discs
    (`luxembourg-osm`, `czechia-osm`). Czechia is the real goal and can be
-   judged on the spot.
+   judged on the spot. (`czechia-osm` v5 was run first, Dec 7: it loads, but
+   long routes and new streets near home have faults, see above; the
+   smaller discs remain useful to isolate them.)
 
 ### Steps for `rename-all`
 
