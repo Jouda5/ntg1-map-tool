@@ -119,6 +119,47 @@ explained by anything decoded: the tile around home looks like the
 original's. Left are cause 5 (a car standing still keeps its last matched
 position) or something not decoded yet; the car checks below decide.
 
+### Second round: a 2017 copy of the roads in the map database? (Dec 7)
+
+The roads the unit snapped to (the through road, the parallel street) are
+2017 roads, the one it ignored is new, yet in the routing tile all of them
+are rebuilt the same way. So the second round looked for a copy of the
+2017 roads that the build leaves untouched. None was found:
+
+- **GDB layer 0 around home** is rebuilt for every road, the 2017 streets
+  included (their polylines carry the new node positions). The new street
+  has its name in the tile's strings and label priority 7, so the missing
+  label in the photo is the unit's label placement, not missing data
+  (a guess). No road element near home has anything besides head byte,
+  class, name reference, attribute and points: nothing that could point at
+  a routing link. Only the 2017 built-up area polygon is unchanged (fault 4).
+- **The undecoded 225 MB region** (GDB-LIT.md, "Not decoded yet") is byte
+  for byte the original's on v5. It holds two structures and a blob store:
+  structure 9000 is a raster on the `ED722.ras` grid (3,626 × 4,890 cells of
+  1,000 units) with run lengths per row that fit a land or coverage mask (a
+  guess); structure 9200 (43 KB) is not decoded; then a directory of
+  28,383 blobs (median 3,248 bytes), each with seven parts (likely one per
+  layer) in a compact byte code that is not the tile element format. No
+  absolute 32-bit coordinate pair within 3,000 units of home appears
+  anywhere in the region, at any alignment, either byte order.
+- **Firmware:** the blob getter (`CISGdbBlobDirectory`, `0c3eb2a8`) is called
+  only from the GDB loading jobs (`CISGDBTask`, `CISGDBPrefetchLoadJob`); the
+  destination-entry task loads blobs through the same jobs. No static call
+  from positioning or route-end code was seen. Beside it the GDB opens *ref
+  table* directories (`CISGdbRefTableDirectory`, 128 of them) and has
+  `CIsGdbMrd`/`MrdWay` ("MRD_GetSegments") and
+  `CIsGdbRouteAdministration`/`RawRoute`: probably the route line on the map
+  (route segments to map lines), a lead for fault 6 rather than 3 and 5.
+  Positioning lives in `DeadReckoning` (gyro, wheel, Kalman); guidance text
+  speaks of "IPD Vektor" and "IPD Area" ("Sind wir im Offroad gestartet und
+  befahren jetzt einen IPD Vektor?"); what IPD is is not known.
+
+So the difference between the new street and its 2017 neighbours lies in
+data or logic not read yet. Next, in order of cost: the car checks below
+(minutes), then the firmware's map matcher (the code that reads
+`VEKTORBLOCK` for positioning, from the `DeadReckoning` and IPD strings):
+what it requires of a link (several hours).
+
 ## Possible causes
 
 The causes as listed before the checks; 1 to 4 are ruled out for the home
@@ -194,10 +235,12 @@ On the build Mac, read only, from the repository root:
 2. `python3 -m ntg1 lit outputs/test-czechia-osm-v5.iso country <country> <TOWN>`:
    the new street's record, its position and house numbers.
 3. In the car, independent of the data: drive into the new street with the
-   disc in (cause 5); pick a destination **on the map** on the new street
-   rather than by address (bypasses the name lookup: if that works and the
-   address does not, the trailers are the cause); guidance by address to a
-   2017 street in a rebuilt tile (its trailer is stale too).
+   disc in (cause 5); pick a destination **on the map** on the new street,
+   away from any 2017 road, rather than by address (bypasses the name
+   lookup: if that works and the address does not, the trailers are the
+   cause); a map destination on the parallel 2017 street, which moved a few
+   metres in the rebuild; guidance by address to a 2017 street in a rebuilt
+   tile (its trailer is stale too).
 
 ## Proposed fix
 
@@ -207,6 +250,9 @@ On the build Mac, read only, from the repository root:
   Check on every rebuilt tile that trailer equals link blocks, as on the
   original, and add that check to the build's read-back. Small, in
   `osm_xac` / `name_order`; it applies to every disc from OSM.
+- The trailers alone may not explain fault 5: the parallel 2017 street's
+  trailer is stale too ([4], its link in block 12), and the route still
+  ended on it. Fix them anyway; they break the original's rule everywhere.
 - **Fault 3:** no data fix until the car test says more. If the marker does
   not follow the new street while driving, compare what the matcher may
   read that is still the original's or not decoded (link order in a block,
