@@ -101,6 +101,26 @@ travel changes; `level2_tile` copies the first link's word). The home tile
 has 11, 2 and 3 such two-way links at levels 2, 3 and 4; V19's has none. A
 wrong direction is not a failed route, but it belongs to the same fix.
 
+Two more leads from the snapping analysis (`docs/SNAPPING.md` on branch
+`claude/project-thread-734lg9`), not measured here:
+- **How the route line is drawn.** The firmware's GDB component has "ref
+  table" directories (`CISGdbRefTableDirectory`, "loaded %d of 128
+  directories"), `CIsGdbMrd`/`MrdWay` with 128-bit ids and
+  `MRD_GetSegments`, and `CIsGdbRouteAdministration` with `RawRoute`: very
+  likely the path that maps a calculated route onto GDB lines to draw it.
+  Czechia's road lines on the map are all new on v5, and those tables
+  (possibly in the undecoded structure 9200 or the blobs of the GDB) are
+  the original's. The short route's line was drawn (the roundabout photo
+  shows it), so the detailed route may be drawn another way; but for the
+  missing Brno line this is a second candidate beside the dead slots.
+  Telling them apart: does the Brno line appear once the dead slots are
+  fixed, or does a long route on `luxembourg-osm-routing` (new routing,
+  original map) draw its line?
+- **The home tile's level 1** has 96 connected parts on v5 against 21 on
+  V19 (147 border nodes against 120), and 111 forbidden turns against
+  2,429. Small cut-off parts can make a picked destination unreachable;
+  worth a look with the dead slots.
+
 ## What a longer route needs
 
 From the firmware work so far ([XAC-ROUTING.md](XAC-ROUTING.md),
