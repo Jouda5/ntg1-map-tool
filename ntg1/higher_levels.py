@@ -415,9 +415,30 @@ def kept_nodes(graph: Graph, links: set) -> set:
             kept.add(node)
         elif inc[0].cls != inc[1].cls:
             kept.add(node)
-        elif _travel_through(inc[0], node) != _travel_through(inc[1], node, leaving=True):
-            kept.add(node)              # the direction of travel changes: a higher-level link has one
+        elif _conflict(_travel_through(inc[0], node), _travel_through(inc[1], node, leaving=True)):
+            kept.add(node)              # opposite one-ways meet: a higher-level link has one direction
     return kept
+
+
+def _conflict(a: int, b: int) -> bool:
+    """Whether two pieces with these directions of travel (``travel``, walked the same way)
+    cannot lie in one higher-level link: one-way in opposite senses, or closed next to open.
+    A two-way piece next to a one-way piece can: the disc merges them (``run_travel``)."""
+    if a == b:
+        return False
+    return 2 in (a, b) or (a != 0 and b != 0)
+
+
+def run_travel(graph: Graph, run: list) -> int:
+    """Direction of travel of a higher-level link along its run (``travel`` from its first
+    node): the sense of its one-way pieces when it has any, else that of its pieces. The
+    disc's level-2 links over runs of two-way and one-way pieces are one-way (Monaco 7 of
+    289 links, LU01 2 of 248), so a run that starts two-way does not make a one-way street
+    or a roundabout two-way at the higher levels (docs/ROUNDABOUTS.md)."""
+    found = {travel(graph.links[i].word, e) for i, e in run}
+    one_way = found - {0}
+    demand(len(one_way) <= 1, "A higher-level run has pieces of opposite directions of travel")
+    return one_way.pop() if one_way else 0
 
 
 def _travel_through(link, node, leaving: bool = False) -> int:
@@ -471,6 +492,16 @@ def compare_level2(disc, name_1: str, tables: CostTables) -> dict:
     full = transit_links(graph, tables, ALL_LEVELS, (is_tunnel,))
     position = {(p.x, p.y): i for i, p in enumerate(d1.points)}
     disc_nodes = {position[(p.x, p.y)] for p in d2.points if (p.x, p.y) in position}
+    # the direction of each stored link against its run's (paths are in the order of the links)
+    agree = 0
+    for path, edge in zip(stored, d2.edges):
+        run = [(i, 1 - o) for i, o in path]
+        first = d1.points[graph.links[run[0][0]].node(run[0][1])]
+        start = d2.points[edge.from_]
+        ad = edge.attributeDecoding or {}
+        if ad.get("expandedDictionaryWord") is not None:
+            entry = 0 if (first.x, first.y) == (start.x, start.y) else 1
+            agree += travel(ad["expandedDictionaryWord"], entry) == run_travel(graph, run)
     return {"links_1": len(graph.links), "border_nodes": len(graph.border),
             "links_2": len(d2.edges), "paths": len(paths),
             "transit_disc": len(on_disc), "transit_generated": len(generated),
@@ -478,4 +509,5 @@ def compare_level2(disc, name_1: str, tables: CostTables) -> dict:
             "options_generated": len(full), "options_both": len(on_disc & full),
             "nodes_disc": len(disc_nodes), "nodes_from_disc_selection": len(kept_nodes(graph, on_disc)),
             "nodes_both": len(disc_nodes & kept_nodes(graph, on_disc)),
-            "links_from_disc_selection": len(merged_links(graph, on_disc))}
+            "links_from_disc_selection": len(merged_links(graph, on_disc)),
+            "directions_agree": agree}

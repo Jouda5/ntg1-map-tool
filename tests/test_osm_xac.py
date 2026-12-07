@@ -155,6 +155,12 @@ class RuleTests(unittest.TestCase):
         with self.assertRaises(InvalidError):
             xac_tile.allot_blocks([91000, 100, 20000], 3, spare=2)
 
+    def test_direction_bits_are_the_travel_from_the_first_node(self):
+        from ntg1 import osm_xac as ox
+        from ntg1.local_records import travel
+        for d, bits in ox.DIRECTION_BITS.items():
+            self.assertEqual((travel(bits, 0), travel(bits, 1)), (d, -d if d != 2 else 2))
+
     def test_block_bands(self):
         # a chain 0-1-2-3-4-5-6 of local roads; the level-2 network is link 0 (nodes 0, 1)
         from types import SimpleNamespace as NS

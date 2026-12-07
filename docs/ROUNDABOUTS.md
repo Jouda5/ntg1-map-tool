@@ -188,15 +188,33 @@ Approved by Tomas after the check; proposals 1 to 3 below are done:
   has no plain word to copy onto the ring. A new ring is internal on every
   link again: junction records from every entry to every exit, a U-turn
   record, no chain over it, as on the original.
-- `higher_levels.kept_nodes` keeps a node where the direction of travel
-  changes, and `osm_xac.level2_tile` refuses a run whose links do not all
-  have one direction.
+- Higher-level links take the direction of their whole run, as the disc
+  does (rule corrected the same day, below): `higher_levels.run_travel`
+  gives the one-way sense of a run's one-way pieces (two-way pieces
+  between them do not make it two-way), `osm_xac.level2_tile` writes it
+  into bits 4–3, and `higher_levels.kept_nodes` keeps a node only where
+  one-ways of opposite sense meet or a closed piece meets an open one.
 - Tests: `test_attribute_encode` (the ring shape that lost the flag in the
-  car), `test_higher_levels` (a one-way piece inside a two-way road; rings
+  car), `test_higher_levels` (a one-way piece inside a two-way road: one
+  one-way run; opposite one-ways and a closed piece: separate runs; rings
   with 2, 3 and 5 two-way arms: every higher-level link over the ring is
-  one-way the right way round).
-- `osm_xac.CACHE_VERSION` 4: the per-tile build caches of earlier builds
-  are not reused.
+  one-way the right way round; Monaco's level 2: no node kept that the disc
+  lacks, every link's direction as the disc's).
+- `osm_xac.CACHE_VERSION` 5 (4 with the first node rule): the per-tile
+  build caches of earlier builds are not reused.
+
+**The node rule, checked against the disc** (Dec 7). The first version of
+the fix kept a node wherever the direction of travel changed, two-way to
+one-way included. Against the disc's own level 2 that keeps 7 nodes in
+Monaco and 2 in LU01 that the disc does not have (`python3 -m ntg1 level2`:
+Monaco 216 nodes from the disc's selection, 209 of them on the disc). The
+disc merges a two-way and a one-way piece into one level-2 link (Monaco 7
+of 289 links, LU01 2 of 248) and makes that link **one-way** in the sense
+of its one-way piece; it never merges opposite one-ways, and a closed link
+is a run of its own. With the corrected rule every node kept from the
+disc's selection is a disc node again (208 and 181, as before the fix), and
+the direction of every disc level-2 link is its run's `run_travel` (289 of
+289, 248 of 248, `directions_agree`).
 
 Still open: proposal 5 (does the unit apply bits 4–3 on our one-way
 links?) and 6 (the cut-off arm). The fix makes the home ring internal, so
