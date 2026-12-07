@@ -376,11 +376,13 @@ home-tile disc (one tile from OSM, levels 3/4 chosen inside it) and
    drop the link-less old border nodes from the level's units (or make
    such crossings terminals of the level's search where V19 had the road
    in the level); give new border pairs the slots of the levels their road
-   is in; keep a node where a run's direction of travel changes; join the
+   is in; join the
    motorway class across the class-0 breaks. Add check 1 (no dead slot at
    any level) and check 2 (pieces per class) to the read-back. Rebuild
    routing only from the cache (graphs and inputs stay), then a new image
-   for the car.
+   for the car. (Keeping a node where a run's direction of travel
+   changes is done in the roundabout work, branch
+   `claude/project-thread-1bvkj4`; this fix builds on it.)
 4. If the car still fails long routes after that: read in the firmware when
    the router changes level and what each failure message means (REA,
    Rizin; the step ROADMAP marks for the stronger model).
