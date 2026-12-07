@@ -37,3 +37,12 @@ test("file names", () => {
   assert.equal(joinPath("/a/b", "c.iso", "/"), "/a/b/c.iso");
   assert.equal(joinPath("C:\\", "c.iso", "\\"), "C:\\c.iso");
 });
+
+test("finish time", async () => {
+  const { finishAt } = await import("../js/format.js");
+  const now = new Date(2026, 11, 7, 22, 30);
+  assert.deepEqual(finishAt(600, now), { day: 0, time: "22:40", weekday: 1 });
+  assert.deepEqual(finishAt(3 * 3600, now), { day: 1, time: "01:30", weekday: 2 });
+  assert.equal(finishAt(50 * 3600, now).day, 3);
+  assert.equal(finishAt(null, now), null);
+});

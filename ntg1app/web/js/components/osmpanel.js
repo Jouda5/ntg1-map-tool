@@ -29,7 +29,7 @@ export function osmPanel(plan, pending, error, job, names, memory, actions) {
     h("span", { class: "muted small" }, e.present ? bytes(e.bytes) : t("osm.toDownload"))));
   const warnings = [];
   if (!plan.tested) warnings.push(h("li", {}, t("osm.untested")));
-  warnings.push(h("li", {}, t("osm.time", { time: duration(osmSeconds(plan)) })));
+  warnings.push(h("li", {}, t(plan.estimate_measured ? "osm.timeMeasured" : "osm.time", { time: duration(osmSeconds(plan)) })));
   if (memory && memory < plan.memory_wanted_bytes) {
     warnings.push(h("li", {}, t("osm.memory", { memory: bytes(memory, 0), wanted: bytes(plan.memory_wanted_bytes, 0) })));
   }

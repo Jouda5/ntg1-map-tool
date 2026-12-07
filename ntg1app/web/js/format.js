@@ -26,6 +26,17 @@ export function duration(seconds) {
   return s + " s";
 }
 
+// When something ends, ``seconds`` from ``now`` (a Date): {day: 0 today, 1 tomorrow, 2+
+// later; time: "14:05"; weekday: the day's index 0-6}.
+export function finishAt(seconds, now) {
+  if (seconds === null || seconds === undefined || isNaN(seconds)) return null;
+  const end = new Date(now.getTime() + Math.max(0, seconds) * 1000);
+  const midnight = (d) => new Date(d.getFullYear(), d.getMonth(), d.getDate()).getTime();
+  const day = Math.round((midnight(end) - midnight(now)) / 86400000);
+  const p = (x) => String(x).padStart(2, "0");
+  return { day, time: p(end.getHours()) + ":" + p(end.getMinutes()), weekday: end.getDay() };
+}
+
 export function percent(f) {
   return Math.round(Math.max(0, Math.min(1, f || 0)) * 100) + " %";
 }

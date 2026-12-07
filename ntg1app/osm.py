@@ -82,10 +82,57 @@ def plan(disc, analysis, regions: list) -> dict:
                              "bytes": os.path.getsize(f) if os.path.exists(f) else None})
     tiles = sum(len(oc.country_tiles(disc, c, analysis.table)) for c in codes)
     minutes = max(MINUTES_MIN, tiles * MINUTES_PER_TILE)
+    image = os.path.getsize(disc.path) if getattr(disc, "path", None) and os.path.exists(disc.path) else 4.7e9
+    guess = estimate(tiles, sum(e["bytes"] or 0 for e in extracts) / 1e6, image / 1e6)
     return {"available": AVAILABLE, "regions": regions, "countries": codes, "tiles": tiles,
             "extracts": extracts, "missing": sum(1 for e in extracts if not e["present"]),
             "folder": folder, "tested": set(regions) <= TESTED_REGIONS,
-            "minutes_rough": int(round(minutes)), "memory_wanted_bytes": MEMORY_WANTED}
+            "minutes_rough": int(round(minutes)), "memory_wanted_bytes": MEMORY_WANTED,
+            "seconds_estimate": int(round(max(MINUTES_MIN * 60, guess["seconds"]))),
+            "estimate_measured": guess["measured"]}
+
+
+# -- this computer's build speed (ntg1/progress.py) ----------------------------------------------
+
+def timings(path: Optional[str] = None) -> list:
+    """The build speed this computer measured, stage by stage, in build order: the rates
+    ``ntg1.progress.Tracker`` keeps in ``~/.cache/ntg1/timings.json`` and uses for its
+    estimates. [{key, label, unit, rate (seconds per unit), seconds, scale, when}]."""
+    import json
+    from ntg1.progress import OSM_STAGES, TIMINGS_FILE
+    try:
+        with open(path or TIMINGS_FILE) as f:
+            data = json.load(f)
+    except (OSError, ValueError):
+        return []
+    out = []
+    for key, label, unit, _ in OSM_STAGES:
+        v = data.get(key) if isinstance(data, dict) else None
+        try:
+            rate = float(v["rate"])
+        except (TypeError, KeyError, ValueError):
+            continue
+        out.append({"key": key, "label": label, "unit": v.get("unit") or unit, "rate": rate,
+                    "seconds": v.get("seconds"), "scale": v.get("scale"), "when": v.get("when")})
+    return out
+
+
+def estimate(tiles: int, extract_mb: float, image_mb: float, path: Optional[str] = None) -> dict:
+    """The time of an OSM build of whole regions as the progress tracker plans it at the
+    start: each stage's scale times its rate, this computer's own rate where it has one.
+    {"seconds", "measured": True when most of the time comes from measured rates}."""
+    from ntg1.progress import OSM_STAGES
+    own = {t["key"]: t["rate"] for t in timings(path)}
+    scale = {"renumber": 1, "cut": extract_mb, "index": 1, "write": image_mb, "verify": image_mb}
+    for key in ("roads", "input", "level3", "level4", "layout", "entry", "map", "assemble"):
+        scale[key] = tiles
+    total = measured = 0.0
+    for key, _, _, rate in OSM_STAGES:
+        if key in scale:
+            part = scale[key] * own.get(key, rate)
+            total += part
+            measured += part if key in own else 0.0
+    return {"seconds": total, "measured": bool(total) and measured >= total / 2}
 
 
 class Progress:
@@ -126,53 +173,75 @@ class Progress:
 
 # -- the child process ----------------------------------------------------------------------
 
-def _child(conn, source: str, regions: list, path: str, keep_trailing: bool, cache: str, extracts: str) -> None:
-    """Runs in the forked child: build, write, report; never returns."""
+def _child(conn, source: str, regions: list, path: str, keep_trailing: bool, cache: str, extracts: str,
+           verify: bool = True) -> None:
+    """Runs in the forked child: build, write, report; never returns. The backend's own
+    progress state (``ntg1.progress.Tracker``: percent, time left, memory, the stages)
+    goes to the parent as "status" messages; reading the image back (``verify``) is the
+    parent's, which carries the state on (``with_verify``)."""
+    import threading
     code = 1
+    lock = threading.Lock()
+
+    def send(msg):                          # the tracker's heartbeat thread sends too
+        with lock:
+            conn.send(msg)
     try:
         os.setpgrp()                        # the worker processes it starts join this group
         signal.signal(signal.SIGTERM, signal.SIG_DFL)
         from ntg1 import osm_country as oc
         from ntg1.core import Disc
+        from ntg1.progress import Tracker
         disc = Disc(source, require_full_integrity=False)
         disc.verify_full_integrity(use_cache=True)      # the backend needs a verified disc; cached
         report = {}
-        from ntg1.progress import Tracker
-        sent = [0.0]
+
+        class AppTracker(Tracker):
+            def plan(self, key, scale):     # no time left for a check the user turned off
+                if key != "verify" or verify:
+                    super().plan(key, scale)
+        sent = [0.0, None]
 
         def status(st):
-            # the backend's own percentage, time left and memory (ntg1/progress.py), at most every 2 s
+            # at most every second, and at once when the stage changes
             now = time.time()
-            if now - sent[0] >= 2.0:
-                sent[0] = now
-                conn.send(("status", {k: st.get(k) for k in ("percent", "eta_s", "elapsed_s", "stage", "stage_done",
-                                                             "stage_total", "memory", "peak_memory")}))
-        tracker = Tracker(sink=lambda s: conn.send(("line", str(s))), decorate=False,
-                          status_file=os.path.join(cache, "progress.json"), on_status=status)
+            if now - sent[0] >= 1.0 or st.get("stage") != sent[1]:
+                sent[0], sent[1] = now, st.get("stage")
+                send(("status", _safe(st)))
+        tracker = AppTracker(sink=lambda s: send(("line", str(s))), decorate=False,
+                             status_file=os.path.join(cache, "progress.json"), on_status=status)
         builder = oc.build_regions(disc, set(regions), report, progress=tracker, cache=cache, extracts=extracts)
-        tracker.close()
-        conn.send(("line", "splits %s, %s new border pairs, %d extra blocks" % (
+        tracker("splits %s, %s new border pairs, %d extra blocks" % (
             report.get("split_pairs"), report.get("new_border_pairs"),
-            sum(len(v) for v in report.get("extra_blocks", {}).values()))))
-        conn.send(("write", 0, 0))
-        last = [0.0]
+            sum(len(v) for v in report.get("extra_blocks", {}).values())))
+        send(("write", 0, 0))
+        tracker.start("write", None)
+        last, sized = [0.0], []
 
         def written(done, total, detail=""):
+            if not sized and total:         # the image's own size, not the source's
+                sized.append(total)
+                tracker.plan("write", total / 1e6)
+                tracker.plan("verify", total / 1e6)
+            tracker.update("write", done, total)
             now = time.time()
             if now - last[0] > 0.25 or done == total:
                 last[0] = now
-                conn.send(("write", done, total))
+                send(("write", done, total))
         sha = builder.write(path, keep_trailing=keep_trailing, progress=written)
+        tracker.finish("write")
+        tracker.close()
+        send(("status", _safe(tracker.state())))      # the last state, past the once-a-second limit
         summary = {k: report.get(k) for k in ("split_pairs", "new_border_pairs", "entry", "left_out_members_touched",
                                               "subset", "border_agreement")}
         summary["extra_blocks"] = sum(len(v) for v in report.get("extra_blocks", {}).values())
         tiles = report.get("country_tiles") or {}
-        conn.send(("done", {"sha256": sha, "report": _safe(summary),
-                            "country_tiles": {c: len(v) for c, v in tiles.items()}}))
+        send(("done", {"sha256": sha, "report": _safe(summary),
+                       "country_tiles": {c: len(v) for c, v in tiles.items()}}))
         code = 0
     except BaseException as e:              # noqa: B902 - the child ends here in every case
         try:
-            conn.send(("error", type(e).__name__, str(e), traceback.format_exc()))
+            send(("error", type(e).__name__, str(e), traceback.format_exc()))
         except Exception:
             pass
     finally:
@@ -180,6 +249,41 @@ def _child(conn, source: str, regions: list, path: str, keep_trailing: bool, cac
             conn.close()
         finally:
             os._exit(code)
+
+
+def with_verify(st: Optional[dict], done: float, total: float, seconds: float, now: Optional[float] = None) -> Optional[dict]:
+    """The child's last progress state with the parent's reading back of the image as its
+    "verify" stage: the stage's count, the whole percentage and the time left."""
+    if not st or not st.get("stages"):
+        return st
+    now = time.time() if now is None else now
+    st = dict(st)
+    stages = [dict(s) for s in st["stages"]]
+    st["stages"] = stages
+    v = next((s for s in stages if s["key"] == "verify"), None)
+    if v is None:
+        return st
+    f = min(1.0, done / total) if total else 0.0
+    v.update(planned=True, done=done, total=total, fraction=round(f, 4), seconds=int(seconds), finished=f >= 1.0)
+    whole = sum(s["estimate_s"] for s in stages if s["planned"])
+    if whole:
+        part = sum(s["estimate_s"] * s["fraction"] for s in stages if s["planned"])
+        st["percent"] = round(max(st.get("percent") or 0.0, min(100.0, 100.0 * part / whole)), 1)
+    left = seconds / f * (1 - f) if seconds >= 5 and f > 0.01 else v["estimate_s"] * (1 - f)
+    st["elapsed_s"] = int((st.get("elapsed_s") or 0) + max(0.0, now - (st.get("updated") or now)))
+    st.update(updated=now, eta_s=int(left), stage=v["label"], stage_done=done, stage_total=total,
+              memory={"own": None, "workers": None, "worker_count": 0, "free": None})
+    return st
+
+
+def stage_seconds(st: Optional[dict]) -> list:
+    """[{key, label, seconds, reused}] of the stages that ran (reused: from the build cache)."""
+    out = []
+    for s in (st or {}).get("stages") or []:
+        if s.get("planned") and s.get("finished"):
+            out.append({"key": s["key"], "label": s["label"], "seconds": s.get("seconds") or 0,
+                        "reused": (s.get("seconds") or 0) < 1})
+    return out
 
 
 _RUNNING = {}                               # child pid -> output path
@@ -224,7 +328,7 @@ def _stop(pid: int) -> None:
 
 
 def run(job, source: str, regions: list, path: str, keep_trailing: bool, tiles: int, countries: int,
-        cache: str, extracts: str, poll: float = 0.5) -> dict:
+        cache: str, extracts: str, poll: float = 0.5, verify: bool = False) -> dict:
     """Build in a child process; ``job`` gets the phases and lines. Returns the child's
     result dict. A cancel stops the child's whole process group and removes the partial
     file."""
@@ -239,7 +343,7 @@ def run(job, source: str, regions: list, path: str, keep_trailing: bool, tiles: 
         pid = os.fork()
     if pid == 0:
         parent.close()
-        _child(child, source, regions, path, keep_trailing, cache, extracts)
+        _child(child, source, regions, path, keep_trailing, cache, extracts, verify=verify)
     child.close()
     _RUNNING[pid] = path
     started = pid
@@ -329,7 +433,7 @@ def build(job, session, regions: list, path: str, opts: dict) -> dict:
         ",".join(map(str, regions)), " ".join(info["countries"]), info["tiles"]))
     t0 = time.time()
     out = run(job, disc.path, regions, path, opts["keep_trailing"], info["tiles"], len(info["countries"]),
-              build_cache(info["countries"]), info["folder"])
+              build_cache(info["countries"]), info["folder"], verify=opts["verify"])
     size = os.path.getsize(path)
     job.log_line("wrote %s (%d bytes), sha256 %s" % (path, size, out["sha256"]))
     new_tiles = len((out["report"] or {}).get("split_pairs") or [])
@@ -342,8 +446,13 @@ def build(job, session, regions: list, path: str, opts: dict) -> dict:
         if opts["verify"]:
             job.set_phase("verify")
             check = Disc(path, require_full_integrity=False)
+            base, since = job.backend, time.time()
+
+            def checked(done, total, detail=""):
+                job.backend = with_verify(base, done, total, time.time() - since)
+                job.progress(done, total, detail)
             try:
-                check.verify_full_integrity(use_cache=False, progress=job.progress)
+                check.verify_full_integrity(use_cache=False, progress=checked)
                 result["verified_files"] = check.verifiedMD5Count
                 result["checked"] = True
                 job.log_line("%d manifest checksums match" % check.verifiedMD5Count)
@@ -356,6 +465,8 @@ def build(job, session, regions: list, path: str, opts: dict) -> dict:
         failed = _rename_failed(path)
         raise ApiError("check_failed", detail="%s: %s" % (type(e).__name__, e), vars={"path": failed})
     now = time.time()
+    result["stages"] = stage_seconds(job.backend)
+    result["peak_memory"] = (job.backend or {}).get("peak_memory")
     result["seconds"] = phase_seconds(job.phase_started, now)
     result["seconds"]["total"] = round(now - t0, 1)
     job.log_line("finished in %.0f s" % (now - t0))

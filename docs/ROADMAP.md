@@ -646,8 +646,11 @@ not bit-exact.
   - [ ] **Progress in percent for every long-running task** (decided Dec 7,
         the first task on the build Mac; **done Dec 7 for the OSM build, its
         image and read-back**: `ntg1/progress.py`, [COUNTRIES.md](COUNTRIES.md)
-        "Build time and memory"; left: subset builds, and the app's meter,
-        which gets the state as `job.backend` but still counts phases). A build of several countries
+        "Build time and memory"; the app shows it too (Dec 7): the build screen's
+        percentage, time left and finish time, the running step's count, memory
+        and every step come from `job.backend`, About lists this computer's
+        measured speed, and the OSM panel's time estimate uses it; left: subset
+        builds). A build of several countries
         runs for hours and today prints only stage lines. Every long task
         (the OSM build `osm-countries` / `osm-regions` /
         `osm_country.build`, the cutting of the extracts, subset builds,

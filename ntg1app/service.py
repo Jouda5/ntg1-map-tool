@@ -85,7 +85,8 @@ class Session:
                 "python": platform.python_version(), "capacity_bytes": an.CAPACITY,
                 "memory_bytes": physical_memory(), "memory_wanted_bytes": MEMORY_WANTED,
                 "cache_dir": paths.cache_dir(), "home": fsbrowse.home(), "sep": os.sep,
-                "osm_available": osm.AVAILABLE, "osm_memory_wanted_bytes": osm.MEMORY_WANTED}
+                "osm_available": osm.AVAILABLE, "osm_memory_wanted_bytes": osm.MEMORY_WANTED,
+                "timings": osm.timings()}
 
     def disc_json(self) -> Optional[dict]:
         if self.profile is None:

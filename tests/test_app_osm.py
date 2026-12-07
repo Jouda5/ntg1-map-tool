@@ -57,7 +57,7 @@ class ProgressTests(unittest.TestCase):
         self.assertEqual([k for k, _ in osm.phases({"verify": False})], ["prepare", "roads", "mapentry", "write"])
 
 
-def _fake_child(conn, source, regions, path, keep_trailing, cache, extracts):
+def _fake_child(conn, source, regions, path, keep_trailing, cache, extracts, verify=True):
     """Stands in for the build: a few lines, a written file, the result."""
     code = 1
     try:
@@ -73,7 +73,7 @@ def _fake_child(conn, source, regions, path, keep_trailing, cache, extracts):
         os._exit(code)
 
 
-def _slow_child(conn, source, regions, path, keep_trailing, cache, extracts):
+def _slow_child(conn, source, regions, path, keep_trailing, cache, extracts, verify=True):
     os.setpgrp()
     with open(path + ".partial", "wb") as f:
         f.write(b"partial")
@@ -87,10 +87,121 @@ def _slow_child(conn, source, regions, path, keep_trailing, cache, extracts):
     os._exit(0)
 
 
-def _failing_child(conn, source, regions, path, keep_trailing, cache, extracts):
+def _failing_child(conn, source, regions, path, keep_trailing, cache, extracts, verify=True):
     conn.send(("error", "InvalidError", "a half of a split tile is still too large (more than one split per "
                "tile is not done yet): ED722_ZZ00", "Traceback …"))
     os._exit(1)
+
+
+class _FakeDisc:
+    def __init__(self, path, require_full_integrity=True):
+        self.path = path
+
+    def verify_full_integrity(self, use_cache=True):
+        pass
+
+
+class _FakeBuilder:
+    def write(self, path, keep_trailing=True, progress=None):
+        with open(path, "wb") as f:
+            f.write(b"x" * 4096)
+        for done in (0, 2 * 10 ** 9, 4 * 10 ** 9):    # as if 4 GB: reading back is planned at that size
+            progress(done, 4 * 10 ** 9, "")
+        return "cd" * 32
+
+
+def _fake_build_regions(disc, regions, report, progress=None, cache=None, extracts=None):
+    """The backend's progress calls (ntg1.osm_country.plan and the stages), no build."""
+    from ntg1 import progress as P
+    for key in ("roads", "layout"):
+        P.plan(progress, key, 2)
+    P.plan(progress, "write", 4000)                 # MB, the source disc's size
+    P.plan(progress, "verify", 4000)
+    P.start(progress, "roads", 2)
+    P.advance(progress, "roads", 1, "ED722_LU00: 5 nodes, 9 links from OSM")
+    P.advance(progress, "roads", 1, "ED722_LU02: 5 nodes, 9 links from OSM")
+    P.finish(progress, "roads")
+    P.finish(progress, "layout")                    # from the cache
+    report.update(split_pairs=[], new_border_pairs=0, extra_blocks={}, country_tiles={"LU": ["LU00", "LU02"]})
+    return _FakeBuilder()
+
+
+@unittest.skipUnless(osm.AVAILABLE, "needs fork")
+class BackendStateTests(unittest.TestCase):
+    """The real child, with the backend's build stood in: its progress state reaches the job."""
+
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.path = os.path.join(self.tmp.name, "out.iso")
+
+    def tearDown(self):
+        self.tmp.cleanup()
+
+    def run_osm(self, verify):
+        job = Job(1, "build", osm.phases({"verify": verify}))
+        with mock.patch("ntg1.core.Disc", _FakeDisc), \
+                mock.patch("ntg1.osm_country.build_regions", _fake_build_regions):
+            out = osm.run(job, "/nowhere.iso", [3], self.path, True, 2, 1, self.tmp.name, self.tmp.name,
+                          poll=0.05, verify=verify)
+        return job, out
+
+    def test_state_reaches_the_job(self):
+        job, out = self.run_osm(verify=False)
+        self.assertEqual(out["sha256"], "cd" * 32)
+        st = job.backend
+        stages = {s["key"]: s for s in st["stages"]}
+        self.assertTrue(stages["roads"]["finished"] and stages["write"]["finished"])
+        self.assertFalse(stages["verify"]["planned"])   # the check is off: no time planned for it
+        self.assertEqual(st["percent"], 100.0)
+        self.assertEqual(stages["write"]["total"], 4 * 10 ** 9)
+        self.assertEqual([s["key"] for s in osm.stage_seconds(st)], ["roads", "layout", "write"])
+        self.assertTrue(osm.stage_seconds(st)[1]["reused"])
+        self.assertIn("age_s", job.to_json()["backend"])
+        self.assertTrue(os.path.exists(os.path.join(self.tmp.name, "progress.json")))
+        self.assertTrue(any("ED722_LU02" in line for line in job.log))
+
+    def test_verify_planned_when_checked(self):
+        job, _ = self.run_osm(verify=True)
+        stages = {s["key"]: s for s in job.backend["stages"]}
+        self.assertTrue(stages["verify"]["planned"])
+        self.assertLess(job.backend["percent"], 100.0)
+        st = osm.with_verify(job.backend, 2048, 4096, 10.0, now=job.backend["updated"] + 10)
+        v = {s["key"]: s for s in st["stages"]}["verify"]
+        self.assertEqual((v["done"], v["fraction"], v["finished"]), (2048, 0.5, False))
+        self.assertEqual(st["eta_s"], 10)
+        self.assertEqual(st["elapsed_s"], job.backend["elapsed_s"] + 10)
+        self.assertGreaterEqual(st["percent"], job.backend["percent"])
+        self.assertIsNone(st["memory"]["own"])          # the child and its workers are gone
+        done = osm.with_verify(job.backend, 4096, 4096, 20.0)
+        self.assertEqual(done["percent"], 100.0)
+        self.assertEqual(done["eta_s"], 0)
+
+
+class TimingsTests(unittest.TestCase):
+    def test_timings_and_estimate(self):
+        import json
+        from ntg1.progress import OSM_STAGES
+        with tempfile.TemporaryDirectory() as tmp:
+            path = os.path.join(tmp, "timings.json")
+            self.assertEqual(osm.timings(path), [])
+            base = osm.estimate(10, 100.0, 1000.0, path)
+            rates = {k: r for k, _, _, r in OSM_STAGES}
+            self.assertAlmostEqual(base["seconds"], rates["renumber"] + 100 * rates["cut"] + rates["index"]
+                                   + 1000 * (rates["write"] + rates["verify"])
+                                   + 10 * sum(rates[k] for k in ("roads", "input", "level3", "level4", "layout",
+                                                                 "entry", "map", "assemble")))
+            self.assertFalse(base["measured"])
+            with open(path, "w") as f:
+                json.dump({"roads": {"rate": 100.0, "seconds": 400.0, "scale": 4.0, "unit": "tile",
+                                     "when": "2026-12-07 08:52"},
+                           "layout": {"rate": 200.0, "unit": "tile"}, "bogus": {"rate": "x"}}, f)
+            rows = osm.timings(path)
+            self.assertEqual([r["key"] for r in rows], ["roads", "layout"])
+            self.assertEqual(rows[0]["when"], "2026-12-07 08:52")
+            own = osm.estimate(10, 100.0, 1000.0, path)
+            self.assertAlmostEqual(own["seconds"] - base["seconds"],
+                                   10 * (100.0 - rates["roads"] + 200.0 - rates["layout"]))
+            self.assertTrue(own["measured"])            # 3000 of the ~4200 s from this computer
 
 
 @unittest.skipUnless(osm.AVAILABLE, "needs fork")

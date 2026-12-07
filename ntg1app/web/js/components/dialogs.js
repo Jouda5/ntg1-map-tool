@@ -1,6 +1,8 @@
 // Modal dialogs on <dialog>: confirm, the DVD-image help, About. Esc closes them.
 import { h } from "../dom.js";
-import { t } from "../i18n.js";
+import { t, has } from "../i18n.js";
+import { duration } from "../format.js";
+import { stageLabel } from "./progress.js";
 
 function open(content, onClose) {
   const dlg = h("dialog", { class: "dialog" }, content);
@@ -33,6 +35,30 @@ export function help() {
     h("div", { class: "actions" }, h("button", { class: "primary", value: "close" }, t("app.close")))));
 }
 
+// This computer's measured build speed (ntg1/progress.py timings), which the time
+// estimates use.
+function speed(rows) {
+  const rate = (r) => r.unit === "MB"
+    ? t("about.speedMBps", { rate: r.rate > 0 ? (1 / r.rate >= 10 ? Math.round(1 / r.rate) : (1 / r.rate).toFixed(1)) : "–" })
+    : t("about.speedRow", { time: duration(r.rate), unit: has("about.unit_" + r.unit) ? t("about.unit_" + r.unit) : r.unit });
+  return h("div", {},
+    h("h3", {}, t("about.speedHeading")),
+    rows.length
+      ? h("ul", { class: "speed-list small" }, rows.map((r) => h("li", {},
+          h("span", {}, stageLabel(r)),
+          h("span", { class: "muted" }, rate(r), r.when ? " · " + t("about.speedWhen", { when: when(r.when) }) : ""))))
+      : null,
+    h("p", { class: "muted small" }, rows.length ? t("about.speedNote") : t("about.speedNone")));
+}
+
+// "2026-12-07 10:48" -> "today 10:48" on that day
+function when(text) {
+  const d = new Date();
+  const p = (x) => String(x).padStart(2, "0");
+  const today = d.getFullYear() + "-" + p(d.getMonth() + 1) + "-" + p(d.getDate());
+  return text.startsWith(today + " ") ? t("about.today", { time: text.slice(11) }) : text;
+}
+
 export function about(ctx) {
   const s = ctx.store.get().server || { app: {} };
   const a = s.app || {};
@@ -42,6 +68,7 @@ export function about(ctx) {
     h("p", {}, t("app.title") + " — " + t("about.version", { version: a.version || "" })),
     h("p", { class: "muted" }, t("about.platform", { platform: a.platform || "", machine: a.machine || "", python: a.python || "" })),
     h("p", {}, t("about.licence")),
+    a.osm_available ? speed(a.timings || []) : null,
     h("h3", {}, t("about.cache")),
     h("p", {}, h("code", {}, a.cache_dir || "")),
     h("p", { class: "muted" }, t("about.cacheNote")),

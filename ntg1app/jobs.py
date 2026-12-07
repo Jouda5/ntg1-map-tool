@@ -32,7 +32,7 @@ class Job:
         self.error = None
         self.started, self.finished = time.time(), None
         self.phase_started = {}
-        self.backend = None                 # the backend's own progress state, when it sends one
+        self.backend = None                 # the backend's own progress state (ntg1.progress.Tracker.state)
         self._mark = (time.time(), 0.0)     # (time, fraction) when the current phase started
         self._cancel = threading.Event()
         self._lock = threading.Lock()
@@ -111,6 +111,11 @@ class Job:
                 # the speed of the current phase: phases differ a lot (a cached
                 # verification takes no time, writing takes minutes)
                 eta = int(round((now - t0) / (f - f0) * (1 - f)))
+            backend = self.backend
+            if backend and backend.get("updated"):
+                # how old the backend's last word is: the UI counts the time on, and a long
+                # silence means the build may be stuck
+                backend = dict(backend, age_s=round(max(0.0, time.time() - backend["updated"]), 1))
             return {"id": self.id, "kind": self.kind, "state": self.state,
                     "phase": self.phase, "phase_index": self.phase_index,
                     "phase_count": len(self.phases), "phases": [k for k, _ in self.phases],
@@ -118,7 +123,7 @@ class Job:
                     "elapsed_s": int(elapsed), "eta_s": eta, "message": self.message,
                     "cancel_requested": self._cancel.is_set(),
                     "log": list(self.log), "result": self.result, "error": self.error,
-                    "backend": self.backend}
+                    "backend": backend}
 
 
 class JobRunner:

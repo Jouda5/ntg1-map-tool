@@ -2,6 +2,7 @@
 import { h } from "../dom.js";
 import { t, lookup } from "../i18n.js";
 import { bytes, duration } from "../format.js";
+import { stageLabel } from "../components/progress.js";
 
 export function mount(root, ctx) {
   const state = ctx.store.get();
@@ -30,6 +31,8 @@ export function mount(root, ctx) {
       h("p", { class: "status-line" }, h("span", { class: "badge ok" }, "✓"), h("strong", { class: "mono" }, r.path)),
       h("p", {}, bytes(r.bytes)),
       h("p", {}, r.checked ? t("done.checked", { n: r.verified_files }) : t("done.notChecked")),
+      r.seconds && r.seconds.total ? h("p", {}, t("done.took", { time: duration(r.seconds.total) })) : null,
+      r.peak_memory ? h("p", { class: "muted small" }, t("done.peak", { peak: bytes(r.peak_memory) })) : null,
       h("p", {}, t("done.kept", { list: kept.join(", "), tiles: r.tiles })),
       r.source === "osm" ? h("p", {}, t("done.osmSource")) : null,
       h("p", {}, left ? t("done.left", { n: left }) : t("done.leftNone"))),
@@ -52,6 +55,9 @@ export function mount(root, ctx) {
       r.deep ? h("div", {}, h("p", {}, h("strong", {}, t("done.deep") + ":")), h("pre", {}, JSON.stringify(r.deep, null, 1))) : null,
       h("p", {}, h("strong", {}, t("done.seconds") + ": "),
         Object.entries(r.seconds || {}).map(([k, v]) => k + " " + duration(v)).join(", ")),
+      r.stages && r.stages.length ? h("ul", { class: "speed-list small" }, r.stages.map((s) => h("li", {},
+        h("span", {}, stageLabel(s)),
+        h("span", { class: "muted" }, s.reused ? t("build.stageReused") : duration(s.seconds))))) : null,
       r.log_path ? h("p", {}, h("strong", {}, t("done.log") + ": "), h("span", { class: "mono" }, r.log_path)) : null)));
   return {};
 }

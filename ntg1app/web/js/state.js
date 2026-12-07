@@ -197,7 +197,68 @@ export function osmReady(plan, selection, job) {
   return sameSelection(plan.regions, selection) && plan.missing === 0;
 }
 
-// The rough build time of a plan, in seconds.
+// The build time of a plan, in seconds: the stages' estimates (this computer's measured
+// speed where it has one), or the older rough rule.
 export function osmSeconds(plan) {
-  return plan ? plan.minutes_rough * 60 : null;
+  if (!plan) return null;
+  if (typeof plan.seconds_estimate === "number") return plan.seconds_estimate;
+  return plan.minutes_rough * 60;
+}
+
+// -- a running build's progress ------------------------------------------------------------
+
+// The OpenStreetMap build reports its own state (ntg1/progress.py, as job.backend): the
+// whole build's percentage from its stages' estimates, the time left, memory and the
+// stages. Other jobs have the app's phases only.
+export const STALE_AFTER_S = 300;       // the backend writes at least once a minute
+
+export function jobProgress(job) {
+  const b = job && job.backend;
+  if (b && typeof b.percent === "number" && job.state === "running") {
+    const age = b.age_s || 0;
+    const eta = b.eta_s === null || b.eta_s === undefined ? null : Math.max(0, b.eta_s - age);
+    return { fraction: Math.max(0, Math.min(1, b.percent / 100)), elapsed_s: job.elapsed_s, eta_s: eta,
+             age_s: age, stale: age >= STALE_AFTER_S, detailed: true };
+  }
+  return { fraction: (job && job.fraction) || 0, elapsed_s: job ? job.elapsed_s : null,
+           eta_s: job ? job.eta_s : null, age_s: 0, stale: false, detailed: false };
+}
+
+// What a stage counts (its done/total), for the text next to it; stages not listed show a
+// percentage only.
+export const STAGE_UNITS = {
+  cut: "bytes", write: "bytes", verify: "bytes", roads: "tiles", input: "tiles", layout: "tiles",
+  split: "splits", level2: "searches", level3: "searches", level4: "searches", entry: "countries", map: "layers",
+};
+
+// The planned stages as rows: {key, label, status: done|running|waiting, reused, fraction,
+// done, total, unit, seconds, estimate_s}; plus the running one's place.
+export function stageRows(backend) {
+  const all = (backend && backend.stages) || [];
+  const rows = all.filter((s) => s.planned).map((s) => {
+    const current = !s.finished && backend.stage === s.label;
+    const status = s.finished ? "done" : current || s.seconds > 0 ? "running" : "waiting";
+    return { key: s.key, label: s.label, status, current,
+             reused: !!s.finished && (s.seconds || 0) < 1 && (s.estimate_s || 0) >= 1,
+             fraction: s.finished ? 1 : s.fraction || 0, done: s.done, total: s.total,
+             unit: STAGE_UNITS[s.key] || null, estimate_s: s.estimate_s || 0,
+             // a running stage's time counts on since the backend wrote it
+             seconds: (s.seconds || 0) + (status === "running" ? backend.age_s || 0 : 0) };
+  });
+  let index = rows.findIndex((r) => r.current);
+  if (index < 0) index = rows.findIndex((r) => r.status !== "done");
+  return { rows, index, count: rows.length, current: index >= 0 ? rows[index] : null };
+}
+
+// Memory as shown: in use (the build and its workers), free, the peak, and whether the
+// computer is running short. Null when the backend sends none.
+export function memoryInfo(backend) {
+  const m = backend && backend.memory;
+  if (!m || m.own === null || m.own === undefined) return null;
+  const used = (m.own || 0) + (m.workers || 0);
+  const free = m.free === null || m.free === undefined ? null : m.free;
+  return { used, own: m.own, workers: m.workers || 0, count: m.worker_count || 0, free,
+           peak: Math.max(backend.peak_memory || 0, used),
+           share: free === null ? null : used / Math.max(1, used + free),
+           low: free !== null && free < Math.max(1e9, 0.05 * (used + free)) };
 }

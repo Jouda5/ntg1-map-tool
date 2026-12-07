@@ -88,6 +88,26 @@ label.check.disabled { opacity: 0.55; }
 .phase-row { display: flex; gap: 6px; align-items: baseline; }
 .phase-row .pct { margin-left: auto; font-variant-numeric: tabular-nums; }
 details.log summary { cursor: pointer; color: var(--muted); }
+.progress-card .times { margin: 4px 0; font-variant-numeric: tabular-nums; }
+.bar.thin { height: 6px; margin: 4px 0; }
+.progress-card .memory .bar .fill { background: var(--muted); }
+.progress-card .memory .bar.low .fill { background: var(--warn); }
+.progress-card .memory { margin: 8px 0; }
+.progress-card .memory p { margin: 0; }
+details.stages { margin-top: 8px; }
+details.stages summary { cursor: pointer; color: var(--muted); }
+.stage-list { list-style: none; margin: 6px 0 0; padding: 0; }
+.stage { display: grid; grid-template-columns: 1.4em 1fr auto; gap: 0 8px; align-items: baseline; padding: 5px 0; border-bottom: 1px solid var(--line); }
+.stage:last-child { border-bottom: none; }
+.stage .mark { color: var(--muted); text-align: center; }
+.stage.done .mark { color: var(--ok); }
+.stage.current .mark { color: var(--accent); }
+.stage.current .name { font-weight: 600; }
+.stage.waiting .name { color: var(--muted); }
+.stage .right { text-align: right; font-variant-numeric: tabular-nums; }
+.stage .stage-bar { grid-column: 2 / 4; }
+.speed-list { list-style: none; margin: 6px 0; padding: 0; }
+.speed-list li { display: flex; justify-content: space-between; gap: 12px; padding: 3px 0; border-bottom: 1px solid var(--line); }
 
 /* file browser */
 .filebrowser { display: grid; grid-template-columns: 180px 1fr; gap: 14px; background: var(--panel); border: 1px solid var(--line); border-radius: var(--radius); padding: 12px; margin: 10px 0; }

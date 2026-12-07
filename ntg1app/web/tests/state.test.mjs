@@ -103,3 +103,67 @@ test("OpenStreetMap source: build request, readiness, download step", () => {
   const server = { disc: { verified: true }, analysis: {}, job: { kind: "download", state: "running" } };
   assert.equal(stepFor(server, "save"), "regions");
 });
+
+// -- a running build's progress (the backend's state, ntg1/progress.py) -------------------------
+import { jobProgress, stageRows, memoryInfo, osmSeconds, STALE_AFTER_S } from "../js/state.js";
+
+const backend = {
+  percent: 32.8, eta_s: 9585, age_s: 5, stage: "roads from OSM",
+  memory: { own: 2.8e9, workers: 20.8e9, worker_count: 11, free: 24.4e9 }, peak_memory: 26.9e9,
+  stages: [
+    { key: "renumber", label: "renumbering the kept regions", planned: true, estimate_s: 120, done: 185, total: 185, fraction: 1, seconds: 21, finished: true },
+    { key: "cut", label: "cutting the extracts", planned: true, estimate_s: 2439, done: 0, total: null, fraction: 1, seconds: 0, finished: true },
+    { key: "roads", label: "roads from OSM", planned: true, estimate_s: 4770, done: 222, total: 250, fraction: 0.888, seconds: 1104, finished: false },
+    { key: "split", label: "split lines", planned: false, estimate_s: 0, done: 0, total: null, fraction: 0, seconds: 0, finished: false },
+    { key: "input", label: "tile input and level 2", planned: true, estimate_s: 7750, done: 0, total: null, fraction: 0, seconds: 0, finished: false },
+  ],
+};
+
+test("job progress: the backend's numbers when it sends them", () => {
+  const job = { state: "running", fraction: 0.1, elapsed_s: 5700, eta_s: 99, backend };
+  const p = jobProgress(job);
+  assert.ok(Math.abs(p.fraction - 0.328) < 1e-12);
+  assert.equal(p.eta_s, 9580);                       // counted on since the backend wrote
+  assert.equal(p.elapsed_s, 5700);
+  assert.equal(p.detailed, true);
+  assert.equal(p.stale, false);
+  assert.equal(jobProgress({ ...job, backend: { ...backend, age_s: STALE_AFTER_S } }).stale, true);
+  assert.equal(jobProgress({ ...job, backend: { ...backend, eta_s: null } }).eta_s, null);
+  const plain = jobProgress({ state: "running", fraction: 0.1, elapsed_s: 7, eta_s: 99, backend: null });
+  assert.deepEqual([plain.fraction, plain.eta_s, plain.detailed], [0.1, 99, false]);
+  assert.equal(jobProgress({ ...job, state: "done" }).detailed, false);
+});
+
+test("stage rows", () => {
+  const s = stageRows(backend);
+  assert.deepEqual(s.rows.map((r) => r.key), ["renumber", "cut", "roads", "input"]);   // planned only
+  assert.deepEqual(s.rows.map((r) => r.status), ["done", "done", "running", "waiting"]);
+  assert.deepEqual(s.rows.map((r) => r.reused), [false, true, false, false]);
+  assert.equal(s.index, 2);
+  assert.equal(s.count, 4);
+  assert.equal(s.current.unit, "tiles");
+  assert.deepEqual([s.current.done, s.current.total], [222, 250]);
+  assert.deepEqual(s.rows.map((r) => r.seconds), [21, 0, 1109, 0]);      // the running one counted on
+  // between stages: the first one not done
+  const between = stageRows({ ...backend, stage: "cutting the extracts" });
+  assert.equal(between.current.key, "roads");
+  assert.equal(stageRows(null).count, 0);
+});
+
+test("memory", () => {
+  const m = memoryInfo(backend);
+  assert.equal(m.used, 23.6e9);
+  assert.equal(m.count, 11);
+  assert.equal(m.peak, 26.9e9);
+  assert.equal(m.low, false);
+  assert.ok(Math.abs(m.share - 23.6 / 48) < 1e-9);
+  assert.equal(memoryInfo({ ...backend, memory: { ...backend.memory, free: 0.5e9 } }).low, true);
+  assert.equal(memoryInfo({ ...backend, memory: { own: null } }), null);
+  assert.equal(memoryInfo(null), null);
+});
+
+test("build time of a plan", () => {
+  assert.equal(osmSeconds({ minutes_rough: 10 }), 600);
+  assert.equal(osmSeconds({ minutes_rough: 10, seconds_estimate: 1234 }), 1234);
+  assert.equal(osmSeconds(null), null);
+});
