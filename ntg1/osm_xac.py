@@ -29,6 +29,7 @@ from typing import Optional
 from .core import InvalidError, demand
 from .osm_tile import BORDER_SNAP_M as BORDER_SNAP
 from . import attribute_encode as ae
+from . import progress as P
 from . import xac_tile, xac_vector as xv
 
 
@@ -1294,25 +1295,37 @@ def write_clips(disc, tiles: list, osm, directory: str) -> dict:
     return out
 
 
-def _run(fn, items: list, workers: int, weight=None) -> list:
+def _run(fn, items: list, workers: int, weight=None, done=None) -> list:
     """[fn(item)] in item order; with ``workers`` > 1 in forked processes, the heaviest
-    items (``weight``) first. A process does one item and ends, so its memory goes back."""
+    items (``weight``) first. A process does one item and ends, so its memory goes back.
+    ``done(item, result)`` is called in this process as each item is finished (progress)."""
     if workers <= 1 or len(items) <= 1:
-        return [fn(x) for x in items]
+        out = []
+        for x in items:
+            out.append(fn(x))
+            if done:
+                done(x, out[-1])
+        return out
     import gc
     import multiprocessing
     order = sorted(range(len(items)), key=lambda i: -(weight(items[i]) if weight else 0))
+    out = [None] * len(items)
     gc.freeze()                         # the workers' collector leaves this process's objects alone
     try:
         with multiprocessing.get_context("fork").Pool(min(workers, len(items)), initializer=_in_worker,
                                                       maxtasksperchild=1) as pool:
-            done = pool.map(fn, [items[i] for i in order], chunksize=1)
+            for i, r in pool.imap_unordered(_indexed, [(i, fn, items[i]) for i in order], chunksize=1):
+                out[i] = r
+                if done:
+                    done(items[i], r)
     finally:
         gc.unfreeze()
-    out = [None] * len(items)
-    for i, r in zip(order, done):
-        out[i] = r
     return out
+
+
+def _indexed(job) -> tuple:
+    i, fn, x = job
+    return i, fn(x)
 
 
 def _in_worker():
@@ -1702,6 +1715,23 @@ def _link_at(nt) -> dict:
     return {n: ends_of[n] for n in nt.new_border}
 
 
+def _graph_counts(graph) -> tuple:
+    return getattr(graph, "counts", None) or (len(graph.nodes), len(graph.links))
+
+
+def _search_hook(progress, key: str):
+    """``higher_levels.PROGRESS`` for a stage: (sources done, sources added)."""
+    if not isinstance(progress, P.Tracker):
+        return None
+
+    def hook(done=0, added=0):
+        if added:
+            progress.grow(key, added)
+        if done:
+            progress.advance(key, done)
+    return hook
+
+
 def build_group(disc, tiles: list, osm, include=None, simplify_m: Optional[float] = None,
                 report: Optional[dict] = None, spare: Optional[list] = None, progress=None,
                 halves: Optional[dict] = None, workers: int = 1, clips: Optional[dict] = None,
@@ -1775,10 +1805,10 @@ def build_group(disc, tiles: list, osm, include=None, simplify_m: Optional[float
             _JOB["stamps"] = dict(zip(tiles, _run(_tile_stamp, tiles, workers)))
         # the old tile boundaries, before anything is rebuilt, and the roads from OSM
         sides, graphs = {}, {}
-        for t, (sides[t], graphs[t]) in zip(tiles, _run(_graph_job, tiles, workers, weight)):
-            if progress:
-                counts = getattr(graphs[t], "counts", None) or (len(graphs[t].nodes), len(graphs[t].links))
-                progress("%s: %d nodes, %d links from OSM" % ((t,) + counts))
+        P.start(progress, "roads", len(tiles))
+        for t, (sides[t], graphs[t]) in zip(tiles, _run(_graph_job, tiles, workers, weight, done=lambda t, r: P.advance(
+                progress, "roads", 1, "%s: %d nodes, %d links from OSM" % ((t,) + _graph_counts(r[1]))))):
+            pass
         if max_links is not None:
             links = {t: (getattr(graphs[t], "counts", None) or (0, len(graphs[t].links)))[1] for t in tiles}
             over = [t for t in tiles if links[t] > max_links]
@@ -1800,10 +1830,12 @@ def build_group(disc, tiles: list, osm, include=None, simplify_m: Optional[float
                 break
             for t in redo:
                 agreed[t] = decided[t]
-            for t, (_, graphs[t]) in zip(redo, _run(_graph_job, redo, workers, weight)):
-                if progress:
-                    counts = getattr(graphs[t], "counts", None) or (len(graphs[t].nodes), len(graphs[t].links))
-                    progress("%s: %d nodes, %d links with the border nodes' roads agreed" % ((t,) + counts))
+            P.grow(progress, "roads", len(redo))
+            for t, (_, graphs[t]) in zip(redo, _run(_graph_job, redo, workers, weight, done=lambda t, r: P.advance(
+                    progress, "roads", 1, "%s: %d nodes, %d links with the border nodes' roads agreed"
+                    % ((t,) + _graph_counts(r[1]))))):
+                pass
+        P.finish(progress, "roads")
         report["border_agreement"] = dict(agreement, tiles_built_again=len(agreed), nodes_off_their_road=sum(
             1 for t in tiles for key, road in decided[t].items() if not _on_its_road(graphs[t], key, road)))
         regions, whole = _JOB["regions"], _JOB["whole"]
@@ -1819,14 +1851,19 @@ def build_group(disc, tiles: list, osm, include=None, simplify_m: Optional[float
         # each tile's input (kept in the cache when there is one: what the search over the
         # group needs of it is its _GroupTile), its level-2 links, its new border nodes' links
         inputs, group, level2, link_at = {}, {}, {}, {}
-        for t, result in zip(tiles, _run(_input_job, tiles, workers, weight)):
+
+        def input_done(t, result):
+            l2 = result[1]
+            P.advance(progress, "input", 1, ("%s: input%s" % (t, "" if l2 is None else ", %d level-2 links" % len(l2)))
+                      if len(tiles) > 1 else None)
+        P.start(progress, "input", len(tiles))
+        for t, result in zip(tiles, _run(_input_job, tiles, workers, weight, done=input_done)):
             if cache is None:
                 inputs[t], level2[t] = result
                 group[t], link_at[t] = inputs[t].tile, _link_at(inputs[t])
             else:
                 group[t], level2[t], link_at[t] = result
-            if progress and len(tiles) > 1:
-                progress("%s: input%s" % (t, "" if level2[t] is None else ", %d level-2 links" % len(level2[t])))
+        P.finish(progress, "input")
         new_border = {t: set(graphs[t].new_border) for t in tiles}
         moved = {t: dict(getattr(graphs[t], "moved", {})) for t in tiles}
         key_of = {(t, n): graphs[t].free_cuts[n] for v in pairs for t, n in v}
@@ -1844,11 +1881,18 @@ def build_group(disc, tiles: list, osm, include=None, simplify_m: Optional[float
                         marks.append((t, n, level))
         chosen = {t: {} for t in tiles}
         saved, hl.WORKERS = hl.WORKERS, max(workers, 1)     # the searches over the group
+        saved_hook = hl.PROGRESS
         if len(tiles) > 1:
             within = {}
+            if whole:
+                P.start(progress, "level2", None)
+                hl.PROGRESS = _search_hook(progress, "level2")
             for parent in set(whole.values()):
                 part = {t: group[t] for t in tiles if whole.get(t) == parent}
                 within.update(group_selection(part, tables, 2, {t: set(x.links) for t, x in part.items()}, joins))
+            if whole:
+                hl.PROGRESS = saved_hook
+                P.finish(progress, "level2")
             for t in tiles:
                 if t not in within:
                     within[t] = level2[t]
@@ -1858,11 +1902,17 @@ def build_group(disc, tiles: list, osm, include=None, simplify_m: Optional[float
             def higher(within=within):
                 levels = {}
                 for level in (3, 4):
-                    within = group_selection(group, tables, level, within, joins)
+                    key = "level%d" % level
+                    P.start(progress, key, None)
+                    hl.PROGRESS = _search_hook(progress, key)
+                    try:
+                        within = group_selection(group, tables, level, within, joins)
+                    finally:
+                        hl.PROGRESS = saved_hook
                     levels[level] = within
                     mark(level, within)
-                    if progress:
-                        progress("level %d over the group: %s links" % (level, {t[6:]: len(v) for t, v in within.items()}))
+                    P.finish(progress, key, "level %d over the group: %s links"
+                             % (level, {t[6:]: len(v) for t, v in within.items()}))
                 return levels
             levels = higher() if cache is None else _cached(
                 "group-%s" % _stamp([(t, _JOB["stamps"][t]) for t in tiles], sorted(map(sorted, pairs)),
@@ -1871,11 +1921,16 @@ def build_group(disc, tiles: list, osm, include=None, simplify_m: Optional[float
                 for t in tiles:
                     chosen[t][level] = levels[level][t]
                 mark(level, levels[level])
+                P.finish(progress, "level%d" % level)          # from the cache: done
+        else:
+            for key in ("level2", "level3", "level4"):          # one tile: no search over a group
+                P.finish(progress, key)
         del group
         stamps = _JOB.get("stamps")
     finally:
         if "saved" in locals():
             hl.WORKERS = saved
+            hl.PROGRESS = saved_hook
         osm_of = dict(clips) if clips else None
         _JOB.clear()
 
@@ -1895,6 +1950,7 @@ def build_group(disc, tiles: list, osm, include=None, simplify_m: Optional[float
                 nt.tile.border[n][2 * level] |= 1
         return nt
     out, extra, spare = {}, {}, list(spare or ())
+    P.start(progress, "layout", len(tiles))
     # with a cache, each tile's layout is kept too, named by all that came before it
     chain = cache and _stamp(CACHE_VERSION, LAYOUT_VERSION, include_key, simplify_m, sorted(spare), disc.path)
     for t in tiles:
@@ -1925,8 +1981,8 @@ def build_group(disc, tiles: list, osm, include=None, simplify_m: Optional[float
         extra.update(rep["extra_blocks"])
         used = {i for ids in rep["extra_blocks"].values() for i in ids}
         spare = [i for i in spare if i not in used]
-        if progress:
-            progress("%s: %d blocks" % (t, len(rep["blocks"])))
+        P.advance(progress, "layout", 1, "%s: %d blocks" % (t, len(rep["blocks"])))
+    P.finish(progress, "layout")
     if scratch:
         import shutil
         shutil.rmtree(scratch, ignore_errors=True)

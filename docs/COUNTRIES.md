@@ -231,6 +231,26 @@ Done (Dec 6), each giving the same image byte for byte:
   16 GB, 6 on 32 GB. Without `fork` (Windows) the build runs in one
   process instead of failing.
 
+Progress (Dec 7, `ntg1/progress.py`): `osm-countries` / `osm-regions`
+print every line with the build's percentage, the time it has run, an
+estimate of the time left and the memory of the main process, its workers
+and the system, and a heartbeat line when nothing has been reported for a
+minute (`NTG1_PROGRESS_EVERY` seconds). The state is kept in
+`<build cache>/progress.json`, which `python3 -m ntg1 progress [--watch]`
+shows from another terminal or over ssh. Each stage counts its own units:
+the bytes of the extracts read while they are cut (in the child process),
+the tiles of the roads from OSM, the inputs and the layout as each is
+finished (`osm_xac._run` reports items as the workers end them), the split
+lines, every source node of the searches of levels 2–4
+(`higher_levels.PROGRESS`), the countries of destination entry, the map's
+five road layers, the subset builder's phases, the bytes written and
+read back. The stages are weighted by the times above per tile or per MB;
+a stage that really ran stores this computer's own rate in
+`~/.cache/ntg1/timings.json` for the next build, and a stage from the
+build cache counts as done at once. A restart with a tile split starts the
+routing stages again with the new tile count. The app gets the same state
+(`job.backend` in the job's JSON), its meter still follows the lines.
+
 Next, by gain:
 - Layout in parallel: each tile could take block numbers of its own, and
   the final renumbering (`subset.builder`) closes the gaps.

@@ -17,6 +17,7 @@ from __future__ import annotations
 
 import collections
 import math
+import os
 import struct
 import zlib
 from dataclasses import dataclass, field
@@ -90,10 +91,18 @@ def _delta_zz(values: list[int]) -> list[int]:
     return out
 
 
-def blocks(path: str) -> Iterator[bytes]:
-    """Decompressed ``OSMData`` blobs (PrimitiveBlock bytes)."""
+# progress of ``read_osm``: called with the fraction of the reading done (both passes)
+READ_PROGRESS = None
+
+
+def blocks(path: str, _report=None) -> Iterator[bytes]:
+    """Decompressed ``OSMData`` blobs (PrimitiveBlock bytes). ``_report(bytes read, file
+    size)`` after each blob."""
+    size = os.path.getsize(path) if _report else 0
     with open(path, "rb") as f:
         while True:
+            if _report:
+                _report(f.tell(), size)
             head = f.read(4)
             if not head:
                 return
@@ -246,13 +255,19 @@ def read_osm(path: str, ways: Optional[Callable[[dict], bool]] = None,
 
     Two passes: ways and relations first, then the nodes they need."""
     out = OsmData()
-    if ways is not None or relations is not None:
-        for data in blocks(path):
+    hook = READ_PROGRESS
+    first = ways is not None or relations is not None
+    if first:
+        report = (lambda at, size: hook(0.5 * at / max(size, 1))) if hook else None
+        for data in blocks(path, report):
             _parse_block(data, None, None, ways, relations, out)
     want = {n for _, refs in out.ways.values() for n in refs}
     want |= {m for _, members in out.relations.values() for t, m, _ in members if t == "node"}
-    for data in blocks(path):
+    report = (lambda at, size: hook((0.5 if first else 0.0) + (0.5 if first else 1.0) * at / max(size, 1))) if hook else None
+    for data in blocks(path, report):
         _parse_block(data, want, node_tags, None, None, out)
+    if hook:
+        hook(1.0)
     return out
 
 

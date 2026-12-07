@@ -638,24 +638,27 @@ def _scan(args):
     return out
 
 
-def incoming_index(opener, workers: int = 8, cache: Optional[str] = None) -> dict:
+def incoming_index(opener, workers: int = 8, cache: Optional[str] = None, progress=None) -> dict:
     """{block: set of other blocks that point into it}, for the whole LIT.
 
     ``opener`` is a picklable callable returning a ``LitFile`` (each worker
     opens its own). Takes several minutes; with ``cache`` (a file path) the
-    result is stored and reused."""
+    result is stored and reused. ``progress(done, total)``: parts of the scan
+    finished (the blocks are scanned in ``4 * workers`` parts)."""
     import os
     import pickle
     if cache and os.path.exists(cache):
         with open(cache, "rb") as f:
             return pickle.load(f)
     from multiprocessing import Pool
-    with Pool(workers) as pool:
-        parts = pool.map(_scan, [(opener, k, workers) for k in range(workers)])
+    n = workers * 4
     index: dict = {}
-    for part in parts:
-        for target, sources in part.items():
-            index.setdefault(target, set()).update(sources)
+    with Pool(workers) as pool:
+        for done, part in enumerate(pool.imap_unordered(_scan, [(opener, k, n) for k in range(n)]), 1):
+            for target, sources in part.items():
+                index.setdefault(target, set()).update(sources)
+            if progress:
+                progress(done, n)
     if cache:
         os.makedirs(os.path.dirname(cache), exist_ok=True)
         with open(cache, "wb") as f:

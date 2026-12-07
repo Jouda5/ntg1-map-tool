@@ -225,6 +225,9 @@ class _Search:
 
 
 _SHARED = None                                  # the _Search a forked worker reads
+# progress of the searches (``osm_xac.build_group`` sets it): called with ``added=n`` for
+# the source nodes a search will start from, and ``done=n`` as they are searched
+PROGRESS = None
 
 
 def _through_part(args) -> set:
@@ -289,16 +292,37 @@ class _NativeSearch:
 
 def _through_native(lib, graph: Graph, cost: dict, bend: list) -> set:
     """``_through_routes`` with the compiled search; with ``WORKERS`` > 1 the sources are
-    shared out among threads (the library runs without Python's lock)."""
+    shared out among threads (the library runs without Python's lock). With ``PROGRESS``
+    the sources go in more, smaller parts, each counted as it is done."""
     border = sorted(graph.border, key=str)
     search = _NativeSearch(lib, graph, cost, bend)
+    parts_per_worker = 4 if PROGRESS is None else 32
     if WORKERS <= 1 or len(border) < 2 * WORKERS:
-        return search.through(border, border)
-    from concurrent.futures import ThreadPoolExecutor
-    chunks = [border[k::WORKERS * 4] for k in range(WORKERS * 4)]
+        if PROGRESS is None or len(border) < 64:
+            used = search.through(border, border)
+            _count(len(border))
+            return used
+        chunks = [border[k::parts_per_worker] for k in range(parts_per_worker)]
+        used = set()
+        for c in chunks:
+            used |= search.through(c, border)
+            _count(len(c))
+        return used
+    from concurrent.futures import ThreadPoolExecutor, as_completed
+    n = WORKERS * parts_per_worker
+    chunks = [c for c in (border[k::n] for k in range(n)) if c]
+    used = set()
     with ThreadPoolExecutor(WORKERS) as pool:
-        parts = list(pool.map(lambda c: search.through(c, border), chunks))
-    return set().union(*parts)
+        futures = {pool.submit(search.through, c, border): len(c) for c in chunks}
+        for f in as_completed(futures):
+            used |= f.result()
+            _count(futures[f])
+    return used
+
+
+def _count(done: int) -> None:
+    if PROGRESS is not None:
+        PROGRESS(done=done)
 
 
 def _through_routes(graph: Graph, cost: dict, bend: list) -> set:
@@ -310,19 +334,32 @@ def _through_routes(graph: Graph, cost: dict, bend: list) -> set:
     border = sorted(graph.border, key=str)
     search = _Search(graph, cost, bend)
     if WORKERS <= 1 or len(border) < PARALLEL_FROM:
-        return search.through(border, border)
+        used = set()
+        step = max(1, len(border) // 32) if PROGRESS is not None else max(1, len(border))
+        for k in range(0, len(border), step):
+            used |= search.through(border[k:k + step], border)
+            _count(len(border[k:k + step]))
+        return used
     import gc
     import multiprocessing
     _SHARED = search
     gc.freeze()                         # the workers' collector leaves the shared search alone
+    used = set()
     try:
-        chunks = [(border[k::WORKERS * 4], border) for k in range(WORKERS * 4)]
+        n = WORKERS * (4 if PROGRESS is None else 32)
+        chunks = [(c, border) for c in (border[k::n] for k in range(n)) if c]
         with multiprocessing.get_context("fork").Pool(WORKERS) as pool:
-            parts = pool.map(_through_part, chunks)
+            for sources, part in pool.imap_unordered(_through_part_counted, chunks):
+                used |= part
+                _count(sources)
     finally:
         gc.unfreeze()
         _SHARED = None
-    return set().union(*parts)
+    return used
+
+
+def _through_part_counted(args) -> tuple:
+    return len(args[0]), _through_part(args)
 
 
 def is_tunnel(link) -> bool:
@@ -337,16 +374,22 @@ def transit_links(graph: Graph, tables: CostTables, levels=(7,), avoid=()) -> se
     example ``is_tunnel``); each gives one more search without those links. The result is
     the union. ``graph.border`` may hold the border nodes of any level."""
     cost = link_costs(graph, tables)
-    used, done = set(), set()
+    keeps, done = [], set()
     for skip in (None,) + tuple(avoid):
         for level in levels:
             keep = frozenset(i for i, l in graph.links.items() if l.cls <= level and not (skip and skip(l)))
             if not keep or keep in done:
                 continue
             done.add(keep)
-            part = Graph({i: graph.links[i] for i in keep}, graph.xy)
-            part.border = {n for n in graph.border if n in part.at}
-            used |= _through_routes(part, cost, tables.auxiliaryValues)
+            keeps.append(keep)
+    if PROGRESS is not None:                    # the searches to do, one per source node
+        PROGRESS(added=sum(1 for keep in keeps for n in graph.border
+                           if any(i in keep for i, _ in graph.at.get(n, ()))))
+    used = set()
+    for keep in keeps:
+        part = Graph({i: graph.links[i] for i in keep}, graph.xy)
+        part.border = {n for n in graph.border if n in part.at}
+        used |= _through_routes(part, cost, tables.auxiliaryValues)
     return used
 
 

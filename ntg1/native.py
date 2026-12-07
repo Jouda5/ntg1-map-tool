@@ -29,14 +29,17 @@ def build(directory: Optional[str] = None, verbose: bool = False) -> str:
     """Compile ``route_search.c`` into ``library_path(directory)``; returns the path."""
     import shutil
     import tempfile
+    out = library_path(directory)
     try:
         from setuptools._distutils.ccompiler import new_compiler
         from setuptools._distutils.sysconfig import customize_compiler
-    except ImportError:                                         # older setuptools
-        import setuptools  # noqa: F401  (puts its distutils in place)
-        from distutils.ccompiler import new_compiler
-        from distutils.sysconfig import customize_compiler
-    out = library_path(directory)
+    except ImportError:
+        try:                                                    # older setuptools
+            import setuptools  # noqa: F401  (puts its distutils in place)
+            from distutils.ccompiler import new_compiler
+            from distutils.sysconfig import customize_compiler
+        except ImportError:                                     # no setuptools (Python 3.12+)
+            return _build_with_cc(out, verbose)
     cc = new_compiler(verbose=verbose)
     customize_compiler(cc)
     if cc.compiler_type == "msvc":
@@ -50,6 +53,24 @@ def build(directory: Optional[str] = None, verbose: bool = False) -> str:
         os.replace(out + ".new", out)
     finally:
         shutil.rmtree(tmp, ignore_errors=True)
+    global _LIB, _TRIED
+    _LIB, _TRIED = None, False
+    return out
+
+
+def _build_with_cc(out: str, verbose: bool = False) -> str:
+    """Compile with the system C compiler directly (``$CC``, else ``cc``), for a Python
+    without setuptools, such as Homebrew's 3.12+."""
+    import shlex
+    import subprocess
+    if sys.platform == "win32":
+        raise RuntimeError("build-native needs setuptools on Windows (pip install setuptools)")
+    cmd = shlex.split(os.environ.get("CC", "cc")) + [
+        "-O2", "-fPIC", "-ffp-contract=off", "-shared", SOURCE, "-o", out + ".new"]
+    if verbose:
+        print(" ".join(shlex.quote(c) for c in cmd))
+    subprocess.run(cmd, check=True)
+    os.replace(out + ".new", out)
     global _LIB, _TRIED
     _LIB, _TRIED = None, False
     return out

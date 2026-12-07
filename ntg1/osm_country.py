@@ -255,31 +255,55 @@ def clips(disc, codes, directory: str, extracts: str = EXTRACT_DIR, progress=Non
     used again. ``tiles``: {code: tile names} (default ``country_tiles``)."""
     import multiprocessing
     import pickle
+    from . import progress as P
     from .osm_xac import write_clips
     tiles = tiles or {c: country_tiles(disc, c) for c in codes}
     users = {}                                      # extract -> tiles
     for c in codes:
         for path in country(c).extracts:
             users.setdefault(path, []).extend(tiles[c])
-    cut = {}
+    todo = {}                                       # extract -> its tiles' part files, when to cut
     for path, ts in users.items():
         source = extract_file(path, extracts)
         where = os.path.join(directory, path.rsplit("/", 1)[-1])
         files = {t: os.path.join(where, "%s.osm.pkl" % t) for t in ts}
         if not all(os.path.exists(f) and os.path.getmtime(f) > os.path.getmtime(source) for f in files.values()):
-            if progress:
-                progress("cutting %s into %d tiles' parts" % (os.path.basename(source), len(ts)))
+            todo[path] = os.path.getsize(source)
+    whole, at = sum(todo.values()), 0
+    P.plan(progress, "cut", whole / 1e6)
+    P.start(progress, "cut", whole or None)
+    cut = {}
+    for path, ts in users.items():
+        source = extract_file(path, extracts)
+        where = os.path.join(directory, path.rsplit("/", 1)[-1])
+        files = {t: os.path.join(where, "%s.osm.pkl" % t) for t in ts}
+        if path in todo:
+            P.advance(progress, "cut", 0, "cutting %s into %d tiles' parts" % (os.path.basename(source), len(ts)))
             if "fork" not in multiprocessing.get_all_start_methods():   # Windows: in this process
                 write_clips(disc, ts, road_extract(source), where)
-                cut[path] = files
-                continue
-            child = multiprocessing.get_context("fork").Process(
-                target=lambda: write_clips(disc, ts, road_extract(source), where))
-            child.start()
-            child.join()
-            if child.exitcode != 0:
-                raise RuntimeError("cutting %s into the tiles' parts failed" % source)
+            else:
+                ctx = multiprocessing.get_context("fork")
+                share = ctx.Value("d", 0.0)         # the child's fraction: reading 85 %, the parts 15 %
+
+                def work(source=source, ts=ts, where=where, share=share):
+                    from . import osm_pbf
+                    osm_pbf.READ_PROGRESS = lambda f: setattr(share, "value", 0.85 * f)
+                    osm = road_extract(source)
+                    share.value = 0.85
+                    write_clips(disc, ts, osm, where)
+                child = ctx.Process(target=work)
+                child.start()
+                while True:
+                    child.join(5)
+                    if child.exitcode is not None:
+                        break
+                    P.update(progress, "cut", at + share.value * todo[path], whole)
+                if child.exitcode != 0:
+                    raise RuntimeError("cutting %s into the tiles' parts failed" % source)
+            at += todo[path]
+            P.update(progress, "cut", at, whole)
         cut[path] = files
+    P.finish(progress, "cut")
     out = {}
     for c in codes:
         paths = country(c).extracts
@@ -299,6 +323,44 @@ def clips(disc, codes, directory: str, extracts: str = EXTRACT_DIR, progress=Non
     return out
 
 
+# -- progress ------------------------------------------------------------------------------------
+
+ROUTING_STAGES = ("roads", "split", "input", "level2", "level3", "level4", "layout")
+
+
+def _plan_routing(progress, tiles: int, splits: int) -> None:
+    """The routing stages' scale (``progress.Tracker``): ``tiles`` of the disc, each split
+    one adding a tile."""
+    from . import progress as P
+    for key in ("roads", "input", "level3", "level4", "layout"):
+        P.plan(progress, key, tiles + splits)
+    for key in ("split", "level2"):
+        if splits:
+            P.plan(progress, key, splits)
+
+
+def plan(progress, disc, codes, keep_regions=None, write: bool = True, verify: bool = True) -> None:
+    """The stages of ``build`` (and of writing and reading back the image) planned at
+    their scale, so the percentage covers the whole build from the start."""
+    from . import progress as P
+    from .subset import tile_table
+    if not isinstance(progress, P.Tracker):
+        return
+    table = tile_table(disc)
+    tiles = sum(len(country_tiles(disc, c, table)) for c in codes)
+    if keep_regions is not None:
+        P.plan(progress, "renumber", 1)
+    _plan_routing(progress, tiles, 0)
+    P.plan(progress, "index", 1)
+    for key in ("entry", "map", "assemble"):
+        P.plan(progress, key, tiles)
+    size = os.path.getsize(disc.path) / 1e6 if getattr(disc, "path", None) and os.path.exists(disc.path) else 4700
+    if write:
+        P.plan(progress, "write", size)
+    if verify:
+        P.plan(progress, "verify", size)
+
+
 # -- routing -------------------------------------------------------------------------------------
 
 def build_routing(disc, codes, report: dict, progress=None, workers: int = WORKERS, cache: Optional[str] = None,
@@ -310,6 +372,7 @@ def build_routing(disc, codes, report: dict, progress=None, workers: int = WORKE
     split as well (module notes). ``report["split_pairs"]`` gives the splits made and
     ``report["country_tiles"]`` {code: tiles, the new halves included}."""
     from . import osm_xac
+    from . import progress as P
     from .subset import spare_blocks, tile_table
     from .tile_split import split_tiles
     codes = list(dict.fromkeys(codes))
@@ -327,6 +390,7 @@ def build_routing(disc, codes, report: dict, progress=None, workers: int = WORKE
                    clips=files, max_links=MAX_LINKS)
     while True:
         report.clear()
+        _plan_routing(progress, len(every), len(splits))
         try:
             if splits:
                 parents = {"ED722_" + p for p, _ in splits}
@@ -343,6 +407,7 @@ def build_routing(disc, codes, report: dict, progress=None, workers: int = WORKE
                                    "is not done yet): %s" % e) from e
             for t in e.tiles:
                 splits.append((t[6:], next(codes_left)))
+            P.reset(progress, ROUTING_STAGES)
             if progress:
                 progress("%s; built again with %s split" % (e, ", ".join(t[6:] for t in e.tiles)))
     report["split_pairs"] = list(splits)
@@ -366,10 +431,15 @@ def map_and_entry(disc, report: dict, progress=None, include=roads, extracts: st
     from .lit_update import lit_for_tiles
     from .osm_tile import wanted
     from .testdiscs import _lit_from_iso
+    from . import progress as P
     area, taken = report_area(report), (wanted(include) if include is not None else None)
     lit = LitFile.from_disc(disc)
-    incoming = incoming_index(functools.partial(_lit_from_iso, disc.path), cache=default_index_cache(lit))
+    P.start(progress, "index", None)
+    incoming = incoming_index(functools.partial(_lit_from_iso, disc.path), cache=default_index_cache(lit),
+                              progress=lambda done, total: P.update(progress, "index", done, total))
+    P.finish(progress, "index")
     left, done, blocks, entry = [], set(), {}, {}
+    P.start(progress, "entry", len(report["country_tiles"]))
     for code, tiles in report["country_tiles"].items():
         parts = []
         for path in country(code).extracts:
@@ -388,10 +458,15 @@ def map_and_entry(disc, report: dict, progress=None, include=roads, extracts: st
             raise InvalidError("destination-entry blocks changed for two countries: %s" % sorted(both)[:10])
         blocks.update(new)
         entry[code] = own["entry"]
-        if progress:
-            progress("destination entry %s: %s" % (code, {k: v for k, v in own["entry"].items() if k != "renumbered"}))
+        P.advance(progress, "entry", 1, "destination entry %s: %s"
+                  % (code, {k: v for k, v in own["entry"].items() if k != "renumbered"}))
+    P.finish(progress, "entry")
     report["entry"] = entry
-    return gdb_for_tiles(GdbFile.from_disc(disc), report, None, progress, include, left_out=left), blocks
+    P.start(progress, "map", 5)                     # the map's road layers 0-4
+    step = (lambda line: P.advance(progress, "map", 1, line)) if isinstance(progress, P.Tracker) else progress
+    tiles = gdb_for_tiles(GdbFile.from_disc(disc), report, None, step, include, left_out=left)
+    P.finish(progress, "map")
+    return tiles, blocks
 
 
 def build(disc, codes, keep_regions=None, report: Optional[dict] = None, progress=None, workers: int = WORKERS,
@@ -402,9 +477,11 @@ def build(disc, codes, keep_regions=None, report: Optional[dict] = None, progres
     (``subset.kept_members``), so every block number of the left-out regions is free
     for their tiles. ``splits``: as for ``build_routing``. ``report["subset"]``: the
     subset's report."""
+    from . import progress as P
     from . import subset
     from .xac_relayout import overlay
     report = report if report is not None else {}
+    plan(progress, disc, codes, keep_regions)
     base, view = None, disc
     if keep_regions is not None:
         table = subset.tile_table(disc)
@@ -412,9 +489,11 @@ def build(disc, codes, keep_regions=None, report: Optional[dict] = None, progres
                                            for t, code in enumerate(table.codes) if code[:2] == c)}
         if outside:
             raise InvalidError("countries outside the kept regions: %s" % " ".join(sorted(outside)))
-        if progress:
-            progress("renumbering the kept regions")
-        base = subset.kept_members(disc, keep_regions)
+        P.plan(progress, "renumber", 1)
+        P.start(progress, "renumber", None, "renumbering the kept regions")
+        base = subset.kept_members(disc, keep_regions, progress=(
+            lambda phase, i, n, name: P.update(progress, "renumber", i, n)) if isinstance(progress, P.Tracker) else None)
+        P.finish(progress, "renumber")
         view = overlay(disc, base)
     replaced, added, extra = build_routing(view, codes, report, progress, workers, cache, extracts, splits=splits)
     if keep_regions is not None:
@@ -425,8 +504,17 @@ def build(disc, codes, keep_regions=None, report: Optional[dict] = None, progres
         replaced = {k: v for k, v in replaced.items() if k not in set(removed)}
         report["left_out_members_touched"] = dropped
     tiles, blocks = map_and_entry(view, report, progress, extracts=extracts)
+    P.start(progress, "assemble", None, "assembling the disc")
+    # the subset builder's phases: the routing members, the map, destination entry
+    share = {"xac": (0.0, 0.5), "gdb": (0.5, 0.45), "lit": (0.95, 0.05)}
+
+    def assembled(phase, done, total, detail=""):
+        first, part = share.get(phase, (0.0, 1.0))
+        P.update(progress, "assemble", first + part * (done / total if total else 0), 1.0)
     b, s = subset.builder(disc, keep_regions, replaced=replaced, extra=extra, added=added, gdb_tiles=tiles,
-                          lit_blocks=blocks, base=base)
+                          lit_blocks=blocks, base=base,
+                          progress=assembled if isinstance(progress, P.Tracker) else None)
+    P.finish(progress, "assemble")
     report["subset"] = s.report
     return b
 

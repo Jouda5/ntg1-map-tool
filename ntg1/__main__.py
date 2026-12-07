@@ -25,6 +25,9 @@
   osm-regions ISO REGION,... OUT [--workers N] [--cache DIR] [--extracts DIR]
                                  a disc of whole regions (see ``regions``), every country in them
                                  from OpenStreetMap, the other regions left out
+  progress [STATUS.json]         the state of a running (or the last) OSM build: percent, time
+                                 left, memory, each stage (default: the newest build cache's
+                                 progress.json under ~/.cache/ntg1/build); --watch to repeat
   regions ISO                    the 16 map regions: countries, tiles, XAC size
   subset ISO OUT REGION,... [--keep-gdb] [--keep-lit]
                                  a disc with only these regions: road data (block numbers
@@ -74,6 +77,36 @@ def _member(disc: Disc, name: str):
     sys.exit(f"no member named {name!r}")
 
 
+def _progress(args: list) -> int:
+    """``progress [STATUS.json] [--watch]``: a build's state from its status file."""
+    import glob
+    import time
+    from .osm_country import BUILD_DIR
+    from .progress import show
+    watch = "--watch" in args
+    paths = [a for a in args if a != "--watch"]
+    if paths:
+        path = paths[0]
+        if os.path.isdir(path):
+            path = os.path.join(path, "progress.json")
+    else:
+        found = glob.glob(os.path.join(os.path.expanduser(BUILD_DIR), "*", "progress.json"))
+        if not found:
+            print(f"no progress.json under {BUILD_DIR}")
+            return 1
+        path = max(found, key=os.path.getmtime)
+    while True:
+        text = show(path)
+        if not watch:
+            print(text)
+            return 0
+        print("\x1b[2J\x1b[H" + text, flush=True)
+        try:
+            time.sleep(10)
+        except KeyboardInterrupt:
+            return 0
+
+
 def main(argv: list[str]) -> int:
     if argv[:2] == ["osm-countries", "--list"]:
         from .osm_country import COUNTRIES, extract_file, extract_url
@@ -81,6 +114,8 @@ def main(argv: list[str]) -> int:
             have = all(os.path.exists(extract_file(p)) for p in c.extracts)
             print(f"{c.code}  {c.name:24s} {'have ' if have else 'need '}{' '.join(extract_url(p) for p in c.extracts)}")
         return 0
+    if argv[:1] == ["progress"]:
+        return _progress(argv[1:])
     if argv[:1] == ["build-native"]:
         from . import native
         print("built", native.build(verbose=True))
@@ -204,17 +239,40 @@ def main(argv: list[str]) -> int:
             codes = rest[0].split(",")
             regions = {int(x) for x in opts["--regions"].split(",")} if "--regions" in opts else None
         splits = [tuple(x.split(":")) for x in opts["--splits"].split(",")] if "--splits" in opts else ()
-        builder = build(disc, codes, regions, report, progress=print, workers=int(opts.get("--workers", WORKERS)),
-                        cache=opts.get("--cache"), extracts=opts.get("--extracts", EXTRACT_DIR), splits=splits)
-        print(f"splits {report['split_pairs']}, {report['new_border_pairs']} new border pairs, "
-              f"{sum(len(v) for v in report['extra_blocks'].values())} extra blocks")
-        if report.get("left_out_members_touched"):
-            print(f"left-out members the build touched (not written): {report['left_out_members_touched']}")
-        sha = builder.write(out, keep_trailing="--no-trailing" not in rest)
-        print(f"wrote {out}  sha256 {sha}")
-        check = Disc(out, require_full_integrity=False)
-        check.verify_full_integrity(use_cache=False)
-        print(f"re-opened: {check.verifiedMD5Count} manifest MD5s OK, {len(check.members)} members")
+        from .osm_country import BUILD_DIR
+        from .progress import Tracker
+        cache = os.path.expanduser(opts.get("--cache") or os.path.join(BUILD_DIR, "-".join(dict.fromkeys(codes))))
+        status = os.path.join(cache, "progress.json")
+        print(f"progress: {status}  (python3 -m ntg1 progress --watch)", flush=True)
+        tracker = Tracker(status_file=status, every=float(os.environ.get("NTG1_PROGRESS_EVERY", "60")))
+        try:
+            builder = build(disc, codes, regions, report, progress=tracker,
+                            workers=int(opts.get("--workers", WORKERS)), cache=cache,
+                            extracts=opts.get("--extracts", EXTRACT_DIR), splits=splits)
+            tracker(f"splits {report['split_pairs']}, {report['new_border_pairs']} new border pairs, "
+                    f"{sum(len(v) for v in report['extra_blocks'].values())} extra blocks")
+            if report.get("left_out_members_touched"):
+                tracker(f"left-out members the build touched (not written): {report['left_out_members_touched']}")
+            tracker.start("write", None, f"writing {out}")
+            sized = []
+
+            def written(done, total, _):
+                if not sized and total:             # the image's own size, not the source's
+                    sized.append(total)
+                    tracker.plan("write", total / 1e6)
+                    tracker.plan("verify", total / 1e6)
+                tracker.update("write", done, total)
+            sha = builder.write(out, keep_trailing="--no-trailing" not in rest, progress=written)
+            tracker.finish("write", f"wrote {out}  sha256 {sha}")
+            tracker.start("verify", None, "reading the image back")
+            check = Disc(out, require_full_integrity=False)
+            check.verify_full_integrity(use_cache=False,
+                                        progress=lambda done, total, _: tracker.update("verify", done, total))
+            tracker.finish("verify")
+            tracker.close(f"re-opened: {check.verifiedMD5Count} manifest MD5s OK, {len(check.members)} members")
+        except BaseException as e:
+            tracker.close(f"stopped: {type(e).__name__}: {e}")
+            raise
         return 0
     elif command == "regions":
         from .subset import regions

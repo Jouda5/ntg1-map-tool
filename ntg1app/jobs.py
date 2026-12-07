@@ -32,6 +32,7 @@ class Job:
         self.error = None
         self.started, self.finished = time.time(), None
         self.phase_started = {}
+        self.backend = None                 # the backend's own progress state, when it sends one
         self._mark = (time.time(), 0.0)     # (time, fraction) when the current phase started
         self._cancel = threading.Event()
         self._lock = threading.Lock()
@@ -116,7 +117,8 @@ class Job:
                     "done": self.done, "total": self.total, "fraction": round(f, 4),
                     "elapsed_s": int(elapsed), "eta_s": eta, "message": self.message,
                     "cancel_requested": self._cancel.is_set(),
-                    "log": list(self.log), "result": self.result, "error": self.error}
+                    "log": list(self.log), "result": self.result, "error": self.error,
+                    "backend": self.backend}
 
 
 class JobRunner:

@@ -287,9 +287,12 @@ def split_tiles(disc, pairs: list, osm, include=None, simplify_m: Optional[float
     # the parents' sides and lines first, all at once: each depends on its own tile only
     size = {m.name: m.size for m in disc.members}
     _LINES.update(disc=disc, osm=osm, clips=clips, include=include, simplify_m=simplify_m, lines=lines)
+    from . import progress as P
+    P.start(progress, "split", len(pairs))
     try:
         bases = dict(zip([p for p, _ in pairs], osm_xac._run(_line_of, [p for p, _ in pairs], workers,
-                                                            lambda p: size["ED722_%s_1.xac" % p])))
+                                                            lambda p: size["ED722_%s_1.xac" % p],
+                                                            done=lambda p, r: P.advance(progress, "split", 1))))
     finally:
         _LINES.clear()
 
@@ -329,6 +332,7 @@ def split_tiles(disc, pairs: list, osm, include=None, simplify_m: Optional[float
         halves[ntile] = {"parent": parent, "sides": osm_tile.HalfSides(base, axis, at, False), "takes_over": rep["parent_ids"]}
         halves[ptile] = {"parent": parent, "sides": osm_tile.HalfSides(base, axis, at, True)}
         order += [ntile, ptile]
+    P.finish(progress, "split")
     view = overlay(disc, replaced, added)
     if clips is not None:
         clips = dict(clips, **{"ED722_" + code: clips["ED722_" + parent] for parent, code in pairs})

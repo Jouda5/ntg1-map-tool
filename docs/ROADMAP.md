@@ -643,8 +643,11 @@ not bit-exact.
       regions are kept in the same build (M6b).
 - [ ] Country, then Europe. Performance: streaming builds, local scratch disk
       for temporaries, keep only final images on the network drive.
-  - [ ] **Progress in percent for every long-running task** (decided Dec 7;
-        the first task on the build Mac). A build of several countries
+  - [ ] **Progress in percent for every long-running task** (decided Dec 7,
+        the first task on the build Mac; **done Dec 7 for the OSM build, its
+        image and read-back**: `ntg1/progress.py`, [COUNTRIES.md](COUNTRIES.md)
+        "Build time and memory"; left: subset builds, and the app's meter,
+        which gets the state as `job.backend` but still counts phases). A build of several countries
         runs for hours and today prints only stage lines. Every long task
         (the OSM build `osm-countries` / `osm-regions` /
         `osm_country.build`, the cutting of the extracts, subset builds,

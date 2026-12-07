@@ -137,8 +137,20 @@ def _child(conn, source: str, regions: list, path: str, keep_trailing: bool, cac
         disc = Disc(source, require_full_integrity=False)
         disc.verify_full_integrity(use_cache=True)      # the backend needs a verified disc; cached
         report = {}
-        builder = oc.build_regions(disc, set(regions), report, progress=lambda s: conn.send(("line", str(s))),
-                                   cache=cache, extracts=extracts)
+        from ntg1.progress import Tracker
+        sent = [0.0]
+
+        def status(st):
+            # the backend's own percentage, time left and memory (ntg1/progress.py), at most every 2 s
+            now = time.time()
+            if now - sent[0] >= 2.0:
+                sent[0] = now
+                conn.send(("status", {k: st.get(k) for k in ("percent", "eta_s", "elapsed_s", "stage", "stage_done",
+                                                             "stage_total", "memory", "peak_memory")}))
+        tracker = Tracker(sink=lambda s: conn.send(("line", str(s))), decorate=False,
+                          status_file=os.path.join(cache, "progress.json"), on_status=status)
+        builder = oc.build_regions(disc, set(regions), report, progress=tracker, cache=cache, extracts=extracts)
+        tracker.close()
         conn.send(("line", "splits %s, %s new border pairs, %d extra blocks" % (
             report.get("split_pairs"), report.get("new_border_pairs"),
             sum(len(v) for v in report.get("extra_blocks", {}).values()))))
@@ -256,6 +268,8 @@ def run(job, source: str, regions: list, path: str, keep_trailing: bool, tiles: 
                 if phase != job.phase:
                     job.set_phase(phase)
                 job.progress(done, total, msg[1])
+            elif kind == "status":
+                job.backend = msg[1]
             elif kind == "write":
                 if job.phase != "write":
                     job.set_phase("write")
