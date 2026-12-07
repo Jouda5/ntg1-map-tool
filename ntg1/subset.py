@@ -570,8 +570,9 @@ def supported(disc) -> tuple:
 
 # -- checking ---------------------------------------------------------------------------------
 
-def node_offsets(payload: bytes) -> dict:
-    """{byte offset in the framed section: (x, y)} of the nodes of a VEKTORBLOCK payload."""
+def node_offsets(payload: bytes, linked: bool = False) -> dict:
+    """{byte offset in the framed section: (x, y)} of the nodes of a VEKTORBLOCK payload;
+    with ``linked`` (x, y, whether the node has a link entry)."""
     from . import xac_vector as xv
     origin = unpack_from(">2i", payload, 20)
     at = (xv.FRAME_BYTES + xv.HEADER_BYTES) // 2
@@ -580,7 +581,7 @@ def node_offsets(payload: bytes) -> dict:
         at += xv.GROUP_BYTES // 2
         for rn in g.nodes:
             f = xv.node_fields(rn.words, origin)
-            out[2 * at] = (f.x, f.y)
+            out[2 * at] = (f.x, f.y, bool(f.links)) if linked else (f.x, f.y)
             at += len(rn.words) + 1
     return out
 
@@ -588,7 +589,10 @@ def node_offsets(payload: bytes) -> dict:
 def check(view, tiles, table: Optional[TileTable] = None, progress=None) -> collections.Counter:
     """Read a (subset) disc back: every vector block of these tiles carries the number its
     row says, and every border tail slot names a node with the same coordinates (within
-    ``NEAR`` units). ``progress(done, total, tile code)`` is called per tile."""
+    ``NEAR`` units). ``progress(done, total, tile code)`` is called per tile.
+    ``["dead slots"]`` counts slots whose node has no link at its level: the original has
+    none, and a build from OSM must not have any (docs/LONG-ROUTES.md). They are counted,
+    not refused, so that older images can still be read back."""
     from . import xac_vector as xv
     table = table or tile_table(view)
     members = {m.name: m for m in view.members}
@@ -596,7 +600,18 @@ def check(view, tiles, table: Optional[TileTable] = None, progress=None) -> coll
     for (t, lv), (count, first) in table.rows.items():
         for i in range(count):
             owner[first + i] = (t, lv, i)
-    cache = {}
+    cache, nodes_cache = {}, collections.OrderedDict()
+
+    def nodes_at(t, lv, i):
+        """The nodes of a block that slots name (the last few hundred blocks kept)."""
+        key = (t, lv, i)
+        if key in nodes_cache:
+            nodes_cache.move_to_end(key)
+        else:
+            nodes_cache[key] = node_offsets(blocks_of(t, lv)[i], linked=True)
+            if len(nodes_cache) > 512:
+                nodes_cache.popitem(last=False)
+        return nodes_cache[key]
 
     def blocks_of(t, lv):
         if (t, lv) not in cache:
@@ -640,8 +655,10 @@ def check(view, tiles, table: Optional[TileTable] = None, progress=None) -> coll
                                 continue
                             demand(bid in owner, "Border slot names block %d, which no tile has" % bid)
                             ot, olv, oi = owner[bid]
-                            target = node_offsets(blocks_of(ot, olv)[oi]).get(word & 0x7FFF)
+                            target = nodes_at(ot, olv, oi).get(word & 0x7FFF)
                             demand(target is not None, "Border slot names no node")
+                            if not target[2]:
+                                res["dead slots"] += 1
                             # a few border pairs of the original are a few units apart
                             # (DE17/DE2D at level 2, FR8I/FRAM at level 3)
                             gap = abs(target[0] - f.x) + abs(target[1] - f.y)

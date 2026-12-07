@@ -15,7 +15,55 @@ OSM_LU = os.path.expanduser("~/.cache/ntg1/osm/luxembourg-latest.osm.pbf")
 SLOW = bool(os.environ.get("NTG1_SLOW_TESTS"))         # the Luxembourg tile takes about 3 minutes
 
 
+def _nearest_reference(self, x, y, squared):
+    """``_LinkGrid.nearest`` as first written: every cell of each ring."""
+    c = self.CELL
+    cx, cy = int(x) // c, int(y) // c
+    best, seen = None, set()
+    for r in range(self.reach + 1 + max(abs(cx), abs(cy))):
+        ring = [(cx + i, cy + j) for i in range(-r, r + 1) for j in range(-r, r + 1) if max(abs(i), abs(j)) == r]
+        for cell in ring:
+            for lid in self.cells.get(cell, ()):
+                if lid in seen:
+                    continue
+                seen.add(lid)
+                d = squared(lid, x, y)
+                if best is None or (d, self.order[lid]) < best:
+                    best = (d, self.order[lid], lid)
+        # every link not seen yet lies outside the square of cells reached: at least
+        # r cells from the point's cell, so farther than r * CELL from the point
+        if best is not None and best[0] < (r * c) ** 2:
+            break
+    return best[2]
+
+
 class RuleTests(unittest.TestCase):
+    def test_nearest_link_is_the_reference(self):
+        """The ring search clipped to the occupied cells finds the link the first version
+        finds, for points among the links, on cell borders, with ties, and far away."""
+        import random
+        from types import SimpleNamespace
+        from ntg1.osm_xac import _LinkGrid
+        rng = random.Random(5)
+        for trial in range(6):
+            pts, links = {}, {}
+            ox, oy = rng.randrange(-300000, 600000), rng.randrange(-300000, 600000)
+            for n in range(60):
+                pts[n] = (ox + rng.randrange(0, 40000) // 512 * 512, oy + rng.randrange(0, 30000) // 512 * 512)
+            for k in range(80):
+                a, b = rng.sample(range(60), 2)
+                links[1000 - k] = SimpleNamespace(a=a, b=b)
+
+            def squared(lid, x, y):
+                (ax, ay), (bx, by) = pts[links[lid].a], pts[links[lid].b]
+                return min((ax - x) ** 2 + (ay - y) ** 2, (bx - x) ** 2 + (by - y) ** 2)
+            grid = _LinkGrid(links, pts)
+            probes = [(ox + rng.randrange(-5000, 45000), oy + rng.randrange(-5000, 35000)) for _ in range(150)]
+            probes += [pts[n] for n in range(0, 60, 7)]
+            probes += [(ox - 200000, oy + 10000), (ox + 10000, oy + 150000), (0, 0)]
+            for x, y in probes:
+                self.assertEqual(grid.nearest(x, y, squared), _nearest_reference(grid, x, y, squared), (trial, x, y))
+
     def test_simplify_keeps_corners_and_junctions(self):
         pts = [(0, 0), (1000, 1), (2000, 0), (2000, 2000), (2001, 4000)]
         idx = osm_tile._simplify(pts, {1}, 2.0, osm_tile._metres(43.7))
@@ -154,6 +202,12 @@ class RuleTests(unittest.TestCase):
         self.assertEqual(xac_tile.allot_blocks([31000, 100, 20000], 3, spare=5), [2, 1, 1])
         with self.assertRaises(InvalidError):
             xac_tile.allot_blocks([91000, 100, 20000], 3, spare=2)
+
+    def test_direction_bits_are_the_travel_from_the_first_node(self):
+        from ntg1 import osm_xac as ox
+        from ntg1.local_records import travel
+        for d, bits in ox.DIRECTION_BITS.items():
+            self.assertEqual((travel(bits, 0), travel(bits, 1)), (d, -d if d != 2 else 2))
 
     def test_block_bands(self):
         # a chain 0-1-2-3-4-5-6 of local roads; the level-2 network is link 0 (nodes 0, 1)
@@ -338,6 +392,20 @@ class DiscTests(unittest.TestCase):
             by.setdefault(b, {}).setdefault(link["nameID"], []).append(link["linkOffset"] - vo[b])
         self.assertEqual(xac_refs.rebuild_names(ze[20:], by), ze[20:])
 
+    def test_the_original_has_no_dead_slots(self):
+        """Every set border slot of the original names a node with links at its level
+        (docs/LONG-ROUTES.md): the pass that empties dead slots finds nothing to do."""
+        from ntg1 import osm_xac as ox
+        from ntg1.subset import check, tile_table
+        out = {}
+        res = ox.clear_dead_slots(self.disc, out, ["ED722_LU00", "ED722_LU01", "ED722_LU02"])
+        self.assertEqual((res["dead nodes"], res["cleared"], out), ({}, {}, {}))
+        self.assertGreater(res["tiles"], 3)                 # and the tiles in Belgium, France, Germany
+        table = tile_table(self.disc)
+        counts = check(self.disc, [table.codes.index(c) for c in ("LU00", "LU01", "LU02")], table)
+        self.assertGreater(counts["slots"], 1000)
+        self.assertEqual(counts["dead slots"], 0)
+
     @unittest.skipUnless(SLOW and os.path.exists(OSM_LU), "set NTG1_SLOW_TESTS=1 (needs the Luxembourg extract)")
     def test_luxembourg_tile_with_levels_3_and_4(self):
         """LU01 has level-3 and level-4 units and neighbours in another region."""
@@ -366,6 +434,7 @@ class DiscTests(unittest.TestCase):
         levels = ox.check_levels(v, "ED722_LU01")
         self.assertEqual([levels[k]["paths"] for k in (2, 3, 4)], [report["level_links"][k] for k in (2, 3, 4)])
         self.assertEqual(ox.check_borders(v, "ED722_LU01")["isolated"], 0)
+        self.assertEqual(ox.check_names(v, "ED722_LU01")["stale"], 0)      # trailers name the links' blocks
         table = tile_table(v)
         number = report["tile_number"]
         self.assertEqual(table.rows[(number, 1)][0], 4 + len(report["blocks_added"]))
@@ -415,6 +484,9 @@ class DiscTests(unittest.TestCase):
         self.assertEqual(sum(1 for p in g.pois if p.get("linkRecordOffset")), len(g.pois))
         levels = ox.check_levels(v, "ED722_MO00")
         self.assertEqual(levels[2]["paths"], report["level2_links"])
+        names = ox.check_names(v, "ED722_MO00")
+        self.assertEqual(names["stale"], 0)                 # trailers name the links' blocks
+        self.assertGreater(names["with_links"], 200)
         r = xr.resolved(v, "ED722_MO00", ["ED722_0.poi"])
         for key in ("border ED722_FR9E_1.xac", "border ED722_FR9E_2.xac"):
             self.assertTrue(all(nxy == xy for xy, _, nxy in r[key]), key)

@@ -139,6 +139,10 @@ def new_tile_input(disc, member_name: str, osm, sides, templates: Optional[ae.Te
     templates = templates or learn_templates(disc, member_name, osm)
     segs = [(lid, graph.nodes[a], graph.nodes[b]) for lid, a, b, tags, wid in graph.links if wid is not None]
     matched = ae.match_segments(segs, old)
+    # a piece of a new roundabout on a plain old road (or the reverse) is not that road
+    tags_of = {lid: tags for lid, a, b, tags, wid in graph.links}
+    matched = {lid: m for lid, m in matched.items()
+               if ae.may_inherit(tags_of[lid], tuple(m[0].attributeDecoding["pairWords"] or ()))}
     old_edges = {e.recordOffset: e for e in old.edges}
     edges_at = collections.defaultdict(list)
     for e in old.edges:
@@ -236,6 +240,7 @@ def new_tile_input(disc, member_name: str, osm, sides, templates: Optional[ae.Te
 
 LEVEL2_CLEAR = 0x1000 | 0x10000 | 0x20000 | 0x40000000 | 0x20000000
 LEVEL2_SET = 0x4800
+DIRECTION_BITS = {0: 0, 1: 0x08, -1: 0x10, 2: 0x18}     # travel from -> to: bits 4-3
 
 
 def level_border(tile, level: int) -> set:
@@ -372,6 +377,7 @@ def level2_tile(tile, runs, graph, tables, old_level2, dictionary, headers: Opti
     blocks the data needs."""
     from .local_records import (SPEED_KMH, SPEED_LIMITS, WIDE_CONTROL, GLink, Graph, encode_base4,
                                 short_records, wide_records, wide_words)
+    from . import higher_levels as hl
     from .quantity_codec import decode_base4
     from .attributes import AttributeDictionary  # noqa: F401
     old_decoded, old_raw = old_level2
@@ -391,6 +397,8 @@ def level2_tile(tile, runs, graph, tables, old_level2, dictionary, headers: Opti
         a = graph.links[s].node(se)
         b = graph.links[t].node(1 - te)
         w = tile.links[s].word if se == 0 else _flip(tile.links[s].word)
+        # the direction of the whole run, not of its first piece (a -> b is from -> to)
+        w = (w & ~0x18) | DIRECTION_BITS[hl.run_travel(graph, run)]
         # speed of the run: mean speed over its links
         total = sum(graph.length(l) for l, _ in run) or 1.0
         hours = sum(graph.length(l) / SPEED_KMH[(tile.links[l].word >> 5) & 7] for l, _ in run)
@@ -706,24 +714,38 @@ class _LinkGrid:
                     self.cells[(gx, gy)].append(lid)
         keys = list(self.cells) or [(0, 0)]
         self.reach = max(max(abs(gx) for gx, _ in keys), max(abs(gy) for _, gy in keys)) * 2 + 2
+        self.box = (min(gx for gx, _ in keys), min(gy for _, gy in keys),
+                    max(gx for gx, _ in keys), max(gy for _, gy in keys))
 
     def nearest(self, x, y, squared):
+        """Rings of cells around the point's cell, outwards, until no link outside the
+        rings can be nearer. Only the cells of a ring inside the box of the occupied cells
+        are visited, and the search starts at the first ring that reaches the box and ends
+        once the rings cover it: a point far from the tile's roads (a POI of the other
+        half of a split tile) took (2r + 1)² steps a ring, minutes a point."""
         c = self.CELL
         cx, cy = int(x) // c, int(y) // c
+        x0, y0, x1, y1 = self.box
+        near = max(x0 - cx, cx - x1, y0 - cy, cy - y1, 0)      # first ring that reaches the box
+        far = max(cx - x0, x1 - cx, cy - y0, y1 - cy)           # the rings cover the box
+        cells = self.cells
         best, seen = None, set()
-        for r in range(self.reach + 1 + max(abs(cx), abs(cy))):
-            ring = [(cx + i, cy + j) for i in range(-r, r + 1) for j in range(-r, r + 1) if max(abs(i), abs(j)) == r]
-            for cell in ring:
-                for lid in self.cells.get(cell, ()):
-                    if lid in seen:
-                        continue
-                    seen.add(lid)
-                    d = squared(lid, x, y)
-                    if best is None or (d, self.order[lid]) < best:
-                        best = (d, self.order[lid], lid)
+        for r in range(near, self.reach + 1 + max(abs(cx), abs(cy))):
+            ilo, ihi = max(-r, x0 - cx), min(r, x1 - cx)
+            jlo, jhi = max(-r, y0 - cy), min(r, y1 - cy)
+            for i in range(ilo, ihi + 1):
+                js = range(jlo, jhi + 1) if abs(i) == r else [j for j in (-r, r) if jlo <= j <= jhi]
+                for j in js:
+                    for lid in cells.get((cx + i, cy + j), ()):
+                        if lid in seen:
+                            continue
+                        seen.add(lid)
+                        d = squared(lid, x, y)
+                        if best is None or (d, self.order[lid]) < best:
+                            best = (d, self.order[lid], lid)
             # every link not seen yet lies outside the square of cells reached: at least
             # r cells from the point's cell, so farther than r * CELL from the point
-            if best is not None and best[0] < (r * c) ** 2:
+            if best is not None and (best[0] < (r * c) ** 2 or r >= far):
                 break
         return best[2]
 
@@ -875,8 +897,9 @@ def build(disc, tile: str, osm, sides, include=None, report: Optional[dict] = No
                 wanted.setdefault(sn.disc_text(i["tags"]["name"]), []).append(lid)
                 new_norm[normalize_name(i["tags"]["name"])] = sn.disc_text(i["tags"]["name"])
         link_names[lid] = names
-    # names that are new: catalog row, trailer and MMI parent copied from the nearest old
-    # link that has a name; numbered after the old ones here, sorted in at the end
+    # names that are new: catalog row and MMI parent copied from the nearest old link that
+    # has a name (the trailer too, but every trailer is written again once the links have
+    # their blocks, below); numbered after the old ones here, sorted in at the end
     from . import name_order
     mmi_sec = next(s for s in old_secs if s.name == "ZE-NAMEN-MMI")
     mmi = disc.read(m1.offset + mmi_sec.offset, mmi_sec.size)
@@ -1006,6 +1029,14 @@ def build(disc, tile: str, osm, sides, include=None, report: Optional[dict] = No
             by_block[bi][perm[nid]].append(off)
     report["named_links"] = sum(1 for v in link_names.values() if v)
     report["new_names"] = len(additions)
+    # each name's trailer: the blocks that hold its links, as on the original (the
+    # firmware's street iterator searches only these blocks; docs/SNAPPING.md)
+    blocks_of = collections.defaultdict(set)
+    for bi, names in by_block.items():
+        for nid, offs in names.items():
+            if offs:
+                blocks_of[nid].add(bi)
+    recs = name_order.with_trailers(recs, blocks_of)
     new_ze = _frame("ZE-NAMEN", xac_refs.rebuild_names(name_order.write_names(ze[20:], recs), by_block))
     new_mmi = _frame("ZE-NAMEN-MMI", name_order.write_mmi(mmi[20:], recs, name_order.catalog(ze[20:]), perm,
                                                           tile_number))
@@ -1215,6 +1246,90 @@ def _by_place(old_points, addresses: dict, nodes) -> list:
     return out
 
 
+def clear_dead_slots(disc, out: dict, tiles: list) -> dict:
+    """Empty every border slot that names a node without links at its level, in the tiles
+    built (``tiles``, names like ``ED722_CZ0A``; their members in ``out``) and in every
+    tile their slots name. ``out`` is updated in place.
+
+    On the original disc every set slot names a node that has links at that level. A
+    build keeps the old crossings' tails while the roads behind them are new, so an old
+    border node that the new network of a level does not reach stays at that level as a
+    node without links, and the slots that lead to it are dead ends for the router
+    (czechia-osm v5: 712, 191 and 68 such slots of levels 2, 3 and 4; docs/LONG-ROUTES.md).
+    Emptying them is what the disc does where a crossing's road is not in a level. The
+    nodes themselves stay (nothing names them any more), so no block is laid out again.
+
+    Returns {"dead nodes": {level: count}, "cleared": {level: count}, "tiles": scanned}."""
+    from .subset import tile_table, _sections_of as sections
+    table = tile_table(disc, strict=False)
+    number = {"ED722_" + c: i for i, c in enumerate(table.codes)}
+    members = {m.name: m for m in disc.members}
+    owner = {}
+    for (t, lv), (count, first) in table.rows.items():
+        for i in range(count):
+            owner[first + i] = t
+    data = {}
+
+    def raw(name):
+        if name not in data:
+            data[name] = bytearray(out[name] if name in out else disc.read(members[name].offset, members[name].size))
+        return data[name]
+
+    def places(t):
+        """(level, member, start, end) of each vector block payload of tile ``t``."""
+        res = []
+        for lv in (1, 2):
+            name = "ED722_%s_%d.xac" % (table.codes[t], lv)
+            if name in out or name in members:
+                res += [(lv, name, at + 20, at + size) for n, at, size in sections(bytes(raw(name)))
+                        if n == "VEKTORBLOCK"]
+        for lv in (3, 4):
+            for name in ["ED722_%d_%d.b" % (table.region[t], lv)] + (["ED722_4.b"] if lv == 4 else []):
+                if name not in out and name not in members:
+                    continue
+                entry = unit_entry(raw(name), t, True)
+                if entry is None:
+                    continue
+                _, off, size = entry
+                if size > 20 + xv.HEADER_BYTES and raw(name)[off:off + 11] == b"VEKTORBLOCK":
+                    res.append((lv, name, off + 20, off + size))
+        return res
+
+    dead, found, tails = set(), collections.defaultdict(set), {}
+    group = [number[t] for t in tiles if t in number]
+    scope, seen = list(group), set(group)
+    for i, t in enumerate(scope):
+        for place in places(t):
+            lv, name, a, b = place
+            p = bytes(raw(name)[a:b])
+            bid = unpack_from(">H", p, 32)[0]
+            nodes = xv.tailed_nodes(p)
+            tails[place] = [tail for _, _, tail, _ in nodes]
+            for addr, _, tail, linked in nodes:
+                if not linked:
+                    dead.add((bid, addr))
+                    found[lv].add((bid, addr))          # level 4 is in two containers
+                if i < len(group):              # the tiles the built ones lead to are scanned too
+                    for k in range(4):
+                        o = owner.get(tail[1 + 2 * k])
+                        if o is not None and o not in seen and (tail[1 + 2 * k] or tail[2 + 2 * k] & 0x7FFF):
+                            seen.add(o)
+                            scope.append(o)
+    cleared, changed = collections.Counter(), set()
+    for place, ts in tails.items():
+        if not any((tail[1 + 2 * k], tail[2 + 2 * k] & 0x7FFF) in dead for tail in ts for k in range(4)):
+            continue
+        lv, name, a, b = place
+        new, c = xv.clear_slots(bytes(raw(name)[a:b]), dead)
+        raw(name)[a:b] = new
+        if name != "ED722_4.b":                 # its level-4 units repeat the regions'
+            cleared.update(c)
+        changed.add(name)
+    for name in changed:
+        out[name] = bytes(data[name])
+    return {"dead nodes": {lv: len(v) for lv, v in found.items()}, "cleared": dict(cleared), "tiles": len(scope)}
+
+
 def _slots_in_block(payload: bytes, changes: dict) -> bytes:
     """A VEKTORBLOCK payload with the tails of new border nodes written: ``changes`` maps
     a node's word address to {level: (global block number, byte offset) or None}; the
@@ -1260,7 +1375,7 @@ def set_border_slots(member: bytes, changes: dict) -> bytes:
 
 
 CLIP_MARGIN = 0.1           # degrees around a tile's old roads: its part of the extract
-CACHE_VERSION = 3           # bump when what the per-tile phases of build_group compute changes
+CACHE_VERSION = 5           # bump when what the per-tile phases of build_group compute changes
 LAYOUT_VERSION = 2          # bump when build() changes (the layouts kept in the cache)
 _JOB = {}                   # what build_group's worker processes read (inherited by fork)
 
@@ -2023,6 +2138,9 @@ def build_group(disc, tiles: list, osm, include=None, simplify_m: Optional[float
             _, off, size = unit_entry(raw, report[t]["tile_number"], True)
             new = _slots_in_block(raw[off + 20:off + size], {w: v for (_, w), v in ch.items()})
             out[name] = raw[:off + 20] + new + raw[off + size:]
+    # no slot may lead to a node without links at its level (old crossings whose road the
+    # new network of a level does not take)
+    report["dead_slots"] = clear_dead_slots(disc, out, tiles)
     report["extra_blocks"], report["new_border_pairs"] = extra, len(pairs)
     report["new_border_pairs_apart"] = len(loose)
     if cache is not None:               # the tiles' areas wait in the cache until now
@@ -2177,6 +2295,19 @@ def check_levels(view, tile: str) -> dict:
             stats["links"] += len(run)
         out[level] = dict(stats)
     return out
+
+
+def check_names(view, tile: str) -> dict:
+    """Read a detailed tile's street names back: {"names", "with_links", "stale"}, where
+    "stale" counts the names whose trailer is not exactly the blocks of their links
+    (``name_order.stale_trailers``; 0 on every tile of the original disc)."""
+    from . import name_order
+    m1 = next(m for m in view.members if m.name == tile + "_1.xac")
+    ze = dict(_sections_of(view, m1))["ZE-NAMEN"]
+    payload = ze[20:]
+    return {"names": len(name_order.read_names(payload)),
+            "with_links": len(name_order.association_blocks(payload)),
+            "stale": len(name_order.stale_trailers(payload))}
 
 
 def check_borders(view, tile: str) -> dict:

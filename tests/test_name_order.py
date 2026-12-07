@@ -11,6 +11,22 @@ from tests.test_osm_house_numbers import _section
 
 
 class RuleTests(unittest.TestCase):
+    def test_trailer_codes(self):
+        self.assertEqual(no.decode_trailer(b"\x80\x81\x02"), [0, 1, 2])         # the Vatican's name 22
+        self.assertEqual(no.encode_trailer([2, 0, 1, 1]), b"\x80\x81\x02")
+        self.assertIsNone(no.encode_trailer([]))
+        for blocks in ([5], [125, 126, 381, 382, 32767], [0, 200, 40000 & 0x7FFF]):
+            raw = no.encode_trailer(blocks)
+            self.assertEqual(no.decode_trailer(raw), sorted(set(blocks)))
+            self.assertEqual(no._trailer_end(raw + b"\x55", 0), len(raw))
+
+    def test_with_trailers(self):
+        recs = [no.NameRecord("A", 1, False, None, b"\x04"), no.NameRecord("B", 1, False, None, None),
+                no.NameRecord("C", 1, False, None, b"\x84\x08")]
+        out = no.with_trailers(recs, {1: {12, 9}, 2: {14}})
+        self.assertEqual([r.trailer for r in out], [None, b"\x89\x0c", b"\x0e"])
+        self.assertEqual([r.text for r in out], ["A", "B", "C"])
+
     def test_order_and_renumber(self):
         recs = [no.NameRecord("B", 0, False, 2, None, no.NO_PARENT),
                 no.NameRecord("A", 0, False, None, b"\x01", 1 << 18 | 0),
@@ -68,6 +84,9 @@ class DiscTests(unittest.TestCase):
         self.assertEqual([key(r) for r in NameDecoder.decode_all(new, S)], [key(r) for r in NameDecoder.decode_all(ze, S)])
         words = lambda p: p[unpack_from(">I", p, 20)[0] - 20:][:2 * 286]
         self.assertEqual(words(new), words(ze))              # reuse counts as the vendor's
+        self.assertEqual(no.stale_trailers(ze), [])        # trailer = the blocks of the name's links
+        blocks = no.association_blocks(ze)
+        self.assertEqual([r.trailer for r in no.with_trailers(recs, blocks)], [r.trailer for r in recs])
         mm = no.write_mmi(mmi, recs, no.catalog(ze), perm, 0x751)
         self.assertEqual(mm[40:40 + 3 * 286], mmi[40:40 + 3 * 286])
         self.assertEqual(no.aux_table(mm), no.aux_table(mmi))
