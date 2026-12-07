@@ -158,7 +158,7 @@ class OsmData:
 
 
 def _parse_block(data: bytes, want_nodes: Optional[set], node_tags, ways, relations, out: OsmData,
-                 box: Optional[tuple] = None) -> None:
+                 box: Optional[tuple] = None, way_ids: Optional[set] = None) -> None:
     strings: list[str] = []
     gran, lat_off, lon_off = 100, 0, 0
     groups = []
@@ -247,7 +247,7 @@ def _parse_block(data: bytes, want_nodes: Optional[set], node_tags, ways, relati
                     elif n2 == 8:
                         refs = _delta_zz(_packed(v2))
                 tags = {strings[a]: strings[b] for a, b in zip(keys, vals)}
-                if ways(tags):
+                if ways(tags) or (way_ids is not None and wid in way_ids):
                     out.ways[wid] = (tags, refs)
             elif num == 4 and relations is not None:                                 # Relation
                 rid, keys, vals, roles, mems, types = 0, [], [], [], [], []
@@ -272,23 +272,29 @@ def _parse_block(data: bytes, want_nodes: Optional[set], node_tags, ways, relati
 
 def read_osm(path: str, ways: Optional[Callable[[dict], bool]] = None,
              relations: Optional[Callable[[dict], bool]] = None,
-             node_tags: Optional[Callable[[dict], bool]] = None, workers: int = 1) -> OsmData:
+             node_tags: Optional[Callable[[dict], bool]] = None, workers: int = 1,
+             way_ids: Optional[set] = None) -> OsmData:
     """Selected ways (and relations, tagged nodes) with the coordinates of their nodes.
 
-    Two passes: ways and relations first, then the nodes they need. ``workers`` > 1:
-    the blocks of each pass are decoded in that many forked processes (where there is
-    ``fork``), with the same result in the same order."""
+    Two passes: ways and relations first, then the nodes they need (left out when no
+    node is needed). ``way_ids``: ways also taken by id, whatever their tags (with
+    ``ways``). ``workers`` > 1: the blocks of each pass are decoded in that many forked
+    processes (where there is ``fork``), with the same result in the same order."""
     out = OsmData()
     hook = READ_PROGRESS
     first = ways is not None or relations is not None
     if workers > 1 and _can_fork():
-        return _read_osm_parallel(path, ways, relations, node_tags, workers, hook, first)
+        return _read_osm_parallel(path, ways, relations, node_tags, workers, hook, first, way_ids)
     if first:
         report = (lambda at, size: hook(0.5 * at / max(size, 1))) if hook else None
         for data in blocks(path, report):
-            _parse_block(data, None, None, ways, relations, out)
+            _parse_block(data, None, None, ways, relations, out, way_ids=way_ids)
     want = {n for _, refs in out.ways.values() for n in refs}
     want |= {m for _, members in out.relations.values() for t, m, _ in members if t == "node"}
+    if first and not want and node_tags is None:
+        if hook:
+            hook(1.0)
+        return out
     report = (lambda at, size: hook((0.5 if first else 0.0) + (0.5 if first else 1.0) * at / max(size, 1))) if hook else None
     for data in blocks(path, report):
         _parse_block(data, want, node_tags, None, None, out)
@@ -314,11 +320,12 @@ def _read_chunk(spans: list) -> OsmData:
     with open(j["path"], "rb") as f:
         for at, size in spans:
             f.seek(at)
-            _parse_block(_blob_data(f.read(size)), j["want"], j["node_tags"], j["ways"], j["relations"], part)
+            _parse_block(_blob_data(f.read(size)), j["want"], j["node_tags"], j["ways"], j["relations"], part,
+                         way_ids=j.get("way_ids"))
     return part
 
 
-def _read_osm_parallel(path, ways, relations, node_tags, workers, hook, first) -> OsmData:
+def _read_osm_parallel(path, ways, relations, node_tags, workers, hook, first, way_ids=None) -> OsmData:
     """``read_osm`` with each pass's blobs decoded in forked processes. Each process
     takes runs of consecutive blobs and the parts are joined in file order, so every
     dictionary gets the same entries in the same order as when read in one process."""
@@ -348,9 +355,13 @@ def _read_osm_parallel(path, ways, relations, node_tags, workers, hook, first) -
             gc.unfreeze()
             _PASS.clear()
     if first:
-        run(0.0, 0.5, want=None, node_tags=None, ways=ways, relations=relations)
+        run(0.0, 0.5, want=None, node_tags=None, ways=ways, relations=relations, way_ids=way_ids)
     want = {n for _, refs in out.ways.values() for n in refs}
     want |= {m for _, members in out.relations.values() for t, m, _ in members if t == "node"}
+    if first and not want and node_tags is None:
+        if hook:
+            hook(1.0)
+        return out
     run(0.5 if first else 0.0, 0.5 if first else 1.0, want=want, node_tags=node_tags, ways=None, relations=None)
     if hook:
         hook(1.0)

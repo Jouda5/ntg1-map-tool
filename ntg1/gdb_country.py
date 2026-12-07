@@ -31,6 +31,7 @@ from typing import Optional
 
 from .gdb import (FORM_POINT, FORM_POLYGON, FORM_POLYLINE, NO_NAME, TILE_STRING_BASE, Element, GdbError, expand_tokens,
                   parse_tile_elements, parse_tile_strings_raw)
+from . import gdb_areas
 from .gdb_generate import LABEL_LENGTHS, ROAD, clip_polyline, encode_label
 from .gdb_writer import encode_tile
 from .link_attributes import decode
@@ -448,8 +449,11 @@ class _Index:
         return [self.lines[i] for i in sorted(found)]
 
 
-def rebuild_tile(gdb, layer: int, entry, dictionary: dict, index: _Index, area: Area, stats: Optional[Counter] = None) -> bytes:
-    """The tile with the area's old roads taken out and the new lines put in."""
+def rebuild_tile(gdb, layer: int, entry, dictionary: dict, index: _Index, area: Area, stats: Optional[Counter] = None,
+                 land_use=None) -> bytes:
+    """The tile with the area's old roads taken out and the new lines put in; with
+    ``land_use`` (``gdb_areas.LandUseIndex``) also the built-up area that OSM adds to the
+    tile's own (``gdb_areas.tile_fill``)."""
     stats = stats if stats is not None else Counter()
     L = gdb.layer(layer)
     data = gdb.read(entry.offset, entry.size)
@@ -510,12 +514,17 @@ def rebuild_tile(gdb, layer: int, entry, dictionary: dict, index: _Index, area: 
                 new.append((attribute, text, local, extra,
                             sum(math.hypot(b[0] - a[0], b[1] - a[1]) for a, b in zip(local, local[1:]))))
     others = [e for e in elements if not is_road(e)]
+    fill = []
+    if land_use is not None and layer in gdb_areas.AREA_LAYERS:
+        fill = gdb_areas.tile_fill(layer, L.shift, entry.bits, origin, box, elements, land_use, stats)
 
     def assemble(lines: list) -> tuple:
         strings.clear()
         string_at.clear()
         out: list = []
-        for e in [e for e in others if e.form == FORM_POLYGON] + [e for e in others if e.form == FORM_POLYLINE]:
+        polygons = [e for e in others if e.form == FORM_POLYGON]
+        at = gdb_areas.insert_at(polygons)
+        for e in polygons[:at] + fill + polygons[at:] + [e for e in others if e.form == FORM_POLYLINE]:
             out.append(Element(len(out), e.form, e.klass, 0, old_ref(e), e.attribute, e.points, 0,
                                e.side_record, e.point_flags, e.stream_mode))
         merged = [(a, None, pts, e) for a, e, pts in kept] + [(a, text, pts, None) for a, text, pts, _, _ in lines]
@@ -538,6 +547,14 @@ def rebuild_tile(gdb, layer: int, entry, dictionary: dict, index: _Index, area: 
         return encode_tile(out, strings, table, entry.bits), len(out)
 
     data, count = assemble(new)
+    # a tile holds no more than the original's largest: new built-up fill gives way first,
+    # the smallest pieces first
+    while (len(data) > TILE_BYTES or count > TILE_ELEMENTS) and fill:
+        fill.sort(key=lambda e: len(e.points))
+        over = max(len(data) - TILE_BYTES, 0) // 12 + max(count - TILE_ELEMENTS, 0) + 1
+        stats["fill_left_out"] += min(over, len(fill))
+        del fill[:over]
+        data, count = assemble(new)
     # a tile holds no more than the original's largest. Where it would, the least of the
     # roads give way: those only the map has, then restricted local roads, then unnamed
     # local roads (on an overview layer, unnamed roads of its lowest category); unnamed
@@ -563,10 +580,11 @@ def rebuild_tile(gdb, layer: int, entry, dictionary: dict, index: _Index, area: 
 
 
 def rebuild_area(gdb, segs: list, area: Area, box, layers=(0, 1, 2, 3, 4), report: Optional[dict] = None,
-                 progress=None) -> dict:
+                 progress=None, land_use=None) -> dict:
     """Replacement tiles (``gdb_writer.build_gdb``'s ``replace``) for every tile of the
     layers that touches ``box`` (native: min x, min y, max x, max y) and changes.
-    ``segs``: ``segments(...)`` of the built roads, with ``left_out_segments`` if wanted."""
+    ``segs``: ``segments(...)`` of the built roads, with ``left_out_segments`` if wanted;
+    ``land_use``: a ``gdb_areas.LandUseIndex`` for the built-up areas OSM adds."""
     out = {}
     report = report if report is not None else {}
     for layer in layers:
@@ -581,7 +599,7 @@ def rebuild_area(gdb, segs: list, area: Area, box, layers=(0, 1, 2, 3, 4), repor
                 if x1 < box[0] or x0 > box[2] or y1 < box[1] or y0 > box[3]:
                     continue
                 old = gdb.read(e.offset, e.size)
-                new = rebuild_tile(gdb, layer, e, dictionary, index, area, stats)
+                new = rebuild_tile(gdb, layer, e, dictionary, index, area, stats, land_use)
                 stats["tiles"] += 1
                 stats["largest"] = max(stats["largest"], len(new))
                 if new != old:
@@ -616,11 +634,13 @@ def report_area(report: dict) -> Area:
     return Area(list(report["sides"].values()))
 
 
-def gdb_for_tiles(gdb, report: dict, osm=None, progress=None, include=None, left_out: Optional[list] = None) -> dict:
+def gdb_for_tiles(gdb, report: dict, osm=None, progress=None, include=None, left_out: Optional[list] = None,
+                  land_use=None) -> dict:
     """Replacement map tiles for the area of the tiles of a ``build_group`` report
     (``osm``: the extract, for the roads the tiles leave out and the map draws:
     ``left_out_segments``; ``include``: the selection the tiles were built with;
-    ``left_out``: those segments already found, from several extracts for example).
+    ``left_out``: those segments already found, from several extracts for example;
+    ``land_use``: ``gdb_areas.land_use`` items or a ``LandUseIndex``, for built-up areas).
     ``report["map"]`` gets the counts per layer."""
     area = report_area(report)
     box = area_box(area)
@@ -632,4 +652,6 @@ def gdb_for_tiles(gdb, report: dict, osm=None, progress=None, include=None, left
     segs += left_out or []
     stats = report.setdefault("map", {})
     stats["shields"] = shields
-    return rebuild_area(gdb, segs, area, box, report=stats, progress=progress)
+    if land_use is not None and not isinstance(land_use, gdb_areas.LandUseIndex):
+        land_use = gdb_areas.LandUseIndex(land_use)
+    return rebuild_area(gdb, segs, area, box, report=stats, progress=progress, land_use=land_use)

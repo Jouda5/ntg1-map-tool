@@ -227,6 +227,32 @@ def road_extract(path: str, workers: Optional[int] = None):
     return osm
 
 
+def land_use_extract(path: str, workers: Optional[int] = None) -> list:
+    """The residential land use of an OSM extract for the map's built-up areas
+    (``gdb_areas.land_use`` items): multipolygon relations first, then their member ways
+    with the tagged ways. Kept pickled beside a large extract, like ``road_extract``."""
+    import pickle
+    from . import gdb_areas
+    from .osm_pbf import read_osm
+    path = os.path.expanduser(path)
+    kept = path + ".landuse.pkl"
+    large = os.path.getsize(path) > 200 << 20
+    if large and os.path.exists(kept) and os.path.getmtime(kept) > os.path.getmtime(path):
+        with open(kept, "rb") as f:
+            return pickle.load(f)
+    workers = WORKERS if workers is None else workers
+    rel = read_osm(path, relations=gdb_areas.wanted_relation, workers=workers)
+    members = {m for _, ms in rel.relations.values() for t, m, _ in ms if t == "way"}
+    osm = read_osm(path, ways=gdb_areas.wanted, way_ids=members, workers=workers)
+    osm.relations = rel.relations
+    items = gdb_areas.land_use(osm)
+    if large:
+        with open(kept + ".new", "wb") as f:
+            pickle.dump(items, f, protocol=pickle.HIGHEST_PROTOCOL)
+        os.replace(kept + ".new", kept)
+    return items
+
+
 def _merge(parts: list):
     from .osm_pbf import OsmData
     out = OsmData()
@@ -407,12 +433,14 @@ def build_routing(disc, codes, report: dict, progress=None, workers: int = WORKE
 
 # -- map and destination entry ---------------------------------------------------------------------
 
-def map_and_entry(disc, report: dict, progress=None, include=roads, extracts: str = EXTRACT_DIR) -> tuple:
+def map_and_entry(disc, report: dict, progress=None, include=roads, extracts: str = EXTRACT_DIR,
+                  built_up: bool = True) -> tuple:
     """({map tile: bytes} for ``gdb_writer.build_gdb``, {LIT block: bytes}) with the roads
     of a ``build_routing`` report: the map's road layers 0-4 of all the countries' area
-    (with the roads the tiles leave out and the map draws, from each extract once) and
-    each country's streets, house numbers and crossings in destination entry.
-    ``report["entry"]``: {code: counts}."""
+    (with the roads the tiles leave out and the map draws, from each extract once; with
+    ``built_up``, the built-up areas OSM's residential land use adds on layers 0 and 1,
+    docs/AREAS.md) and each country's streets, house numbers and crossings in
+    destination entry. ``report["entry"]``: {code: counts}."""
     import functools
     from .gdb import GdbFile
     from .gdb_country import gdb_for_tiles, left_out_segments, report_area
@@ -428,7 +456,10 @@ def map_and_entry(disc, report: dict, progress=None, include=roads, extracts: st
     incoming = incoming_index(functools.partial(_lit_from_iso, disc.path), cache=default_index_cache(lit),
                               progress=lambda done, total: P.update(progress, "index", done, total))
     P.finish(progress, "index")
-    left, done, blocks, entry = [], set(), {}, {}
+    left, done, blocks, entry, land = [], set(), {}, {}, []
+    if built_up:                                    # read before the roads, so the readers fork small
+        for path in dict.fromkeys(p for code in report["country_tiles"] for p in country(code).extracts):
+            land += land_use_extract(extract_file(path, extracts))
     P.start(progress, "entry", len(report["country_tiles"]))
     for code, tiles in report["country_tiles"].items():
         parts = []
@@ -454,7 +485,8 @@ def map_and_entry(disc, report: dict, progress=None, include=roads, extracts: st
     report["entry"] = entry
     P.start(progress, "map", 5)                     # the map's road layers 0-4
     step = (lambda line: P.advance(progress, "map", 1, line)) if isinstance(progress, P.Tracker) else progress
-    tiles = gdb_for_tiles(GdbFile.from_disc(disc), report, None, step, include, left_out=left)
+    tiles = gdb_for_tiles(GdbFile.from_disc(disc), report, None, step, include, left_out=left,
+                          land_use=land if built_up else None)
     P.finish(progress, "map")
     return tiles, blocks
 
