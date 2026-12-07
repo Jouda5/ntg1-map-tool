@@ -379,7 +379,8 @@ path for an updated map.
       the shield letter per country), lines joined across junctions and
       simplified per layer; the old roads of the area are taken out by the
       rule that gives OSM roads to tiles. Test disc `luxembourg-osm`.
-- [ ] GDB generation, rest: areas, labels and POI points from the model;
+- [ ] GDB generation, rest: areas (built-up areas first, analysed Dec 7:
+      [AREAS.md](AREAS.md)), labels and POI points from the model;
       layers 5 and 6; a map tile that needs more than the original's
       largest (32,117 bytes, 1,418 elements: found Dec 3 over all 103,540
       tiles) has to be divided, which needs the part of a cluster header
@@ -756,7 +757,8 @@ chosen categories) first. Catalogue, measured sizes, rules and what is not
 offered (ferries: the unit has its own route setting) are in
 [APP.md](APP.md) §11. Most useful when OpenStreetMap data has to fit.
 - [ ] Map-display point codes → POI categories (match names and positions
-      against `LOCAL POIS`); identify polygon type `0x13` and line
+      against `LOCAL POIS`); identify polygon type `0x13` (most likely the built-up area,
+      [AREAS.md](AREAS.md)) and line
       categories `0x08` / `0x0c`.
 - [ ] `LOCAL POIS` with no POIs left; filter of the 16 `GLOBAL POIS`
       members; `XAH` maxima checked.

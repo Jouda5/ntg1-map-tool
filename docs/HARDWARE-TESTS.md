@@ -194,6 +194,9 @@ parked; they are kept out of the repository because they show the home area.
    on the plain background. Expected for now: map areas are still the
    original's (STATUS, "Where we are"), only the road lines come from OSM.
    Built-up areas from OSM (landuse, buildings) are a GDB writer task.
+   Analysis and proposed fix: [AREAS.md](AREAS.md) (the fill is most
+   likely polygon type `0x13`; add OSM land use and buildings to it per
+   tile with a raster, keeping the original polygons).
 5. **A destination on the new home street ends on an old road.** Guidance
    to the home address put the destination flag at the right place, which
    was also where the car stood, but the route (300 m) led from the
