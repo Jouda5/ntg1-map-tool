@@ -1,0 +1,272 @@
+# Long routes on discs from OSM: analysis of faults 2 and 6 (Dec 7)
+
+The first car test of `czechia-osm` v5 ([HARDWARE-TESTS.md](HARDWARE-TESTS.md),
+"`czechia-osm` v5 in the car") found:
+
+- **Fault 2.** A route from home to a district on the edge of Praha (about
+  12 km) is refused with a message like "cannot navigate to this location".
+  Several destinations, picked on the map, on old and new streets alike.
+- **Fault 6.** Guidance to Brno (about 200 km) starts, but no route line is
+  drawn.
+- A short route (about 4 km, inside the home area) is calculated and guided.
+
+This note is desk analysis only: no code changed, and nothing below was
+measured on the v5 image yet (the image and the source ISO are on the build
+Mac). It collects what the unit needs for a route that leaves the start's
+surroundings, where v5 departs from V19 there, which of those departures fit
+the two faults, and how to tell them apart.
+
+## What a longer route needs
+
+From the firmware work so far ([XAC-ROUTING.md](XAC-ROUTING.md),
+[archive/NATIVE-LEVEL-ACQUISITION-PRIORITY.md](archive/NATIVE-LEVEL-ACQUISITION-PRIORITY.md),
+[archive/REA-CORRIDOR-COMPACTION.md](archive/REA-CORRIDOR-COMPACTION.md),
+[archive/REA-LAYER1-PATH-EXPANSION.md](archive/REA-LAYER1-PATH-EXPANSION.md)):
+
+1. **Road classes.** The router has a current level and expands only links
+   whose class (attribute bits 2–0) is not above it. Far from start and
+   destination the level is low, so only main roads are searched. On V19
+   the links of class ≤ k form **one connected network** for every k
+   ([ATTRIBUTES.md](ATTRIBUTES.md), "The network of a class is one piece").
+2. **One level per tile.** Each tile (area) has one vector owner; a resident
+   detailed tile is kept when its level 2 is read. So a route search works
+   on tiles held at different levels (detailed near start and destination,
+   levels 2–4 farther away), and it passes from one tile to the next at
+   **border nodes**.
+3. **Crossings.** A border node's tail has four slots, one per level, each
+   naming the same node in the neighbouring tile at that level. On V19 a
+   slot is empty exactly where the crossing road is not in that level, so
+   **every slot of level k leads to a node that has links at level k** on
+   both sides. A route can only change from a tile at one level to a tile
+   at another where the crossing has both slots.
+4. **Presentation.** A route found on levels 2–4 is expanded to detailed
+   links through `LAYER 1 VERWEISE` (anchors and the continuation rule), and
+   along the route the unit keeps only the first block bands of each
+   detailed tile (up to `c1` or `c3`, by a memory profile it chooses from
+   the free memory) plus the blocks the paths' lists name.
+5. **Not known:** when the router changes level (by distance? by tile?),
+   which message belongs to which failure, and what `L4 LOAD TABLE`,
+   `FE_MIX_INFO` and `VIA-LISTE` in `ED722.xah` hold. These have never been
+   read in the firmware.
+
+A 4 km route inside the home area can be found on detailed data at a high
+router level, where none of 1–4 matters. A 12 km route to Praha very likely
+crosses at least one tile edge and runs part of the way at a lower router
+level; a 200 km route certainly uses levels 2–4 and their expansion. That
+is where the faults start, so the candidates are below.
+
+## What the v5 read-back checks, and what it does not
+
+The full read-back of v5 ([CZECHIA.md](CZECHIA.md), "The disc") is
+structural: every border slot of every changed tile names a node **at the
+same place**, every path of levels 2–4 expands over detailed links from one
+end of its link to the other inside the first bands, POIs and house numbers
+sit on links, members, CRCs and MD5s are right.
+
+Not checked anywhere:
+- whether the node a slot names **has a link** at that level;
+- whether the class ≤ k networks are connected **across the 66 tiles**
+  (only inside Luxembourg's three tiles and inside single tiles,
+  [ATTRIBUTES.md](ATTRIBUTES.md));
+- whether a route between two places in different tiles exists on the
+  built data at all (no route search runs on the built image);
+- how much the unit has to hold along a route compared with V19's largest
+  tiles and units;
+- the `ED722.xah` tables that were never decoded.
+
+## Candidates, most likely first
+
+### 1. Crossings at levels 2–4 keep V19's slots on a new network
+
+`osm_xac.build_group` keeps the **old** crossings at the long-distance
+levels: new border pairs between Czech tiles exist at level 1 only (1,402
+on v5), and every old border node keeps the slots it had on V19. The roads
+behind those slots are chosen anew:
+
+- **Level 2**, per tile (`level_selection`): through routes between the
+  tile's old level-2 border nodes. An old level-2 border node that the new
+  network does not reach (its OSM road is off, cut off, or one-way the wrong
+  way) is still written, as a node **without links**: `level2_tile` adds
+  every old border tail that is not on a run as an isolated node
+  ("every old level-2 border node stays"). The same code writes levels 3
+  and 4.
+- **Levels 3 and 4**, over the region (`group_selection`): through routes
+  between the group's **outer** border nodes only. A crossing between two
+  Czech tiles that has a level-3 slot is joined, but it is not a terminal of
+  the search, so it is on level 3 only if some route between two foreign
+  crossings happens to pass it. On V19 the slot would not exist then. On v5
+  the slot stays, and the node is isolated at level 3 (and 4) on both sides.
+  The group itself also differs: V19 chose region 6 (Czechia, Slovakia,
+  Poland, Hungary, the Baltic states, the Balkans) as one group, v5 the
+  Czech tiles alone, so every crossing into Slovakia and Poland became an
+  outer node.
+
+So on v5 a slot of level k can lead to a node that has no link at level k:
+a dead end that V19 never has. If the router changes from a detailed tile
+to a level-2/3 tile (or back down near the destination) at such a crossing,
+that way is closed; if all crossings it considers around one end are like
+that, the route fails. This fits fault 2 (a medium route that has to climb
+from the detailed start area to the next level) and fault 6 (a long route
+whose higher-level part reaches the destination area but cannot come down
+to the detailed tiles, or the other way round). How many crossings are
+affected is unknown; nothing counts isolated nodes per level.
+
+**Fix direction:** restore V19's rule that slot k is set exactly where the
+crossing road is in level k, on both sides. Either make every crossing that
+keeps a slot a terminal of the level's search (level 2 already does that;
+levels 3/4 would search between all crossings of the level, inner ones too,
+which makes them larger), or choose the levels first and then **clear the
+slots** of crossings whose road is not in the level, in both tiles
+(`set_border_slots` already writes all four slots of a node). The second is
+closer to V19 and keeps the levels small. Then let new border pairs take
+the slots of the levels their road is in (today they are level 1 only), so
+that a bypass or a rebuilt junction on a main road can carry levels 2–4.
+
+### 2. Class networks are made whole per tile, not across tiles
+
+`attribute_encode.connect_classes` runs inside each tile when its links are
+prepared. A part of the class ≤ k network that reaches a border node never
+sinks and is not joined further, because "it may be the network coming in
+from the next tile". Nothing checks that it is: each tile classes its side
+of a crossing on its own, so the same road can be class 1 on one side of a
+tile edge and class 3 on the other, or a main-road stub can run up to a
+crossing whose other side is a local road. Luxembourg was measured across
+its three tiles (1–4 pieces per class, the largest holding almost all
+length); Czechia's 66 tiles together were never measured.
+
+Where the class ≤ k network is cut, the router at level k cannot get
+through, although every road is there: the same kind of failure as the
+roads that dropped out of level 2 before the class rules
+([HARDWARE-TESTS.md](HARDWARE-TESTS.md), `luxembourg-osm`: "a long route ...
+may leave the main road for no reason or fail"). This fits fault 2 if the
+destination's main roads in Praha, or the home area's, form a piece that is
+not joined to the country's network at the level the router uses there. It
+also feeds candidate 1: the level searches run per class level, so a class
+break moves roads out of levels 2–4.
+
+**Fix direction:** after the tiles have agreed their edges (`_agree`), run
+the class rule once more over the joined graph of all tiles of the group
+(border pairs joined, as `group_selection` does), and make the two sides of
+every crossing agree on the class; then check, as the read-back does for
+slots, that every class ≤ k network has as many pieces as on V19.
+
+### 3. More to hold along a route than V19 ever needs
+
+The unit keeps only parts of each tile along a route, chosen from a memory
+profile it computes from the free memory
+([archive/REA-CORRIDOR-LOADING-SCHEDULE.md](archive/REA-CORRIDOR-LOADING-SCHEDULE.md)).
+Built tiles are larger in exactly what it keeps:
+- level-1 blocks: 1,448 for V19's 1,237 in Czechia; `CZ0A` 33 blocks;
+- the first bands (levels 2–4 and the nodes one link away): the home tile
+  built alone filled 8 of its 17 blocks before `c1` (3 + 1 + 4);
+- levels 3 and 4: about 1.5 times V19's links in Luxembourg even with the
+  group rule (`LU00` level 3 1,381 nodes for 844); Czech figures were not
+  reported;
+- `ED722_4.b`, the file that holds every tile's level-4 unit, grows by the
+  difference.
+
+None of these is checked against V19's largest values. A route that needs
+more than the unit can hold may be calculated on the coarse levels and then
+not expanded or drawn, which fits fault 6 better than any other candidate
+(guidance starts, the line is missing). It fits fault 2 less well (12 km).
+
+**Fix direction:** measure first. If v5 exceeds V19's maxima, trim the
+levels toward V19's size (the group rule's excess, see
+[XAC-ROUTING.md](XAC-ROUTING.md); "the nodes one link away" in the bands)
+and keep each tile's bands and units within the largest V19 has.
+
+### 4. Global tables that were never rebuilt
+
+`ED722.xah` holds `L4 LOAD TABLE`, `FE_MIX_INFO` and `VIA-LISTE`, which no
+builder touches ([TILES.md](TILES.md), [XAC-WRITER.md](XAC-WRITER.md)). They
+were searched for block numbers only, not for offsets or name IDs:
+- **`L4 LOAD TABLE`**, by its name, tells the unit how to load level 4.
+  v5 replaces Czechia's level-4 units in `ED722_4.b`, so every later unit
+  in that file moves. If the table holds offsets or sizes in that file, the
+  level 4 of every tile after Czechia is read from the wrong place, and
+  long routes fail anywhere on any disc from OSM.
+- **`FE_MIX_INFO`** appears to pair tile numbers with `ZE-NAMEN` record
+  IDs (16 rows checked, [archive/MIX-NAME-IDENTITY.md](archive/MIX-NAME-IDENTITY.md));
+  new street names renumber those IDs in every rebuilt tile. Likely a name table for
+  long-distance guidance; a wrong name is a display fault, not a failed
+  route.
+
+**Fix direction:** decode `L4 LOAD TABLE` against the `ED722_4.b` directory
+(offsets, sizes, tile numbers) on the original; if it holds offsets, rewrite
+it with every level-4 change. `FE_MIX_INFO` follows the name renumbering.
+
+### 5. A destination picked on the map
+
+Faults 3 and 5 (position and destination snap to 2017 roads near home) are
+analysed apart. If the unit cannot snap a map point in Praha to a link of
+the rebuilt tile at all, the message of fault 2 could also be "no road at
+the destination" rather than "no route". Old streets failed too, so this is
+less likely, but the wording of the message would tell (below).
+
+## How to tell them apart at the desk
+
+All read-only, on the v5 image and the original ISO, with the existing
+readers (`GeometryDecoder`, `higher_levels`, `xac_relayout.overlay`):
+
+1. **Dead slots** (candidate 1). For every border node of every Czech tile
+   and level k = 1–4 with a slot set: does the node have a link at level k
+   in this tile, and does the node the slot names have one in the
+   neighbour? Count per level, v5 against the original. V19 is expected to
+   have none.
+2. **Class pieces** (candidate 2). Join the level-1 links of all 66 tiles at
+   their border pairs; for k = 0–3 count the connected pieces of class ≤ k,
+   their lengths, and which piece holds the home area, the Praha district
+   and Brno. The same on the original.
+3. **Levels joined across tiles** (candidates 1 and 2). Join each level's
+   links of all tiles at the crossings that have that level's slot; count
+   pieces per level and the tiles each piece covers.
+4. **A route on the built data** (all of the above). Run the project's own
+   search (`higher_levels`, `route_search.c`) from the home area to the
+   Praha district and to Brno: first on detailed data only, then with
+   tiles beyond the start's and destination's at level 2, 3 or 4, changing
+   level only at crossings with both slots. If it fails on v5 and not on
+   the original, the failing crossing or class break names the cause.
+5. **Sizes** (candidate 3). Per tile and level: nodes, links and bytes of
+   the level-2/3/4 units; bytes before `c1` and `c3`; the size of
+   `ED722_4.b` and of the region containers; each against the largest value
+   on the original disc.
+6. **`L4 LOAD TABLE`** (candidate 4). Its bytes on the original, read
+   against the `ED722_4.b` directory; and whether any of its values equals
+   an offset that moved on v5.
+
+1–3 and 5 are counts over decoded data (minutes each); 4 needs a small
+driver around the existing search; 6 is format work.
+
+## What to note in the next car test
+
+- The exact wording of the message of fault 2 (a photo), and whether it
+  comes at once or after a calculation.
+- For the Brno route: are turns announced, are the distance and arrival
+  time shown, does the line appear after a few minutes, or at another zoom?
+- Routes from home of growing length, to find where they start to fail:
+  a village in the next tile, a town 8–10 km away, the edge of Praha by a
+  main road, Praha centre, then 50 km. (The tile of each place can be read
+  from `ED722.ras` at the desk; a list can be prepared.)
+- The failing destination entered by address instead of on the map.
+- A route that stays far from home (Praha → Brno, picked as start and
+  destination if the unit allows a chosen start).
+- The same two routes on the original disc, as the baseline for timing and
+  messages.
+
+If the desk checks find nothing, discs that isolate the parts help: the
+home-tile disc (one tile from OSM, levels 3/4 chosen inside it) and
+`subset-east` (renumbering only) for the same routes.
+
+## Order of work proposed
+
+1. Desk checks 1, 2, 3 and 5 on v5 and the original (hours, no build).
+2. Check 4, the route search on the built data, around the failing pair.
+3. Fix what they show: slots of levels 2–4 set only where the road is in
+   the level (and new pairs given levels), classes agreed across tile
+   edges, sizes within V19's largest. Rebuild routing only from the cache
+   (the graphs and inputs stay), read back with checks 1–3 and 5 added to
+   the read-back, then a new image for the car.
+4. In parallel, `L4 LOAD TABLE` (check 6).
+5. If the car still fails long routes after that: read in the firmware when
+   the router changes level and what each failure message means (REA,
+   Rizin; the step ROADMAP marks for the stronger model).
