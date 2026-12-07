@@ -143,12 +143,17 @@ class Disc:
 
         automatic = os.path.splitext(self.path)[0] + ".map"
         self.map_path = map_path or (automatic if os.path.exists(automatic) else None)
-        if self.map_path:
-            self.load_map(self.map_path)
-        self.parse_iso()
-        self.parse_archives()
-        if require_full_integrity:
-            self.verify_full_integrity()
+        try:
+            if self.map_path:
+                self.load_map(self.map_path)
+            self.parse_iso()
+            self.parse_archives()
+            if require_full_integrity:
+                self.verify_full_integrity()
+        except BaseException:
+            # Close the image when it is rejected, or Windows keeps it locked until GC.
+            self.file.close()
+            raise
 
     @property
     def content_is_verified(self) -> bool:
