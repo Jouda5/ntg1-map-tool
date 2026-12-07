@@ -368,6 +368,52 @@ class DiscTests(unittest.TestCase):
         s = next(s for s in self.disc.inspect(m).sections if s.name == name)
         return s, self.disc.read(m.offset + s.offset, s.size)
 
+    def test_unreadable_house_number_record_is_dropped(self):
+        """NL0T's street 3447 has a chain that runs past its record (so do ten of PO1D's):
+        that record comes out empty and is listed; every other record keeps its groups and links."""
+        from struct import unpack_from
+        from ntg1 import xac_refs
+        _, hn = self.section("ED722_NL0T_1.xac", "HAUSNUMMERN")
+        unreadable = []
+        new = xac_refs.rebuild_house_numbers(hn, lambda n, g, c: c, unreadable)
+        self.assertEqual(unreadable, [3447])
+
+        def records(section):
+            count, t_off, _, _, p_off, _ = unpack_from(">6I", section, 24)
+            bounds = [int.from_bytes(section[t_off + 3 * i:t_off + 3 * i + 3], "big") for i in range(count)]
+            return [section[p_off + bounds[i]:p_off + bounds[i + 1]] for i in range(count - 1)]
+
+        def groups(recs):                   # [(group head, [(block, word)...])...] per record
+            out, prev = [], None
+            for i, rec in enumerate(recs):
+                if i == 3447 or rec[:1] == b"\0":
+                    out.append(rec if i != 3447 else None)
+                    continue
+                gs, p = [], 0
+                while p < len(rec):
+                    q = p + 1 + xac_refs._SIDE_BYTES[rec[p] & 15] + xac_refs._SIDE_BYTES[rec[p] >> 4]
+                    head, chain = rec[p:q], []
+                    while True:
+                        h, item = rec[q], rec[q:q + xac_refs._CHAIN_LENGTH[rec[q] & 0x60]]
+                        if len(item) == 3:
+                            prev = (item[2], ((item[0] & 0x3F) << 8) | item[1])
+                        elif len(item) == 2:
+                            prev = (prev[0], prev[1] + ((((item[0] & 0x1F) << 8) | item[1]) - 0x1000))
+                        else:
+                            prev = (prev[0], prev[1] + (item[0] & 0x1F) - 0x10)
+                        chain.append(prev)
+                        q += len(item)
+                        if not h & 0x80:
+                            break
+                    gs.append((head, chain))
+                    p = q
+                out.append(gs)
+            return out
+        old_recs, new_recs = records(hn), records(new)
+        self.assertEqual(len(new_recs), len(old_recs))
+        self.assertEqual(new_recs[3447], b"")
+        self.assertEqual(groups(new_recs), groups(old_recs))
+
     def test_rebuilders_keep_content(self):
         from ntg1 import xac_refs
         from ntg1.housenumbers import HouseNumberDecoder

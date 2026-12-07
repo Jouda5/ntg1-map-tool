@@ -27,7 +27,7 @@ from __future__ import annotations
 from struct import pack, pack_into, unpack_from
 from typing import Optional
 
-from .core import demand
+from .core import InvalidError, demand
 
 
 def _split(remap: dict) -> tuple:
@@ -355,12 +355,17 @@ def swap_sides(head: bytes):
         return None
 
 
-def rebuild_house_numbers(section: bytes, chain_fn) -> bytes:
+def rebuild_house_numbers(section: bytes, chain_fn, unreadable: Optional[list] = None) -> bytes:
     """HAUSNUMMERN section (with frame) with new link chains: ``chain_fn(name id, group
     number, [(block, word)...])`` returns the new chain, or (chain, flip) where ``flip``
     means the links run the other way (sides swapped, ``swap_sides``); groups left without
     links are dropped. Chains are written in the shortest form (absolute at a record start
-    and on a block change)."""
+    and on a block change).
+
+    A record whose groups do not read to its end (11 of the disc's 10.9 million, one in
+    ``NL0T``, ten in ``PO1D``; a chain runs past the record) is left empty, as a street
+    whose groups all lost their links: its numbers are dropped, its name id is listed in
+    ``unreadable``."""
     count, t_off, t_size, entries, p_off, p_size = unpack_from(">6I", section, 24)
     bounds = [int.from_bytes(section[t_off + 3 * i:t_off + 3 * i + 3], "big") for i in range(count)]
     records = [section[p_off + bounds[i]:p_off + bounds[i + 1]] for i in range(count - 1)]
@@ -372,27 +377,36 @@ def rebuild_house_numbers(section: bytes, chain_fn) -> bytes:
             continue
         out, p, n, gi = bytearray(), 0, len(rec), 0
         groups = []
-        while p < n:
-            flags = rec[p]
-            q = p + 1 + _SIDE_BYTES[flags & 15] + _SIDE_BYTES[flags >> 4]
-            head_bytes = rec[p:q]
-            chain = []
-            while True:
-                h = rec[q]
-                size = _CHAIN_LENGTH[h & 0x60]
-                item = rec[q:q + size]
-                if size == 3:
-                    prev = (item[2], ((item[0] & 0x3F) << 8) | item[1])
-                elif size == 2:
-                    prev = (prev[0], prev[1] + ((((item[0] & 0x1F) << 8) | item[1]) - 0x1000))
-                else:
-                    prev = (prev[0], prev[1] + (item[0] & 0x1F) - 0x10)
-                chain.append(prev)
-                q += size
-                if not h & 0x80:
-                    break
-            groups.append((head_bytes, chain))
-            p = q
+        try:
+            while p < n:
+                flags = rec[p]
+                q = p + 1 + _SIDE_BYTES[flags & 15] + _SIDE_BYTES[flags >> 4]
+                head_bytes = rec[p:q]
+                chain = []
+                while True:
+                    h = rec[q]
+                    size = _CHAIN_LENGTH[h & 0x60]
+                    item = rec[q:q + size]
+                    demand(len(item) == size, "Chain past the record")
+                    if size == 3:
+                        prev = (item[2], ((item[0] & 0x3F) << 8) | item[1])
+                    elif size == 2:
+                        prev = (prev[0], prev[1] + ((((item[0] & 0x1F) << 8) | item[1]) - 0x1000))
+                    else:
+                        prev = (prev[0], prev[1] + (item[0] & 0x1F) - 0x10)
+                    chain.append(prev)
+                    q += size
+                    if not h & 0x80:
+                        break
+                groups.append((head_bytes, chain))
+                p = q
+        except (IndexError, TypeError, InvalidError):
+            # TypeError: a relative element after an unreadable record (``prev`` unknown)
+            prev = None
+            if unreadable is not None:
+                unreadable.append(name)
+            new_records.append(b"")
+            continue
         new_prev = None
         for gi, (head_bytes, chain) in enumerate(groups):
             new_chain = chain_fn(name, gi, chain)

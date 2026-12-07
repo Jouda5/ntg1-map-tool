@@ -958,7 +958,10 @@ def build(disc, tile: str, osm, sides, include=None, report: Optional[dict] = No
         report.update(osm_house_numbers=0, house_numbers_added=0, house_numbers_unplaced=0,
                       house_numbers_no_section=True)
     else:
-        new_hn = xac_refs.rebuild_house_numbers(disc.read(m1.offset + hn_sec.offset, hn_sec.size), chain_fn)
+        unreadable = []
+        new_hn = xac_refs.rebuild_house_numbers(disc.read(m1.offset + hn_sec.offset, hn_sec.size), chain_fn,
+                                                unreadable)
+        report["house_numbers_unreadable"] = len(unreadable)
         new_hn = xac_refs.extend_house_numbers(new_hn, len(additions))
 
         # house numbers from OSM that the street's record does not have yet
