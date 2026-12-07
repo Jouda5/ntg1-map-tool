@@ -160,6 +160,56 @@ data or logic not read yet. Next, in order of cost: the car checks below
 `VEKTORBLOCK` for positioning, from the `DeadReckoning` and IPD strings):
 what it requires of a link (several hours).
 
+### Third round: the firmware (Dec 7)
+
+Read with `tools/sh` (`shdis`, `fwindex`, `xref`) on `B00306710.XBD`, base
+`0x0c002000`; Rizin was not installed on the build Mac. Addresses are
+firmware addresses.
+
+**Fault 5, explained (high confidence).** Guidance to an address walks the
+street's vectors with the xaclib street iterator (`get_firstvect_instreet`,
+mode 2, `0c2142ae`, reached through the dispatcher `0c214bee`), and that
+iterator takes the street name's `ZE-NAMEN` **trailer as the list of blocks
+to search**. On v5 the new street's trailer names blocks 4 and 8, its links
+are in 9, 12 and 14, so the street's vectors are not found and guidance
+falls back to another road. The same holds for almost every street of
+every rebuilt tile, 2017 names included (the relayout moved them all):
+guidance by address is unreliable on every disc from OSM until the
+trailers are rewritten.
+
+**Fault 3, not explained by data.** The position matcher takes another
+path, and the new links pass every test in it exactly as the parallel 2017
+street does:
+
+| Step | Function | What it requires |
+|---|---|---|
+| candidate search (`pos/SOB93xx`) | `0c2ae4ac` | links in a rectangle of ± radius around the position, from the xaclib area iterator (`0c214f66`, or `0c214d68` with a level range; next `0c214bee`); stops at 20 accepted candidates |
+| area iterator | `0c21471c` | walks the blocks loaded in memory by global block id (`0c209c86`/`0c209d34`, table at `*0x0c4596c8`); skips a block by its bounds (header bytes 4–19) and by its type, `(header byte 37 >> 1) & 3`, against a mask (`0c217600`, the same test in `0c21351c`); skips a group whose 20-byte box misses the rectangle |
+| link decode | `0c212d66` → `0c21351c` → `0c213112`, block fields `0c24ab48` | the link record plus its dictionary entry, with header byte 37 folded in |
+| candidate test | `0c2ae79c` | class (`word & 7`) ≤ 6 and ≤ the limit; none of the override bits `0x600`, `0x18`, `0x8000000`, `0x1500000`; the `0x1c00` bits; perpendicular distance ≤ radius with the foot inside the link; heading against the one-way bits; then added (`0c2ae2ee`) |
+| nearest-vector filter | `0c2e05a0` | the same kind of tests; mandatory: block type `((vinfo + 0x28) >> 9) & 3 == 1` (header byte 37) |
+
+On v5 every block of the home tile has header byte 37 = 2 (type 1), as on
+the original; block bounds and group boxes hold every node near home; the
+new street's links and the parallel 2017 street's link lie in the same
+block (12) and group (10), each with one payload word `0x161` (dictionary
+entry 353), so class, attributes and overrides are the same. The global
+block numbers moved consistently (the home tile's 4801–4817 became
+4843–4860, no overlaps), and links name blocks relative to the tile's
+first, so the renumbering does no harm here. The name trailers are not
+read on this path.
+
+Left for fault 3, unchecked guesses:
+- **Continuity.** The matcher follows connected links; if the new street's
+  junction with the through road were two nodes at one place (rather than
+  one shared node) in the block, the car would stay on the through road.
+  The decoded graph shows one shared node, but whether the reader merges
+  co-located nodes, and the reverse entries at that node, are still to be
+  checked.
+- **A parked car.** At rest the GPS heading means nothing; the heading
+  test and continuity keep the last matched road (cause 5).
+A short drive into the street with the screen filmed tells them apart.
+
 ## Possible causes
 
 The causes as listed before the checks; 1 to 4 are ruled out for the home
@@ -250,9 +300,9 @@ On the build Mac, read only, from the repository root:
   Check on every rebuilt tile that trailer equals link blocks, as on the
   original, and add that check to the build's read-back. Small, in
   `osm_xac` / `name_order`; it applies to every disc from OSM.
-- The trailers alone may not explain fault 5: the parallel 2017 street's
-  trailer is stale too ([4], its link in block 12), and the route still
-  ended on it. Fix them anyway; they break the original's rule everywhere.
+- The firmware confirms it (third round): the street iterator searches
+  only the trailer's blocks. That the route ended on the parallel 2017
+  street, whose trailer is stale too, is the fallback's choice.
 - **Fault 3:** no data fix until the car test says more. If the marker does
   not follow the new street while driving, compare what the matcher may
   read that is still the original's or not decoded (link order in a block,
