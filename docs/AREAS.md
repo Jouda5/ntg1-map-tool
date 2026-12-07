@@ -53,8 +53,9 @@ data, so the missing fill should not affect routing or positioning (faults
   To decide on the original: whether `0x13` also covers commercial and
   retail land (`landuse=commercial`, `retail`), and whether it lies under
   industrial zones (`0x14`).
-- **Buildings as a second source.** A new estate often has its buildings
-  in OSM before anyone draws its land use. One point per building (the
+- **Buildings as a second source, if needed.** Around home, land use
+  alone is enough (check, item 4); elsewhere a new estate may have its
+  buildings in OSM before anyone draws its land use. One point per building (the
   centre of its outline), grown by about 25 m, marks built-up land.
   Czechia has millions of buildings in OSM, so read only their centres,
   during the same pass over the extract.
@@ -153,9 +154,17 @@ Czech extract, around a point on the new home street:
    original fill. This decides whether land use alone would have fixed the
    home street, or buildings are needed.
 
-Results (1–3, Dec 7): the street lies in no polygon but the tile
-background (`0x1f`) on any of layers 0–4, on both discs; the nearest
-`0x13` is 111 m off; the home tile's 25 polygons are the same on v5 (its
-element count fell from 632 to 567, the road lines alone). The rest is
-folded into the sections above. Item 4 waits for the Czech extract on that
-Mac.
+Results (Dec 7):
+- 1–3: the street lies in no polygon but the tile background (`0x1f`) on
+  any of layers 0–4, on both discs; the nearest `0x13` is 111 m off; the
+  home tile's 25 polygons are the same on v5 (its element count fell from
+  632 to 567, the road lines alone). The rest is folded into the sections
+  above.
+- 4: an OSM `landuse=residential` way (117 points) covers the new street.
+  All 74 buildings within 200 m (nearly all houses) lie in residential
+  land use; the original's `0x13` fill lies under 33 of them and misses
+  the other 41, among them the 21 nearest (within 63 m). Within 1 km OSM
+  has 998 buildings, 2 residential areas, 31 farmland and a few grass,
+  forest, orchard, meadow and recreation areas. So `landuse=residential`
+  alone, added to the original fill (variant A), would cover the street
+  and every new house around it; buildings are not needed here.
