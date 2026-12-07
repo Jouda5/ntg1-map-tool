@@ -229,7 +229,8 @@ same. Generated from OSM 2026 the tiles show the current network (more
 footpaths, some class differences). Test discs `gdb-monaco` and
 `gdb-monaco-osm`. Not yet: layers 1–6 (generalization), areas, labels and
 POI points from the model. Built-up areas (polygon type `0x13`)
-from OSM land use and buildings: analysis and plan in [AREAS.md](AREAS.md).
+from OSM residential land use are added on layers 0 and 1 since Dec 7
+(`ntg1/gdb_areas.py`, [AREAS.md](AREAS.md)).
 
 ### Writer (`ntg1/gdb_writer.py`)
 

@@ -197,9 +197,15 @@ parked; they are kept out of the repository because they show the home area.
    on the plain background. Expected for now: map areas are still the
    original's (STATUS, "Where we are"), only the road lines come from OSM.
    Built-up areas from OSM (landuse, buildings) are a GDB writer task.
-   Analysis and proposed fix: [AREAS.md](AREAS.md) (the fill is
-   polygon type `0x13`; add OSM land use and buildings to it per
-   tile with a raster, keeping the original polygons).
+   Analysis and fix: [AREAS.md](AREAS.md). The fill is polygon type
+   `0x13`; from Dec 7 a build adds OSM's residential land use to it on
+   layers 0 and 1, keeping the original polygons. To check on v6: the
+   home street and its new houses on the dark fill at the 50 m scale, and
+   at the scales of layer 1 (about 1:30,000 to 1:150,000: 200 m to 1 km
+   on the scale bar); the edge of the fill where new and old meet has no
+   light seam; scrolling across tile edges shows no gaps or stripes in the
+   fill; parks and water inside towns still drawn over it; the map draws
+   as fast as before in a large town (Praha, Brno).
 5. **A destination on the new home street ends on an old road.** Guidance
    to the home address put the destination flag at the right place, which
    was also where the car stood, but the route (300 m) led from the

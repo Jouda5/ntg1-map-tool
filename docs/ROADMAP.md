@@ -379,8 +379,11 @@ path for an updated map.
       the shield letter per country), lines joined across junctions and
       simplified per layer; the old roads of the area are taken out by the
       rule that gives OSM roads to tiles. Test disc `luxembourg-osm`.
-- [ ] GDB generation, rest: areas (built-up areas first, analysed Dec 7:
-      [AREAS.md](AREAS.md)), labels and POI points from the model;
+- [x] Built-up areas from OSM residential land use, added to the
+      original's fill on layers 0 and 1 (Dec 7, [AREAS.md](AREAS.md);
+      car-test fault 4). Hardware test with `czechia-osm` v6.
+- [ ] GDB generation, rest: other areas (water, forests, parks), labels
+      and POI points from the model;
       layers 5 and 6; a map tile that needs more than the original's
       largest (32,117 bytes, 1,418 elements: found Dec 3 over all 103,540
       tiles) has to be divided, which needs the part of a cluster header

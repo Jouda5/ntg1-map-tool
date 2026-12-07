@@ -120,20 +120,40 @@ Two ways to write the result:
   2 bytes each in point-stream mode 1: tens of bytes per tile. In the cap
   loop of `rebuild_tile`, new fill gives way before any road.
 
-### Code that would change (after approval)
+### Built (Dec 7, `ntg1/gdb_areas.py`)
 
-- `osm_country.road_extract`: also select `landuse` ways and multipolygon
-  relations, and building centres.
-- A new module (`ntg1/gdb_areas.py`): raster per tile, closing, tracing,
-  the difference against the original.
-- `gdb_country.rebuild_tile` / `gdb_for_tiles`: take the new polygons per
-  tile and place them in the order above.
-- Tests on synthetic tiles: a traced ring covers exactly its cells, the
-  original elements of a tile stay byte for byte, a tile at the cap drops
-  the fill first. The viewer's GDB layer (`0x13` is drawn there already)
-  shows the result before a disc is burned.
-- Build time: one more raster pass per changed tile; the extract read gets
-  the land-use ways and building centres (more memory, to be measured).
+Variant A, residential land use only (buildings were not needed around
+home, see the check). What differs from the plan above:
+- **Reading.** `osm_country.land_use_extract`: the multipolygon relations
+  with `landuse=residential` first, then their member ways together with
+  the tagged ways (`read_osm(way_ids=…)`), kept pickled beside the extract
+  (`.landuse.pkl`). It runs before the road extracts are loaded, so its
+  forked readers stay small. Czechia: 59,694 items, 2.8 M points, 221 s
+  with 3 workers, 1.3 GB, a 59 MB pickle. A relation whose members do not
+  close (a member outside the extract) is left out.
+- **Raster.** Cells of 16 native units on layer 0 and 32 on layer 1 (60 m
+  first: the one-cell opening took the new estate's strip away on layer 1).
+  A window larger than 2 M cells takes coarser cells.
+- **Outlines.** Outer outlines only (holes are filled, as in the
+  original's coarse outlines), Douglas-Peucker with one cell, points on the
+  tile border kept and flagged 2. No point repeats the first at the end
+  (none of 2,507 original polygons around home does).
+- **In the build.** `map_and_entry(built_up=True)` (the default, also for
+  the app) passes the land use to `gdb_for_tiles`; `rebuild_tile` adds the
+  fill on layers 0 and 1 and drops it first, smallest pieces first, when a
+  tile would pass the cap. Counts are in the map report (`fill_polygons`,
+  `fill_points`, `fill_left_out`, `fill_specks`).
+- Tests: `tests/test_gdb_areas.py` (raster, outlines, land use,
+  `rebuild_tile` with fill, cap).
+
+Checked on the Mac Pro with the original disc and the Czech extract (no
+disc built): the 8 layer-0 tiles within 5 km of home get 177 polygons
+(1,185 points, at most 943 bytes more per tile, nothing left out for
+room); home and all 74 houses within 200 m now lie in `0x13` (33 before).
+On layer 1 (4 tiles): 263 polygons, at most 1,255 bytes more per tile,
+home and 66 of the 74 houses in the fill. Over Czechia's box the fill
+takes 134 s on layer 0 (2,525 tiles, 66,427 polygons) and 29 s on layer 1
+(449 tiles, 20,751 polygons).
 
 ## Check before coding (read-only)
 
