@@ -76,6 +76,27 @@ class PbfTests(unittest.TestCase):
         self.assertTrue(all(n in data.nodes for _, refs in data.ways.values() for n in refs))
 
 
+    def test_parallel_reading_is_the_serial_reading(self):
+        """Blocks decoded in forked processes: the same entries in the same order."""
+        import pickle
+        from ntg1 import osm_pbf
+        path = os.path.expanduser("~/.cache/ntg1/osm/monaco-latest.osm.pbf")
+        if not os.path.exists(path):
+            self.skipTest("no Monaco extract in ~/.cache/ntg1/osm")
+        if not osm_pbf._can_fork():
+            self.skipTest("no fork")
+        kw = dict(ways=lambda t: "highway" in t or "addr:housenumber" in t,
+                  relations=lambda t: t.get("type") == "restriction", node_tags=lambda t: "addr:housenumber" in t)
+        serial = read_osm(path, **kw)
+        saved = osm_pbf.READ_CHUNK
+        osm_pbf.READ_CHUNK = 1          # Monaco has few blocks: one a task
+        try:
+            parallel = read_osm(path, workers=3, **kw)
+        finally:
+            osm_pbf.READ_CHUNK = saved
+        self.assertGreater(len(serial.node_tags), 0)
+        self.assertEqual(pickle.dumps(parallel), pickle.dumps(serial))
+
 class AttributeTests(unittest.TestCase):
     def test_direction_bits(self):
         self.assertEqual(decode(0).direction, "both")

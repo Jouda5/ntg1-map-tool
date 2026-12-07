@@ -216,9 +216,10 @@ def region_codes(disc, regions, table=None) -> list:
 
 # -- the extracts ------------------------------------------------------------------------------
 
-def road_extract(path: str):
+def road_extract(path: str, workers: Optional[int] = None):
     """Roads, addresses and turn restrictions of an OSM extract. A large extract is read
-    once (minutes) and kept pickled beside it (half a minute to load)."""
+    once (minutes, its blocks decoded in ``workers`` processes, default ``WORKERS``) and
+    kept pickled beside it (half a minute to load)."""
     import pickle
     from .osm_pbf import read_osm
     path = os.path.expanduser(path)
@@ -229,7 +230,7 @@ def road_extract(path: str):
             return pickle.load(f)
     osm = read_osm(path, ways=lambda t: "highway" in t or "addr:housenumber" in t,
                    relations=lambda t: t.get("type") == "restriction",
-                   node_tags=lambda t: "addr:housenumber" in t)
+                   node_tags=lambda t: "addr:housenumber" in t, workers=WORKERS if workers is None else workers)
     if large:
         with open(kept + ".new", "wb") as f:
             pickle.dump(osm, f, protocol=pickle.HIGHEST_PROTOCOL)

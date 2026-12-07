@@ -95,6 +95,37 @@ def _delta_zz(values: list[int]) -> list[int]:
 READ_PROGRESS = None
 
 
+def _blob_data(blob: bytes) -> bytes:
+    raw = zdata = None
+    for num, _, v in _fields(blob):
+        if num == 1:
+            raw = bytes(v)
+        elif num == 3:
+            zdata = bytes(v)
+    data = raw if raw is not None else zlib.decompress(zdata) if zdata is not None else None
+    if data is None:
+        raise PbfError("blob compression not supported (only raw and zlib)")
+    return data
+
+
+def _blobs(f) -> Iterator[tuple[str, int, int]]:
+    """(type, offset, size) of each blob, reading only the headers."""
+    while True:
+        head = f.read(4)
+        if not head:
+            return
+        (hlen,) = struct.unpack(">I", head)
+        btype, dsize = "", 0
+        for num, _, v in _fields(f.read(hlen)):
+            if num == 1:
+                btype = bytes(v).decode()
+            elif num == 3:
+                dsize = v
+        at = f.tell()
+        yield btype, at, dsize
+        f.seek(at + dsize)
+
+
 def blocks(path: str, _report=None) -> Iterator[bytes]:
     """Decompressed ``OSMData`` blobs (PrimitiveBlock bytes). ``_report(bytes read, file
     size)`` after each blob."""
@@ -113,16 +144,7 @@ def blocks(path: str, _report=None) -> Iterator[bytes]:
                     btype = bytes(v).decode()
                 elif num == 3:
                     dsize = v
-            blob = f.read(dsize)
-            raw = zdata = None
-            for num, _, v in _fields(blob):
-                if num == 1:
-                    raw = bytes(v)
-                elif num == 3:
-                    zdata = bytes(v)
-            data = raw if raw is not None else zlib.decompress(zdata) if zdata is not None else None
-            if data is None:
-                raise PbfError("blob compression not supported (only raw and zlib)")
+            data = _blob_data(f.read(dsize))
             if btype == "OSMData":
                 yield data
 
@@ -250,13 +272,17 @@ def _parse_block(data: bytes, want_nodes: Optional[set], node_tags, ways, relati
 
 def read_osm(path: str, ways: Optional[Callable[[dict], bool]] = None,
              relations: Optional[Callable[[dict], bool]] = None,
-             node_tags: Optional[Callable[[dict], bool]] = None) -> OsmData:
+             node_tags: Optional[Callable[[dict], bool]] = None, workers: int = 1) -> OsmData:
     """Selected ways (and relations, tagged nodes) with the coordinates of their nodes.
 
-    Two passes: ways and relations first, then the nodes they need."""
+    Two passes: ways and relations first, then the nodes they need. ``workers`` > 1:
+    the blocks of each pass are decoded in that many forked processes (where there is
+    ``fork``), with the same result in the same order."""
     out = OsmData()
     hook = READ_PROGRESS
     first = ways is not None or relations is not None
+    if workers > 1 and _can_fork():
+        return _read_osm_parallel(path, ways, relations, node_tags, workers, hook, first)
     if first:
         report = (lambda at, size: hook(0.5 * at / max(size, 1))) if hook else None
         for data in blocks(path, report):
@@ -266,6 +292,66 @@ def read_osm(path: str, ways: Optional[Callable[[dict], bool]] = None,
     report = (lambda at, size: hook((0.5 if first else 0.0) + (0.5 if first else 1.0) * at / max(size, 1))) if hook else None
     for data in blocks(path, report):
         _parse_block(data, want, node_tags, None, None, out)
+    if hook:
+        hook(1.0)
+    return out
+
+
+def _can_fork() -> bool:
+    import multiprocessing
+    return "fork" in multiprocessing.get_all_start_methods()
+
+
+# what the forked readers of ``_read_osm_parallel`` work on (inherited, not pickled)
+_PASS: dict = {}
+# blobs a reader decodes per task, in file order (about 8,000 objects a blob)
+READ_CHUNK = 8
+
+
+def _read_chunk(spans: list) -> OsmData:
+    part = OsmData()
+    j = _PASS
+    with open(j["path"], "rb") as f:
+        for at, size in spans:
+            f.seek(at)
+            _parse_block(_blob_data(f.read(size)), j["want"], j["node_tags"], j["ways"], j["relations"], part)
+    return part
+
+
+def _read_osm_parallel(path, ways, relations, node_tags, workers, hook, first) -> OsmData:
+    """``read_osm`` with each pass's blobs decoded in forked processes. Each process
+    takes runs of consecutive blobs and the parts are joined in file order, so every
+    dictionary gets the same entries in the same order as when read in one process."""
+    import gc
+    import multiprocessing
+    with open(path, "rb") as f:
+        spans = [(at, size) for btype, at, size in _blobs(f) if btype == "OSMData"]
+    chunks = [spans[i:i + READ_CHUNK] for i in range(0, len(spans), READ_CHUNK)]
+    out = OsmData()
+    ctx = multiprocessing.get_context("fork")
+
+    def run(start, share, **job):
+        _PASS.clear()
+        _PASS.update(path=path, **job)
+        gc.collect()
+        gc.freeze()                     # the readers do not copy the parent's objects to scan them
+        try:
+            with ctx.Pool(min(workers, len(chunks)) or 1) as pool:
+                for i, part in enumerate(pool.imap(_read_chunk, chunks)):
+                    out.nodes.update(part.nodes)
+                    out.node_tags.update(part.node_tags)
+                    out.ways.update(part.ways)
+                    out.relations.update(part.relations)
+                    if hook:
+                        hook(start + share * (i + 1) / len(chunks))
+        finally:
+            gc.unfreeze()
+            _PASS.clear()
+    if first:
+        run(0.0, 0.5, want=None, node_tags=None, ways=ways, relations=relations)
+    want = {n for _, refs in out.ways.values() for n in refs}
+    want |= {m for _, members in out.relations.values() for t, m, _ in members if t == "node"}
+    run(0.5 if first else 0.0, 0.5 if first else 1.0, want=want, node_tags=node_tags, ways=None, relations=None)
     if hook:
         hook(1.0)
     return out

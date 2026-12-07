@@ -1,0 +1,238 @@
+# Build speed and memory of the OSM builds
+
+Where the time and memory of a build from OpenStreetMap go (`osm-regions`,
+`osm-countries`, [COUNTRIES.md](COUNTRIES.md)), what has been made faster,
+and what to work on next. Started Dec 6–7, 2026.
+
+## The computers it has to run on
+
+The app builds discs on the user's own computer: macOS, Linux and Windows,
+ARM and x86, from 8 GB of memory up, mostly on a local NVMe SSD, often
+without a usable GPU. So the speed has to come from the CPU's cores and
+from less work. The work is graphs, dictionaries, priority queues and byte
+encoding, nothing a GPU takes over; GPU shortest-path methods pay off only
+on far larger graphs and would need platform-specific kernels. **No GPU.**
+
+Rules for every change here:
+- **The same image byte for byte.** Each speed-up so far has been checked
+  by rebuilding a known disc and comparing its SHA-256 (see "Checking a
+  change" below). Where two choices are equally good (equal-cost routes,
+  equally near links), the old order of choosing is kept on purpose.
+- **Works without extras.** Compiled code is optional and has a Python
+  path with the same result; no new runtime dependency.
+- **Windows has no `fork`.** The build then runs in one process
+  (`osm_country.default_workers` returns 1); threads around compiled code
+  work everywhere.
+- **Memory decides the worker count**, not the cores
+  (`osm_country.default_workers`).
+
+## Measurements
+
+### M1 Pro, Dec 6 (10 cores, 32 GB, six workers, before the speed-ups)
+
+| Step | Czechia (66 tiles) | Benelux (87 tiles, 25 split) | Cores |
+|---|---|---|---|
+| read the extracts, cut each tile's part | (cached) | 30 min | 1 |
+| roads from OSM per tile | 12 min | 27 min, 11 min for the halves | 6 |
+| split lines | — | 58 min | 1 |
+| each tile's input and level 2 | 34 min | | 6 |
+| levels 3 and 4 over the group | 53 min | | partly 6 |
+| layout | 28 min | | 1 |
+| destination entry, map | 8 + 20 min | | 1 |
+
+Profile of two Luxembourg tiles (`LU01`, `LU02`) on one core, 986 s under
+cProfile: 43 % `attribute_encode.match_segments`, 26 % the level 2–4
+searches (`higher_levels`), 15 % layout (of it more than half
+`geometry.GeometryDecoder.decode`, 23 calls for two tiles, and
+`osm_xac.tile_sides`, 27 s a tile), 9 % roads from OSM.
+
+Memory (Benelux): main process about 5.5 GB, each worker up to 3.4 GB
+while it holds a dense tile's roads. The build cache took 15 GB, 13 GB of
+it the tiles' parts of the extracts (pickled OSM objects).
+
+### Mac Pro, Dec 7 (Intel, 24 threads, 48 GB, 11 workers, after them)
+
+The Benelux build (`osm-regions … 1,2,3`) as `python3 -m ntg1 progress`
+estimates it from this machine's stage rates (`~/.cache/ntg1/timings.json`,
+measured on Luxembourg): about 6 h 20 min in all.
+
+| Step | Estimate | Cores |
+|---|---|---|
+| layout | 2 h 19 min (96 s a tile) | **1** |
+| roads from OSM | 1 h 01 min | 11 |
+| destination entry | 46 min | **1** |
+| levels 3 and 4 | 2 × 22 min | threads |
+| cutting the extracts | 41 min | **1** |
+| map | 25 min | **1** |
+| tile input and level 2 | 25 min | 11 |
+| index, assembling, writing, read-back | 13 min | 1 |
+
+The parallel steps are no longer the problem: most of the time left is in
+steps that run on one core.
+
+## Done
+
+All give the same image byte for byte (`luxembourg-osm` v5 rebuilt,
+SHA-256 `40eb8f0d…2145e`).
+
+- **Road matching** (commit `84cea4a`): `match_segments` files each disc
+  link under the small cells it passes through instead of every 600 m cell
+  of its box, and computes each link's vector once. 35–75 times faster on
+  real tiles (`NL0X` 306 s → 5 s, `LU02` 206 s → 2.7 s). Of two equally
+  near links the one first in the old cell order is still taken; the test
+  keeps the first version as the reference.
+- **Split lines in parallel** (`84cea4a`): the lines and the parents'
+  sides of all split tiles are found at once, in the workers (Benelux: 25
+  lines took 58 min on one core).
+- **Worker count by memory** (`84cea4a`): one core left free, 6 GB for
+  the main process, 2 GB for the computer, 3.5 GB a worker: 1 worker on
+  8 GB, 2 on 16 GB, 6 on 32 GB, 11 on the Mac Pro. Without `fork` one
+  process.
+- **Route search in C** (`da04fa9`): `ntg1/route_search.c`, loaded by
+  `ntg1/native.py` with ctypes, compiled by `python3 -m ntg1 build-native`
+  (the app's CI is set to compile it for each target; not run yet). Every
+  step of the Python search kept: the queue's order of equal costs, the
+  order of the links at a node, the same floating-point sums with no fused
+  multiply-add, Python's float `%` for the bend. Luxembourg's largest tile
+  (57k links, 16 searches) 382 s → 14 s on one core, the group's searches
+  in threads. `NTG1_NATIVE=0` or no library: the Python search.
+- **Extracts decoded in parallel**: `osm_pbf.read_osm(..., workers=N)`
+  decodes each pass's blocks in forked processes (runs of 8 blocks a task)
+  and joins the parts in file order, so every dictionary has the same
+  entries in the same order (test: `test_parallel_reading_is_the_serial_reading`,
+  and Luxembourg's whole extract pickles to the same bytes). `road_extract`
+  uses `WORKERS`. Luxembourg 33 s → 11 s with 4 workers; the first read of
+  Belgium or the Netherlands took 20–25 min on one core. The readers'
+  memory is small (one task's blocks), and the parent calls `gc.freeze()`
+  before forking so that their garbage collection does not copy its objects.
+- **Progress in percent** (`6092644`): `python3 -m ntg1 progress
+  [--watch]`, stage rates per computer in `~/.cache/ntg1/timings.json`.
+
+## Next, by gain
+
+### 1. Layout: cheap fixes, then in parallel (up to about 2 h on Benelux)
+
+Where: `osm_xac.build_group`, the loop `for t in tiles: … lay_out()`,
+and `osm_xac.build` for one tile.
+
+**1a. Less repeated work in a tile's layout** (small, safe). The profile
+shows the old tile's geometry decoded about 11 times per tile
+(`GeometryDecoder.decode`) and `tile_sides` at 27 s a tile. Decode once
+per tile and pass it along, and take the tile's sides from the build
+(`report["sides"]` / the graph cache already holds them) instead of
+computing them again. Expected: roughly half of the 96 s a tile. Profile
+one tile's `lay_out` first to confirm.
+
+**1b. Tiles laid out at the same time** (medium). The loop is serial
+only because:
+- new block numbers come from one list (`spare`), handed out in tile
+  order, and
+- each tile is built on `overlay(disc, out)`, the members of the tiles
+  before it.
+
+Plan: give each tile a private range of placeholder numbers, lay the
+tiles out in the workers (`_run`, as for the inputs), then map the
+placeholders to the numbers the serial loop would have handed out (first
+fit in tile order) and patch them into the members (as `subset.patch_block`
+does). First check what `build` reads from `overlay(disc, out)`: if it is
+only the tile's own members, the order does not matter; the border slots
+between new tiles are already set after the loop ("the new border nodes
+name each other"). The layout cache (`<tile>-<chain>-layout.pkl`) chains
+each tile's key on the tiles before it; that chain has to follow the new
+numbering. Expected with 11 workers: 2 h 19 min → 15–20 min.
+
+### 2. Map and destination entry beside levels 3/4 and layout (about 70 min)
+
+Where: `osm_country.build` → `map_and_entry` after `build_routing`.
+
+Both need only the roads of each tile (`report[tile]["roads"]`: ends,
+attribute word, pair words, OSM tags) and the tiles' sides. The roads are
+reported inside `osm_xac.build` (layout) but come from the tile's input
+(`new_tile_input`), known after the input step. Report them there, start
+destination entry and map in a forked process (or the main process while
+the layout runs in workers), and join before `subset.builder`. Check that
+nothing in the words changes between input and layout (the level-2/3/4
+selection should not touch the attribute word). Memory: one more process
+holding the extract.
+
+### 3. Cutting the extracts in parallel (about 35 of 41 min; decoding done)
+
+Where: `osm_country.clips` → `osm_xac.write_clips` →
+`osm_pbf.split`.
+
+Each extract is read once (`road_extract`, cached as `.roads.pkl`) and
+then cut for all its tiles in one child process. Load it once, fork
+workers that each cut a share of the tiles (the loaded extract is shared
+copy-on-write), write the parts as now. Several extracts (Belgium,
+Netherlands) can also be cut at the same time when memory allows. A
+further step for every first build: decode the PBF file's blocks in
+parallel (`osm_pbf.blocks` / `_parse_block`; each block is compressed on
+its own), which today takes 6–11 min per large extract on one core.
+
+### 4. Profile "roads from OSM" (1 h even with 11 workers)
+
+Where: `osm_xac._graph_job` → `osm_tile.tile_graph_from_osm`. Not
+profiled per tile yet. It may hide another slow search like the road
+matching did. Profile one dense tile (`NL0X`) with cProfile first.
+
+### 5. Less memory and disk (for 8 GB laptops and large regions)
+
+The tiles' parts are pickled `OsmData` objects: 13 GB of cache for
+Benelux, several GB in memory per worker, and the main process alone
+about 5.5 GB. A compact format (arrays of coordinates and ids, tags
+interned) would let an 8 GB computer use workers at all and large
+regions (region 6, Germany) fit on a laptop's disk. Large effort; does
+not make the Mac Pro faster. The app should also check free disk space
+before a build.
+
+### Suggested order
+
+1a and 3 first (small, safe, about 1.5 h less on Benelux), then 2, then
+1b; Benelux would then take about 2 h. Profile 4 along the way. 5 when the
+app has to run on small computers.
+
+## Checking a change
+
+**Byte for byte.** Rebuild `luxembourg-osm` with the same two splits
+and compare its SHA-256 with v5:
+
+```sh
+C=~/.cache/ntg1/build/LU-check; mkdir -p $C
+cp -R ~/.cache/ntg1/build/LU/clips $C/ && cp ~/.cache/ntg1/build/LU/*-graph.pkl $C/
+python3 -m ntg1 osm-countries ISO LU ~/.cache/ntg1/out/lux-check.iso \
+    --splits LU00:ZZ00,LU02:ZZ01 --cache $C
+```
+
+Copy only what the change does not touch into the fresh cache (above: the
+clips and road graphs), so the changed steps really run. The expected
+SHA-256 is `40eb8f0d…2145e` (v5). Commit `c0459ac` (levels 3 and 4 chosen
+per region) may have changed this image; if the rebuild on master without
+your change differs from v5, take that build as the reference instead.
+Remove the check image and cache afterwards (disk).
+
+**Same result, two implementations.** For a function rewritten for speed,
+keep the old version as a reference in the tests and compare on random
+input built to have ties (see `MatchTests` in
+`tests/test_attribute_encode.py` and
+`test_compiled_search_is_the_python_search` in
+`tests/test_higher_levels.py`).
+
+**Profiling.** cProfile around `osm_xac.build_group` for one or two
+tiles, `workers=1`, `cache=None`, with the tiles' clips from a build
+cache:
+
+```python
+import cProfile, os
+from tests import support
+from ntg1 import osm_xac, osm_country as oc
+from ntg1.subset import spare_blocks, tile_table
+d = support.disc()
+clips = {t: os.path.expanduser("~/.cache/ntg1/build/LU/clips/luxembourg/%s.osm.pkl" % t)
+         for t in ("ED722_LU01", "ED722_LU02")}
+cProfile.run("osm_xac.build_group(d, list(clips), None, include=oc.roads, simplify_m=oc.SIMPLIFY_M,"
+             " report={}, spare=spare_blocks(tile_table(d)), progress=print, workers=1,"
+             " clips=clips, cache=None)", "lux.prof")
+```
+
+Run builds and profiles on the build computer (the Mac Pro), not on the
+M1 Pro during the working day.
