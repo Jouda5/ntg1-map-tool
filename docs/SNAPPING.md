@@ -214,6 +214,6 @@ On the build Mac, read only, from the repository root:
 - Then rebuild the home tile alone (a home disc, as on Dec 3) and try in the
   car: guidance by address to the new street and to a 2017 street, a
   destination picked on the map on the new street, and driving into it.
-- Fixed earlier for the other causes, should they show elsewhere: join free
-  ends of OSM ways (cause 1), named streets with addresses as local roads
+- Kept in mind for the ruled-out causes, should they show elsewhere: join
+  free ends of OSM ways (cause 1), named streets with addresses as local roads
   (cause 2), new roads in the tile that owns their cell (cause 3).
