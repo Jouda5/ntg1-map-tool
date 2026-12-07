@@ -434,6 +434,7 @@ class DiscTests(unittest.TestCase):
         levels = ox.check_levels(v, "ED722_LU01")
         self.assertEqual([levels[k]["paths"] for k in (2, 3, 4)], [report["level_links"][k] for k in (2, 3, 4)])
         self.assertEqual(ox.check_borders(v, "ED722_LU01")["isolated"], 0)
+        self.assertEqual(ox.check_names(v, "ED722_LU01")["stale"], 0)      # trailers name the links' blocks
         table = tile_table(v)
         number = report["tile_number"]
         self.assertEqual(table.rows[(number, 1)][0], 4 + len(report["blocks_added"]))
@@ -483,6 +484,9 @@ class DiscTests(unittest.TestCase):
         self.assertEqual(sum(1 for p in g.pois if p.get("linkRecordOffset")), len(g.pois))
         levels = ox.check_levels(v, "ED722_MO00")
         self.assertEqual(levels[2]["paths"], report["level2_links"])
+        names = ox.check_names(v, "ED722_MO00")
+        self.assertEqual(names["stale"], 0)                 # trailers name the links' blocks
+        self.assertGreater(names["with_links"], 200)
         r = xr.resolved(v, "ED722_MO00", ["ED722_0.poi"])
         for key in ("border ED722_FR9E_1.xac", "border ED722_FR9E_2.xac"):
             self.assertTrue(all(nxy == xy for xy, _, nxy in r[key]), key)

@@ -203,7 +203,7 @@ parked; they are kept out of the repository because they show the home area.
    misplaced position marker (fault 3) to the nearest point of a road that
    the 2017 data has, not onto the new street. Faults 3
    and 5 look like one cause: the new street is not used for map matching or
-   as a route end.
+   as a route end. Causes and checks: [SNAPPING.md](SNAPPING.md).
 6. **A long route starts without a route line.** Guidance to Brno (about
    200 km) started, but no blue route line was drawn on the map. Seen with
    fault 2, the long-distance part of the route (levels 2–4) is the first

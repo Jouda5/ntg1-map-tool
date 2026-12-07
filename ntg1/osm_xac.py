@@ -897,8 +897,9 @@ def build(disc, tile: str, osm, sides, include=None, report: Optional[dict] = No
                 wanted.setdefault(sn.disc_text(i["tags"]["name"]), []).append(lid)
                 new_norm[normalize_name(i["tags"]["name"])] = sn.disc_text(i["tags"]["name"])
         link_names[lid] = names
-    # names that are new: catalog row, trailer and MMI parent copied from the nearest old
-    # link that has a name; numbered after the old ones here, sorted in at the end
+    # names that are new: catalog row and MMI parent copied from the nearest old link that
+    # has a name (the trailer too, but every trailer is written again once the links have
+    # their blocks, below); numbered after the old ones here, sorted in at the end
     from . import name_order
     mmi_sec = next(s for s in old_secs if s.name == "ZE-NAMEN-MMI")
     mmi = disc.read(m1.offset + mmi_sec.offset, mmi_sec.size)
@@ -1028,6 +1029,14 @@ def build(disc, tile: str, osm, sides, include=None, report: Optional[dict] = No
             by_block[bi][perm[nid]].append(off)
     report["named_links"] = sum(1 for v in link_names.values() if v)
     report["new_names"] = len(additions)
+    # each name's trailer: the blocks that hold its links, as on the original (the
+    # firmware's street iterator searches only these blocks; docs/SNAPPING.md)
+    blocks_of = collections.defaultdict(set)
+    for bi, names in by_block.items():
+        for nid, offs in names.items():
+            if offs:
+                blocks_of[nid].add(bi)
+    recs = name_order.with_trailers(recs, blocks_of)
     new_ze = _frame("ZE-NAMEN", xac_refs.rebuild_names(name_order.write_names(ze[20:], recs), by_block))
     new_mmi = _frame("ZE-NAMEN-MMI", name_order.write_mmi(mmi[20:], recs, name_order.catalog(ze[20:]), perm,
                                                           tile_number))
@@ -2286,6 +2295,19 @@ def check_levels(view, tile: str) -> dict:
             stats["links"] += len(run)
         out[level] = dict(stats)
     return out
+
+
+def check_names(view, tile: str) -> dict:
+    """Read a detailed tile's street names back: {"names", "with_links", "stale"}, where
+    "stale" counts the names whose trailer is not exactly the blocks of their links
+    (``name_order.stale_trailers``; 0 on every tile of the original disc)."""
+    from . import name_order
+    m1 = next(m for m in view.members if m.name == tile + "_1.xac")
+    ze = dict(_sections_of(view, m1))["ZE-NAMEN"]
+    payload = ze[20:]
+    return {"names": len(name_order.read_names(payload)),
+            "with_links": len(name_order.association_blocks(payload)),
+            "stale": len(name_order.stale_trailers(payload))}
 
 
 def check_borders(view, tile: str) -> dict:
