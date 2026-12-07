@@ -25,13 +25,15 @@ streets lie on the plain background.
    So every area on a rebuilt country's map is NAVTEQ's from 2017. This is
    the open item "areas, labels and points from OSM" (STATUS, ROADMAP M6),
    not a fault of the writer.
-2. **The fill is most likely polygon type `0x13`.** It is the most common
+2. **The fill is polygon type `0x13`, the built-up area** (confirmed Dec 7). It is the most common
    polygon type on layer 0 (6.2 % of the layer's bytes, [APP.md](APP.md)
    §11.2; 900 of 2,500 polygons within 20 km of home), never named, and its
    meaning was not established. A built-up area is exactly that: no name,
-   and wherever there are houses. The check below found the nearest `0x13`
-   polygon 111 m from the new street, not containing it. (A look at the
-   original's map would make the colour certain.)
+   and wherever there are houses. Matched against the photo: the five
+   2017 streets drawn on the dark fill all lie inside one `0x13` polygon of
+   the home tile (42 points, about 1 km across, the same on the original
+   and on v5); its edge passes about 100 m from the new street, which lies
+   in no `0x13` polygon.
 3. So every street built after 2017 lies outside the fill. The same holds
    for water, forests, parks and industrial zones, which change more slowly.
 

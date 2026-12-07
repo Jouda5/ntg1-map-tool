@@ -146,7 +146,7 @@ such as `~P§A8`.
 `0x00XXYYCC` with a road category `CC`: 0 motorway (A8 "La Provençale"),
 1–3 main roads, 4 and 6 local streets, 7 lanes, 8 and `0x0C` unnamed lines
 (`0x0C` probably the railway);
-polygons 0x10 sea, 0x12 park, 0x14 industrial zone, 0x1B hospital, 0x1C
+polygons 0x10 sea, 0x12 park, 0x13 built-up area (Dec 7, [AREAS.md](AREAS.md)), 0x14 industrial zone, 0x1B hospital, 0x1C
 cemetery, 0x1F country land (named `FR`, `MO`). Point codes are POI/label
 categories.
 
@@ -228,7 +228,7 @@ category is within 1 % of the original, and the drawn map is visually the
 same. Generated from OSM 2026 the tiles show the current network (more
 footpaths, some class differences). Test discs `gdb-monaco` and
 `gdb-monaco-osm`. Not yet: layers 1–6 (generalization), areas, labels and
-POI points from the model. Built-up areas (polygon type `0x13`, most likely)
+POI points from the model. Built-up areas (polygon type `0x13`)
 from OSM land use and buildings: analysis and plan in [AREAS.md](AREAS.md).
 
 ### Writer (`ntg1/gdb_writer.py`)

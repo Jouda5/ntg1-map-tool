@@ -757,7 +757,7 @@ chosen categories) first. Catalogue, measured sizes, rules and what is not
 offered (ferries: the unit has its own route setting) are in
 [APP.md](APP.md) §11. Most useful when OpenStreetMap data has to fit.
 - [ ] Map-display point codes → POI categories (match names and positions
-      against `LOCAL POIS`); identify polygon type `0x13` (most likely the built-up area,
+      against `LOCAL POIS`); identify polygon type `0x13` (the built-up area, Dec 7,
       [AREAS.md](AREAS.md)) and line
       categories `0x08` / `0x0c`.
 - [ ] `LOCAL POIS` with no POIs left; filter of the 16 `GLOBAL POIS`
