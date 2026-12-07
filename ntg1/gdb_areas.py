@@ -32,7 +32,8 @@ BUILT_UP = 0x13
 BACKGROUND = (0x1F, 0x1D)
 LAND_USE = ("residential",)
 AREA_LAYERS = (0, 1)
-CELL = {0: 16, 1: 64}            # raster cell in native units (about 15 m and 60 m)
+CELL = {0: 16, 1: 32}            # raster cell in native units (about 15 m and 30 m; 60 m on layer 1
+                                 # opened away the strips a new estate adds, Dec 7)
 MAX_CELLS = 1 << 21              # larger windows take coarser cells
 MIN_CELLS = 6                    # smaller pieces are left out
 TOLERANCE = 1.0                  # outline simplification, in cells
