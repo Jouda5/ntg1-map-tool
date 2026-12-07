@@ -9,10 +9,9 @@ clockwise, against the direction of travel (Czechia drives on the right, so
 roundabouts run counter-clockwise). Place names are in the git-ignored
 `outputs/HOME-TESTS.md`.
 
-This is a desk analysis of the code and the docs: no data of the built
-image was read here (the source ISO, the OSM extract and the image are on
-the build Mac). **No code is changed.** The findings below say which parts
-are certain from the code and which need a look at the built image.
+A desk analysis of the code and the docs, then a read-only check of the
+built image on the build Mac ("Check of the built image" below). **No code
+is changed.**
 
 ## How the original disc encodes a roundabout
 
@@ -121,6 +120,62 @@ then drawn straight through the middle of the ring, and anything that tells
 links apart by their end nodes cannot. Not the case of the home roundabout
 (it has more than two arms on the map).
 
+## Check of the built image (Dec 7, evening)
+
+Read-only, on the build Mac, of `test-czechia-osm-v5.iso` (scripts and dumps
+in `~/scratch/rb` there; coordinates and link ids of the home area only
+there and in `outputs/HOME-TESTS.md`).
+
+**The ring at level 1.** Seven links, every one **one-way and
+counter-clockwise** (bits 4–3 right), bit 16 and bits 8/9 clear on all.
+Only **two of the seven carry the roundabout flag** (pair words `8100
+0000`). The other five have no pair words: two pieces matched a 2017
+two-way road (one of them also kept that road's five list words, bit 29)
+and three took their word through the "like" rule. So OSM has the ring as
+at least two ways, and on each way with a matched piece the flag is gone
+(finding 1, confirmed). OSM's tagging is right: the matched pieces turned
+from the old road's two-way to one-way counter-clockwise, which `inherit`
+only does on a `junction`/`oneway` tag. (The Czech extract is no longer on
+the build Mac, so the tags themselves were not listed.)
+
+Junction records exist only over the two flagged links: entries at their
+start, exits at their end, counter-clockwise; no U-turn record, no wide
+record over the ring. A 2017 roundabout in the same tile has the flag on
+every ring link (stored both ways round, bit 3 or bit 4 as the storage
+direction needs), records only on the arms (entry, exit, U-turn).
+
+**What the route did.** A shortest-path search on the built level-1 graph,
+from the home side to the arm the route left by: with one-ways respected it
+goes three quarters round the ring (five links, about 203 m); with
+one-ways ignored it takes the short side clockwise over two **unflagged**
+ring links (about 175 m). The second is the route in the photo. So the unit
+drove against the one-way bits of two links that store them correctly.
+
+Ruled out at this roundabout: OSM tagging, wrong direction bits at level 1,
+the higher levels (no level-2/3/4 link covers the ring), a tile edge (no
+border node within 70 m).
+
+**What is left.** The unit did not apply bits 4–3 on two ordinary one-way
+links that were built from OSM. In the original the whole ring is
+internal, so the router only crosses it through junction records, which
+allow only counter-clockwise paths; with the flag on every ring link our
+disc would behave the same here. But no generated one-way street had been
+driven in the car before, and bits 4–3 rest on statistics against OSM
+([ATTRIBUTES.md](ATTRIBUTES.md); the firmware's own one-way test is not
+traced). So either the firmware takes one-way from something we do not
+write (the dictionary entry rather than an override word, the list words,
+a record), or it treats these links differently from internal ones. That is
+open and affects every one-way street from OSM, not only roundabouts.
+
+**Also found.**
+- One arm is cut off: the main road from the village centre ends 16 m short
+  of its ring node (a dead end), so traffic from that side has to enter the
+  ring at the next arm. Cause not known yet (needs the OSM extract).
+- Finding 3 confirmed: in the home tile 11 level-2 links, 2 level-3 links
+  and 3 level-4 links are two-way over runs that contain one-way pieces (the
+  original, same tile: none). Two of them are on other new roundabouts, so
+  long routes can drive those clockwise.
+
 ## Proposed fix (to be approved before any code change)
 
 1. **The roundabout flag from OSM always.** In `osm_xac.new_tile_input`, a
@@ -148,6 +203,17 @@ links apart by their end nodes cannot. Not the case of the home roundabout
    roundabout; that tells which of 2a–e is the cause before any fix is
    written.
 
-Order: 4 first (it decides whether more than 1 and 2 is needed), then 1 to 3,
-then a new image and the same route in the car, plus guidance into the
+5. **The firmware's one-way test** (REA on the SuperH image, near the
+   class test at `0x0c38442e`): which word and bits it reads, and whether an
+   override word, the list words or a record changes it. Until that is
+   known, a car test of a generated one-way street that is not a roundabout
+   (a route that would be shorter against it) tells whether one-ways from
+   OSM work at all.
+6. **The cut-off arm**: why the main road stops 16 m short of the ring
+   (needs the Czech extract on the build Mac again, about 900 MB).
+
+Order after the check: 1 and 2 (they fix the roundabout and the long
+routes over new roundabouts whatever 5 finds), 3 with them, 5 and the car
+test of a one-way street in parallel, 6 once the extract is back. Then a
+new image and the same route in the car, plus guidance into the
 roundabout (is an exit announced?).
