@@ -292,7 +292,27 @@ On the build Mac, read only, from the repository root:
    metres in the rebuild; guidance by address to a 2017 street in a rebuilt
    tile (its trailer is stale too).
 
-## Proposed fix
+## Fix for fault 5 (Dec 7, commit 7147d3a)
+
+`osm_xac` writes every name's trailer from the blocks of its links once the
+blocks are laid out, and none for a name without links
+(`name_order.with_trailers`); `osm_xac.check_names` reads a tile back.
+Checked:
+- On the original disc the new code reproduces every trailer byte for byte
+  (10,958,419 names in 2,843 tiles, 10,473,146 with links, exactly those
+  with a trailer); `stale_trailers` finds none.
+- On `czechia-osm` v5, before the fix: 119,865 of 146,213 names stale in 66
+  of the 67 Czech tiles (the untouched `FRCZ` none).
+- Test disc `outputs/test-home-osm-trailers.iso` (git-ignored recipe on the
+  build Mac): the original with only the home tile rebuilt from OSM with
+  the fix, its levels 2–4, the map of its area and the destination entry of
+  its streets; one spare block number used, nothing else renumbered. No
+  stale trailer on the whole disc; the new home street's trailer names
+  blocks 9, 12 and 14, where its links are. In the car: guidance by address
+  to the new street from a few km away must end on it; a 2017 street as a
+  control. The same drive checks fault 3.
+
+## Proposed fix (before the checks)
 
 - **Name trailers (fault 5):** after a tile's blocks are laid out, write
   each name's trailer from the blocks of its links (in the original's
