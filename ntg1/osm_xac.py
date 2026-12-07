@@ -1215,6 +1215,90 @@ def _by_place(old_points, addresses: dict, nodes) -> list:
     return out
 
 
+def clear_dead_slots(disc, out: dict, tiles: list) -> dict:
+    """Empty every border slot that names a node without links at its level, in the tiles
+    built (``tiles``, names like ``ED722_CZ0A``; their members in ``out``) and in every
+    tile their slots name. ``out`` is updated in place.
+
+    On the original disc every set slot names a node that has links at that level. A
+    build keeps the old crossings' tails while the roads behind them are new, so an old
+    border node that the new network of a level does not reach stays at that level as a
+    node without links, and the slots that lead to it are dead ends for the router
+    (czechia-osm v5: 712, 191 and 68 such slots of levels 2, 3 and 4; docs/LONG-ROUTES.md).
+    Emptying them is what the disc does where a crossing's road is not in a level. The
+    nodes themselves stay (nothing names them any more), so no block is laid out again.
+
+    Returns {"dead nodes": {level: count}, "cleared": {level: count}, "tiles": scanned}."""
+    from .subset import tile_table, _sections_of as sections
+    table = tile_table(disc, strict=False)
+    number = {"ED722_" + c: i for i, c in enumerate(table.codes)}
+    members = {m.name: m for m in disc.members}
+    owner = {}
+    for (t, lv), (count, first) in table.rows.items():
+        for i in range(count):
+            owner[first + i] = t
+    data = {}
+
+    def raw(name):
+        if name not in data:
+            data[name] = bytearray(out[name] if name in out else disc.read(members[name].offset, members[name].size))
+        return data[name]
+
+    def places(t):
+        """(level, member, start, end) of each vector block payload of tile ``t``."""
+        res = []
+        for lv in (1, 2):
+            name = "ED722_%s_%d.xac" % (table.codes[t], lv)
+            if name in out or name in members:
+                res += [(lv, name, at + 20, at + size) for n, at, size in sections(bytes(raw(name)))
+                        if n == "VEKTORBLOCK"]
+        for lv in (3, 4):
+            for name in ["ED722_%d_%d.b" % (table.region[t], lv)] + (["ED722_4.b"] if lv == 4 else []):
+                if name not in out and name not in members:
+                    continue
+                entry = unit_entry(raw(name), t, True)
+                if entry is None:
+                    continue
+                _, off, size = entry
+                if size > 20 + xv.HEADER_BYTES and raw(name)[off:off + 11] == b"VEKTORBLOCK":
+                    res.append((lv, name, off + 20, off + size))
+        return res
+
+    dead, found, tails = set(), collections.defaultdict(set), {}
+    group = [number[t] for t in tiles if t in number]
+    scope, seen = list(group), set(group)
+    for i, t in enumerate(scope):
+        for place in places(t):
+            lv, name, a, b = place
+            p = bytes(raw(name)[a:b])
+            bid = unpack_from(">H", p, 32)[0]
+            nodes = xv.tailed_nodes(p)
+            tails[place] = [tail for _, _, tail, _ in nodes]
+            for addr, _, tail, linked in nodes:
+                if not linked:
+                    dead.add((bid, addr))
+                    found[lv].add((bid, addr))          # level 4 is in two containers
+                if i < len(group):              # the tiles the built ones lead to are scanned too
+                    for k in range(4):
+                        o = owner.get(tail[1 + 2 * k])
+                        if o is not None and o not in seen and (tail[1 + 2 * k] or tail[2 + 2 * k] & 0x7FFF):
+                            seen.add(o)
+                            scope.append(o)
+    cleared, changed = collections.Counter(), set()
+    for place, ts in tails.items():
+        if not any((tail[1 + 2 * k], tail[2 + 2 * k] & 0x7FFF) in dead for tail in ts for k in range(4)):
+            continue
+        lv, name, a, b = place
+        new, c = xv.clear_slots(bytes(raw(name)[a:b]), dead)
+        raw(name)[a:b] = new
+        if name != "ED722_4.b":                 # its level-4 units repeat the regions'
+            cleared.update(c)
+        changed.add(name)
+    for name in changed:
+        out[name] = bytes(data[name])
+    return {"dead nodes": {lv: len(v) for lv, v in found.items()}, "cleared": dict(cleared), "tiles": len(scope)}
+
+
 def _slots_in_block(payload: bytes, changes: dict) -> bytes:
     """A VEKTORBLOCK payload with the tails of new border nodes written: ``changes`` maps
     a node's word address to {level: (global block number, byte offset) or None}; the
@@ -2023,6 +2107,9 @@ def build_group(disc, tiles: list, osm, include=None, simplify_m: Optional[float
             _, off, size = unit_entry(raw, report[t]["tile_number"], True)
             new = _slots_in_block(raw[off + 20:off + size], {w: v for (_, w), v in ch.items()})
             out[name] = raw[:off + 20] + new + raw[off + size:]
+    # no slot may lead to a node without links at its level (old crossings whose road the
+    # new network of a level does not take)
+    report["dead_slots"] = clear_dead_slots(disc, out, tiles)
     report["extra_blocks"], report["new_border_pairs"] = extra, len(pairs)
     report["new_border_pairs_apart"] = len(loose)
     if cache is not None:               # the tiles' areas wait in the cache until now

@@ -370,19 +370,26 @@ home-tile disc (one tile from OSM, levels 3/4 chosen inside it) and
    `CZ0A` and `CZ09`, changing level only at live crossings: does
    avoiding the dead slots alone still find both routes, and does using
    them fail as the unit did?
-3. The fix (after approval): restore "every set slot names a node with
-   links at that level". After the levels are chosen, clear slot k on
-   both sides of every crossing whose node has no link at level k, and
-   drop the link-less old border nodes from the level's units (or make
-   such crossings terminals of the level's search where V19 had the road
-   in the level); give new border pairs the slots of the levels their road
-   is in; join the
-   motorway class across the class-0 breaks. Add check 1 (no dead slot at
-   any level) and check 2 (pieces per class) to the read-back. Rebuild
-   routing only from the cache (graphs and inputs stay), then a new image
-   for the car. (Keeping a node where a run's direction of travel
-   changes is done in the roundabout work, branch
-   `claude/project-thread-1bvkj4`; this fix builds on it.)
+3. **The fix (approved Dec 7, done for the dead slots).**
+   `osm_xac.clear_dead_slots` runs at the end of `build_group`: it finds
+   every node with a border tail and no link at its level in the built
+   tiles (levels 1–4, both copies of level 4), and empties every slot
+   that names one, in the built tiles and in every tile their slots name
+   (foreign neighbours included). That restores V19's invariant without
+   laying out a block again; the link-less nodes stay where they are, with
+   nothing naming them. The build reports it as `report["dead_slots"]`.
+   `subset.check` (the read-back) now counts `dead slots`, which must be 0
+   on a build (counted, not refused, so v5 and older can still be read).
+   Tests: `tests/test_dead_slots.py`; on the ISO, the original's
+   Luxembourg tiles and neighbours have no dead node and no dead slot.
+   Not in this fix, as follow-ups: new border pairs with slots at the
+   levels their road is in (more crossings, not needed for the faults:
+   each level is connected and live crossings remain on every edge), and
+   the motorway class breaks (Ostrava, D3; a class-0 rule over the joined
+   tiles). Keeping a node where a run's direction of travel changes is in
+   the roundabout fix (branch `claude/project-thread-1bvkj4`). Then:
+   rebuild Czechia's routing from the cache, run check 1 on the image
+   (expected: no dead slot at any level), and a new image for the car.
 4. If the car still fails long routes after that: read in the firmware when
    the router changes level and what each failure message means (REA,
    Rizin; the step ROADMAP marks for the stronger model).

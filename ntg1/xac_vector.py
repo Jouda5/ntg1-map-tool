@@ -37,6 +37,7 @@ symbolic references and returns the raw blocks.
 """
 from __future__ import annotations
 
+import collections
 from dataclasses import dataclass, field
 from math import cos, floor, pi
 from struct import pack, pack_into, unpack_from
@@ -148,6 +149,49 @@ def border_tails(payload: bytes) -> list:
             demand(len(tail) == 9 and tail[0] == 0, "Unsupported border tail")
             out.append((end - 18, list(tail)))
     return out
+
+
+def tailed_nodes(payload: bytes) -> list:
+    """(node address, tail byte offset, tail words, has links) of every node record with a
+    border tail in ``payload``: the address as border slots name it (byte offset in the
+    framed section), the tail as ``border_tails`` finds it, and whether the record has
+    any link entry at this level."""
+    origin = unpack_from(">2i", payload, 20)
+    words = unpack_from(">%dH" % (len(payload) // 2), payload)
+    out = []
+    for pos, end in node_spans(payload):
+        last = end // 2
+        if last - pos // 2 < 9 or words[last - 9]:
+            continue
+        f = node_fields(list(words[pos // 2:last]), origin)
+        if f.tail:
+            demand(len(f.tail) == 9 and f.tail[0] == 0, "Unsupported border tail")
+            out.append((pos + FRAME_BYTES, end - 18, list(f.tail), bool(f.links)))
+    return out
+
+
+def empty_slot(k: int) -> tuple:
+    """The words of an empty slot ``k`` (0-3 for levels 1-4), as the disc writes them."""
+    return 0, (0x8000 if k < 3 else 0)
+
+
+def clear_slots(payload: bytes, dead: set) -> tuple:
+    """(payload, cleared) with every border slot that names a node in ``dead`` ((global block
+    number, node address) pairs) made empty, patched in place (same size). ``cleared``
+    counts the slots by level (1-4)."""
+    out, cleared = None, collections.Counter()
+    for _, at, tail, _ in tailed_nodes(payload):
+        changed = False
+        for k in range(4):
+            bid, word = tail[1 + 2 * k], tail[2 + 2 * k]
+            if (bid, word & 0x7FFF) in dead and not (bid == 0 and word & 0x7FFF == 0):
+                tail[1 + 2 * k], tail[2 + 2 * k] = empty_slot(k)
+                cleared[k + 1] += 1
+                changed = True
+        if changed:
+            out = out if out is not None else bytearray(payload)
+            pack_into(">9H", out, at, *tail)
+    return (bytes(out) if out is not None else payload), cleared
 
 
 def encode_block(block: RawBlock) -> bytes:

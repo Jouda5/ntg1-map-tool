@@ -338,6 +338,20 @@ class DiscTests(unittest.TestCase):
             by.setdefault(b, {}).setdefault(link["nameID"], []).append(link["linkOffset"] - vo[b])
         self.assertEqual(xac_refs.rebuild_names(ze[20:], by), ze[20:])
 
+    def test_the_original_has_no_dead_slots(self):
+        """Every set border slot of the original names a node with links at its level
+        (docs/LONG-ROUTES.md): the pass that empties dead slots finds nothing to do."""
+        from ntg1 import osm_xac as ox
+        from ntg1.subset import check, tile_table
+        out = {}
+        res = ox.clear_dead_slots(self.disc, out, ["ED722_LU00", "ED722_LU01", "ED722_LU02"])
+        self.assertEqual((res["dead nodes"], res["cleared"], out), ({}, {}, {}))
+        self.assertGreater(res["tiles"], 3)                 # and the tiles in Belgium, France, Germany
+        table = tile_table(self.disc)
+        counts = check(self.disc, [table.codes.index(c) for c in ("LU00", "LU01", "LU02")], table)
+        self.assertGreater(counts["slots"], 1000)
+        self.assertEqual(counts["dead slots"], 0)
+
     @unittest.skipUnless(SLOW and os.path.exists(OSM_LU), "set NTG1_SLOW_TESTS=1 (needs the Luxembourg extract)")
     def test_luxembourg_tile_with_levels_3_and_4(self):
         """LU01 has level-3 and level-4 units and neighbours in another region."""
