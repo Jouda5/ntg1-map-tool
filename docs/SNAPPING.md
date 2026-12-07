@@ -49,18 +49,80 @@ Two photos at the 50 m scale (south up; 50 m is about 90 pixels):
    And OSM itself often maps a new development differently: as
    `highway=service`, with `access=private`/`destination`, or not joined to
    the road.
-3. **Fault 5 is not only a failed name or house-number lookup.** If the
-   unit could not find the street in the routing tile by name or number, it
-   would fall back to the nearest road, and the nearest road to the flag is
-   the new street. The route ends 55 m away instead, so the new street is
-   either **left out of the nearest-road search** or **unreachable** for the
-   route search.
+3. Before the checks this note read fault 5 as "the new street is left
+   out of the nearest-road search or unreachable", assuming that a failed
+   name or number lookup falls back to the nearest road. The checks (below)
+   found the street reachable and coded like its neighbours, and a stale
+   name-to-block list instead, so that assumption is dropped: what the unit
+   does when the lookup fails is not known.
 4. Fault 3 has that cause too, plus one of its own (5 below): the photos
    were taken with the car standing still.
 
+## Results of the checks (Dec 7, build Mac)
+
+`tools/snap_check.py` on `test-czechia-osm-v5.iso` and the original, at the
+new street's destination-entry position, radius 200 m. OSM tags were read
+from the build's saved road report (`report[tile]["roads"]` keeps each
+link's tags; the Czech extract is no longer on the build Mac).
+
+- **Cause 1 (island): ruled out.** Every link of the new street and of its
+  three side streets is in the tile's largest connected part and in the
+  main networks of class ≤ 4 and ≤ 5. One end shares a node with the
+  through road (a tertiary road, class 3); the other is a dead end. No
+  forbidden turn within 300 m, on either disc.
+- **Cause 2 (restricted class): ruled out.** OSM has the street as plain
+  `highway=residential` (no `service`, `access`, `motor_vehicle`). Its
+  links carry word `0x010110a4`: class 4, two-way, speed category 6, no pair
+  words, the same dictionary entry and cost index as the 2017 streets next
+  to it.
+- **Causes 3 and 4 (tile, block extents): ruled out.** The links are in the
+  tile that owns the cell in `ED722.ras` (unchanged from the original), in
+  the same vector block as the through road and the parallel 2017 street;
+  no node of the tile lies outside its block's band, on either disc.
+- **House numbers are there.** The new street's four links carry 13 house
+  number groups; its destination-entry record has the even and the odd
+  numbers OSM has. The record's position lies 8 m from the street, on the
+  same grid point as a side street's record.
+- **New: the name-to-block lists are stale in every rebuilt tile.** A
+  `ZE-NAMEN` name with bit 7 of its word set has a *trailer*: the list of
+  the tile's vector blocks that hold the name's links
+  (`address_position._name_blocks`). The firmware reads it when it looks a
+  street up by name: the mapped-trailer caller turns its values into tiles
+  and blocks ([REA-NAME-MAPPED-TRAILERS](archive/REA-NAME-MAPPED-TRAILERS.md)),
+  and the address-position path opens the street's first road through it
+  (`address_position` refuses a tile whose first trailer block disagrees
+  with the name's first link, [ADDRESS-POSITION-API](archive/ADDRESS-POSITION-API.md)).
+  On the original the trailer is exactly the set of the name's link blocks
+  for every name (home tile 2,946 of 2,946; the densest Czech tile 4,788 of
+  4,788; a Luxembourg tile 428 of 428), and no name without links has one.
+  On v5 only 56 of 2,909 names of the home tile match (75 of 4,964 in the
+  densest tile), and 201 names without links keep a trailer. The build
+  keeps the old trailer for a name the disc had and copies the nearest old
+  name's trailer for a new one (`osm_xac`, `name_order.NameRecord`), and
+  nothing writes it again after the blocks are laid out. At home: the new
+  street's name has trailer [4, 8], its links are in blocks 9, 12 and 14;
+  the parallel 2017 street has [4] with its link in block 12 (block 4 is
+  where those streets were on the original).
+- Other differences in the home tile, perhaps of use for the other faults:
+  111 forbidden turns against the original's 2,429; 96 connected parts
+  against 21; 147 border nodes against 120.
+- Found on the way: `python3 -m ntg1 lit ISO country NAME` lists only the
+  first 46 Czech towns (A to AU) of 10,218 names, because `iter_names`
+  stops at the end of a block.
+
+So **fault 5** (guidance by address) has a likely cause: the unit looks for
+the street's links in the blocks its trailer names, finds none there, and
+ends the route by some fallback. It applies to every street of every
+rebuilt tile, old names included, so guidance by address should be
+unreliable everywhere on the OSM discs. **Fault 3** (the marker) is not
+explained by anything decoded: the tile around home looks like the
+original's. Left are cause 5 (a car standing still keeps its last matched
+position) or something not decoded yet; the car checks below decide.
+
 ## Possible causes
 
-Ordered by how well they explain both faults and how likely they are.
+The causes as listed before the checks; 1 to 4 are ruled out for the home
+street (above).
 
 1. **The new street is not joined to the road network (an island).** OSM
    ways often end a metre short of the road without a shared node,
@@ -133,14 +195,25 @@ On the build Mac, read only, from the repository root:
    the new street's record, its position and house numbers.
 3. In the car, independent of the data: drive into the new street with the
    disc in (cause 5); pick a destination **on the map** on the new street
-   rather than by address (bypasses cause 6); the same on another street
-   new in OSM away from home, ideally one that is clearly joined to its
-   road.
+   rather than by address (bypasses the name lookup: if that works and the
+   address does not, the trailers are the cause); guidance by address to a
+   2017 street in a rebuilt tile (its trailer is stale too).
 
 ## Proposed fix
 
-Decided by the checks: join free ends (cause 1) and code named streets
-with addresses as local roads (cause 2) are small changes in `osm_tile` and
-`attribute_encode`, and apply to every country; cause 3 needs a rule for
-roads near tile edges. Then rebuild the home tile alone (a home disc, as on
-Dec 3) to try it in the car before the next whole-country build.
+- **Name trailers (fault 5):** after a tile's blocks are laid out, write
+  each name's trailer from the blocks of its links (in the original's
+  order and encoding, `name_order`), and drop it for a name without links.
+  Check on every rebuilt tile that trailer equals link blocks, as on the
+  original, and add that check to the build's read-back. Small, in
+  `osm_xac` / `name_order`; it applies to every disc from OSM.
+- **Fault 3:** no data fix until the car test says more. If the marker does
+  not follow the new street while driving, compare what the matcher may
+  read that is still the original's or not decoded (link order in a block,
+  the cost and junction records, the forbidden turns).
+- Then rebuild the home tile alone (a home disc, as on Dec 3) and try in the
+  car: guidance by address to the new street and to a 2017 street, a
+  destination picked on the map on the new street, and driving into it.
+- Fixed earlier for the other causes, should they show elsewhere: join free
+  ends of OSM ways (cause 1), named streets with addresses as local roads
+  (cause 2), new roads in the tile that owns their cell (cause 3).
