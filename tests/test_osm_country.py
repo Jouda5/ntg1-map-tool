@@ -119,6 +119,16 @@ class EntryTests(unittest.TestCase):
         self.assertEqual(country_blocks(lit, "CZ"), country_blocks(lit, "CZECH REPUBLIC"))
         self.assertEqual(set(table(lit)), set(oc.COUNTRIES))
 
+    def test_levels_3_and_4_are_chosen_per_region(self):
+        # L3 GRUPPEN: the disc searches levels 3/4 over each region apart; a split half goes
+        # with its parent
+        from ntg1.osm_xac import _level_groups
+        d = support.disc()
+        tiles = ["ED722_ZZ00", "ED722_BE06", "ED722_NL00", "ED722_LU00", "ED722_LU01"]
+        self.assertEqual(_level_groups(d, tiles, {"ED722_ZZ00": "ED722_BE06"}),
+                         [["ED722_ZZ00", "ED722_BE06"], ["ED722_NL00"], ["ED722_LU00", "ED722_LU01"]])
+        self.assertEqual(_level_groups(d, ["ED722_LU00", "ED722_LU02"], {}), [["ED722_LU00", "ED722_LU02"]])
+
 
 if __name__ == "__main__":
     unittest.main()

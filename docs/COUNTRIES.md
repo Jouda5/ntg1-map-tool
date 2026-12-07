@@ -170,14 +170,19 @@ on the disc.
   25 of them over the early limit of 66,300 links (`NL0X` 92,625, `NL0V`
   91,097, `LU00` 94,133, `BE06` 75,205 …), each split once into a new tile
   `ZZ00`–`ZZ0O`; no half needed a second split, and levels 2–4 over all
-  112 tiles were done. **To check on the next run:** many tiles have no
-  level-4 links over the group (`LU01`, `NL00`, `NL01`, `NL0S`, `NL15`,
-  `NL1A`–`NL1C`, `ZZ0F` …) and `NL18` none at level 3; built alone, region
-  3 gives `LU01` 1,487 level-4 links, here 0. It may be right for a larger
-  group (level 4 keeps the best routes between the group's crossings) or a
-  fault; compare with the original disc's levels 3/4 of the same tiles
-  before writing the image. The run used the code before the C route
-  search (`route_search.c`).
+  112 tiles were done. Many tiles had no level-4 links over the group
+  (`LU01`, `NL00`, `NL01`, `NL08`, `NL09` …; built alone, region 3 gives
+  `LU01` 1,487, here 0). **A fault, fixed Dec 7:** the disc chooses levels
+  3 and 4 per region (`L3 GRUPPEN` in `ED722.xah`,
+  [XAC-ROUTING.md](XAC-ROUTING.md)), and the build searched all its tiles
+  as one group, so the crossings between Belgium, the Netherlands and
+  Luxembourg were inner nodes and the tiles near them lost their through
+  routes. On the original these tiles have level-4 paths (`NL01` 414,
+  `NL08` 682, `NL00` 207, `LU01` 72); others have none there either
+  (`NL0V`, `NL14`, `BE0J`; `NL18` has only level 2). `osm_xac.build_group`
+  now searches levels 3 and 4 over each region apart (a split half with its
+  parent's region); a build of one region is unchanged, cache key
+  included. Built again on the Mac Pro.
 
 ## Build time and memory (Dec 6)
 

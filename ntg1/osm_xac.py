@@ -1732,6 +1732,18 @@ def _search_hook(progress, key: str):
     return hook
 
 
+def _level_groups(disc, tiles: list, whole: dict) -> list:
+    """The tiles split by the disc's region (a split tile's new half by its parent's), in
+    tile order: the groups over which levels 3 and 4 are chosen."""
+    from .subset import tile_table
+    table = tile_table(disc, strict=False)
+    index = {"ED722_" + c: i for i, c in enumerate(table.codes)}
+    parts = collections.defaultdict(list)
+    for t in tiles:
+        parts[table.region.get(index.get(whole.get(t, t)))].append(t)
+    return [parts[r] for r in sorted(parts, key=lambda r: (r is None, r or 0))]
+
+
 def build_group(disc, tiles: list, osm, include=None, simplify_m: Optional[float] = None,
                 report: Optional[dict] = None, spare: Optional[list] = None, progress=None,
                 halves: Optional[dict] = None, workers: int = 1, clips: Optional[dict] = None,
@@ -1899,6 +1911,11 @@ def build_group(disc, tiles: list, osm, include=None, simplify_m: Optional[float
                 chosen[t][2] = within[t]
             mark(2, within)
 
+            # the disc chooses levels 3 and 4 per region (L3 GRUPPEN in ED722.xah are the 16
+            # regions): tiles of different regions are searched apart, so a crossing between
+            # two regions stays an outer border node of both (a split half: its parent's)
+            parts = _level_groups(disc, tiles, whole)
+
             def higher(within=within):
                 levels = {}
                 for level in (3, 4):
@@ -1906,7 +1923,11 @@ def build_group(disc, tiles: list, osm, include=None, simplify_m: Optional[float
                     P.start(progress, key, None)
                     hl.PROGRESS = _search_hook(progress, key)
                     try:
-                        within = group_selection(group, tables, level, within, joins)
+                        chosen_level = {}
+                        for part in parts:
+                            chosen_level.update(group_selection({t: group[t] for t in part}, tables, level,
+                                                                {t: within[t] for t in part}, joins))
+                        within = chosen_level
                     finally:
                         hl.PROGRESS = saved_hook
                     levels[level] = within
@@ -1914,9 +1935,11 @@ def build_group(disc, tiles: list, osm, include=None, simplify_m: Optional[float
                     P.finish(progress, key, "level %d over the group: %s links"
                              % (level, {t[6:]: len(v) for t, v in within.items()}))
                 return levels
-            levels = higher() if cache is None else _cached(
-                "group-%s" % _stamp([(t, _JOB["stamps"][t]) for t in tiles], sorted(map(sorted, pairs)),
-                                    include_key, sorted((t, sorted(a.items())) for t, a in agreed.items())), higher)
+            stamp = [[(t, _JOB["stamps"][t]) for t in tiles], sorted(map(sorted, pairs)),
+                     include_key, sorted((t, sorted(a.items())) for t, a in agreed.items())]
+            if len(parts) > 1:
+                stamp.append(["by region"] + parts)     # one region: the key of the builds before
+            levels = higher() if cache is None else _cached("group-%s" % _stamp(*stamp), higher)
             for level in (3, 4):
                 for t in tiles:
                     chosen[t][level] = levels[level][t]
