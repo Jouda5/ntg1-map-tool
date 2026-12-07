@@ -163,6 +163,21 @@ on the disc.
   the border slots of left-out neighbours, which the working view leaves
   in the old numbering. The build also touches left-out members through
   global POI references; those changes are dropped, as the members are.
+- **Regions 1–3 all from OSM** (`osm-regions … 1,2,3`: Belgium, the
+  Netherlands and Luxembourg; Geofabrik extracts of Dec 6, Belgium 701 MB,
+  Netherlands 1.42 GB): **stopped by hand on Dec 7** in the layout (the
+  computer was needed), so there is no image. As far as it got: 87 tiles,
+  25 of them over the early limit of 66,300 links (`NL0X` 92,625, `NL0V`
+  91,097, `LU00` 94,133, `BE06` 75,205 …), each split once into a new tile
+  `ZZ00`–`ZZ0O`; no half needed a second split, and levels 2–4 over all
+  112 tiles were done. **To check on the next run:** many tiles have no
+  level-4 links over the group (`LU01`, `NL00`, `NL01`, `NL0S`, `NL15`,
+  `NL1A`–`NL1C`, `ZZ0F` …) and `NL18` none at level 3; built alone, region
+  3 gives `LU01` 1,487 level-4 links, here 0. It may be right for a larger
+  group (level 4 keeps the best routes between the group's crossings) or a
+  fault; compare with the original disc's levels 3/4 of the same tiles
+  before writing the image. The run used the code before the C route
+  search (`route_search.c`).
 
 ## Build time and memory (Dec 6)
 

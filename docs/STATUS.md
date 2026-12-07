@@ -8,7 +8,17 @@ ChatGPT/Codex agent to Claude. It replaces the old status files
 are in git history (commit `94bd719` and earlier). The plan forward is in
 [ROADMAP.md](ROADMAP.md); the format summary is in [FORMAT.md](FORMAT.md).
 
-## Where we are (updated Dec 6)
+## Where we are (updated Dec 7)
+
+- **Build machine (Dec 7):** long builds move to a second computer, an
+  older Intel Mac; the M1 Pro is for daily work, and its local caches
+  (`~/.cache/ntg1`: extracts, build caches, intermediate images) were
+  removed. On the build Mac: compile the C route search
+  (`python3 -m ntg1 build-native`, needs the Xcode command-line tools;
+  without it the Python search runs, about 26 times slower), download the
+  extracts again (the app or `osm-countries --list` names them), and start
+  with **progress in percent** for long tasks (ROADMAP M6), then the
+  Benelux build from OSM ([COUNTRIES.md](COUNTRIES.md), "Results").
 
 - **Whole countries are built from OpenStreetMap**, in all three
   databases: routing (XAC), map display (GDB) and destination entry

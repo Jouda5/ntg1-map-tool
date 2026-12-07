@@ -54,6 +54,13 @@ whole regions, all from OSM (above). Left for that: a first multi-country
 region from OSM (needs its extracts), denser tile splitting, new LIT
 blocks, build time and memory for large regions, and ODbL attribution.
 
+**From Dec 7** long builds run on a second computer, an older Intel Mac
+kept for them (the M1 Pro is needed for daily work; its caches were
+removed). The first task there: **progress in percent for every
+long-running task** (M6, "Country, then Europe"), then the Benelux build
+from OSM again (`osm-regions … 1,2,3`, [COUNTRIES.md](COUNTRIES.md),
+"Results": it was stopped in the layout, and its levels 3/4 need a look).
+
 ### What needs the unit, and what doesn't
 
 Only these questions need the head unit: does a burned disc load (M1b,
@@ -636,6 +643,19 @@ not bit-exact.
       regions are kept in the same build (M6b).
 - [ ] Country, then Europe. Performance: streaming builds, local scratch disk
       for temporaries, keep only final images on the network drive.
+  - [ ] **Progress in percent for every long-running task** (decided Dec 7;
+        the first task on the build Mac). A build of several countries
+        runs for hours and today prints only stage lines. Every long task
+        (the OSM build `osm-countries` / `osm-regions` /
+        `osm_country.build`, the cutting of the extracts, subset builds,
+        writing the image, the read-back checks) reports work done of the
+        total, as a percentage and an estimate of the time left, on the
+        CLI and through the app's progress hooks (M8 A0, the `ntg1app`
+        meter). Each stage counts its own units (tiles, split lines, border
+        searches, blocks, map tiles, LIT blocks, bytes written); the stages
+        are weighted by their measured times ([COUNTRIES.md](COUNTRIES.md),
+        "Build time and memory") and the weights refined from a run's own
+        timings. Stages that resume from the build cache count as done.
   - [x] Czechia measured (Dec 4, [CZECHIA.md](CZECHIA.md)): 66 tiles; two
         dense tiles built from OSM stay within 34 blocks (32 and 27), the
         whole country needs about 120–250 of the disc's 806 spare block
