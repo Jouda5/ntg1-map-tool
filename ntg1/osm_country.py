@@ -53,29 +53,18 @@ GEOFABRIK = "https://download.geofabrik.de/"
 SIMPLIFY_M = 3.0                                        # Luxembourg's LU00 needed it at 2 m
 LEFT_OUT = frozenset({"service", "track", "pedestrian"})  # taken back by ``roads`` where wanted
 # memory of a build (Benelux, Dec 6): the main process about 5.5 GB, each worker up to 3.4 GB
-# while it holds a dense tile's roads; the computer's own needs on top
+# while it holds a dense tile's roads; the computer's own needs on top. That was the
+# resident set: with what macOS compressed a worker took up to 12.6 GB (Dec 7), so the
+# count from these is only a ceiling; how many run at once follows the memory as the
+# jobs run (``memory.run_forked``)
 BUILD_BASE_BYTES, WORKER_BYTES, SYSTEM_BYTES = 6 << 30, 7 << 29, 2 << 30
 MAX_WORKERS = 16
 
 
 def physical_memory() -> Optional[int]:
     """The computer's memory in bytes, None if unknown."""
-    try:
-        return os.sysconf("SC_PAGE_SIZE") * os.sysconf("SC_PHYS_PAGES")
-    except (AttributeError, ValueError, OSError):
-        pass
-    if os.name == "nt":
-        import ctypes
-
-        class Status(ctypes.Structure):
-            _fields_ = [("length", ctypes.c_ulong), ("load", ctypes.c_ulong), ("total", ctypes.c_ulonglong),
-                        ("free", ctypes.c_ulonglong), ("page_total", ctypes.c_ulonglong),
-                        ("page_free", ctypes.c_ulonglong), ("virtual_total", ctypes.c_ulonglong),
-                        ("virtual_free", ctypes.c_ulonglong), ("extended", ctypes.c_ulonglong)]
-        status = Status(length=ctypes.sizeof(Status))
-        if ctypes.windll.kernel32.GlobalMemoryStatusEx(ctypes.byref(status)):
-            return status.total
-    return None
+    from .memory import total
+    return total()
 
 
 def default_workers(memory: Optional[int] = None, cores: Optional[int] = None, fork: Optional[bool] = None) -> int:

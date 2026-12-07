@@ -1,0 +1,391 @@
+"""The computer's memory, and forked jobs that fit in it.
+
+Why (Dec 7, the Mac Pro, 48 GB): the Benelux build ran "tile input and level 2" in 11
+workers sized at 3.5 GB each (``osm_country.default_workers``). Its largest tiles (the
+heaviest go first) took 3 to 12.6 GB each, about 84 GB in all; macOS compressed what did
+not fit until its compressor was full, showed the out-of-memory dialog (with the build's
+memory under Terminal, the app it was started from) and stopped responding. The build's
+own lines said "7.7 GB workers, 10 GB free" the whole time: they showed the resident set,
+which on macOS leaves out compressed pages, and counted inactive pages as free.
+
+So:
+
+* ``footprint(pid)`` is a process's memory with its compressed and swapped pages (macOS:
+  ``phys_footprint``, what Activity Monitor shows; Linux: resident + swapped);
+* ``available()`` is the memory still there without compressing or swapping: on macOS
+  the physical memory less wired, anonymous and compressed pages *at their uncompressed
+  size*, so memory squeezed into the compressor counts as used, not as free; Linux
+  ``MemAvailable``;
+* ``run_forked`` runs jobs in forked processes, one process a job, starting a job only
+  while the memory it is expected to need is available (an estimate from the jobs' own
+  peaks so far, per byte of ``size``), and when memory runs short anyway it stops the job
+  started last and runs it again later. One job always runs, so a computer too small for
+  two still finishes, more slowly.
+"""
+from __future__ import annotations
+
+import os
+import sys
+import time
+from typing import Callable, Optional
+
+GB = 1 << 30
+# memory kept free when starting a job: max(this, this fraction of the computer's memory)
+RESERVE_BYTES, RESERVE_FRACTION = 2 * GB, 0.08
+# below this (max of the two) the job started last is stopped and runs again later
+CRITICAL_BYTES, CRITICAL_FRACTION = 1 * GB, 0.04
+# a job's estimate before any job has finished: this many bytes per byte of its size, or
+# ``DEFAULT_JOB_BYTES`` for a job without a size; then the largest peak seen per byte, plus
+PRIOR_PER_SIZE, DEFAULT_JOB_BYTES, MARGIN = 40.0, 4 * GB, 1.15
+TICK = 0.5                      # seconds between looks at the memory
+
+
+# -- the computer ------------------------------------------------------------------------------
+
+def total() -> Optional[int]:
+    """The computer's memory in bytes, None if unknown."""
+    try:
+        return os.sysconf("SC_PAGE_SIZE") * os.sysconf("SC_PHYS_PAGES")
+    except (AttributeError, ValueError, OSError):
+        pass
+    if os.name == "nt":
+        st = _windows_status()
+        return st.total if st else None
+    return None
+
+
+def available() -> Optional[int]:
+    """Bytes that can still be had without compressing or swapping (module notes), None
+    where unknown."""
+    try:
+        if sys.platform == "darwin":
+            vm = _darwin_vm()
+            if vm is None:
+                return None
+            used = vm["wired"] + vm["anonymous"] + vm["compressed"]
+            return max(0, (total() or 0) - used)
+        if os.path.exists("/proc/meminfo"):
+            with open("/proc/meminfo") as f:
+                for line in f:
+                    if line.startswith("MemAvailable:"):
+                        return int(line.split()[1]) * 1024
+            return None
+        if os.name == "nt":
+            st = _windows_status()
+            return st.free if st else None
+    except (OSError, ValueError):
+        pass
+    return None
+
+
+def footprint(pid: Optional[int] = None) -> Optional[int]:
+    """A process's memory in bytes, its compressed and swapped pages included (module
+    notes); None where unknown or the process is gone."""
+    pid = os.getpid() if pid is None else pid
+    try:
+        if sys.platform == "darwin":
+            return _darwin_footprint(pid)
+        if os.path.exists("/proc/%d/smaps_rollup" % pid):    # shared pages split among sharers
+            pss = 0
+            with open("/proc/%d/smaps_rollup" % pid) as f:
+                for line in f:
+                    if line.startswith(("Pss:", "SwapPss:")):
+                        pss += int(line.split()[1]) * 1024
+            return pss
+        if os.path.exists("/proc/%d/status" % pid):
+            rss = swap = 0
+            with open("/proc/%d/status" % pid) as f:
+                for line in f:
+                    if line.startswith("VmRSS:"):
+                        rss = int(line.split()[1]) * 1024
+                    elif line.startswith("VmSwap:"):
+                        swap = int(line.split()[1]) * 1024
+            return rss + swap
+    except (OSError, ValueError):
+        pass
+    return None
+
+
+_LIBC = None
+
+
+def _libc():
+    global _LIBC
+    if _LIBC is None:
+        import ctypes
+        import ctypes.util
+        _LIBC = ctypes.CDLL(ctypes.util.find_library("c") or "/usr/lib/libSystem.B.dylib", use_errno=True)
+    return _LIBC
+
+
+def _darwin_footprint(pid: int) -> Optional[int]:
+    import ctypes
+    buf = ctypes.create_string_buffer(512)          # rusage_info_v0 is 96 bytes
+    if _libc().proc_pid_rusage(ctypes.c_int(pid), ctypes.c_int(0), buf) != 0:
+        return None
+    # rusage_info_v0: uuid[16], user, system, pkg_idle_wkups, interrupt_wkups, pageins,
+    # wired_size, resident_size, phys_footprint, ... (uint64 each)
+    return int.from_bytes(buf.raw[16 + 7 * 8:16 + 8 * 8], sys.byteorder)
+
+
+def _darwin_vm() -> Optional[dict]:
+    """{"wired", "anonymous", "compressed", "free", "file"} in bytes (host_statistics64;
+    "compressed": the pages in the compressor at their uncompressed size)."""
+    import ctypes
+
+    class VmStatistics64(ctypes.Structure):
+        _fields_ = [("free_count", ctypes.c_uint32), ("active_count", ctypes.c_uint32),
+                    ("inactive_count", ctypes.c_uint32), ("wire_count", ctypes.c_uint32),
+                    ("zero_fill_count", ctypes.c_uint64), ("reactivations", ctypes.c_uint64),
+                    ("pageins", ctypes.c_uint64), ("pageouts", ctypes.c_uint64),
+                    ("faults", ctypes.c_uint64), ("cow_faults", ctypes.c_uint64),
+                    ("lookups", ctypes.c_uint64), ("hits", ctypes.c_uint64),
+                    ("purges", ctypes.c_uint64), ("purgeable_count", ctypes.c_uint32),
+                    ("speculative_count", ctypes.c_uint32), ("decompressions", ctypes.c_uint64),
+                    ("compressions", ctypes.c_uint64), ("swapins", ctypes.c_uint64),
+                    ("swapouts", ctypes.c_uint64), ("compressor_page_count", ctypes.c_uint32),
+                    ("throttled_count", ctypes.c_uint32), ("external_page_count", ctypes.c_uint32),
+                    ("internal_page_count", ctypes.c_uint32),
+                    ("total_uncompressed_pages_in_compressor", ctypes.c_uint64)]   # natural alignment
+    libc = _libc()
+    libc.mach_host_self.restype = ctypes.c_uint32
+    host = libc.mach_host_self()
+    st = VmStatistics64()
+    count = ctypes.c_uint32(ctypes.sizeof(st) // 4)
+    HOST_VM_INFO64 = 4
+    if libc.host_statistics64(host, HOST_VM_INFO64, ctypes.byref(st), ctypes.byref(count)) != 0:
+        return None
+    page = os.sysconf("SC_PAGE_SIZE")
+    return {"wired": st.wire_count * page, "anonymous": st.internal_page_count * page,
+            "compressed": st.total_uncompressed_pages_in_compressor * page,
+            "free": (st.free_count + st.speculative_count) * page, "file": st.external_page_count * page}
+
+
+def _windows_status():
+    import ctypes
+
+    class Status(ctypes.Structure):
+        _fields_ = [("length", ctypes.c_ulong), ("load", ctypes.c_ulong), ("total", ctypes.c_ulonglong),
+                    ("free", ctypes.c_ulonglong), ("page_total", ctypes.c_ulonglong),
+                    ("page_free", ctypes.c_ulonglong), ("virtual_total", ctypes.c_ulonglong),
+                    ("virtual_free", ctypes.c_ulonglong), ("extended", ctypes.c_ulonglong)]
+    status = Status(length=ctypes.sizeof(Status))
+    if ctypes.windll.kernel32.GlobalMemoryStatusEx(ctypes.byref(status)):
+        return status
+    return None
+
+
+def reserve(memory: Optional[int] = None) -> int:
+    memory = total() if memory is None else memory
+    return int(max(RESERVE_BYTES, RESERVE_FRACTION * (memory or 0)))
+
+
+def critical(memory: Optional[int] = None) -> int:
+    memory = total() if memory is None else memory
+    return int(max(CRITICAL_BYTES, CRITICAL_FRACTION * (memory or 0)))
+
+
+# -- jobs in forked processes ------------------------------------------------------------------
+
+class WorkerDied(RuntimeError):
+    """A job's process ended without a result (killed by the system: out of memory?)."""
+
+
+class _Remote(Exception):
+    def __init__(self, text: str):
+        super().__init__(text)
+
+
+def _child(conn, fn, item, initializer) -> None:
+    try:
+        if initializer:
+            initializer()
+        result = ("ok", fn(item))
+    except BaseException as e:      # noqa: BLE001 - the parent raises it
+        import traceback
+        text = traceback.format_exc()
+        try:
+            import pickle
+            pickle.dumps(e)
+            result = ("err", e, text)
+        except Exception:           # noqa: BLE001
+            result = ("err", _Remote(text), text)
+    try:
+        conn.send(result)
+    finally:
+        conn.close()
+
+
+class _Job:
+    __slots__ = ("index", "item", "proc", "conn", "started", "peak", "now", "estimate", "size")
+
+    def __init__(self, index, item, proc, conn, estimate, size):
+        self.index, self.item, self.proc, self.conn = index, item, proc, conn
+        self.started, self.peak, self.now, self.estimate, self.size = time.time(), 0, 0, estimate, size
+
+
+class Budget:
+    """The memory estimate of a job (``run_forked``): ``base + per_size * size``, learned
+    from the jobs' peaks: ``base`` the smallest peak of a finished job, ``per_size`` the
+    steepest rise above it per byte of size, each with a margin. Before a job has
+    finished the priors hold; a running job above its estimate raises it at once. Jobs
+    without a size: the largest peak seen."""
+
+    def __init__(self, base: int = 1 * GB, per_size: float = PRIOR_PER_SIZE, default: int = DEFAULT_JOB_BYTES):
+        self.base, self.per_size, self.default = base, per_size, default
+        self.peaks = []                 # (size, peak) of the finished jobs
+        self.running_peak = 0           # the largest peak of a running job without a size
+
+    def estimate(self, size: Optional[float]) -> int:
+        if not size:
+            seen = [MARGIN * p for s, p in self.peaks if not s]
+            return int(max(max(seen) if seen else self.default, MARGIN * self.running_peak))
+        return int(self.base + self.per_size * size)
+
+    def saw(self, peak: int, size: Optional[float], finished: bool) -> None:
+        """A job's memory so far (``finished``: its peak)."""
+        if not peak:
+            return
+        if not size:
+            if finished:
+                self.peaks.append((None, peak))
+            else:
+                self.running_peak = max(self.running_peak, peak)
+            return
+        if finished:
+            self.peaks.append((size, peak))
+            sized = [(s, p) for s, p in self.peaks if s]
+            self.base = int(MARGIN * min(p for _, p in sized))
+            self.per_size = max([0.0] + [(MARGIN * p - self.base) / s for s, p in sized])
+        if MARGIN * peak > self.estimate(size):
+            self.per_size = (MARGIN * peak - self.base) / size
+
+
+def run_forked(fn, items: list, workers: int, order: Optional[list] = None,
+               done: Optional[Callable] = None, size: Optional[Callable] = None,
+               initializer: Optional[Callable] = None, report: Optional[Callable] = None,
+               budget: Optional[Budget] = None, probe: Optional[dict] = None) -> list:
+    """[fn(item)] in item order, each in a forked process of its own (so its memory goes
+    back when it ends), at most ``workers`` at once and only as many as the memory holds
+    (module notes). ``order``: the indices in the order to start them (default as given).
+    ``size(item)``: what a job's memory grows with (bytes of its input), None: all alike.
+    ``done(item, result)`` is called in this process as each finishes; ``report(text)``
+    when jobs are held back or stopped for memory. An exception in a job is raised here
+    (the job's traceback as its cause). ``probe``: {"available", "footprint", "total"}
+    callables in place of the module's (tests)."""
+    import multiprocessing
+    from multiprocessing.connection import wait
+    probe = probe or {}
+    avail_of, foot_of = probe.get("available", available), probe.get("footprint", footprint)
+    memory = probe["total"]() if "total" in probe else total()
+    keep, low = reserve(memory), critical(memory)
+    budget = budget or Budget()
+    ctx = multiprocessing.get_context("fork")
+    queue = list(order if order is not None else range(len(items)))
+    out = [None] * len(items)
+    running: dict = {}                  # pid -> _Job
+    workers = max(1, workers)
+    cap = workers                       # lowered when a job had to be stopped, raised as jobs end
+    calm_after = 0.0                    # no second stop before this (the memory comes back) unless very low
+    fewest = workers + 1                # the fewest jobs at once reported so far
+    died = set()                        # jobs whose process ended without a result once
+
+    def sizes(i):
+        return size(items[i]) if size else None
+
+    def start(i):
+        r, w = ctx.Pipe(duplex=False)
+        p = ctx.Process(target=_child, args=(w, fn, items[i], initializer), daemon=True)
+        p.start()
+        w.close()
+        running[p.pid] = _Job(i, items[i], p, r, budget.estimate(sizes(i)), sizes(i))
+
+    def stop(job, again: bool):
+        try:
+            job.proc.kill()
+        except OSError:
+            pass
+        job.proc.join()
+        job.conn.close()
+        running.pop(job.proc.pid, None)
+        if again:
+            queue.insert(0, job.index)
+
+    def lost(job):
+        """The job's process ended without a result: killed by the system (memory)? Once it
+        runs again, alone; a second time is an error."""
+        job.proc.join()
+        job.conn.close()
+        running.pop(job.proc.pid, None)
+        if job.index in died:
+            raise WorkerDied("the process of %s ended twice without a result (exit %s): out of memory?"
+                             % (job.item, job.proc.exitcode))
+        died.add(job.index)
+        queue.insert(0, job.index)
+        if report:
+            report("the process of %s ended without a result (exit %s); it runs again"
+                   % (job.item, job.proc.exitcode))
+        return 1
+
+    try:
+        while queue or running:
+            # what the running jobs use now, and what they may still take
+            for job in running.values():
+                f = foot_of(job.proc.pid)
+                if f:
+                    job.now, job.peak = f, max(job.peak, f)
+                    budget.saw(job.peak, job.size, finished=False)
+                    job.estimate = max(job.estimate, budget.estimate(job.size))
+            free = avail_of()
+            if free is not None and free < low and len(running) > 1 and (time.time() >= calm_after or free < low / 2):
+                last = max(running.values(), key=lambda j: j.started)
+                stop(last, again=True)
+                cap, calm_after = max(1, len(running)), time.time() + 3.0
+                if report:
+                    report("memory low (%.1f GB available): stopped %s, it runs again later; %d at once"
+                           % (free / GB, last.item, cap))
+                continue
+            while queue and len(running) < cap:
+                i = queue[0]
+                need = budget.estimate(sizes(i))
+                if running and free is not None:
+                    if queue[0] in died:
+                        break                   # a job the system ended runs alone
+                    promised = sum(max(0, j.estimate - j.now) for j in running.values())
+                    if free - keep - promised < need:
+                        if report and len(running) < fewest:
+                            fewest = len(running)
+                            report("memory: %d at once (%.1f GB available, %.1f GB promised, %.1f GB for the next)"
+                                   % (len(running), free / GB, promised / GB, need / GB))
+                        break
+                queue.pop(0)
+                start(i)
+            if not running:
+                continue
+            ready = wait([j.conn for j in running.values()] + [j.proc.sentinel for j in running.values()],
+                         timeout=TICK)
+            for job in list(running.values()):
+                if job.conn in ready:
+                    try:
+                        msg = job.conn.recv()
+                    except EOFError:
+                        lost(job)
+                        continue
+                    job.proc.join()
+                    job.conn.close()
+                    running.pop(job.proc.pid, None)
+                    if msg[0] == "err":
+                        err = msg[1]
+                        err.__cause__ = _Remote(msg[2])
+                        raise err
+                    budget.saw(job.peak, job.size, finished=True)
+                    out[job.index] = msg[1]
+                    cap = min(workers, cap + 1)
+                    if done:
+                        done(items[job.index], msg[1])
+                elif job.proc.sentinel in ready and not job.conn.poll():
+                    lost(job)
+    finally:
+        for job in list(running.values()):
+            stop(job, again=False)
+    return out

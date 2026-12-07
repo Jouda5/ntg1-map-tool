@@ -87,9 +87,13 @@ def _gb(n: Optional[int]) -> str:
 # -- memory ------------------------------------------------------------------------------------
 
 def memory() -> dict:
-    """{"own", "workers", "worker_count", "free"} in bytes: this process's resident memory,
-    that of all its descendants, and the memory the system still has (free, inactive and
-    purgeable pages on macOS, ``MemAvailable`` on Linux). Values are None where unknown."""
+    """{"own", "workers", "worker_count", "free"} in bytes: this process's memory, that of
+    all its descendants, and the memory the system still has. The memory of a process is
+    its footprint, compressed and swapped pages included, and "free" leaves out what the
+    system had to compress (``ntg1.memory``): the resident set and the free plus inactive
+    pages of macOS showed "7.7 GB workers, 10 GB free" while the workers took 84 GB and
+    the computer ran out (Dec 7). Values are None where unknown."""
+    from . import memory as M
     out = {"own": None, "workers": None, "worker_count": 0, "free": None}
     if sys.platform == "win32":
         return out
@@ -106,37 +110,17 @@ def memory() -> dict:
                 rss[pid] = kb * 1024
                 children.setdefault(ppid, []).append(pid)
         me = os.getpid()
-        out["own"] = rss.get(me)
+        out["own"] = M.footprint(me) or rss.get(me)
         todo, total, count = list(children.get(me, ())), 0, 0
         while todo:
             p = todo.pop()
-            total += rss.get(p, 0)
+            total += M.footprint(p) or rss.get(p, 0)
             count += 1
             todo.extend(children.get(p, ()))
         out["workers"], out["worker_count"] = total, count
     except (OSError, ValueError, subprocess.SubprocessError):
         pass
-    try:
-        if sys.platform == "darwin":
-            text = subprocess.run(["vm_stat"], capture_output=True, text=True, timeout=10).stdout
-            page = 4096
-            first = text.splitlines()[0] if text else ""
-            if "page size of" in first:
-                page = int(first.split("page size of")[1].split()[0])
-            pages = {}
-            for line in text.splitlines()[1:]:
-                if ":" in line:
-                    k, v = line.split(":", 1)
-                    pages[k.strip()] = int(v.strip().rstrip("."))
-            out["free"] = page * sum(pages.get(k, 0) for k in
-                                     ("Pages free", "Pages inactive", "Pages speculative", "Pages purgeable"))
-        elif os.path.exists("/proc/meminfo"):
-            with open("/proc/meminfo") as f:
-                for line in f:
-                    if line.startswith("MemAvailable:"):
-                        out["free"] = int(line.split()[1]) * 1024
-    except (OSError, ValueError, IndexError, subprocess.SubprocessError):
-        pass
+    out["free"] = M.available()
     return out
 
 
@@ -476,7 +460,9 @@ class Tracker:
 
 
 def _count(x) -> str:
-    return "{:,}".format(int(x)) if x == int(x) else "%.1f" % x
+    if x >= 1e7:                                # bytes: in MB
+        return "{:,} MB".format(int(round(x / 1e6)))
+    return "{:,}".format(int(round(x))) if x >= 100 or x == int(x) else "%.1f" % x
 
 
 def _after_fork_in_child() -> None:

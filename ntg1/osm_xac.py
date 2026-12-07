@@ -1295,10 +1295,13 @@ def write_clips(disc, tiles: list, osm, directory: str) -> dict:
     return out
 
 
-def _run(fn, items: list, workers: int, weight=None, done=None) -> list:
+def _run(fn, items: list, workers: int, weight=None, done=None, size=None, report=None) -> list:
     """[fn(item)] in item order; with ``workers`` > 1 in forked processes, the heaviest
     items (``weight``) first. A process does one item and ends, so its memory goes back.
-    ``done(item, result)`` is called in this process as each item is finished (progress)."""
+    ``done(item, result)`` is called in this process as each item is finished (progress).
+    Only as many run at once as the memory holds (``memory.run_forked``: ``size(item)``,
+    what an item's memory grows with, default ``weight``); ``report``: a progress callable
+    told when items are held back or stopped for memory."""
     if workers <= 1 or len(items) <= 1:
         out = []
         for x in items:
@@ -1307,25 +1310,14 @@ def _run(fn, items: list, workers: int, weight=None, done=None) -> list:
                 done(x, out[-1])
         return out
     import gc
-    import multiprocessing
+    from .memory import run_forked
     order = sorted(range(len(items)), key=lambda i: -(weight(items[i]) if weight else 0))
-    out = [None] * len(items)
     gc.freeze()                         # the workers' collector leaves this process's objects alone
     try:
-        with multiprocessing.get_context("fork").Pool(min(workers, len(items)), initializer=_in_worker,
-                                                      maxtasksperchild=1) as pool:
-            for i, r in pool.imap_unordered(_indexed, [(i, fn, items[i]) for i in order], chunksize=1):
-                out[i] = r
-                if done:
-                    done(items[i], r)
+        return run_forked(fn, items, workers, order=order, done=done, size=size or weight,
+                          initializer=_in_worker, report=report)
     finally:
         gc.unfreeze()
-    return out
-
-
-def _indexed(job) -> tuple:
-    i, fn, x = job
-    return i, fn(x)
 
 
 def _in_worker():
@@ -1804,6 +1796,9 @@ def build_group(disc, tiles: list, osm, include=None, simplify_m: Optional[float
                 whole={t: halves[t]["parent"] for t in halves},
                 regions={t: (halves[t]["sides"].half if t in halves else None) for t in tiles})
     weight = {t: next(m.size for m in disc.members if m.name == t + "_1.xac") for t in tiles}.get
+    # what a tile's job needs in memory grows with its part of the extracts (Dec 7: 3 to
+    # 12.6 GB for the Netherlands' parts of 0.1 to 0.34 GB, pickled)
+    size = {t: os.path.getsize(clips[t]) for t in tiles}.get if clips else weight
     try:
         # the old border nodes that two of the tiles share: each tile is told its own
         at = collections.defaultdict(set)
@@ -1818,7 +1813,7 @@ def build_group(disc, tiles: list, osm, include=None, simplify_m: Optional[float
         # the old tile boundaries, before anything is rebuilt, and the roads from OSM
         sides, graphs = {}, {}
         P.start(progress, "roads", len(tiles))
-        for t, (sides[t], graphs[t]) in zip(tiles, _run(_graph_job, tiles, workers, weight, done=lambda t, r: P.advance(
+        for t, (sides[t], graphs[t]) in zip(tiles, _run(_graph_job, tiles, workers, weight, size=size, report=progress, done=lambda t, r: P.advance(
                 progress, "roads", 1, "%s: %d nodes, %d links from OSM" % ((t,) + _graph_counts(r[1]))))):
             pass
         if max_links is not None:
@@ -1843,7 +1838,7 @@ def build_group(disc, tiles: list, osm, include=None, simplify_m: Optional[float
             for t in redo:
                 agreed[t] = decided[t]
             P.grow(progress, "roads", len(redo))
-            for t, (_, graphs[t]) in zip(redo, _run(_graph_job, redo, workers, weight, done=lambda t, r: P.advance(
+            for t, (_, graphs[t]) in zip(redo, _run(_graph_job, redo, workers, weight, size=size, report=progress, done=lambda t, r: P.advance(
                     progress, "roads", 1, "%s: %d nodes, %d links with the border nodes' roads agreed"
                     % ((t,) + _graph_counts(r[1]))))):
                 pass
@@ -1869,7 +1864,7 @@ def build_group(disc, tiles: list, osm, include=None, simplify_m: Optional[float
             P.advance(progress, "input", 1, ("%s: input%s" % (t, "" if l2 is None else ", %d level-2 links" % len(l2)))
                       if len(tiles) > 1 else None)
         P.start(progress, "input", len(tiles))
-        for t, result in zip(tiles, _run(_input_job, tiles, workers, weight, done=input_done)):
+        for t, result in zip(tiles, _run(_input_job, tiles, workers, weight, size=size, report=progress, done=input_done)):
             if cache is None:
                 inputs[t], level2[t] = result
                 group[t], link_at[t] = inputs[t].tile, _link_at(inputs[t])

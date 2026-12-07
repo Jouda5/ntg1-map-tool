@@ -225,6 +225,15 @@ def choose_line(graph, origin: tuple, cell: int = 1000) -> tuple:
 _LINES = {}                     # what split_tiles' processes read (inherited by fork)
 
 
+def _clip_size(clips):
+    """``size`` for ``osm_xac._run`` over parents: the bytes of each one's part of the
+    extracts (None without clips: the weight is used)."""
+    if not clips:
+        return None
+    import os
+    return lambda parent: os.path.getsize(clips["ED722_" + parent]) if "ED722_" + parent in clips else None
+
+
 def _line_of(parent: str) -> tuple:
     """(the tile's sides, its line) for the tile ``parent`` (a code like ``LU00``), the
     line from ``_LINES["lines"]`` or by ``choose_line`` from its roads in OSM; in a
@@ -292,6 +301,7 @@ def split_tiles(disc, pairs: list, osm, include=None, simplify_m: Optional[float
     try:
         bases = dict(zip([p for p, _ in pairs], osm_xac._run(_line_of, [p for p, _ in pairs], workers,
                                                             lambda p: size["ED722_%s_1.xac" % p],
+                                                            size=_clip_size(clips), report=progress,
                                                             done=lambda p, r: P.advance(progress, "split", 1))))
     finally:
         _LINES.clear()

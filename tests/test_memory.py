@@ -1,0 +1,158 @@
+"""ntg1.memory: the computer's memory and forked jobs that fit in it (Dec 7: the Benelux
+build's workers took 84 GB on a 48 GB Mac)."""
+import multiprocessing
+import os
+import signal
+import sys
+import tempfile
+import time
+import unittest
+
+from ntg1 import memory as M
+
+GB = M.GB
+CAN_FORK = "fork" in multiprocessing.get_all_start_methods()
+
+
+def _square(x):
+    return x * x
+
+
+def _fail(x):
+    if x == 2:
+        raise ValueError("bad item %d" % x)
+    return x
+
+
+def _span(x):
+    t = time.time()
+    time.sleep(0.3)
+    return t, time.time()
+
+
+def _slow(x):
+    time.sleep(1.0 if x else 2.0)
+    return x
+
+
+def _dies_once(path):
+    if not os.path.exists(path):
+        open(path, "w").close()
+        os.kill(os.getpid(), signal.SIGKILL)
+    return "again"
+
+
+def _always_dies(x):
+    os.kill(os.getpid(), signal.SIGKILL)
+
+
+class TestComputer(unittest.TestCase):
+    def test_numbers_of_this_computer(self):
+        total = M.total()
+        self.assertGreater(total or 1, 0)
+        free = M.available()
+        if free is not None:
+            self.assertLessEqual(free, total)
+        own = M.footprint()
+        if own is not None:
+            self.assertGreater(own, 1 << 20)
+            block = bytearray(200 << 20)            # written: counts at once
+            self.assertGreater(M.footprint(), own + (150 << 20))
+            del block
+
+    def test_gone_process_has_no_footprint(self):
+        self.assertIsNone(M.footprint(2 ** 22 + 12345))
+
+    def test_reserve_and_critical(self):
+        self.assertEqual(M.reserve(8 * GB), 2 * GB)
+        self.assertEqual(M.reserve(48 * GB), int(0.08 * 48 * GB))
+        self.assertEqual(M.critical(8 * GB), 1 * GB)
+        self.assertLess(M.critical(48 * GB), M.reserve(48 * GB))
+
+
+class TestBudget(unittest.TestCase):
+    def test_prior_then_learned_from_the_peaks(self):
+        b = M.Budget(base=1 * GB, per_size=40.0)
+        self.assertEqual(b.estimate(100 << 20), 1 * GB + (4000 << 20))
+        b.saw(2 * GB, 50 << 20, finished=True)
+        b.saw(6 * GB, 300 << 20, finished=True)
+        base = int(M.MARGIN * 2 * GB)
+        self.assertEqual(b.base, base)
+        self.assertAlmostEqual(b.per_size, (M.MARGIN * 6 * GB - base) / (300 << 20))
+        self.assertGreaterEqual(b.estimate(300 << 20), int(M.MARGIN * 6 * GB) - 1)
+
+    def test_a_running_job_above_its_estimate_raises_it(self):
+        b = M.Budget(base=1 * GB, per_size=10.0)
+        b.saw(12 * GB, 300 << 20, finished=False)
+        self.assertGreaterEqual(b.estimate(300 << 20), int(M.MARGIN * 12 * GB) - 1)
+
+    def test_jobs_without_a_size(self):
+        b = M.Budget(default=4 * GB)
+        self.assertEqual(b.estimate(None), 4 * GB)
+        b.saw(1 * GB, None, finished=True)
+        self.assertEqual(b.estimate(None), int(M.MARGIN * GB))
+        b.saw(3 * GB, None, finished=False)
+        self.assertEqual(b.estimate(None), int(M.MARGIN * 3 * GB))
+
+
+@unittest.skipUnless(CAN_FORK, "needs fork")
+class TestRunForked(unittest.TestCase):
+    def roomy(self):
+        return {"available": lambda: 1000 * GB, "total": lambda: 1000 * GB, "footprint": lambda pid: 1 << 20}
+
+    def test_results_in_item_order(self):
+        seen = []
+        out = M.run_forked(_square, list(range(7)), 3, order=[6, 5, 4, 3, 2, 1, 0],
+                           done=lambda x, r: seen.append(x), probe=self.roomy())
+        self.assertEqual(out, [x * x for x in range(7)])
+        self.assertEqual(sorted(seen), list(range(7)))
+
+    def test_an_error_in_a_job_is_raised_here(self):
+        with self.assertRaises(ValueError) as cm:
+            M.run_forked(_fail, [0, 1, 2, 3], 2, probe=self.roomy())
+        self.assertIn("bad item 2", str(cm.exception.__cause__))
+
+    def test_only_as_many_as_the_memory_holds(self):
+        # 10 GB available, 8 GB kept free, 4 GB a job: one at a time, although 4 may run
+        probe = {"available": lambda: 10 * GB, "total": lambda: 100 * GB, "footprint": lambda pid: 1 << 20}
+        notes = []
+        spans = M.run_forked(_span, list(range(3)), 4, probe=probe, report=notes.append)
+        spans.sort()
+        for (a0, a1), (b0, b1) in zip(spans, spans[1:]):
+            self.assertLessEqual(a1, b0 + 0.05)
+        self.assertTrue(any("1 at once" in n for n in notes))
+
+    def test_all_at_once_when_there_is_room(self):
+        spans = M.run_forked(_span, list(range(3)), 3, probe=self.roomy())
+        starts = [a for a, _ in spans]
+        ends = [b for _, b in spans]
+        self.assertLess(max(starts), min(ends))
+
+    def test_low_memory_stops_the_job_started_last_and_runs_it_again(self):
+        # the memory runs short while two jobs run: the second is stopped and runs later
+        def free():
+            n = len(multiprocessing.active_children())
+            return 0 if n >= 2 else 50 * GB
+        notes = []
+        probe = {"available": free, "total": lambda: 64 * GB, "footprint": lambda pid: 1 << 20}
+        out = M.run_forked(_slow, [0, 1], 2, probe=probe, report=notes.append)
+        self.assertEqual(out, [0, 1])
+        self.assertTrue(any("stopped 1" in n for n in notes), notes)
+
+    def test_a_job_the_system_ends_runs_again_once(self):
+        with tempfile.TemporaryDirectory() as d:
+            notes = []
+            out = M.run_forked(_dies_once, [os.path.join(d, "a"), os.path.join(d, "b")], 2,
+                               probe=self.roomy(), report=notes.append)
+            self.assertEqual(out, ["again", "again"])
+            self.assertEqual(len(notes), 2)
+        with self.assertRaises(M.WorkerDied):
+            M.run_forked(_always_dies, [0, 1], 2, probe=self.roomy())
+
+    def test_real_probes(self):
+        out = M.run_forked(_square, [1, 2, 3], 2)
+        self.assertEqual(out, [1, 4, 9])
+
+
+if __name__ == "__main__":
+    unittest.main()

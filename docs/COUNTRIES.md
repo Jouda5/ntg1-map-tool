@@ -213,6 +213,32 @@ Memory: the main process about 5.5 GB, each worker up to 3.4 GB while it
 holds a dense tile's roads (Benelux). The build cache took 15 GB, 13 GB of
 it the tiles' parts of the extracts.
 
+Out of memory on the Mac Pro (Dec 7): the Benelux build ran "tile input
+and level 2" in 11 workers (3.5 GB each by the rule below), heaviest tiles
+first. The Netherlands' dense tiles took 3 to 12.6 GB a worker, about
+84 GB in all on 48 GB: macOS compressed the rest until its compressor was
+full (`JetsamEvent` report, reason `vm-compressor-space-shortage`), showed
+the out-of-memory dialog with the build's memory under Terminal (the app
+it was started from, through `claude`; the `progress --watch` loop only
+reads a small JSON file) and hung until restarted. The 3.4 GB above and
+the build's own lines ("11 workers 7.7 GB, 10.6 GB free") were the
+resident set, which on macOS leaves out compressed pages, with inactive
+pages counted as free. Fixed:
+- `ntg1/memory.py`: a process's footprint with its compressed and swapped
+  pages (macOS `phys_footprint`, Linux PSS), and the memory still
+  available with compressed pages counted at their uncompressed size.
+  The progress lines and `progress.json` show these now.
+- `osm_xac._run` (roads, inputs, split lines) runs its jobs with
+  `memory.run_forked`: a job starts only while the memory it is expected
+  to need is there, above a reserve of 8 % (at least 2 GB). The estimate
+  grows with the tile's part of the extracts (pickled bytes) and is
+  learned from the jobs' own peaks as they run (before the first ends:
+  1 GB + 40 bytes per byte, 14 GB for the largest Dutch part). If the
+  memory still runs short (under 4 %, at least 1 GB) the job started
+  last is stopped and runs again later; a job the system kills runs again
+  once, alone. One job always runs. The worker count of
+  `default_workers` is now only a ceiling.
+
 Done (Dec 6), each giving the same image byte for byte:
 - `match_segments` files each link under the small cells it passes
   through, not under every 600 m cell of its box: 35–75 times faster on
