@@ -176,7 +176,33 @@ open and affects every one-way street from OSM, not only roundabouts.
   original, same tile: none). Two of them are on other new roundabouts, so
   long routes can drive those clockwise.
 
-## Proposed fix (to be approved before any code change)
+## Fix (Dec 7, branch `claude/project-thread-1bvkj4`)
+
+Approved by Tomas after the check; proposals 1 to 3 below are done:
+
+- `attribute_encode.may_inherit`: a piece of a `junction=roundabout` or
+  `circular` way takes a disc link's word only when that link is a
+  roundabout itself (pair word 0 bit 8), and a plain piece never takes a
+  roundabout's. `osm_xac.new_tile_input` drops the other matches, so such a
+  piece is encoded from the templates with the flag, and the "like" rule
+  has no plain word to copy onto the ring. A new ring is internal on every
+  link again: junction records from every entry to every exit, a U-turn
+  record, no chain over it, as on the original.
+- `higher_levels.kept_nodes` keeps a node where the direction of travel
+  changes, and `osm_xac.level2_tile` refuses a run whose links do not all
+  have one direction.
+- Tests: `test_attribute_encode` (the ring shape that lost the flag in the
+  car), `test_higher_levels` (a one-way piece inside a two-way road; rings
+  with 2, 3 and 5 two-way arms: every higher-level link over the ring is
+  one-way the right way round).
+- `osm_xac.CACHE_VERSION` 4: the per-tile build caches of earlier builds
+  are not reused.
+
+Still open: proposal 5 (does the unit apply bits 4–3 on our one-way
+links?) and 6 (the cut-off arm). The fix makes the home ring internal, so
+the route there no longer depends on 5.
+
+## Proposals (Dec 7, before the fix)
 
 1. **The roundabout flag from OSM always.** In `osm_xac.new_tile_input`, a
    piece of a `junction=roundabout`/`circular` way does not inherit from a

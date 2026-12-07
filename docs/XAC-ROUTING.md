@@ -313,7 +313,12 @@ of Andorra is best matched with all levels and the no-tunnel search
 **Which nodes stay.** Of the selected network: border nodes, nodes where
 it branches or ends, and nodes where the road class changes. Every node
 this rule keeps is a node on the disc (Monaco 208 of 235, Luxembourg 181
-of 193); the rest of the disc's nodes are not explained yet.
+of 193); the rest of the disc's nodes are not explained yet. Since Dec 7
+the generator also keeps a node where the **direction of travel** changes
+(a two-way street going on as a one-way street of the same class): a
+higher-level link has one attribute word, so a run over both would be
+two-way over the one-way part ([ROUNDABOUTS.md](ROUNDABOUTS.md), finding 3;
+`czechia-osm` v5 had 16 such links in one tile, the original none).
 
 **The group rule, checked** (Dec 3, `osm_xac.group_selection`). Luxembourg's
 three tiles joined at the border nodes they share at level 3, through

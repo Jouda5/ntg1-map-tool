@@ -393,6 +393,25 @@ def connect_classes(pieces: dict, anchors=(), bridge: float = BRIDGE_M, short_ga
     return {i: c for i, c in cls.items() if c != pieces[i][3]}
 
 
+ROUNDABOUT_TAGS = ("roundabout", "circular")
+PAIR_ROUNDABOUT = 0x100                 # pair word 0 bit 8
+
+
+def is_roundabout(tags: dict) -> bool:
+    return (tags or {}).get("junction") in ROUNDABOUT_TAGS
+
+
+def may_inherit(tags: dict, pair: tuple) -> bool:
+    """Whether an OSM piece lying on a disc link (``match_segments``) may take that link's
+    word and pair words (``inherit``): not when one of them is a roundabout and the other
+    is not. A new roundabout over a plain 2017 junction lies partly on the old road, and
+    its pieces there would lose the roundabout flag (and take the old road's road-number
+    list); a roundabout rebuilt as a plain junction would keep it. Such a piece is a new
+    road and is encoded from the templates (docs/ROUNDABOUTS.md)."""
+    disc = bool(pair and pair[0] & PAIR_ROUNDABOUT)
+    return is_roundabout(tags) == disc
+
+
 def inherit(word: int, pair: tuple, link, tags: dict) -> int:
     """A disc word with what OSM states explicitly: direction when ``oneway`` (or a
     roundabout / motorway) is tagged, speed when ``maxspeed`` is tagged."""

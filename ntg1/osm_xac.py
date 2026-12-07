@@ -139,6 +139,10 @@ def new_tile_input(disc, member_name: str, osm, sides, templates: Optional[ae.Te
     templates = templates or learn_templates(disc, member_name, osm)
     segs = [(lid, graph.nodes[a], graph.nodes[b]) for lid, a, b, tags, wid in graph.links if wid is not None]
     matched = ae.match_segments(segs, old)
+    # a piece of a new roundabout on a plain old road (or the reverse) is not that road
+    tags_of = {lid: tags for lid, a, b, tags, wid in graph.links}
+    matched = {lid: m for lid, m in matched.items()
+               if ae.may_inherit(tags_of[lid], tuple(m[0].attributeDecoding["pairWords"] or ()))}
     old_edges = {e.recordOffset: e for e in old.edges}
     edges_at = collections.defaultdict(list)
     for e in old.edges:
@@ -371,7 +375,7 @@ def level2_tile(tile, runs, graph, tables, old_level2, dictionary, headers: Opti
     of new border nodes that exist at this level ({node: words}), ``shrink`` uses only the
     blocks the data needs."""
     from .local_records import (SPEED_KMH, SPEED_LIMITS, WIDE_CONTROL, GLink, Graph, encode_base4,
-                                short_records, wide_records, wide_words)
+                                short_records, travel, wide_records, wide_words)
     from .quantity_codec import decode_base4
     from .attributes import AttributeDictionary  # noqa: F401
     old_decoded, old_raw = old_level2
@@ -388,6 +392,8 @@ def level2_tile(tile, runs, graph, tables, old_level2, dictionary, headers: Opti
     nodes, links, cache, payloads, glinks = {}, {}, {}, {}, {}
     for i, run in enumerate(runs):
         (s, se), (t, te) = run[0], run[-1]
+        demand(len({travel(graph.links[l].word, e) for l, e in run}) == 1,
+               "A higher-level link must have one direction of travel over its run")
         a = graph.links[s].node(se)
         b = graph.links[t].node(1 - te)
         w = tile.links[s].word if se == 0 else _flip(tile.links[s].word)
@@ -1260,7 +1266,7 @@ def set_border_slots(member: bytes, changes: dict) -> bytes:
 
 
 CLIP_MARGIN = 0.1           # degrees around a tile's old roads: its part of the extract
-CACHE_VERSION = 3           # bump when what the per-tile phases of build_group compute changes
+CACHE_VERSION = 4           # bump when what the per-tile phases of build_group compute changes
 LAYOUT_VERSION = 2          # bump when build() changes (the layouts kept in the cache)
 _JOB = {}                   # what build_group's worker processes read (inherited by fork)
 

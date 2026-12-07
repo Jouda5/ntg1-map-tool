@@ -7,7 +7,7 @@ from struct import pack
 from tests.support import require_iso
 
 from ntg1 import higher_levels as hl
-from ntg1.local_records import GLink, Graph
+from ntg1.local_records import GLink, Graph, travel
 
 LOCAL = 0x020110A4          # class 4, two-way
 MAIN = 0x000910A2           # class 2, two-way
@@ -160,6 +160,38 @@ class RuleTests(unittest.TestCase):
         self.assertEqual(hl.kept_nodes(g, {0, 1, 2, 3}), {0, 3, 4})
         self.assertEqual(len(hl.merged_links(g, {0, 1, 2, 3})), 2)
         self.assertEqual(hl.kept_nodes(g, {0, 1, 2, 3, "up", "down"}), {0, 1, 3, 4})
+
+    def test_a_run_has_one_direction_of_travel(self):
+        g = grid_graph()
+        g.links[2].word |= 0x08                     # one-way from -> to: the direction changes at 2 and 3
+        self.assertEqual(hl.kept_nodes(g, {0, 1, 2, 3}), {0, 2, 3, 4})
+        runs = hl.merged_links(g, {0, 1, 2, 3})
+        self.assertEqual(sorted(len(r) for r in runs), [1, 1, 2])
+        for run in runs:
+            self.assertEqual(len({travel(g.links[i].word, e) for i, e in run}), 1)
+        g.links[3].word |= 0x08                     # one-way on in the same sense: 3 is a plain node again
+        self.assertEqual(hl.kept_nodes(g, {0, 1, 2, 3}), {0, 2, 4})
+        g.links[3] = GLink(3, 4, 3, g.links[3].word & ~0x08 | 0x10)    # stored the other way round, same sense
+        self.assertEqual(hl.kept_nodes(g, {0, 1, 2, 3}), {0, 2, 4})
+
+    def test_roundabout_runs_never_allow_the_wrong_way(self):
+        """Two-way arms into a counter-clockwise ring: every higher-level link over the ring
+        is one-way the ring's way round (docs/ROUNDABOUTS.md)."""
+        import math
+        for arms in ((0, 150, 270), (0, 105, 150, 225, 270), (0, 180)):
+            xy, links = {}, {}
+            for a in arms:
+                xy["r%d" % a] = (8 * math.cos(math.radians(a)), 8 * math.sin(math.radians(a)))
+                xy["b%d" % a] = (500 * math.cos(math.radians(a)), 500 * math.sin(math.radians(a)))
+                links["arm%d" % a] = GLink("arm%d" % a, "r%d" % a, "b%d" % a, MAIN)
+            for a, b in zip(arms, arms[1:] + arms[:1]):
+                links["ring%d" % a] = GLink("ring%d" % a, "r%d" % a, "r%d" % b, (MAIN & ~0x10000) | 0x08)
+            g = Graph(links, xy, border={"b%d" % a for a in arms})
+            for run in hl.merged_links(g, hl.transit_links(g, Tables, hl.ALL_LEVELS)):
+                directions = {travel(g.links[i].word, e) for i, e in run}
+                self.assertEqual(len(directions), 1, run)
+                if any(str(i).startswith("ring") for i, _ in run):
+                    self.assertEqual(directions, {1})
 
     def test_read_references(self):
         stream = pack(">BI", 2, (0 << 16) | 0x8000 | 0x4000 | 0x123) + b"\x81" \

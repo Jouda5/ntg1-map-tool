@@ -107,6 +107,41 @@ class RuleTests(unittest.TestCase):
                        {"highway": "residential", "oneway": "yes", "maxspeed": "30"})
         self.assertEqual((w & 0x18, (w >> 5) & 7, w & 0x10000), (0x08, 6, 0))
 
+    def test_roundabout_never_inherits_a_plain_road(self):
+        ring, road = {"highway": "tertiary", "junction": "roundabout"}, {"highway": "tertiary"}
+        self.assertFalse(ae.may_inherit(ring, ()))                  # old road without pair words
+        self.assertFalse(ae.may_inherit(ring, (0x8002, 0)))         # pair words, no roundabout bit
+        self.assertTrue(ae.may_inherit(ring, (0x8100, 0)))          # an old roundabout
+        self.assertTrue(ae.may_inherit({**ring, "junction": "circular"}, (0x0100, 0)))
+        self.assertFalse(ae.may_inherit(road, (0x8100, 0)))         # an old roundabout gone
+        self.assertTrue(ae.may_inherit(road, ()))
+        self.assertTrue(ae.may_inherit(None, ()))                   # a connector
+
+    def test_a_ring_piece_on_an_old_road_is_matched_but_not_inherited(self):
+        """The case of the Dec 7 car test (docs/ROUNDABOUTS.md): a ring whose centre lies
+        off the old straight road has pieces parallel to it within 10 m."""
+        import math
+        from types import SimpleNamespace as NS
+        from ntg1.osm_tile import _metres, _simplify
+        lat, lon = 50.0, 14.4
+        kx, ky = 111320 * math.cos(math.radians(lat)), 111320
+
+        def nat(dx, dy):
+            return (round((lon + dx / kx) * 72000), round((lat + dy / ky) / 0.000009))
+        old = NS(points=[NS(x=x, y=y) for x, y in (nat(-300, 0), nat(300, 0))],
+                 edges=[NS(from_=0, to=1, recordOffset=1, attributeDecoding={"pairWords": None})])
+        angles = list(range(0, 361, 5))
+        pts = [nat(12 * math.cos(math.radians(a)), 8 + 12 * math.sin(math.radians(a))) for a in angles]
+        idx = _simplify(pts, {i for i, a in enumerate(angles) if a % 90 == 0}, 3.0, _metres(lat))
+        segs = [(k, pts[i], pts[j]) for k, (i, j) in enumerate(zip(idx, idx[1:]))]
+        matched = ae.match_segments(segs, old)
+        self.assertTrue(matched)                                    # the shape that lost the flag
+        ring = {"highway": "tertiary", "junction": "roundabout"}
+        self.assertFalse(any(ae.may_inherit(ring, tuple(e.attributeDecoding["pairWords"] or ()))
+                             for e, _ in matched.values()))
+        word, pair, _ = ae.encode(link(direction="forward", roundabout=True), ring)
+        self.assertTrue(word & 0x40000000 and pair[0] & 0x100 and word & 0x18 == 0x08)
+
 
 def _match_reference(segments, decoded, max_m=10.0):
     """The first version of ``match_segments`` (a grid of 600-unit cells, each link filed

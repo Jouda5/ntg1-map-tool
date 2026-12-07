@@ -415,7 +415,16 @@ def kept_nodes(graph: Graph, links: set) -> set:
             kept.add(node)
         elif inc[0].cls != inc[1].cls:
             kept.add(node)
+        elif _travel_through(inc[0], node) != _travel_through(inc[1], node, leaving=True):
+            kept.add(node)              # the direction of travel changes: a higher-level link has one
     return kept
+
+
+def _travel_through(link, node, leaving: bool = False) -> int:
+    """``travel`` of a link walked towards ``node`` (or away from it, ``leaving``), so that
+    two links meeting at a node compare in one walking direction."""
+    at_node = 1 if link.b == node else 0
+    return travel(link.word, at_node if leaving else 1 - at_node)
 
 
 def merged_links(graph: Graph, links: set) -> list:
