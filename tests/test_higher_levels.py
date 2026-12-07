@@ -7,7 +7,7 @@ from struct import pack
 from tests.support import require_iso
 
 from ntg1 import higher_levels as hl
-from ntg1.local_records import GLink, Graph
+from ntg1.local_records import GLink, Graph, travel
 
 LOCAL = 0x020110A4          # class 4, two-way
 MAIN = 0x000910A2           # class 2, two-way
@@ -161,6 +161,46 @@ class RuleTests(unittest.TestCase):
         self.assertEqual(len(hl.merged_links(g, {0, 1, 2, 3})), 2)
         self.assertEqual(hl.kept_nodes(g, {0, 1, 2, 3, "up", "down"}), {0, 1, 3, 4})
 
+    def test_a_run_is_one_way_when_a_piece_is(self):
+        """The disc merges two-way and one-way pieces into one higher-level link, which is
+        one-way (Monaco 7 of 289 level-2 links); only opposite one-ways or a closed piece
+        end a run."""
+        g = grid_graph()
+        g.links[2].word |= 0x08                     # one-way east in the middle of a two-way road
+        self.assertEqual(hl.kept_nodes(g, {0, 1, 2, 3}), {0, 4})
+        (run,) = hl.merged_links(g, {0, 1, 2, 3})
+        self.assertEqual(hl.run_travel(g, run), 1)
+        self.assertEqual(hl.run_travel(g, [(i, 1 - e) for i, e in reversed(run)]), -1)
+        g.links[3] = GLink(3, 4, 3, g.links[3].word | 0x08)            # stored the other way round: west
+        self.assertEqual(hl.kept_nodes(g, {0, 1, 2, 3}), {0, 3, 4})
+        for run in hl.merged_links(g, {0, 1, 2, 3}):
+            self.assertEqual(len({travel(g.links[i].word, e) for i, e in run} - {0}), 1)
+        g.links[3] = GLink(3, 4, 3, g.links[3].word & ~0x08 | 0x10)    # east, as link 2
+        self.assertEqual(hl.kept_nodes(g, {0, 1, 2, 3}), {0, 4})
+        g.links[1].word |= 0x18                     # closed to vehicles
+        self.assertEqual(hl.kept_nodes(g, {0, 1, 2, 3}), {0, 1, 2, 4})
+        with self.assertRaises(Exception):
+            hl.run_travel(g, [(1, 0), (2, 0)])
+
+    def test_roundabout_runs_never_allow_the_wrong_way(self):
+        """Two-way arms into a counter-clockwise ring: every higher-level link over the ring
+        is one-way the ring's way round (docs/ROUNDABOUTS.md)."""
+        import math
+        for arms in ((0, 150, 270), (0, 105, 150, 225, 270), (0, 180)):
+            xy, links = {}, {}
+            for a in arms:
+                xy["r%d" % a] = (8 * math.cos(math.radians(a)), 8 * math.sin(math.radians(a)))
+                xy["b%d" % a] = (500 * math.cos(math.radians(a)), 500 * math.sin(math.radians(a)))
+                links["arm%d" % a] = GLink("arm%d" % a, "r%d" % a, "b%d" % a, MAIN)
+            for a, b in zip(arms, arms[1:] + arms[:1]):
+                links["ring%d" % a] = GLink("ring%d" % a, "r%d" % a, "r%d" % b, (MAIN & ~0x10000) | 0x08)
+            g = Graph(links, xy, border={"b%d" % a for a in arms})
+            for run in hl.merged_links(g, hl.transit_links(g, Tables, hl.ALL_LEVELS)):
+                ring = {travel(g.links[i].word, e) for i, e in run if str(i).startswith("ring")}
+                if ring:
+                    self.assertEqual(len(ring), 1, run)
+                    self.assertEqual({hl.run_travel(g, run)}, ring, run)
+
     def test_read_references(self):
         stream = pack(">BI", 2, (0 << 16) | 0x8000 | 0x4000 | 0x123) + b"\x81" \
             + pack(">BI", 0, (1 << 16) | 0x4000 | 0x200) + pack(">BI", 5, 0x300) + b"\x42\x80"
@@ -191,6 +231,7 @@ class DiscTests(unittest.TestCase):
         self.assertEqual(res["nodes_both"], res["nodes_from_disc_selection"])    # no node kept wrongly
         self.assertGreaterEqual(res["nodes_both"], res["nodes_disc"] - 30)
         self.assertLessEqual(abs(res["links_from_disc_selection"] - res["links_2"]), 30)
+        self.assertEqual(res["directions_agree"], 289)     # one-way when any piece is
 
 
 if __name__ == "__main__":

@@ -15,7 +15,55 @@ OSM_LU = os.path.expanduser("~/.cache/ntg1/osm/luxembourg-latest.osm.pbf")
 SLOW = bool(os.environ.get("NTG1_SLOW_TESTS"))         # the Luxembourg tile takes about 3 minutes
 
 
+def _nearest_reference(self, x, y, squared):
+    """``_LinkGrid.nearest`` as first written: every cell of each ring."""
+    c = self.CELL
+    cx, cy = int(x) // c, int(y) // c
+    best, seen = None, set()
+    for r in range(self.reach + 1 + max(abs(cx), abs(cy))):
+        ring = [(cx + i, cy + j) for i in range(-r, r + 1) for j in range(-r, r + 1) if max(abs(i), abs(j)) == r]
+        for cell in ring:
+            for lid in self.cells.get(cell, ()):
+                if lid in seen:
+                    continue
+                seen.add(lid)
+                d = squared(lid, x, y)
+                if best is None or (d, self.order[lid]) < best:
+                    best = (d, self.order[lid], lid)
+        # every link not seen yet lies outside the square of cells reached: at least
+        # r cells from the point's cell, so farther than r * CELL from the point
+        if best is not None and best[0] < (r * c) ** 2:
+            break
+    return best[2]
+
+
 class RuleTests(unittest.TestCase):
+    def test_nearest_link_is_the_reference(self):
+        """The ring search clipped to the occupied cells finds the link the first version
+        finds, for points among the links, on cell borders, with ties, and far away."""
+        import random
+        from types import SimpleNamespace
+        from ntg1.osm_xac import _LinkGrid
+        rng = random.Random(5)
+        for trial in range(6):
+            pts, links = {}, {}
+            ox, oy = rng.randrange(-300000, 600000), rng.randrange(-300000, 600000)
+            for n in range(60):
+                pts[n] = (ox + rng.randrange(0, 40000) // 512 * 512, oy + rng.randrange(0, 30000) // 512 * 512)
+            for k in range(80):
+                a, b = rng.sample(range(60), 2)
+                links[1000 - k] = SimpleNamespace(a=a, b=b)
+
+            def squared(lid, x, y):
+                (ax, ay), (bx, by) = pts[links[lid].a], pts[links[lid].b]
+                return min((ax - x) ** 2 + (ay - y) ** 2, (bx - x) ** 2 + (by - y) ** 2)
+            grid = _LinkGrid(links, pts)
+            probes = [(ox + rng.randrange(-5000, 45000), oy + rng.randrange(-5000, 35000)) for _ in range(150)]
+            probes += [pts[n] for n in range(0, 60, 7)]
+            probes += [(ox - 200000, oy + 10000), (ox + 10000, oy + 150000), (0, 0)]
+            for x, y in probes:
+                self.assertEqual(grid.nearest(x, y, squared), _nearest_reference(grid, x, y, squared), (trial, x, y))
+
     def test_simplify_keeps_corners_and_junctions(self):
         pts = [(0, 0), (1000, 1), (2000, 0), (2000, 2000), (2001, 4000)]
         idx = osm_tile._simplify(pts, {1}, 2.0, osm_tile._metres(43.7))
@@ -154,6 +202,12 @@ class RuleTests(unittest.TestCase):
         self.assertEqual(xac_tile.allot_blocks([31000, 100, 20000], 3, spare=5), [2, 1, 1])
         with self.assertRaises(InvalidError):
             xac_tile.allot_blocks([91000, 100, 20000], 3, spare=2)
+
+    def test_direction_bits_are_the_travel_from_the_first_node(self):
+        from ntg1 import osm_xac as ox
+        from ntg1.local_records import travel
+        for d, bits in ox.DIRECTION_BITS.items():
+            self.assertEqual((travel(bits, 0), travel(bits, 1)), (d, -d if d != 2 else 2))
 
     def test_block_bands(self):
         # a chain 0-1-2-3-4-5-6 of local roads; the level-2 network is link 0 (nodes 0, 1)

@@ -139,6 +139,10 @@ def new_tile_input(disc, member_name: str, osm, sides, templates: Optional[ae.Te
     templates = templates or learn_templates(disc, member_name, osm)
     segs = [(lid, graph.nodes[a], graph.nodes[b]) for lid, a, b, tags, wid in graph.links if wid is not None]
     matched = ae.match_segments(segs, old)
+    # a piece of a new roundabout on a plain old road (or the reverse) is not that road
+    tags_of = {lid: tags for lid, a, b, tags, wid in graph.links}
+    matched = {lid: m for lid, m in matched.items()
+               if ae.may_inherit(tags_of[lid], tuple(m[0].attributeDecoding["pairWords"] or ()))}
     old_edges = {e.recordOffset: e for e in old.edges}
     edges_at = collections.defaultdict(list)
     for e in old.edges:
@@ -236,6 +240,7 @@ def new_tile_input(disc, member_name: str, osm, sides, templates: Optional[ae.Te
 
 LEVEL2_CLEAR = 0x1000 | 0x10000 | 0x20000 | 0x40000000 | 0x20000000
 LEVEL2_SET = 0x4800
+DIRECTION_BITS = {0: 0, 1: 0x08, -1: 0x10, 2: 0x18}     # travel from -> to: bits 4-3
 
 
 def level_border(tile, level: int) -> set:
@@ -372,6 +377,7 @@ def level2_tile(tile, runs, graph, tables, old_level2, dictionary, headers: Opti
     blocks the data needs."""
     from .local_records import (SPEED_KMH, SPEED_LIMITS, WIDE_CONTROL, GLink, Graph, encode_base4,
                                 short_records, wide_records, wide_words)
+    from . import higher_levels as hl
     from .quantity_codec import decode_base4
     from .attributes import AttributeDictionary  # noqa: F401
     old_decoded, old_raw = old_level2
@@ -391,6 +397,8 @@ def level2_tile(tile, runs, graph, tables, old_level2, dictionary, headers: Opti
         a = graph.links[s].node(se)
         b = graph.links[t].node(1 - te)
         w = tile.links[s].word if se == 0 else _flip(tile.links[s].word)
+        # the direction of the whole run, not of its first piece (a -> b is from -> to)
+        w = (w & ~0x18) | DIRECTION_BITS[hl.run_travel(graph, run)]
         # speed of the run: mean speed over its links
         total = sum(graph.length(l) for l, _ in run) or 1.0
         hours = sum(graph.length(l) / SPEED_KMH[(tile.links[l].word >> 5) & 7] for l, _ in run)
@@ -706,24 +714,38 @@ class _LinkGrid:
                     self.cells[(gx, gy)].append(lid)
         keys = list(self.cells) or [(0, 0)]
         self.reach = max(max(abs(gx) for gx, _ in keys), max(abs(gy) for _, gy in keys)) * 2 + 2
+        self.box = (min(gx for gx, _ in keys), min(gy for _, gy in keys),
+                    max(gx for gx, _ in keys), max(gy for _, gy in keys))
 
     def nearest(self, x, y, squared):
+        """Rings of cells around the point's cell, outwards, until no link outside the
+        rings can be nearer. Only the cells of a ring inside the box of the occupied cells
+        are visited, and the search starts at the first ring that reaches the box and ends
+        once the rings cover it: a point far from the tile's roads (a POI of the other
+        half of a split tile) took (2r + 1)² steps a ring, minutes a point."""
         c = self.CELL
         cx, cy = int(x) // c, int(y) // c
+        x0, y0, x1, y1 = self.box
+        near = max(x0 - cx, cx - x1, y0 - cy, cy - y1, 0)      # first ring that reaches the box
+        far = max(cx - x0, x1 - cx, cy - y0, y1 - cy)           # the rings cover the box
+        cells = self.cells
         best, seen = None, set()
-        for r in range(self.reach + 1 + max(abs(cx), abs(cy))):
-            ring = [(cx + i, cy + j) for i in range(-r, r + 1) for j in range(-r, r + 1) if max(abs(i), abs(j)) == r]
-            for cell in ring:
-                for lid in self.cells.get(cell, ()):
-                    if lid in seen:
-                        continue
-                    seen.add(lid)
-                    d = squared(lid, x, y)
-                    if best is None or (d, self.order[lid]) < best:
-                        best = (d, self.order[lid], lid)
+        for r in range(near, self.reach + 1 + max(abs(cx), abs(cy))):
+            ilo, ihi = max(-r, x0 - cx), min(r, x1 - cx)
+            jlo, jhi = max(-r, y0 - cy), min(r, y1 - cy)
+            for i in range(ilo, ihi + 1):
+                js = range(jlo, jhi + 1) if abs(i) == r else [j for j in (-r, r) if jlo <= j <= jhi]
+                for j in js:
+                    for lid in cells.get((cx + i, cy + j), ()):
+                        if lid in seen:
+                            continue
+                        seen.add(lid)
+                        d = squared(lid, x, y)
+                        if best is None or (d, self.order[lid]) < best:
+                            best = (d, self.order[lid], lid)
             # every link not seen yet lies outside the square of cells reached: at least
             # r cells from the point's cell, so farther than r * CELL from the point
-            if best is not None and best[0] < (r * c) ** 2:
+            if best is not None and (best[0] < (r * c) ** 2 or r >= far):
                 break
         return best[2]
 
@@ -1344,7 +1366,7 @@ def set_border_slots(member: bytes, changes: dict) -> bytes:
 
 
 CLIP_MARGIN = 0.1           # degrees around a tile's old roads: its part of the extract
-CACHE_VERSION = 3           # bump when what the per-tile phases of build_group compute changes
+CACHE_VERSION = 5           # bump when what the per-tile phases of build_group compute changes
 LAYOUT_VERSION = 2          # bump when build() changes (the layouts kept in the cache)
 _JOB = {}                   # what build_group's worker processes read (inherited by fork)
 
