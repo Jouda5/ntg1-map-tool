@@ -714,24 +714,38 @@ class _LinkGrid:
                     self.cells[(gx, gy)].append(lid)
         keys = list(self.cells) or [(0, 0)]
         self.reach = max(max(abs(gx) for gx, _ in keys), max(abs(gy) for _, gy in keys)) * 2 + 2
+        self.box = (min(gx for gx, _ in keys), min(gy for _, gy in keys),
+                    max(gx for gx, _ in keys), max(gy for _, gy in keys))
 
     def nearest(self, x, y, squared):
+        """Rings of cells around the point's cell, outwards, until no link outside the
+        rings can be nearer. Only the cells of a ring inside the box of the occupied cells
+        are visited, and the search starts at the first ring that reaches the box and ends
+        once the rings cover it: a point far from the tile's roads (a POI of the other
+        half of a split tile) took (2r + 1)² steps a ring, minutes a point."""
         c = self.CELL
         cx, cy = int(x) // c, int(y) // c
+        x0, y0, x1, y1 = self.box
+        near = max(x0 - cx, cx - x1, y0 - cy, cy - y1, 0)      # first ring that reaches the box
+        far = max(cx - x0, x1 - cx, cy - y0, y1 - cy)           # the rings cover the box
+        cells = self.cells
         best, seen = None, set()
-        for r in range(self.reach + 1 + max(abs(cx), abs(cy))):
-            ring = [(cx + i, cy + j) for i in range(-r, r + 1) for j in range(-r, r + 1) if max(abs(i), abs(j)) == r]
-            for cell in ring:
-                for lid in self.cells.get(cell, ()):
-                    if lid in seen:
-                        continue
-                    seen.add(lid)
-                    d = squared(lid, x, y)
-                    if best is None or (d, self.order[lid]) < best:
-                        best = (d, self.order[lid], lid)
+        for r in range(near, self.reach + 1 + max(abs(cx), abs(cy))):
+            ilo, ihi = max(-r, x0 - cx), min(r, x1 - cx)
+            jlo, jhi = max(-r, y0 - cy), min(r, y1 - cy)
+            for i in range(ilo, ihi + 1):
+                js = range(jlo, jhi + 1) if abs(i) == r else [j for j in (-r, r) if jlo <= j <= jhi]
+                for j in js:
+                    for lid in cells.get((cx + i, cy + j), ()):
+                        if lid in seen:
+                            continue
+                        seen.add(lid)
+                        d = squared(lid, x, y)
+                        if best is None or (d, self.order[lid]) < best:
+                            best = (d, self.order[lid], lid)
             # every link not seen yet lies outside the square of cells reached: at least
             # r cells from the point's cell, so farther than r * CELL from the point
-            if best is not None and best[0] < (r * c) ** 2:
+            if best is not None and (best[0] < (r * c) ** 2 or r >= far):
                 break
         return best[2]
 
