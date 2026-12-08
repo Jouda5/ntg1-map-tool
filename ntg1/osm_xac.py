@@ -757,7 +757,7 @@ class _LinkGrid:
 
 def build(disc, tile: str, osm, sides, include=None, report: Optional[dict] = None,
           simplify_m: Optional[float] = None, spare: Optional[list] = None, graph=None,
-          prepared: Optional[tuple] = None, half: Optional[dict] = None) -> dict:
+          prepared: Optional[tuple] = None, half: Optional[dict] = None, sizes_only: bool = False):
     """New member bytes for the tile from OSM and for the members that refer to it.
     ``include`` (highway values) and ``simplify_m`` (shape tolerance) trade detail for size
     when the OSM roads don't fit the tile's blocks. ``spare``: block numbers no tile uses
@@ -775,7 +775,10 @@ def build(disc, tile: str, osm, sides, include=None, report: Optional[dict] = No
     so are the street names this half has no road for (``report["names"]``: the new IDs
     of the names that stay). ``half["takes_over"]`` ({level: block
     numbers}): the parent's blocks, when this is the new tile: the neighbours' border
-    slots and the global POIs that name them are moved to this tile's blocks."""
+    slots and the global POIs that name them are moved to this tile's blocks.
+
+    ``sizes_only``: return only (the tile's blocks, the estimated bytes of each band) as
+    ``xac_tile.build_blocks`` would lay them out (``osm`` is not needed then)."""
     from .attributes import AttributeDictionary
     from .costs import CostTables
     from .geometry import GeometryDecoder
@@ -825,6 +828,9 @@ def build(disc, tile: str, osm, sides, include=None, report: Optional[dict] = No
         within = selection[level][0]
     transit, runs, kept, graph = selection[2]
     bands = block_bands(nt.tile, {lv: (s[0], level_border(nt.tile, lv)) for lv, s in selection.items()})
+    if sizes_only:
+        return len(old_vec), xac_tile.build_blocks(nt.tile, [v[20:76] for v in old_vec], dictionary, tables,
+                                                   bands=bands, sizes_only=True)
     banding = {}
     payloads, addr = xac_tile.build_blocks(nt.tile, [v[20:76] for v in old_vec], dictionary, tables,
                                            bands=bands, layout=banding, spare=spare, shrink=bool(half))
@@ -1529,6 +1535,25 @@ def _cached(name: str, make, directory: Optional[str] = None):
     return value
 
 
+def too_large(tiles: list, sizes: dict, spare: int, shrink=frozenset()) -> list:
+    """[(tile, (bytes, blocks it may have))] for the tiles whose estimated band sizes
+    (``sizes[t]``: (its blocks, [bytes of each band]) from ``build(..., sizes_only=True)``)
+    do not fit, as the layout of ``tiles`` in this order would find them: each tile may take
+    up to ``xac_tile.MAX_TILE_BLOCKS`` blocks from the ``spare`` ones that the tiles before
+    it left; the tiles in ``shrink`` (halves of split tiles) use only the blocks they need."""
+    out = []
+    for t in tiles:
+        k, bands = sizes[t]
+        try:
+            if t in shrink:
+                k = min(k, max(1, sum(xac_tile.allot_blocks(bands, 0, xac_tile.MAX_TILE_BLOCKS))))
+            room = max(0, min(spare, xac_tile.MAX_TILE_BLOCKS - k))
+            spare -= max(0, sum(xac_tile.allot_blocks(bands, k, room)) - k)
+        except xac_tile.TooMuchData:
+            out.append((t, (sum(bands), min(xac_tile.MAX_TILE_BLOCKS, k + spare))))
+    return out
+
+
 def _tile_stamp(t) -> str:
     """What a tile's input depends on: the old tile, the extract's part, the options."""
     import hashlib
@@ -1946,7 +1971,8 @@ def build_group(disc, tiles: list, osm, include=None, simplify_m: Optional[float
     ``max_links``: stop with ``TileTooLarge`` right after the roads are read from OSM
     when a tile has more links than this (the hours of the group's searches are not
     spent on a build that cannot fit). A tile that passes and still needs more blocks
-    than it may have stops the build with ``TileTooLarge`` when it is laid out."""
+    than it may have stops the build with ``TileTooLarge`` before the layout, together
+    with every other such tile (``too_large``)."""
     from . import higher_levels as hl
     from .costs import CostTables
     from .xac_relayout import overlay
@@ -2130,16 +2156,38 @@ def build_group(disc, tiles: list, osm, include=None, simplify_m: Optional[float
         _JOB.clear()
         return name
 
-    def input_of(t):
-        """The tile's input as the search left it."""
+    def input_of(t, keep=False):
+        """The tile's input as the search left it (``keep``: also for a later call)."""
         if cache is None:
-            return inputs.pop(t)
+            return inputs[t] if keep else inputs.pop(t)
         nt = _load(input_name(t), cache)[0]
         for tm, n, level in marks:
             if tm == t:
                 nt.tile.border[n][2 * level] |= 1
         return nt
     out, extra, spare = {}, {}, list(spare or ())
+
+    # every tile's size before any is laid out: all the tiles too large for their blocks
+    # stop the build at once (one round of splits, not one layout of the group per tile)
+    def sizes_of(t):
+        h = halves.get(t)
+
+        def estimate():
+            return build(disc, t, None, sides[t], include, {}, simplify_m, prepared=(input_of(t, keep=True), chosen[t]),
+                         half={"region": regions[t], "takes_over": h.get("takes_over")} if h else None,
+                         sizes_only=True)
+        if cache is None:
+            return estimate()
+        key = _stamp(CACHE_VERSION, LAYOUT_VERSION, include_key, simplify_m, t, input_name(t),
+                     sorted((lv, sorted(map(repr, v))) for lv, v in chosen[t].items()),
+                     sorted(repr(m) for m in marks if m[0] == t), bool(h))
+        return _cached("%s-%s-sizes" % (t, key), estimate, cache)
+    if progress:
+        progress("checking the size of %d tiles before the layout" % len(tiles))
+    over = too_large(tiles, dict(zip(tiles, _run(sizes_of, tiles, workers))), len(spare), set(halves))
+    if over:
+        raise TileTooLarge([t for t, _ in over], "Too much data for the blocks a tile may have: %s" % "; ".join(
+            "%s about %d bytes for %d blocks" % (t, b, k) for t, (b, k) in over))
     P.start(progress, "layout", len(tiles))
     # with a cache, each tile's layout is kept too, named by all that came before it
     chain = cache and _stamp(CACHE_VERSION, LAYOUT_VERSION, include_key, simplify_m, sorted(spare), disc.path)

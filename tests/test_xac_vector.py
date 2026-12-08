@@ -91,7 +91,11 @@ class DiscTests(unittest.TestCase):
             border[position[b.recordOffset]] = words
         tile = xt.TileInput({i: (p.x, p.y) for i, p in enumerate(g.points)}, links, border)
         headers = [r[:56] for r in raws]
-        payloads, _ = xt.build_blocks(tile, headers, self.dictionary, self.tables)
+        layout = {}
+        payloads, _ = xt.build_blocks(tile, headers, self.dictionary, self.tables, layout=layout)
+        # the sizes alone (the check before a group's layout) are the layout's
+        self.assertEqual(xt.build_blocks(tile, headers, self.dictionary, self.tables, sizes_only=True),
+                         layout["sizes"])
         back = xt.read_back(payloads, self.dictionary)
         self.assertEqual(back.notes, [])
 

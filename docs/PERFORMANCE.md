@@ -116,6 +116,16 @@ SHA-256 `40eb8f0d…2145e`).
   about 43 s a tile instead of 70–96 s. The tests keep both first versions
   and compare on all Benelux blocks with shuffled maps. Luxembourg rebuilt
   with the same SHA-256 (`f41e3642…`, the reference since `c0459ac`).
+- **All oversized tiles found in one round**: a tile too large for its
+  blocks stopped the build only when the serial layout reached it, and each
+  such tile cost a full layout of the group before the next one showed up
+  (Benelux, Dec 8: BE00, BE02 and BE04 one after the other, about 2 h each).
+  Before the layout, `build_group` now estimates every tile's band sizes
+  (`build(..., sizes_only=True)`, the same estimate as
+  `xac_tile.build_blocks`, in the workers, cached per tile) and
+  `osm_xac.too_large` hands out the spare blocks in layout order, so all
+  the tiles that cannot fit are split together. The check in the layout
+  stays as a fallback. Luxembourg: about 1 min for 5 tiles, same disc.
 - **Progress in percent** (`6092644`): `python3 -m ntg1 progress
   [--watch]`, stage rates per computer in `~/.cache/ntg1/timings.json`.
 
@@ -220,7 +230,8 @@ python3 -m ntg1 osm-countries ISO LU ~/.cache/ntg1/out/lux-check.iso \
 Copy only what the change does not touch into the fresh cache (above: the
 clips and road graphs), so the changed steps really run. The expected
 SHA-256 was `40eb8f0d…2145e` (v5); since `c0459ac` (levels 3 and 4 chosen
-per region) it is `f41e3642c422…88c00c59`.
+per region) it was `f41e3642c422…88c00c59`; since `f7fd877` (unreadable
+house-number records dropped) it is `b8842cdf697c…a13478`.
 Remove the check image and cache afterwards (disk).
 
 **Same result, two implementations.** For a function rewritten for speed,

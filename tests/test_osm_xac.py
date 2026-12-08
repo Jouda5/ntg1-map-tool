@@ -269,6 +269,27 @@ class RuleTests(unittest.TestCase):
             self.assertIsNone(ox.unit_entry(raw, 6, b))
 
 
+class TooLargeTests(unittest.TestCase):
+    """The size check before a group's layout (``osm_xac.too_large``)."""
+
+    def test_spare_blocks_go_in_layout_order(self):
+        from ntg1 import osm_xac
+        from ntg1.xac_tile import BLOCK_BYTES as B
+        sizes = {"A": (2, [3 * B]), "B": (2, [2 * B, B]), "C": (2, [B]), "D": (1, [40 * B])}
+        # A takes the one spare block, so B (three blocks) finds none; D needs more than 34
+        self.assertEqual([t for t, _ in osm_xac.too_large(["A", "B", "C", "D"], sizes, 1)], ["B", "D"])
+        self.assertEqual([t for t, _ in osm_xac.too_large(["B", "A", "C"], sizes, 1)], ["A"])
+        self.assertEqual(osm_xac.too_large(["A", "B", "C"], sizes, 2), [])
+        self.assertEqual(osm_xac.too_large(["A"], sizes, 0), [("A", (3 * B, 2))])
+
+    def test_a_half_uses_only_the_blocks_it_needs(self):
+        from ntg1 import osm_xac
+        from ntg1.xac_tile import BLOCK_BYTES as B
+        sizes = {"H": (10, [B]), "T": (1, [3 * B])}
+        self.assertEqual(osm_xac.too_large(["H", "T"], sizes, 2, {"H"}), [])
+        self.assertEqual([t for t, _ in osm_xac.too_large(["H", "T"], sizes, 1, {"H"})], ["T"])
+
+
 class BorderRemapTests(unittest.TestCase):
     def test_every_old_node_at_a_place_gets_a_new_address(self):
         from types import SimpleNamespace as N

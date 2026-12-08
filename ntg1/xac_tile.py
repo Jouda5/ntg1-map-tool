@@ -148,7 +148,8 @@ def allot_blocks(sizes: list, k: int, spare: int = 0) -> list:
 
 def build_blocks(tile: TileInput, headers: list, dictionary: list, tables: CostTables,
                  records: bool = True, first: Optional[set] = None, bands: Optional[list] = None,
-                 layout: Optional[dict] = None, spare: Optional[list] = None, shrink: bool = False) -> tuple:
+                 layout: Optional[dict] = None, spare: Optional[list] = None, shrink: bool = False,
+                 sizes_only: bool = False):
     """Vector block payloads for ``tile`` with one block per entry of ``headers`` (56-byte
     templates: block numbers and tile constants are kept, the rest is computed).
     ``spare``: block numbers the tile may take when it needs more blocks than ``headers``
@@ -159,7 +160,8 @@ def build_blocks(tile: TileInput, headers: list, dictionary: list, tables: CostT
     starts a new block and nodes in no band go last. ``first`` is the short form for one
     band before the rest. ``layout["bounds"]`` receives the block ordinal after each band.
     Returns (payloads, addresses) where addresses maps ("N", node id) and ("L", link id)
-    to (block ordinal, word address)."""
+    to (block ordinal, word address); with ``sizes_only`` only the estimated bytes of each
+    band (what ``allot_blocks`` takes), before anything is laid out."""
     order = tile.order or curve_order(tile.nodes)
     if bands is None:
         bands = [first] if first else []
@@ -198,6 +200,8 @@ def build_blocks(tile: TileInput, headers: list, dictionary: list, tables: CostT
 
     # cut the curve order into blocks of about equal size, then groups
     sizes = {n: _estimate(lnodes[n], llinks, tile) for n in order}
+    if sizes_only:
+        return [sum(sizes[n] for n in b) for b in banded]
     k = len(headers)
     def split(nodes, parts):
         out, acc, tot = [[]], 0, sum(sizes[n] for n in nodes)
