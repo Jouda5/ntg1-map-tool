@@ -902,11 +902,12 @@ def build(disc, tile: str, osm, sides, include=None, report: Optional[dict] = No
         names = list(i["names"])
         if not names and i["tags"] and i["tags"].get("name"):
             nid = by_text.get(normalize_name(i["tags"]["name"]))
+            text = sn.disc_text(i["tags"]["name"])
             if nid is not None:
                 names = [nid]
-            else:
-                wanted.setdefault(sn.disc_text(i["tags"]["name"]), []).append(lid)
-                new_norm[normalize_name(i["tags"]["name"])] = sn.disc_text(i["tags"]["name"])
+            elif sn.writable(text):     # not a name with nothing the disc can spell ("µ")
+                wanted.setdefault(text, []).append(lid)
+                new_norm[normalize_name(i["tags"]["name"])] = text
         link_names[lid] = names
     # names that are new: catalog row and MMI parent copied from the nearest old link that
     # has a name (the trailer too, but every trailer is written again once the links have

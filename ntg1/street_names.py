@@ -36,6 +36,16 @@ def disc_text(name: str) -> str:
     return " ".join(invert_name(plain).replace("'", " ").replace("-", " ").split())
 
 
+MAX_TEXT = 223                  # bytes of a street search text (street_search_writer)
+
+
+def writable(text: str) -> bool:
+    """Whether ``disc_text``'s result can be a street name on the disc: not empty (an OSM
+    name in another script, or "µ", has no letter left), no control characters, and not
+    longer than ``MAX_TEXT``."""
+    return 0 < len(text) <= MAX_TEXT and all(" " <= c <= "~" for c in text)
+
+
 def anchor_key(text: str) -> bytes:
     """8-byte search key of a name: letters, digits (0xE0 + d) and spaces, commas dropped."""
     out = bytearray()

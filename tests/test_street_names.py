@@ -15,6 +15,15 @@ class RuleTests(unittest.TestCase):
         self.assertEqual(sn.disc_text("Boulevard du Larvotto"), "LARVOTTO, BOULEVARD DU")
         self.assertEqual(sn.disc_text("Allée Lazare-Sauvaigo"), "LAZARE SAUVAIGO, ALLEE")
 
+    def test_writable(self):
+        # a Belgian way named "µ" (Dec 8) left an empty text that stopped the build
+        self.assertEqual(sn.disc_text("µ"), "")
+        self.assertFalse(sn.writable(sn.disc_text("µ")))
+        self.assertFalse(sn.writable(sn.disc_text("Улица")))
+        self.assertFalse(sn.writable("A" * 224))
+        self.assertFalse(sn.writable("A\x02B"))
+        self.assertTrue(sn.writable(sn.disc_text("Rue de l'Abbaye")))
+
     def test_anchor_key(self):
         self.assertEqual(sn.anchor_key("ABBAYE, RUE DE L"), b"ABBAYE R")
         self.assertEqual(sn.anchor_key("1ER MAI"), bytes([0xE1]) + b"ER MAI\0")
