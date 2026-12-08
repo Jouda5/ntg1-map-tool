@@ -374,7 +374,10 @@ def level2_tile(tile, runs, graph, tables, old_level2, dictionary, headers: Opti
     ``layout["added"]`` receives the numbers taken). For a half of a split tile:
     ``region`` keeps only the old border nodes on its side, ``new_tails`` gives the tails
     of new border nodes that exist at this level ({node: words}), ``shrink`` uses only the
-    blocks the data needs."""
+    blocks the data needs.
+
+    None when the level has neither a link nor a border node (a half of a split tile
+    whose side has no through route and none of the parent's crossings at the level)."""
     from .local_records import (SPEED_KMH, SPEED_LIMITS, WIDE_CONTROL, GLink, Graph, encode_base4,
                                 short_records, wide_records, wide_words)
     from . import higher_levels as hl
@@ -450,6 +453,8 @@ def level2_tile(tile, runs, graph, tables, old_level2, dictionary, headers: Opti
     for (x, y), tail in old_tails.items():
         if (x, y) not in present:
             nodes[("border2", x, y)] = xv.LNode(("border2", x, y), x, y, [], tail=list(tail))
+    if not nodes:
+        return None                     # no link and no border node: the tile has no such level
     from .turn_restrictions import encode
     per_node = {}
     for n, f, t in forbidden2:
@@ -1104,10 +1109,12 @@ def build(disc, tile: str, osm, sides, include=None, report: Optional[dict] = No
         return {n: nt.tile.border[n] for n in nt.new_border
                 if nt.tile.border[n][at] or nt.tile.border[n][at + 1] & 0x7FFF}
     tails2 = new_tails(2)
-    pays2, addr2, nodes2, links2 = level2_tile(nt.tile, runs, graph, tables, (g2, raw2), dictionary,
-                                               headers=[v[20:76] for v in old_vec2],
-                                               spare=[i for i in spare or () if i not in banding["added"]], layout=lay2,
-                                               region=region, new_tails=tails2, shrink=bool(half))
+    level2 = level2_tile(nt.tile, runs, graph, tables, (g2, raw2), dictionary,
+                         headers=[v[20:76] for v in old_vec2],
+                         spare=[i for i in spare or () if i not in banding["added"]], layout=lay2,
+                         region=region, new_tails=tails2, shrink=bool(half))
+    demand(level2 is not None, "%s has no road and no crossing at level 2: a tile without level 2 is not written yet" % tile)
+    pays2, addr2, nodes2, links2 = level2
     report["extra_blocks"] = {k: v for k, v in (((number, 1), banding["added"]), ((number, 2), lay2["added"])) if v}
     lists = ((ends[2], ends[5]), [unpack_from(">4i", p, 4) for p in payloads])
     refs = encode_references(runs, addr2, back, offs, address_of, *lists)
@@ -1144,13 +1151,21 @@ def build(disc, tile: str, osm, sides, include=None, report: Optional[dict] = No
 
     # levels 3 and 4: the tile's units in the region containers, built like level 2
     higher = []                         # (block ids, border remap) per level
+    emptied = {}                        # level -> its unit, where the new tile has nothing
     for level, unit in sorted(units.items()):
         old_raw = unit["block"][20:]
         old_dec = GeometryDecoder.block(old_raw, section_offset=0)
         _, lruns, _, lgraph = selection[level]
         tails = new_tails(level)
-        (pay,), laddr, lnodes, _ = level2_tile(nt.tile, lruns, lgraph, tables, (old_dec, old_raw), dictionary,
-                                               region=region, new_tails=tails)
+        built = level2_tile(nt.tile, lruns, lgraph, tables, (old_dec, old_raw), dictionary,
+                            region=region, new_tails=tails)
+        if built is None:
+            # nothing of this level on the tile's side (the half of a split tile, when the
+            # through routes and the parent's crossings are all in the other half): the
+            # tile has no unit at the level, as the disc's tiles without one (NL14, NL18)
+            emptied[level] = unit
+            continue
+        (pay,), laddr, lnodes, _ = built
         for n, key in nt.new_border.items():
             border_at[key][level] = laddr.get(("N", n)) if n in tails else None
         unit["new"] = _frame("VEKTORBLOCK", pay)
@@ -1160,6 +1175,9 @@ def build(disc, tile: str, osm, sides, include=None, report: Optional[dict] = No
                  for q, v in _by_place(old_dec.points, laddr, lnodes)}
         higher.append((takes.get(level, [unit["id"]]), remap, [unit["id"]]))
         report["border_level%d" % level] = len(remap)
+    for level in emptied:
+        del units[level]
+    report["levels_emptied"] = sorted(emptied)
     for m in neighbours(disc, m1, src1 + src2 + [i for ids, _, _ in higher for i in ids]):
         rep = {}
         for s in disc.inspect(m).sections:
@@ -1223,10 +1241,46 @@ def build(disc, tile: str, osm, sides, include=None, report: Optional[dict] = No
         v = members[unit["v"]]
         out[v.name] = replace_unit(disc.read(v.offset, v.size), number, False, unit["refs"])
 
+    for level, unit in emptied.items():
+        for name in unit["b"] + [unit["v"]]:
+            raw = out.get(name) or disc.read(members[name].offset, members[name].size)
+            out[name] = empty_unit(raw, number, name.endswith(".b"))
+
     # ED722.xah: the tile row and the level rows
     xah = _patch_xah(disc, members["ED722.xah"], old1[0][1], new1, layout1, new2, layout2, refs)
-    out["ED722.xah"] = _patch_xah_units(disc, members["ED722.xah"], xah, number, units)
+    xah = _patch_xah_units(disc, members["ED722.xah"], xah, number, units)
+    out["ED722.xah"] = _empty_xah_rows(xah, number, emptied, table.empty_row_tail)
     return out
+
+
+def empty_unit(raw: bytes, tile_number: int, b: bool) -> bytes:
+    """A ``.b`` / ``.v`` container with the tile's unit in the form of a tile without roads
+    at the level: after the smart header an empty ZF-NAMEN in ``.b`` (that of another
+    empty unit of the container: they are all the same), nothing in ``.v``."""
+    from .subset import empty_unit_names
+    from .tile_add import _set_unit
+    if not b:
+        return _set_unit(raw, tile_number, False, b"", (0,))
+    names = empty_unit_names(raw)
+    return _set_unit(raw, tile_number, True, names, (0, len(names)))
+
+
+def _empty_xah_rows(xah: bytes, tile_number: int, levels, empty_tail: bytes) -> bytes:
+    """``ED722.xah`` with the tile's rows of ``levels`` as a level without blocks has them:
+    the empty box, no block, the sizes of an empty unit. The block number stays until the
+    disc is renumbered (``subset.patch_xah`` names the next one in sequence)."""
+    from .subset import EMPTY_BOX, _sections_of as sections
+    if not levels:
+        return xah
+    demand(len(empty_tail) == 24, "No row of a level without blocks to copy")
+    out = bytearray(xah)
+    at = {name: a for name, a, _ in sections(xah)}
+    for level in levels:
+        r = at["XAC-STRUKTUR L%d" % level] + 24 + 44 * tile_number
+        out[r:r + 16] = EMPTY_BOX
+        pack_into(">H", out, r + 16, 0)
+        out[r + 20:r + 44] = empty_tail
+    return bytes(out)
 
 
 def _by_place(old_points, addresses: dict, nodes) -> list:

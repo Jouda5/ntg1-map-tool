@@ -284,5 +284,69 @@ class DiscTests(unittest.TestCase):
                         and any(p in w and n not in w for w in lists))           # a place lists the halves it is in
 
 
+class EmptyLevelTests(unittest.TestCase):
+    """A tile's unit and row of a level it has nothing at (``osm_xac.empty_unit``): the
+    form of the disc's own tiles without that level."""
+
+    @classmethod
+    def setUpClass(cls):
+        require_iso()
+        from tests.support import disc
+        cls.disc = disc()
+
+    def test_emptied_unit_is_the_native_form(self):
+        from struct import unpack_from
+        from ntg1 import osm_xac, tile_add
+        from ntg1.subset import _sections_of, tile_table
+        table = tile_table(self.disc)
+        members = {m.name: m for m in self.disc.members}
+        has, lacks = table.codes.index("NL15"), table.codes.index("NL14")     # level 4: one block / none
+        self.assertEqual((table.rows[(has, 4)][0], table.rows[(lacks, 4)][0]), (1, 0))
+        for name in ("ED722_2_4.b", "ED722_4.b", "ED722_2_4.v"):
+            b = name.endswith(".b")
+            raw = self.disc.read(members[name].offset, members[name].size)
+            new = osm_xac.empty_unit(raw, has, b)
+            stride = 16 if b else 12
+            fmt = ">HHIII" if b else ">HHII"
+            count = unpack_from(">H", raw, 22)[0]
+            self.assertEqual(unpack_from(">H", new, 22)[0], count)
+            native = tile_add._unit_body(raw, lacks, b)
+            self.assertEqual(tile_add._unit_body(new, has, b), native)
+            for i in range(count):
+                old_e, new_e = unpack_from(fmt, raw, 24 + stride * i), unpack_from(fmt, new, 24 + stride * i)
+                self.assertEqual(new_e[:2], old_e[:2])
+                # the smart header before each unit, and every other unit as it was
+                self.assertEqual(new[new_e[2] - 24:new_e[2]], raw[old_e[2] - 24:old_e[2]])
+                if old_e[0] != has:
+                    self.assertEqual(new_e[3:], old_e[3:])
+                    self.assertEqual(tile_add._unit_body(new, old_e[0], b), tile_add._unit_body(raw, old_e[0], b))
+            self.assertEqual(len(raw) - len(new), sum(tile_add._unit_body(raw, has, b)[1]) - sum(native[1]))
+            _sections_of(new)                   # the sections still follow each other to the end
+
+    def test_emptied_row_is_the_native_form(self):
+        from struct import unpack_from
+        from ntg1 import osm_xac
+        from ntg1.subset import _sections_of, tile_table
+        table = tile_table(self.disc)
+        m = next(m for m in self.disc.members if m.name == "ED722.xah")
+        xah = self.disc.read(m.offset, m.size)
+        has, lacks = table.codes.index("NL15"), table.codes.index("NL14")
+        new = osm_xac._empty_xah_rows(xah, has, [4], table.empty_row_tail)
+        at = next(a for name, a, _ in _sections_of(xah) if name == "XAC-STRUKTUR L4") + 24
+
+        def row(data, t):
+            return data[at + 44 * t:at + 44 * t + 44]
+        self.assertEqual(row(new, has)[:18], row(xah, lacks)[:18])          # box and count
+        self.assertEqual(row(new, has)[20:], row(xah, lacks)[20:])          # the sizes of an empty unit
+        self.assertEqual(row(new, has)[18:20], row(xah, has)[18:20])        # the number waits for the renumbering
+        changed = [i for i in range(len(xah)) if xah[i] != new[i]]
+        self.assertTrue(changed and at + 44 * has <= changed[0] and changed[-1] < at + 44 * has + 44)
+        self.assertEqual(tile_table(self._view(new)).rows[(has, 4)][0], 0)
+
+    def _view(self, xah):
+        from ntg1.xac_relayout import overlay
+        return overlay(self.disc, {"ED722.xah": xah})
+
+
 if __name__ == "__main__":
     unittest.main()

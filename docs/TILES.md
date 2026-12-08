@@ -278,3 +278,14 @@ the order of a `NACHBARN` row matters; what `FE_MIX_INFO` holds per tile (16
 of its rows match a tile and a street-name ID; if that is no coincidence, it
 is stale in every tile whose names were renumbered); whether destination
 entry finds a street whose tile changed.
+
+**A half without a level (Dec 8).** A half can have nothing at level 3 or 4:
+no through route of that level on its side and none of the parent's
+crossings (`ZZ0N` in the Benelux build, level 4). It is then stored as
+the disc stores a tile without that level (`NL14` level 4, `NL18` levels 3
+and 4): the level row in `ED722.xah` with the empty box, count 0 and the
+sizes of an empty unit; in the `.b` containers (the region's and
+`ED722_4.b`) the smart header and the empty `ZF-NAMEN`; in `.v` the smart
+header alone (`osm_xac.empty_unit`, `report[tile]["levels_emptied"]`). The
+block number the clone had is not used; the renumbering closes the gap. A
+half without level 2 is refused (not written yet).
