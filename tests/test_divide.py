@@ -204,11 +204,25 @@ class DiscTests(unittest.TestCase):
                          [0x80000000 | a << 16 | other, 0x80000000 | b << 16 | perm[other]])
 
     def test_place_index(self):
+        for code in ("LU01", "BE01", "NL01"):     # Belgium's and the Netherlands' catalogs are padded
+            with self.subTest(code):
+                self._place_index(code)
+
+    def test_every_place_index_reads(self):
+        from ntg1.locality_text import read_locality_text
+        for m in self.disc.members:
+            if m.name.endswith(".ort"):
+                frame = self.disc.read(m.offset, m.size)
+                if frame[:16] == b"ORTSNAMEN       ":
+                    read_locality_text(frame, int(m.name[6:-4]))
+
+    def _place_index(self, code):
+        from struct import unpack_from
         from ntg1 import tile_add
         from ntg1.locality_text import read_locality_text
         from ntg1.subset import tile_table
         table = tile_table(self.disc)
-        parent = table.codes.index("LU01")
+        parent = table.codes.index(code)
         region = table.region[parent]
         m = next(x for x in self.disc.members if x.name == "ED722_%d.ort" % region)
         frame = self.disc.read(m.offset, m.size)
@@ -217,6 +231,11 @@ class DiscTests(unittest.TestCase):
         moved, shared = set(listed[::3]), set(listed[1::3])
         new, changed = tile_add.ort_with_tile(frame, region, parent, 2905, lambda r: (r.text not in moved, r.text in moved | shared))
         self.assertEqual(changed, sum(1 for t in listed if t in moved | shared))
+        # every region behind the name stream moves with it, its bytes unchanged
+        u = lambda f, at: unpack_from(">I", f, at)[0]
+        for a, b in ((40, 44), (52, 56), (76, 80), (84, 88), (96, 100)):
+            if u(frame, a) > u(frame, 64):
+                self.assertEqual(new[u(new, a):u(new, a) + u(new, b)], frame[u(frame, a):u(frame, a) + u(frame, b)])
         for a, b in zip(old.records, read_locality_text(new, region).records):
             self.assertEqual((a.text, a.identity), (b.text, b.identity))
             before, after = [w & 0x7FFF for w in a.trailer_words], [w & 0x7FFF for w in b.trailer_words]

@@ -43,16 +43,19 @@ def read_locality_ids(frame: bytes,group: int) -> LocalityIdTable:
     demand(u(16)+20==len(frame),'Locality frame extent differs from stored size')
     version=int.from_bytes(frame[20:22],'big');demand(version in (2,3),'Unsupported locality version')
     count=u(60);demand(count<=SENTINEL,'Locality count exceeds encoded ordinal space')
-    def region(offset_at,size_at,expected):
+    def region(offset_at,size_at,expected,padded=False):
+        # padded: the size may be rounded up to 4 bytes with zeros (the catalogs of
+        # odd length in ED722_1/2/5/6/8/11/13/14.ort: 2 * count + 2)
         start,size=u(offset_at),u(size_at)
-        demand(start>=104 and size==expected and start<=len(frame) and size<=len(frame)-start,'Invalid locality row extent')
+        fits=size==expected or padded and size==expected+(-expected)%4 and not any(frame[start+expected:start+size])
+        demand(start>=104 and fits and start<=len(frame) and size<=len(frame)-start,'Invalid locality row extent')
         return start,size
     demand(u(36)==count and u(72)==count,'Unsupported unequal locality word/parent counts')
     words=region(40,44,2*count);parents=region(76,80,3*count)
     catalog=None
     if version==3:
         demand((0<count and 0<u(92)<=127) or count==0 and u(92)<=127,'Unsupported locality catalog count')
-        catalog=region(96,100,2*u(92))
+        catalog=region(96,100,2*u(92),padded=True)
     regions=[words,parents]+([catalog] if catalog else [])
     for i,(a,n) in enumerate(regions):
         for b,m in regions[i+1:]:demand(n==0 or m==0 or a+n<=b or b+m<=a,'Overlapping locality row regions')

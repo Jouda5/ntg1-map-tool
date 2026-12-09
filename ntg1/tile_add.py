@@ -418,9 +418,11 @@ def ort_with_tile(frame: bytes, group: int, beside: int, tile: int, which=None) 
     among the tiles where they have streets list ``tile`` as well: (bytes, places changed).
     ``which(place record)`` -> (it still has streets in ``beside``, it has streets in
     ``tile``), for a tile whose names were divided; without it every such place lists both.
-    A place's trailer holds up to 15 tile numbers as u16 words, bit 15 set on all but the
-    last; the words follow its text in the name stream, so the stream changes size and the
-    anchors (one per 16 names: key and stream offset) and the regions behind it move."""
+    A place's trailer holds its tile numbers as u16 words, bit 15 set on all but the last
+    (no limit known: the disc lists places in up to 49 tiles; 15 was assumed before the
+    Benelux regions were read); the words follow its text in the name stream, so
+    the stream changes size and the anchors (one per 16 names: key and stream offset) and
+    the regions behind it (all that the header points to there) move."""
     from .locality_text import read_locality_text
     table = read_locality_text(frame, group)
     u = lambda at: unpack_from(">I", frame, at)[0]
@@ -435,7 +437,7 @@ def ort_with_tile(frame: bytes, group: int, beside: int, tile: int, which=None) 
             continue
         stay, add = which(r) if which else (True, True)
         new_words = [w for w in words if w != beside or stay] + ([tile] if add and tile not in words else [])
-        if new_words and new_words != words and len(new_words) <= 15:
+        if new_words and new_words != words:
             end = r.stream_end
             out += stream[last:end - 2 * len(words)]
             out += pack(">%dH" % len(new_words), *[w | 0x8000 for w in new_words[:-1]], new_words[-1])
@@ -445,7 +447,7 @@ def ort_with_tile(frame: bytes, group: int, beside: int, tile: int, which=None) 
     if not changed:
         return frame, 0
     # the frame again: the stream grows, what lies behind it moves (to a 4-byte boundary)
-    fields = [(28, 32), (40, 44), (52, 56), (64, 68), (76, 80), (96, 100)]
+    fields = [(28, 32), (40, 44), (52, 56), (64, 68), (76, 80), (84, 88), (96, 100)]
     behind = sorted(u(a) for a, b in fields if u(b) and u(a) > stream_at)
     old_tail = behind[0] if behind else len(frame)
     demand(not any(frame[stream_at + stream_size:old_tail]), "Unexpected bytes after the name stream")
