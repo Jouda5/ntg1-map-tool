@@ -433,6 +433,25 @@ def build_routing(disc, codes, report: dict, progress=None, workers: int = WORKE
 
 # -- map and destination entry ---------------------------------------------------------------------
 
+def _with_references(incoming: dict, lit, changed) -> dict:
+    """``incoming`` (``lit_country.incoming_index``) with the references of the blocks
+    ``changed`` on ``lit`` added: a record a country's update moved to another block
+    points from there now (the old sources stay; ``patch_outside`` checks each)."""
+    from .lit import LitError
+    from .lit_country import _all_refs
+    out = dict(incoming)
+    for b in changed:
+        try:
+            blk = lit.decode_block(b)
+        except LitError:
+            continue
+        for r in blk.records:
+            for f in _all_refs(r):
+                if f.value and f.value.block != b and b not in out.get(f.value.block, ()):
+                    out[f.value.block] = set(out.get(f.value.block, ())) | {b}
+    return out
+
+
 def map_and_entry(disc, report: dict, progress=None, include=roads, extracts: str = EXTRACT_DIR,
                   built_up: bool = True) -> tuple:
     """({map tile: bytes} for ``gdb_writer.build_gdb``, {LIT block: bytes}) with the roads
@@ -446,7 +465,7 @@ def map_and_entry(disc, report: dict, progress=None, include=roads, extracts: st
     from .gdb_country import gdb_for_tiles, left_out_segments, report_area
     from .lit import LitFile
     from .lit_country import default_index_cache, incoming_index
-    from .lit_update import lit_for_tiles
+    from .lit_update import Patched, lit_for_tiles
     from .osm_tile import wanted
     from .testdiscs import _lit_from_iso
     from . import progress as P
@@ -472,12 +491,12 @@ def map_and_entry(disc, report: dict, progress=None, include=roads, extracts: st
         osm = parts[0] if len(parts) == 1 else _merge(parts)
         del parts
         own = {t: v for t, v in report.items() if t in set(tiles)}
-        new = lit_for_tiles(lit, code, own, osm, incoming)
+        # each country on the LIT as the ones before left it: blocks that point into two
+        # countries (neighbours, shared indexes) carry both updates (Benelux: 10 or more)
+        new = lit_for_tiles(Patched(lit, dict(blocks)) if blocks else lit, code, own, osm, incoming)
         del osm
-        both = set(new) & set(blocks)
-        if both:
-            raise InvalidError("destination-entry blocks changed for two countries: %s" % sorted(both)[:10])
         blocks.update(new)
+        incoming = _with_references(incoming, Patched(lit, blocks), new)
         entry[code] = own["entry"]
         P.advance(progress, "entry", 1, "destination entry %s: %s"
                   % (code, {k: v for k, v in own["entry"].items() if k != "renumbered"}))

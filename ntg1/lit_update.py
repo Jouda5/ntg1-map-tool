@@ -1347,6 +1347,9 @@ class Patched:
     def decode_block(self, index: int):
         return decode_block(self.schema(), self.new[index], index) if index in self.new else self.lit.decode_block(index)
 
+    def __getattr__(self, name):        # the rest (country tables, names) as the LIT has it
+        return getattr(self.lit, name)
+
 
 def same_content(lit, first: int, last: int, new_blocks: dict, remap: dict) -> dict:
     """For a result that only moved records (no street added, no number): every old record

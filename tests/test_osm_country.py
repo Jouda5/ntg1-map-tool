@@ -60,6 +60,28 @@ class WorkerTests(unittest.TestCase):
         self.assertGreater(oc.physical_memory() or 1, 0)
 
 
+class EntryReferenceTests(unittest.TestCase):
+    """The reverse index carried from one country's destination entry to the next."""
+
+    def test_the_references_of_changed_blocks_are_added(self):
+        support.require_iso()
+        from ntg1.lit import LitFile
+        from ntg1.lit_country import _scan
+        from ntg1.lit_update import Patched, country_blocks
+        lit = LitFile.from_disc(support.disc())
+        first, _ = country_blocks(lit, "LU")
+        blocks = [first, first + 1]
+        patched = Patched(lit, {b: lit.block(b) for b in blocks})
+        self.assertEqual(patched.resolve, lit.resolve)                      # the rest is the LIT's
+        got = oc._with_references({}, patched, blocks)
+        want = {}
+        for b in blocks:
+            for target, sources in _scan((lambda: lit, b, lit.header.block_count)).items():
+                want.setdefault(target, set()).update(sources)
+        self.assertEqual(got, want)
+        self.assertEqual(oc._with_references(got, patched, blocks), got)
+
+
 class DiscTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
