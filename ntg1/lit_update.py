@@ -992,6 +992,10 @@ def update_streets(lit, first: int, last: int, roads: list, addresses: list, inc
     s = Session(lit, first, last, budgets, spread)
     all_communes = communes(s)
     choose_collation(s, all_communes)
+    # the lists in collation order: a crossing is put in its place by its name's key, which
+    # is the list's order only there (Belgium and the Netherlands have lists out of order)
+    s.ordered = {id(c) for c in all_communes
+                 if [s.key(n[0]) for n in c.names] == sorted(s.key(n[0]) for n in c.names)}
     by_key = defaultdict(list)          # normalized name -> [(commune, name entry index, record, native position)]
     cell = 2000
     grid = defaultdict(list)            # all street records by place
@@ -1225,6 +1229,8 @@ def _add_crossing(s: Session, record, name_ref) -> bool:
     # the crossings of a record are names of one list (a record that two communes' names
     # lead to keeps to the list of its first crossing)
     if any(s.list_of.get(id(s.hit(it[0].value)[0])) != s.list_of.get(id(target[0])) for it in record.items):
+        return False
+    if s.list_of.get(id(target[0])) not in getattr(s, "ordered", ()):
         return False
     key = s.key(s.name_text(*target))
     at = sum(1 for it in record.items if s.key(s.name_text(*s.hit(it[0].value))) <= key)

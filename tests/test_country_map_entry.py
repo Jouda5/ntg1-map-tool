@@ -252,6 +252,19 @@ class LuxembourgEntryTests(unittest.TestCase):
         self.assertTrue(set(missing) <= lu._numbers(old[3][0]))
 
 
+    def test_no_crossing_is_put_into_a_list_out_of_order(self):
+        # a crossing goes in by its name's key; in a list out of order that is not the
+        # list's order (Benelux build, Dec 9: "street record 546:537: crossings out of order")
+        s = lu.Session(self.lit, self.first, self.last)
+        found = lu.communes(s)
+        lu.choose_collation(s, found)
+        c = next(c for c in found if len(c.names) > 3 and c.names[0][3] and not c.names[0][3][0].items)
+        record, ref = c.names[0][3][0], lu._To(c.names[2][1], c.names[2][2])
+        s.ordered = set()
+        self.assertFalse(lu._add_crossing(s, record, ref))
+        s.ordered = {id(c)}
+        self.assertTrue(lu._add_crossing(s, record, ref))
+
     def test_lists_out_of_order_on_the_disc_stay_as_they_were(self):
         # Belgium's original lists: 31 out of order under both collations, 4 with another
         # index; the check stopped the Benelux build (Dec 9) though nothing made them so
