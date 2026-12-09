@@ -834,6 +834,13 @@ class Commune:
         return []
 
 
+def _commune_name(session: Session, c) -> str:
+    """A commune for a message: its record's place and first street names."""
+    where = next(((b, e) for (b, e), (r, item) in session.old.items() if r is c.record and item is None), None)
+    first = c.names[0][0] if c.names else "-"
+    return "entry %s (streets from %r)" % ("%d:%d" % where if where else "?", first)
+
+
 def choose_collation(session: Session, found: list):
     """Set ``session.key`` to the order the country's own lists follow: the one of
     ``collation_key`` under which none of them is out of order (Luxembourg's rule when
@@ -1448,10 +1455,22 @@ def check_update(lit, first: int, last: int, new_blocks: dict, remap: dict) -> d
 
     before, after = {id(c.record): c for c in communes(old)}, communes(new)
     new.key = choose_collation(old, list(before.values()))
-    for c in after:
+
+    def fine(c) -> bool:
         keys = [new.key(n[0]) for n in c.names]
-        if keys != sorted(keys) or not c.usable:
-            raise LitError("a street list is out of order or its index does not follow the rule")
+        return c.usable and keys == sorted(keys)
+    # lists that the original has out of order or with another index (Belgium 33 of 657,
+    # the Netherlands about 100 of 393: neither collation fits all) need only stay as they were
+    at_old = {id(r): k for k, (r, item) in old.old.items() if item is None}
+    at_new = {id(r): k for k, (r, item) in new.old.items() if item is None}
+    was_fine = {now_at(remap, *at_old[i]): fine(c) for i, c in before.items() if i in at_old}
+    for c in after:
+        if not was_fine.get(at_new.get(id(c.record)), True):
+            count["lists_not_in_order_before"] += 1
+            continue
+        if not fine(c):
+            raise LitError("the street list of %s is out of order or its index does not follow the rule"
+                           % _commune_name(new, c))
         if any(not n[3] for n in c.names if new.inside(n[2][-1].value)):
             raise LitError("a street name without a street record")
         for owner, lst in [(c.record, c.streets)] + list(c.localities):
@@ -1491,5 +1510,5 @@ def check_update(lit, first: int, last: int, new_blocks: dict, remap: dict) -> d
         if was == sorted(was) and order != sorted(order):
             raise LitError("street record %d:%d: crossings out of order" % (b, e))
     count["blocks"] = len(new_blocks)
-    count["largest_block"] = max(len(d) for d in new_blocks.values())
+    count["largest_block"] = max((len(d) for d in new_blocks.values()), default=0)
     return dict(count)

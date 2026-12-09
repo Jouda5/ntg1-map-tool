@@ -252,6 +252,16 @@ class LuxembourgEntryTests(unittest.TestCase):
         self.assertTrue(set(missing) <= lu._numbers(old[3][0]))
 
 
+    def test_lists_out_of_order_on_the_disc_stay_as_they_were(self):
+        # Belgium's original lists: 31 out of order under both collations, 4 with another
+        # index; the check stopped the Benelux build (Dec 9) though nothing made them so
+        first, last = lu.country_blocks(self.lit, "BE")
+        s = lu.Session(self.lit, first, last)
+        blocks, remap = s.finish()
+        check = lu.check_update(self.lit, first, last, blocks, remap)
+        self.assertEqual(check["lists_not_in_order_before"], 33)      # two are both
+
+
 class MonacoMapTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
