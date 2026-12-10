@@ -571,6 +571,18 @@ def rebuild_tile(gdb, layer: int, entry, dictionary: dict, index: _Index, area: 
         stats["map_only_left_out"] += sum(1 for x in gone if x[3])
         stats["roads_left_out"] += sum(1 for x in gone if not x[3])
         data, count = assemble(new)
+    # and where that is not enough, any road: the least category first, short before long
+    # (Benelux, layer 4: a tile 9 elements over with every unnamed road gone)
+    rest = sorted(new, key=lambda x: (-(x[0] & 0xFF), x[4]))
+    while (len(data) > TILE_BYTES or count > TILE_ELEMENTS) and rest:
+        over = max(len(data) - TILE_BYTES, 0) // 12 + max(count - TILE_ELEMENTS, 0) + 8
+        gone, rest = rest[:over], rest[over:]
+        gone_ids = {id(x) for x in gone}
+        new = [x for x in new if id(x) not in gone_ids]
+        stats["map_only_left_out"] += sum(1 for x in gone if x[3])
+        stats["roads_left_out"] += sum(1 for x in gone if not x[3])
+        stats["named_roads_left_out"] += sum(1 for x in gone if not x[3] and x[1] is not None)
+        data, count = assemble(new)
     if len(data) > TILE_BYTES or count > TILE_ELEMENTS:
         raise GdbError("layer %d tile %08x: %d bytes and %d elements, more than a tile holds (%d, %d)"
                        % (layer, entry.key, len(data), count, TILE_BYTES, TILE_ELEMENTS))

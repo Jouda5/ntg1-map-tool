@@ -152,6 +152,17 @@ class TileFillTests(unittest.TestCase):
             gc.TILE_ELEMENTS = old
         self.assertEqual(len(full), 4)
         self.assertEqual(stats["fill_left_out"], 1)
+        # and then roads, the major ones too when nothing else is left (Benelux, Dec 10: a
+        # layer-4 tile 9 elements over the limit with every unnamed road gone)
+        lines = [(0x400002, None, [(10 + 100 * k, 10), (10 + 100 * k, 600)], None) for k in range(3)]
+        gc.TILE_ELEMENTS = 4
+        try:
+            stats = Counter()
+            full = parse_tile_elements(gc.rebuild_tile(gdb, 0, entry, {}, gc._Index(lines, 1280), area, stats), 16)
+        finally:
+            gc.TILE_ELEMENTS = old
+        self.assertEqual(len(full), 4)
+        self.assertEqual(stats["roads_left_out"], 3)
 
 
 if __name__ == "__main__":
