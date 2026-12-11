@@ -332,11 +332,15 @@ finished (`osm_xac._run` reports items as the workers end them), the split
 lines, every source node of the searches of levels 2–4
 (`higher_levels.PROGRESS`), the countries of destination entry, the map's
 five road layers, the subset builder's phases, the bytes written and
-read back. The stages are weighted by the times above per tile or per MB;
-a stage that really ran stores this computer's own rate in
-`~/.cache/ntg1/timings.json` for the next build, and a stage from the
-build cache counts as done at once. A restart with a tile split starts the
-routing stages again with the new tile count. The app gets the same state
+read back. Since Dec 11 the stages are weighted by megabytes (the parts,
+a worker's share of them, the extracts, the image) at rates measured on
+the Mac Pro; each cacheable stage says how much of it comes from the
+build cache, which counts at its own small rate, and a restart takes what
+the last run finished as cached until the stage says. A stage wholly
+computed or wholly cached stores this computer's own rate in
+`~/.cache/ntg1/timings.json` for the next build (docs/PERFORMANCE.md,
+Done). A restart with a tile split starts the routing stages again with
+the new tiles. The app gets the same state
 (`job.backend` in the job's JSON), its meter still follows the lines.
 
 Next, by gain:

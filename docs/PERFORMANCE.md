@@ -145,22 +145,48 @@ SHA-256 `40eb8f0d…2145e`).
   stays as a fallback. Luxembourg: about 1 min for 5 tiles, same disc.
 - **Progress in percent** (`6092644`): `python3 -m ntg1 progress
   [--watch]`, stage rates per computer in `~/.cache/ntg1/timings.json`.
+- **Split lines in the build cache** (`1d06ca8`): each parent tile's
+  line is kept as `ED722_<parent>-line-<key>.pkl`, keyed by the parent's
+  part like the other per-tile caches. Luxembourg with two splits: lines
+  2m07s → 3 s on a restart, the build 24m00s → 18m00s; the same image on
+  master, on a fresh cache and on the rerun (`f98ead49…`).
+- **Estimates from megabytes and the cache** (`7c0b2fd`): the rates came
+  from a one-tile run of Dec 7 and a stage under 0.2× its estimate was
+  never recorded, so Czechia showed 18h51m (took 2h16m) and Benelux
+  24h06m, up to 118 h during the split lines (took 3h26m). Stages are now
+  planned in MB of parts, a worker's share, extracts or the image, at
+  rates measured on the Mac Pro. Each cacheable stage tells the tracker
+  what is cached, which counts at its own small rate; a restart takes what
+  the last run finished as cached until the stage says. Rates are
+  recorded only from stages wholly computed or wholly cached, and a rate
+  in another unit is not read. The app's estimate plans the same way. New
+  estimates: Czechia v6 2h32m at the start, Benelux 2h27m for the Dec 10
+  restart. The speed factor for the stages not yet run stays within
+  0.5–2× (`fce4e7a`): the memory-limited split lines (2 at once instead
+  of 11) had pushed Benelux to 12 h.
+- **Destination entry's extracts in a child** (`3cd4dde`): the main
+  process came to entry with 16.5 GB (routing report, LIT); each country's
+  road extract added 11.7 GB (Belgium) or 7.6 GB (Netherlands) and the LIT
+  work 5–8 GB, 33.3 and 35.9 GB, swapping. A forked child now reads the
+  extracts and gives back only the address and place points and the
+  left-out segments. During entry the main process holds 21.4 GB (BE) and
+  25.5 GB (NL); with the child, while it reads (about a minute), 29.2 and
+  34.6 GB. Entry's time is unchanged (31 and 39 min): it is CPU-bound.
+  Benelux on its cache: the same image (`8b823800…0012e5e2`), 2h47m.
 
 ## Next, by gain
 
-### 0. Restarts and memory, from the Benelux builds (Dec 10)
+### 0. Memory of the map (Benelux, Dec 11)
 
-Small and worth doing before the next large region:
-- **Cache the split lines** (`osm_xac` split step) per parent tile, keyed
-  like the other per-tile caches: about 28 min less on every restart.
-- **Estimate with the cache**: a stage whose results come from the cache
-  should count at its cached rate (seconds), not at the rate of a run that
-  computed it (`ntg1/progress.py`, `timings.json`); the app shows the same
-  estimate.
-- **Destination entry's memory** (33 GB on Benelux): measure which
-  structures hold it (the LIT reference index, the patched blocks of the
-  earlier countries, the OSM addresses) and free or stream them per
-  country. On a 32 GB computer Benelux would swap even longer.
+The map (`gdb_country.gdb_for_tiles`) is now the longest high: from 22 GB
+after entry to 31 GB over about 50 min, swapping on the Mac Pro (it did
+the same on Dec 10). Measure what it holds (the routing report's roads,
+the left-out segments, 209k land-use items, all five layers at once) and
+free what neither the map nor the disc's assembly still needs before
+it: the main process carries 16.5 GB of routing results into entry and
+the map, and it is not known yet how much of that they read. The child that reads an extract
+could also run before the earlier countries' blocks grow the main process
+(NL's 34.6 GB is the parent's 21 GB plus the child).
 
 ### 1. Layout: cheap fixes, then in parallel (up to about 2 h on Benelux)
 
