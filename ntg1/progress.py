@@ -81,6 +81,11 @@ CACHED_SHARE = 0.02
 CACHEABLE = ("roads", "split", "input", "level3", "level4", "layout", "index")
 
 _MEASURED_AFTER = 60.0          # a stage's own speed is used after this many seconds
+# the stages that have not run yet go at their estimates times the speed of those that
+# have, within these bounds: the rates are this computer's own (timings.json), so a stage
+# far off its rate says more about that stage (Benelux's split lines, 2 at once for
+# memory instead of 11) than about the computer (Dec 11: 12 h shown for a 3 h restart)
+SPEED_BOUNDS = (0.5, 2.0)
 _ACTIVE = []                    # trackers of this process (forked children turn them off)
 
 
@@ -339,6 +344,7 @@ class Tracker:
                     spent += t
                     expected += s.estimate * s.fraction
             speed = spent / expected if expected else 1.0
+            speed = min(max(speed, SPEED_BOUNDS[0]), SPEED_BOUNDS[1])
             left = 0.0
             for s in self.stages.values():
                 if not s.planned or s.finished is not None:

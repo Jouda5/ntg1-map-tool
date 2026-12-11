@@ -102,8 +102,21 @@ class TrackerTests(unittest.TestCase):
         t.advance("a", 5)
         t.stages["a"].started -= 120            # half of it took two minutes
         eta = t.eta()
-        # a: 120 s more at its own speed; b: its estimate scaled by a's speed (12x slower)
-        self.assertAlmostEqual(eta, 120 + 30 * (120 / 5), delta=2)
+        # a: 120 s more at its own speed; b: its estimate scaled by a's speed (12x slower),
+        # at most twice its estimate
+        self.assertAlmostEqual(eta, 120 + 30 * P.SPEED_BOUNDS[1], delta=2)
+        t.close()
+
+    def test_eta_speed_within_bounds(self):
+        t = self.tracker()
+        t.plan("a", 100)
+        t.plan("b", 1)
+        t.start("a", 10)
+        t.advance("a", 5)
+        t.stages["a"].started -= 120            # 4x faster than its estimate (1000 s, half done)
+        self.assertAlmostEqual(t.eta(), 120 + 30 * P.SPEED_BOUNDS[0], delta=2)
+        t.stages["a"].started -= 380            # 500 s for half: on its estimate
+        self.assertAlmostEqual(t.eta(), 500 + 30, delta=2)
         t.close()
 
     def test_a_stage_that_really_ran_records_this_computers_rate(self):
