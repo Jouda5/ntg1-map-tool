@@ -2454,6 +2454,34 @@ SIDE_SAMPLE = 40                        # native units between the points taken 
 SIDE_PAD = 3000             # native units: how near another tile's box has to come to count as a neighbour
 
 
+def side_neighbours(disc, tile: str) -> list:
+    """The members of the detailed tiles whose boxes (member header) come within
+    ``SIDE_PAD`` of the tile's own (``tile_sides`` reads their roads)."""
+    from struct import unpack_from
+    m1 = next(m for m in disc.members if m.name == tile + "_1.xac")
+    box = unpack_from(">4i", disc.read(m1.offset, 100), 84)
+    out = []
+    for m in disc.members:
+        if m is m1 or not m.name.endswith("_1.xac"):
+            continue
+        b = unpack_from(">4i", disc.read(m.offset, 100), 84)
+        if b[0] > box[2] + SIDE_PAD or b[2] < box[0] - SIDE_PAD or b[1] > box[3] + SIDE_PAD or b[3] < box[1] - SIDE_PAD:
+            continue
+        out.append(m)
+    return out
+
+
+def sides_stamp(disc, tile: str) -> str:
+    """What ``tile_sides`` depends on: the bytes of the tile and of its
+    ``side_neighbours``, and the sampling. For keys of the build cache."""
+    import hashlib
+    h = hashlib.sha1()
+    m1 = next(m for m in disc.members if m.name == tile + "_1.xac")
+    for m in [m1] + sorted(side_neighbours(disc, tile), key=lambda m: m.name):
+        h.update(m.name.encode() + b"\0" + hashlib.sha1(disc.read(m.offset, m.size)).digest())
+    return _stamp(SIDE_SAMPLE, SIDE_PAD, h.hexdigest())
+
+
 def tile_sides(disc, tile: str):
     """``osm_tile.Sides`` for a tile: its own roads against those of the neighbouring
     detailed tiles. Each road counts with its nodes and with points along its links
@@ -2467,7 +2495,6 @@ def tile_sides(disc, tile: str):
     military area), and each would take the other's roads for its own. Points that this
     tile and a neighbour both have are left out as well, so that two tiles' sides are
     each other's reverse: a place is in one of them and not in the other."""
-    from struct import unpack_from
     from .geometry import GeometryDecoder
     from .osm_tile import Sides
 
@@ -2478,19 +2505,12 @@ def tile_sides(disc, tile: str):
             n = int(max(abs(b.x - a.x), abs(b.y - a.y)) // SIDE_SAMPLE)
             out += [(a.x + (b.x - a.x) * i // (n + 1), a.y + (b.y - a.y) * i // (n + 1)) for i in range(1, n + 1)]
         return out
-    members = {m.name: m for m in disc.members}
-    m1 = members[tile + "_1.xac"]
+    m1 = next(m for m in disc.members if m.name == tile + "_1.xac")
     g = GeometryDecoder.decode(disc, m1)
     pos = {p.recordOffset: p for p in g.points}
     border = {(pos[b.recordOffset].x, pos[b.recordOffset].y) for b in g.boundaryNodes}
     outside = []
-    box = unpack_from(">4i", disc.read(m1.offset, 100), 84)
-    for m in disc.members:
-        if m is m1 or not m.name.endswith("_1.xac"):
-            continue
-        b = unpack_from(">4i", disc.read(m.offset, 100), 84)
-        if b[0] > box[2] + SIDE_PAD or b[2] < box[0] - SIDE_PAD or b[1] > box[3] + SIDE_PAD or b[3] < box[1] - SIDE_PAD:
-            continue
+    for m in side_neighbours(disc, tile):
         outside += points(GeometryDecoder.decode(disc, m), border)
     # a point that this tile and a neighbour both have (not only border nodes: the disc
     # has other nodes of two tiles at one place) says nothing about the side, and each

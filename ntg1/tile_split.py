@@ -237,7 +237,31 @@ def _clip_size(clips):
 def _line_of(parent: str) -> tuple:
     """(the tile's sides, its line) for the tile ``parent`` (a code like ``LU00``), the
     line from ``_LINES["lines"]`` or by ``choose_line`` from its roads in OSM; in a
-    process of its own when split_tiles has workers."""
+    process of its own when split_tiles has workers. With a build cache and the
+    extract's parts, the result is kept there (``_line_key``): a build begun again does
+    not search the lines again (about 28 min on Benelux)."""
+    from . import osm_xac
+    if _LINES.get("cache") and _LINES.get("clips") and _LINES["osm"] is None:
+        return osm_xac._cached("%s-line-%s" % ("ED722_" + parent, _line_key(parent)), lambda: _find_line(parent),
+                               _LINES["cache"])
+    return _find_line(parent)
+
+
+def _line_key(parent: str) -> str:
+    """What ``_find_line`` depends on: the parent's sides (its tile and its neighbours
+    on the disc), its part of the extracts, the road options and a line given."""
+    import hashlib
+    from . import osm_xac
+    disc, ptile = _LINES["disc"], "ED722_" + parent
+    with open(_LINES["clips"][ptile], "rb") as f:
+        part = hashlib.sha1(f.read()).hexdigest()
+    include = _LINES["include"]
+    include_key = sorted(include) if isinstance(include, (set, frozenset)) else getattr(include, "__qualname__", include)
+    return osm_xac._stamp(osm_xac.CACHE_VERSION, "line", parent, osm_xac.sides_stamp(disc, ptile), part,
+                          include_key, _LINES["simplify_m"], _LINES["lines"].get(parent))
+
+
+def _find_line(parent: str) -> tuple:
     from . import osm_tile, osm_xac
     disc, ptile = _LINES["disc"], "ED722_" + parent
     sides = osm_xac.tile_sides(disc, ptile)
@@ -295,7 +319,7 @@ def split_tiles(disc, pairs: list, osm, include=None, simplify_m: Optional[float
     lines = dict(lines or {})
     # the parents' sides and lines first, all at once: each depends on its own tile only
     size = {m.name: m.size for m in disc.members}
-    _LINES.update(disc=disc, osm=osm, clips=clips, include=include, simplify_m=simplify_m, lines=lines)
+    _LINES.update(disc=disc, osm=osm, clips=clips, include=include, simplify_m=simplify_m, lines=lines, cache=cache)
     from . import progress as P
     P.start(progress, "split", len(pairs))
     try:
