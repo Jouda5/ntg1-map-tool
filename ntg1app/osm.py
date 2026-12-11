@@ -117,21 +117,27 @@ def timings(path: Optional[str] = None) -> list:
     return out
 
 
-def estimate(tiles: int, extract_mb: float, image_mb: float, path: Optional[str] = None) -> dict:
-    """The time of an OSM build of whole regions as the progress tracker plans it at the
-    start: each stage's scale times its rate, this computer's own rate where it has one.
+def estimate(tiles: int, extract_mb: float, image_mb: float, path: Optional[str] = None,
+             workers: Optional[int] = None) -> dict:
+    """The time of an OSM build of whole regions from nothing as the progress tracker plans
+    it at the start (``ntg1.osm_country.plan``): each stage's scale times its rate, this
+    computer's own rate where it has one in the stage's unit. The tiles' parts of the
+    extracts are not cut yet, so each tile counts as an even share of the extracts.
     {"seconds", "measured": True when most of the time comes from measured rates}."""
-    from ntg1.progress import OSM_STAGES
-    own = {t["key"]: t["rate"] for t in timings(path)}
-    scale = {"renumber": 1, "cut": extract_mb, "index": 1, "write": image_mb, "verify": image_mb}
-    for key in ("roads", "input", "level3", "level4", "layout", "entry", "map", "assemble"):
-        scale[key] = tiles
-    total = measured = 0.0
-    for key, _, _, rate in OSM_STAGES:
-        if key in scale:
-            part = scale[key] * own.get(key, rate)
-            total += part
-            measured += part if key in own else 0.0
+    from ntg1 import osm_country as oc
+    from ntg1.progress import TIMINGS_FILE, Tracker
+    t = Tracker(sink=lambda line: None, every=0, status_file=None, timings_file=path or TIMINGS_FILE)
+    try:
+        part = oc.PART_PER_EXTRACT * extract_mb / tiles if tiles else 0.0
+        oc._plan_routing(t, {i: part for i in range(tiles)}, workers=workers or oc.WORKERS)
+        for key, scale in (("renumber", 1), ("cut", extract_mb), ("index", 1), ("entry", extract_mb),
+                           ("map", extract_mb), ("assemble", image_mb), ("write", image_mb), ("verify", image_mb)):
+            t.plan(key, scale)
+        own = {r["key"] for r in timings(path) if r["unit"] == t.stages[r["key"]].unit}
+        total = sum(s.estimate for s in t.stages.values())
+        measured = sum(s.estimate for k, s in t.stages.items() if k in own)
+    finally:
+        t.close()
     return {"seconds": total, "measured": bool(total) and measured >= total / 2}
 
 
@@ -197,9 +203,9 @@ def _child(conn, source: str, regions: list, path: str, keep_trailing: bool, cac
         report = {}
 
         class AppTracker(Tracker):
-            def plan(self, key, scale):     # no time left for a check the user turned off
+            def plan(self, key, scale, cached=None):    # no time left for a check the user turned off
                 if key != "verify" or verify:
-                    super().plan(key, scale)
+                    super().plan(key, scale, cached)
         sent = [0.0, None]
 
         def status(st):

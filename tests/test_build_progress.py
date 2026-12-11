@@ -124,6 +124,98 @@ class TrackerTests(unittest.TestCase):
         self.assertAlmostEqual(again.stages["b"].rate, 50, delta=1)
         again.close()
 
+    def test_a_rate_of_another_unit_is_not_read(self):
+        with open(self.timings, "w") as f:
+            json.dump({"a": {"rate": 99.0, "unit": "job"}, "b": {"rate": 7.0, "unit": "tile"}}, f)
+        t = self.tracker()
+        self.assertEqual((t.stages["a"].rate, t.stages["b"].rate), (10.0, 7.0))
+        t.close()
+
+    def test_cached_units_count_at_the_cached_rate(self):
+        stages = (("roads", "roads", "share MB", 10.0), ("map", "map", "MB", 1.0))
+        t = P.Tracker(stages, sink=self.lines.append, every=0, status_file=None, timings_file=None)
+        t.plan("roads", 4, cached=6)
+        self.assertAlmostEqual(t.stages["roads"].estimate, 4 * 10 + 6 * P.CACHED_RATES["roads"])
+        self.assertAlmostEqual(t.stages["map"].cached_rate, 1.0 * P.CACHED_SHARE)
+        t.plan("roads", 5)                      # planned again: the cached share is kept
+        self.assertAlmostEqual(t.stages["roads"].scale + t.stages["roads"].cached, 5)
+        self.assertAlmostEqual(t.stages["roads"].cached, 3)
+        t.close()
+
+    def test_rates_only_from_stages_wholly_computed_or_wholly_cached(self):
+        stages = (("roads", "roads", "share MB", 10.0), ("input", "input", "share MB", 10.0),
+                  ("layout", "layout", "part MB", 1.0), ("map", "map", "extract MB", 1.0))
+        t = P.Tracker(stages, sink=self.lines.append, every=0, status_file=None, timings_file=self.timings)
+        t.plan("roads", 20, cached=0)           # computed in full: its rate
+        t.plan("input", 0, cached=40)           # from the cache: its cached rate
+        t.plan("layout", 10, cached=10)         # partly cached: neither
+        t.plan("map", 50)                       # not cacheable: its rate
+        for key, seconds in (("roads", 100), ("input", 4), ("layout", 300), ("map", 75)):
+            t.start(key, 1)
+            t.stages[key].started -= seconds
+            t.finish(key)
+        t.close()
+        with open(self.timings) as f:
+            data = json.load(f)
+        self.assertEqual(set(data), {"roads", "input", "map"})
+        self.assertAlmostEqual(data["roads"]["rate"], 5, delta=0.1)
+        self.assertAlmostEqual(data["input"]["cached_rate"], 0.1, delta=0.01)
+        self.assertNotIn("rate", data["input"])
+        self.assertAlmostEqual(data["map"]["rate"], 1.5, delta=0.05)
+        again = P.Tracker(stages, sink=self.lines.append, every=0, status_file=None, timings_file=self.timings)
+        self.assertAlmostEqual(again.stages["input"].cached_rate, 0.1, delta=0.01)
+        self.assertEqual(again.stages["input"].rate, 10.0)
+        again.close()
+        # a cacheable stage that did not say what was cached gives no rate
+        t = P.Tracker(stages, sink=self.lines.append, every=0, status_file=None, timings_file=self.timings)
+        t.plan("layout", 10)
+        t.start("layout", 1)
+        t.stages["layout"].started -= 300
+        t.finish("layout")
+        t.close()
+        with open(self.timings) as f:
+            self.assertNotIn("layout", json.load(f))
+
+    def test_a_restart_counts_what_the_last_run_finished_as_cached(self):
+        stages = (("roads", "roads", "share MB", 10.0), ("layout", "layout", "part MB", 1.0),
+                  ("map", "map", "extract MB", 1.0))
+        t = P.Tracker(stages, sink=self.lines.append, every=0, status_file=self.status, timings_file=None)
+        for key in ("roads", "layout", "map"):
+            t.plan(key, 100)
+        t.start("roads", 4)
+        t.finish("roads")
+        t.start("layout", 4)
+        t.advance("layout", 1)                  # stopped a quarter through the layout
+        t.close()
+        again = P.Tracker(stages, sink=self.lines.append, every=0, status_file=self.status, timings_file=None)
+        for key in ("roads", "layout", "map"):
+            again.plan(key, 100)
+        st = again.stages
+        self.assertEqual((st["roads"].scale, st["roads"].cached), (0.0, 100.0))
+        self.assertEqual((st["layout"].scale, st["layout"].cached), (75.0, 25.0))
+        self.assertEqual((st["map"].scale, st["map"].cached), (100.0, 0.0))     # not cacheable
+        again.plan("roads", 100, cached=40)     # the stage says how much really is
+        self.assertEqual((st["roads"].scale, st["roads"].cached), (100.0, 40.0))
+        again.close()
+
+    def test_parallel_scale(self):
+        self.assertEqual(P.parallel_scale([], 4), 0.0)
+        self.assertEqual(P.parallel_scale([10, 10, 10, 10], 2), 20.0)       # two each
+        self.assertEqual(P.parallel_scale([100, 10, 10], 11), 100.0)       # the largest
+        self.assertEqual(P.parallel_scale([30, 30], 11), 30.0)             # fewer units than workers
+
+    def test_routing_planned_from_the_parts(self):
+        from ntg1 import osm_country as oc
+        t = P.Tracker(sink=self.lines.append, every=0, status_file=None, timings_file=None)
+        sizes = {"ED722_AA00": 100.0, "ED722_AA01": 10.0, "ED722_AA02": 10.0}
+        oc._plan_routing(t, sizes, [("AA00", "ZZ00")], workers=2)
+        st = t.stages
+        self.assertEqual(st["roads"].scale, 110.0)          # 220 MB on 2 workers, with the half
+        self.assertEqual(st["layout"].scale, 220.0)         # one tile after another
+        self.assertEqual(st["split"].scale, 100.0)
+        self.assertEqual(st["level2"].scale, 1.0)
+        t.close()
+
     def test_heartbeat(self):
         t = P.Tracker(STAGES, sink=self.lines.append, every=0.05, status_file=None, timings_file=None)
         t.plan("a", 1)

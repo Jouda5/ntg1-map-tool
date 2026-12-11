@@ -344,18 +344,54 @@ def clips(disc, codes, directory: str, extracts: str = EXTRACT_DIR, progress=Non
 ROUTING_STAGES = ("roads", "split", "input", "level2", "level3", "level4", "layout")
 
 
-def _plan_routing(progress, tiles: int, splits: int) -> None:
-    """The routing stages' scale (``progress.Tracker``): ``tiles`` of the disc, each split
-    one adding a tile."""
+# MB of a tile's part of the extracts per MB of its share of the extract file, before the
+# parts are cut (Czechia 3.5, Benelux 6.3, Luxembourg 3.1; Dec 10)
+PART_PER_EXTRACT = 4.0
+
+
+def part_sizes(codes, tiles: dict, directory: Optional[str] = None, extracts: str = EXTRACT_DIR) -> dict:
+    """{tile: MB} of the tiles' parts of the extracts (``clips``): the files in
+    ``directory`` where they are cut already, else the country's extracts shared out
+    evenly over its tiles (``PART_PER_EXTRACT``). For the progress estimate."""
+    out = {}
+    for c in codes:
+        paths = country(c).extracts
+        whole = sum(os.path.getsize(f) for f in (extract_file(p, extracts) for p in paths) if os.path.exists(f)) / 1e6
+        for t in tiles[c]:
+            found = [os.path.join(directory, p.rsplit("/", 1)[-1], "%s.osm.pkl" % t) for p in paths] if directory else []
+            if found and all(os.path.exists(f) for f in found):
+                out[t] = sum(os.path.getsize(f) for f in found) / 1e6
+            else:
+                out[t] = PART_PER_EXTRACT * whole / max(1, len(tiles[c]))
+    return out
+
+
+def _plan_routing(progress, sizes: dict, splits=(), workers: int = WORKERS) -> None:
+    """The routing stages' scale (``progress.Tracker``) from the tiles' parts ``sizes``
+    ({tile: MB}); each split [(parent code, new code)] adds a tile with its parent's part.
+    How much of each comes from the build cache is said as each stage starts."""
     from . import progress as P
-    for key in ("roads", "input", "level3", "level4", "layout"):
-        P.plan(progress, key, tiles + splits)
-    for key in ("split", "level2"):
-        if splits:
-            P.plan(progress, key, splits)
+    every = dict(sizes)
+    for p, n in splits:
+        every["ED722_" + n] = sizes.get("ED722_" + p, 0.0)
+    for key in ("roads", "input"):
+        P.plan_units(progress, key, every, workers=workers)
+    for key in ("level3", "level4", "layout"):
+        P.plan_units(progress, key, every)
+    if splits:
+        P.plan_units(progress, "split", {p: sizes.get("ED722_" + p, 0.0) for p, _ in splits}, workers=workers)
+        P.plan(progress, "level2", len(splits))
 
 
-def plan(progress, disc, codes, keep_regions=None, write: bool = True, verify: bool = True) -> None:
+def extract_mb(codes, extracts: str = EXTRACT_DIR) -> float:
+    """MB of the countries' extract files (each once): the scale of destination entry
+    and the map, which read whole extracts."""
+    paths = dict.fromkeys(extract_file(p, extracts) for c in codes for p in country(c).extracts)
+    return sum(os.path.getsize(f) for f in paths if os.path.exists(f)) / 1e6
+
+
+def plan(progress, disc, codes, keep_regions=None, write: bool = True, verify: bool = True,
+         workers: int = WORKERS, cache: Optional[str] = None, extracts: str = EXTRACT_DIR) -> None:
     """The stages of ``build`` (and of writing and reading back the image) planned at
     their scale, so the percentage covers the whole build from the start."""
     from . import progress as P
@@ -363,14 +399,16 @@ def plan(progress, disc, codes, keep_regions=None, write: bool = True, verify: b
     if not isinstance(progress, P.Tracker):
         return
     table = tile_table(disc)
-    tiles = sum(len(country_tiles(disc, c, table)) for c in codes)
+    tiles = {c: country_tiles(disc, c, table) for c in codes}
     if keep_regions is not None:
         P.plan(progress, "renumber", 1)
-    _plan_routing(progress, tiles, 0)
+    cache = os.path.expanduser(cache or os.path.join(BUILD_DIR, "-".join(dict.fromkeys(codes))))
+    _plan_routing(progress, part_sizes(codes, tiles, os.path.join(cache, "clips"), extracts), workers=workers)
     P.plan(progress, "index", 1)
-    for key in ("entry", "map", "assemble"):
-        P.plan(progress, key, tiles)
+    for key in ("entry", "map"):
+        P.plan(progress, key, extract_mb(codes, extracts))
     size = os.path.getsize(disc.path) / 1e6 if getattr(disc, "path", None) and os.path.exists(disc.path) else 4700
+    P.plan(progress, "assemble", size)
     if write:
         P.plan(progress, "write", size)
     if verify:
@@ -401,12 +439,13 @@ def build_routing(disc, codes, report: dict, progress=None, workers: int = WORKE
     tiles = {c: country_tiles(disc, c, table) for c in codes}
     files = clips(disc, codes, os.path.join(cache, "clips"), extracts, progress, tiles)
     every = [t for c in codes for t in tiles[c]]
+    sizes = {t: os.path.getsize(files[t]) / 1e6 for t in every}        # the parts as cut
     splits, codes_left = list(splits), new_codes(table, [n for _, n in splits])
     options = dict(include=include, simplify_m=simplify_m, progress=progress, workers=workers, cache=cache,
                    clips=files, max_links=MAX_LINKS)
     while True:
         report.clear()
-        _plan_routing(progress, len(every), len(splits))
+        _plan_routing(progress, sizes, splits, workers)
         try:
             if splits:
                 parents = {"ED722_" + p for p, _ in splits}
@@ -471,8 +510,13 @@ def map_and_entry(disc, report: dict, progress=None, include=roads, extracts: st
     from . import progress as P
     area, taken = report_area(report), (wanted(include) if include is not None else None)
     lit = LitFile.from_disc(disc)
+    index_file = default_index_cache(lit)
+    if os.path.exists(index_file):                  # read from its cache
+        P.plan(progress, "index", 0, 1)
+    else:
+        P.plan(progress, "index", 1, 0)
     P.start(progress, "index", None)
-    incoming = incoming_index(functools.partial(_lit_from_iso, disc.path), cache=default_index_cache(lit),
+    incoming = incoming_index(functools.partial(_lit_from_iso, disc.path), cache=index_file,
                               progress=lambda done, total: P.update(progress, "index", done, total))
     P.finish(progress, "index")
     left, done, blocks, entry, land = [], set(), {}, {}, []
@@ -522,7 +566,7 @@ def build(disc, codes, keep_regions=None, report: Optional[dict] = None, progres
     from . import subset
     from .xac_relayout import overlay
     report = report if report is not None else {}
-    plan(progress, disc, codes, keep_regions)
+    plan(progress, disc, codes, keep_regions, workers=workers, cache=cache, extracts=extracts)
     base, view = None, disc
     if keep_regions is not None:
         table = subset.tile_table(disc)

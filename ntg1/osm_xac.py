@@ -2011,6 +2011,9 @@ def build_group(disc, tiles: list, osm, include=None, simplify_m: Optional[float
             _JOB["stamps"] = dict(zip(tiles, _run(_tile_stamp, tiles, workers)))
         # the old tile boundaries, before anything is rebuilt, and the roads from OSM
         sides, graphs = {}, {}
+        mb = {t: size(t) / 1e6 for t in tiles}         # the progress estimate's scale
+        P.plan_units(progress, "roads", mb, workers=workers, cached=None if cache is None else [
+            t for t in tiles if os.path.exists(os.path.join(cache, _graph_name(t) + ".pkl"))])
         P.start(progress, "roads", len(tiles))
         for t, (sides[t], graphs[t]) in zip(tiles, _run(_graph_job, tiles, workers, weight, size=size, report=progress, done=lambda t, r: P.advance(
                 progress, "roads", 1, "%s: %d nodes, %d links from OSM" % ((t,) + _graph_counts(r[1]))))):
@@ -2062,6 +2065,9 @@ def build_group(disc, tiles: list, osm, include=None, simplify_m: Optional[float
             l2 = result[1]
             P.advance(progress, "input", 1, ("%s: input%s" % (t, "" if l2 is None else ", %d level-2 links" % len(l2)))
                       if len(tiles) > 1 else None)
+        P.plan_units(progress, "input", mb, workers=workers, cached=None if cache is None else [
+            t for t in tiles if os.path.exists(os.path.join(cache, _input_name(
+                t, graphs[t].new_border, getattr(graphs[t], "moved", None)) + ".pkl"))])
         P.start(progress, "input", len(tiles))
         for t, result in zip(tiles, _run(_input_job, tiles, workers, weight, size=size, report=progress, done=input_done)):
             if cache is None:
@@ -2133,6 +2139,10 @@ def build_group(disc, tiles: list, osm, include=None, simplify_m: Optional[float
                      include_key, sorted((t, sorted(a.items())) for t, a in agreed.items())]
             if len(parts) > 1:
                 stamp.append(["by region"] + parts)     # one region: the key of the builds before
+            if cache is not None:
+                kept = os.path.exists(os.path.join(cache, "group-%s.pkl" % _stamp(*stamp)))
+                for key in ("level3", "level4"):
+                    P.plan_units(progress, key, mb, cached=tiles if kept else ())
             levels = higher() if cache is None else _cached("group-%s" % _stamp(*stamp), higher)
             for level in (3, 4):
                 for t in tiles:
@@ -2189,9 +2199,15 @@ def build_group(disc, tiles: list, osm, include=None, simplify_m: Optional[float
     if over:
         raise TileTooLarge([t for t, _ in over], "Too much data for the blocks a tile may have: %s" % "; ".join(
             "%s about %d bytes for %d blocks" % (t, b, k) for t, (b, k) in over))
-    P.start(progress, "layout", len(tiles))
     # with a cache, each tile's layout is kept too, named by all that came before it
-    chain = cache and _stamp(CACHE_VERSION, LAYOUT_VERSION, include_key, simplify_m, sorted(spare), disc.path)
+    chain, chains = cache and _stamp(CACHE_VERSION, LAYOUT_VERSION, include_key, simplify_m, sorted(spare), disc.path), {}
+    if cache is not None:
+        for t in tiles:
+            chain = chains[t] = _stamp(chain, t, input_name(t), sorted((lv, sorted(map(repr, v))) for lv, v in chosen[t].items()),
+                                       sorted(repr(m) for m in marks if m[0] == t), bool(halves.get(t)))
+    P.plan_units(progress, "layout", {t: size(t) / 1e6 for t in tiles}, cached=None if cache is None else [
+        t for t in tiles if os.path.exists(os.path.join(cache, "%s-%s-layout.pkl" % (t, chains[t])))])
+    P.start(progress, "layout", len(tiles))
     for t in tiles:
         rep = report.setdefault(t, {})
         h = halves.get(t)
@@ -2210,9 +2226,7 @@ def build_group(disc, tiles: list, osm, include=None, simplify_m: Optional[float
             if cache is None:
                 new = lay_out()[0]
             else:
-                chain = _stamp(chain, t, input_name(t), sorted((lv, sorted(map(repr, v))) for lv, v in chosen[t].items()),
-                               sorted(repr(m) for m in marks if m[0] == t), bool(h))
-                new, kept = _cached("%s-%s-layout" % (t, chain), lay_out, cache)
+                new, kept = _cached("%s-%s-layout" % (t, chains[t]), lay_out, cache)
                 rep.update(kept)
         except xac_tile.TooMuchData as e:
             raise TileTooLarge([t], "%s: %s" % (t, e)) from e

@@ -4,9 +4,17 @@ long-running task").
 A build is a list of **stages** (cutting the extracts, the roads from OSM, levels 3 and
 4 over the group, the layout, writing the image …). Each stage has
 
-* an **estimate** in seconds, planned from its scale (tiles, megabytes) times a rate:
-  the measured times of docs/COUNTRIES.md ("Build time and memory") until this computer
-  has run the stage itself, then this computer's own rate (``~/.cache/ntg1/timings.json``);
+* an **estimate** in seconds, planned from its scale (megabytes of the extracts' parts,
+  of the extracts or of the image) times a rate: the Mac Pro's measured rates
+  (``OSM_STAGES``) until this computer has run the stage itself, then this computer's
+  own rate (``~/.cache/ntg1/timings.json``). A stage whose units come from the build
+  cache counts those at its **cached rate** instead (``plan(key, scale, cached)``): the
+  build tells each stage, as it starts, how much of it is in the cache; before that, the
+  stages that the last run in the same cache finished count as cached
+  (``previous_status``). The stages that run over the tiles in worker processes are
+  scaled by one worker's share (``parallel_scale``), so a dense region with large parts
+  and a single tile both come out right (Dec 11: the estimates said 19 h for a Czech
+  build of 2 h 16 min and 28 h for a Benelux restart of 3 h 26 min);
 * its **units** (tiles, border searches, bytes), counted as they are done.
 
 The whole build's fraction is the stages' estimates weighted by their own fractions. The
@@ -37,27 +45,40 @@ from typing import Callable, Optional
 
 TIMINGS_FILE = os.path.expanduser(os.path.join("~", ".cache", "ntg1", "timings.json"))
 
-# Seconds per unit of scale, measured on the M1 Pro with six workers (docs/COUNTRIES.md
-# "Build time and memory", Czechia and Benelux). The levels 3 and 4 are guesses for the
-# C search. A run replaces them with its own (``TIMINGS_FILE``).
+# Seconds per unit of scale, measured on the Mac Pro with 11 workers (Czechia v6 and the
+# Benelux builds, Dec 10; docs/PERFORMANCE.md). Units: "part MB" the tiles' parts of the
+# extracts (``osm_xac.write_clips``), "share MB" one worker's share of them
+# (``parallel_scale``), "extract MB" the countries' extract files, "image MB" the source
+# image. A run replaces a rate with its own (``TIMINGS_FILE``), a rate of another unit is
+# not read.
 OSM_STAGES = (
     # key, label, scale unit, seconds per scale unit
-    ("renumber", "renumbering the kept regions", "job", 120.0),
-    ("cut", "cutting the extracts", "MB", 0.8),
-    ("roads", "roads from OSM", "tile", 19.0),
-    ("split", "split lines", "split", 25.0),
-    ("input", "tile input and level 2", "tile", 31.0),
-    ("level2", "level 2 of split tiles", "split", 10.0),
-    ("level3", "level 3 over the group", "tile", 15.0),
-    ("level4", "level 4 over the group", "tile", 15.0),
-    ("layout", "layout", "tile", 25.0),
-    ("index", "destination-entry index", "job", 300.0),
-    ("entry", "destination entry", "tile", 7.0),
-    ("map", "map", "tile", 18.0),
-    ("assemble", "assembling the disc", "tile", 3.0),
-    ("write", "writing the image", "MB", 0.02),
-    ("verify", "reading the image back", "MB", 0.02),
+    ("renumber", "renumbering the kept regions", "job", 15.0),
+    ("cut", "cutting the extracts", "MB", 0.45),
+    ("roads", "roads from OSM", "share MB", 2.9),
+    ("split", "split lines", "share MB", 2.7),
+    ("input", "tile input and level 2", "share MB", 1.3),
+    ("level2", "level 2 of split tiles", "split", 23.0),
+    ("level3", "level 3 over the group", "part MB", 0.11),
+    ("level4", "level 4 over the group", "part MB", 0.011),
+    ("layout", "layout", "part MB", 0.92),
+    ("index", "destination-entry index", "job", 660.0),
+    ("entry", "destination entry", "extract MB", 1.0),
+    ("map", "map", "extract MB", 1.7),
+    ("assemble", "assembling the disc", "image MB", 0.01),
+    ("write", "writing the image", "MB", 0.13),
+    ("verify", "reading the image back", "MB", 0.002),
 )
+
+# Seconds per unit of scale of a stage read from the build cache (the Benelux restart of
+# Dec 10); another stage's cached units cost CACHED_SHARE of its rate. This computer's
+# own cached rates replace them.
+CACHED_RATES = {"roads": 0.02, "split": 0.05, "input": 0.01, "level3": 0.001, "level4": 0.001,
+                "layout": 0.001, "index": 10.0}
+CACHED_SHARE = 0.02
+# Stages whose results the build cache keeps: on a restart in the same cache, what the
+# last run finished of them is taken to come from the cache (until the stage says).
+CACHEABLE = ("roads", "split", "input", "level3", "level4", "layout", "index")
 
 _MEASURED_AFTER = 60.0          # a stage's own speed is used after this many seconds
 _ACTIVE = []                    # trackers of this process (forked children turn them off)
@@ -126,17 +147,29 @@ def memory() -> dict:
 
 # -- the tracker -------------------------------------------------------------------------------
 
+def parallel_scale(sizes, workers: int) -> float:
+    """The scale of a stage that runs its units in ``workers`` processes: one worker's
+    share of ``sizes`` (MB each), and never less than the largest unit."""
+    sizes = list(sizes)
+    if not sizes:
+        return 0.0
+    return max(sum(sizes) / max(1, min(workers, len(sizes))), max(sizes))
+
+
 class _Stage:
-    def __init__(self, key: str, label: str, unit: str, rate: float):
+    def __init__(self, key: str, label: str, unit: str, rate: float, cached_rate: Optional[float] = None):
         self.key, self.label, self.unit, self.rate = key, label, unit, rate
-        self.scale = 0.0                # planned scale (tiles, MB)
+        self.cached_rate = cached_rate if cached_rate is not None else CACHED_RATES.get(key, CACHED_SHARE * rate)
+        self.scale = 0.0                # planned scale (MB …) of the units to compute
+        self.cached = 0.0               # planned scale of the units that come from the build cache
+        self.told = False               # the build said how much is cached (not only guessed)
         self.done, self.total = 0.0, None
         self.started = self.finished = None
         self.planned = False
 
     @property
     def estimate(self) -> float:
-        return self.scale * self.rate if self.planned else 0.0
+        return self.scale * self.rate + self.cached * self.cached_rate if self.planned else 0.0
 
     @property
     def fraction(self) -> float:
@@ -166,7 +199,13 @@ class Tracker:
         self.stages = {}
         rates = self._load_rates(timings_file)
         for key, label, unit, rate in stages:
-            self.stages[key] = _Stage(key, label, unit, rates.get(key, rate))
+            own = rates.get(key, {})
+            if own.get("unit", unit) != unit:       # measured in another unit (before Dec 11)
+                own = {}
+            self.stages[key] = _Stage(key, label, unit, own.get("rate", rate), own.get("cached_rate"))
+        # what the last run with this status file finished: on a restart in the same build
+        # cache those stages are taken to come from the cache (``plan``)
+        self.previous = previous_status(status_file)
         self.sink = sink or (lambda line: print(line, flush=True))
         self.decorate, self.every = decorate, every
         self.status_file, self.timings_file, self.on_status = status_file, timings_file, on_status
@@ -186,11 +225,24 @@ class Tracker:
             self._thread.start()
 
     # -- planning and counting -------------------------------------------------------------
-    def plan(self, key: str, scale: float) -> None:
-        """The stage will run, at this scale (tiles, MB …): its estimate counts."""
+    def plan(self, key: str, scale: float, cached: Optional[float] = None) -> None:
+        """The stage will run, at this scale (MB …): its estimate counts. ``cached``: the
+        part of the scale that comes from the build cache (then ``scale`` is the rest).
+        Without it, a cacheable stage keeps what the build said before, or else what the
+        last run in this cache finished counts as cached."""
         with self._lock:
             s = self.stages[key]
-            s.scale, s.planned = float(scale), True
+            scale = float(scale)
+            if cached is not None:
+                s.scale, s.cached, s.told = scale, float(cached), True
+            elif s.told:
+                whole = s.scale + s.cached
+                s.cached = s.cached * scale / whole if whole else 0.0
+                s.scale = scale - s.cached
+            else:
+                f = self.previous.get(key, 0.0) if key in CACHEABLE else 0.0
+                s.scale, s.cached = scale * (1 - f), scale * f
+            s.planned = True
 
     def start(self, key: str, total: Optional[float] = None, message: Optional[str] = None) -> None:
         """The stage begins (again), with ``total`` units to do (None: not known yet)."""
@@ -258,6 +310,7 @@ class Tracker:
             for key in keys:
                 s = self.stages[key]
                 s.done, s.total, s.started, s.finished = 0.0, None, None, None
+                s.told = False
             self._shown = 0.0
 
     # -- reading ---------------------------------------------------------------------------
@@ -312,7 +365,8 @@ class Tracker:
                 "stage_done": cur.done if cur else None, "stage_total": cur.total if cur else None,
                 "memory": mem, "peak_memory": self.peak, "last": self.last_line,
                 "stages": [{"key": s.key, "label": s.label, "planned": s.planned,
-                            "estimate_s": int(s.estimate), "done": s.done, "total": s.total,
+                            "estimate_s": int(s.estimate), "scale": s.scale, "cached": s.cached,
+                            "unit": s.unit, "done": s.done, "total": s.total,
                             "fraction": round(s.fraction, 4), "seconds": int(s.seconds(now)),
                             "finished": s.finished is not None}
                            for s in self.stages.values()],
@@ -425,22 +479,41 @@ class Tracker:
     # -- this computer's rates ---------------------------------------------------------------
     @staticmethod
     def _load_rates(path: Optional[str]) -> dict:
+        """{stage: {"rate", "cached_rate", "unit"}} of this computer (those it has)."""
         if not path:
             return {}
         try:
             with open(path) as f:
                 data = json.load(f)
-            return {k: float(v["rate"]) for k, v in data.items() if v.get("rate")}
-        except (OSError, ValueError, TypeError, KeyError, AttributeError):
+        except (OSError, ValueError):
             return {}
+        out = {}
+        for k, v in (data.items() if isinstance(data, dict) else ()):
+            try:
+                rates = {r: float(v[r]) for r in ("rate", "cached_rate") if v.get(r)}
+            except (TypeError, ValueError, AttributeError):
+                continue
+            if rates:
+                out[k] = dict(rates, unit=v.get("unit"))
+        return out
 
     def _record(self, s: _Stage) -> None:
-        """A stage that really ran (not one from the cache, which ends in a fraction of
-        its estimate) gives this computer's rate for it."""
-        if not self.timings_file or not s.scale:
+        """A stage that ran gives this computer's rate for it: computed in full (at least
+        30 s) its rate, wholly from the build cache its cached rate. A stage that was
+        partly cached, or did not say (``plan`` with ``cached``) although it can come from
+        the cache, gives neither."""
+        if not self.timings_file or not (s.scale or s.cached):
             return
         seconds = s.seconds(time.time())
-        if seconds < 30 or (s.estimate and seconds < 0.2 * s.estimate):
+        if s.scale and not s.cached:
+            if seconds < 30 or (s.key in CACHEABLE and not s.told):
+                return
+            entry = {"rate": seconds / s.scale, "seconds": round(seconds, 1), "scale": s.scale}
+        elif s.cached and not s.scale and s.told:
+            if seconds < 1:
+                return
+            entry = {"cached_rate": seconds / s.cached, "cached_seconds": round(seconds, 1), "cached_scale": s.cached}
+        else:
             return
         try:
             try:
@@ -448,8 +521,8 @@ class Tracker:
                     data = json.load(f)
             except (OSError, ValueError):
                 data = {}
-            data[s.key] = {"rate": seconds / s.scale, "seconds": round(seconds, 1), "scale": s.scale,
-                           "unit": s.unit, "when": time.strftime("%Y-%m-%d %H:%M")}
+            old = data.get(s.key) if isinstance(data.get(s.key), dict) and data[s.key].get("unit") == s.unit else {}
+            data[s.key] = dict(old, **entry, unit=s.unit, when=time.strftime("%Y-%m-%d %H:%M"))
             os.makedirs(os.path.dirname(self.timings_file), exist_ok=True)
             tmp = self.timings_file + ".new"
             with open(tmp, "w") as f:
@@ -457,6 +530,20 @@ class Tracker:
             os.replace(tmp, self.timings_file)
         except OSError:
             pass
+
+
+def previous_status(path: Optional[str]) -> dict:
+    """{stage: fraction done} of the run that last wrote the status file ``path`` (a
+    finished stage 1.0), for a build begun again in the same cache; {} without one."""
+    if not path:
+        return {}
+    try:
+        with open(path) as f:
+            st = json.load(f)
+        return {s["key"]: (1.0 if s.get("finished") else float(s.get("fraction") or 0.0))
+                for s in st.get("stages", ()) if s.get("planned")}
+    except (OSError, ValueError, TypeError, KeyError, AttributeError):
+        return {}
 
 
 def _count(x) -> str:
@@ -520,9 +607,28 @@ def finish(progress, key: str, message: Optional[str] = None) -> None:
         progress(message)
 
 
-def plan(progress, key: str, scale: float) -> None:
+def plan(progress, key: str, scale: float, cached: Optional[float] = None) -> None:
     if isinstance(progress, Tracker):
-        progress.plan(key, scale)
+        progress.plan(key, scale, cached)
+
+
+def plan_units(progress, key: str, sizes: dict, cached=None, workers: Optional[int] = None) -> None:
+    """``plan`` for a stage over units of ``sizes`` ({unit: MB}) of which those in ``cached``
+    come from the build cache (None: not known, ``Tracker.plan`` guesses); with
+    ``workers``, the units run in that many processes (``parallel_scale``), else one
+    after another."""
+    if not isinstance(progress, Tracker):
+        return
+    if cached is None:
+        progress.plan(key, parallel_scale(sizes.values(), workers) if workers else float(sum(sizes.values())))
+        return
+    cached = set(cached)
+    todo = [v for k, v in sizes.items() if k not in cached]
+    kept = [v for k, v in sizes.items() if k in cached]
+    if workers:
+        progress.plan(key, parallel_scale(todo, workers), parallel_scale(kept, workers))
+    else:
+        progress.plan(key, float(sum(todo)), float(sum(kept)))
 
 
 def reset(progress, keys) -> None:

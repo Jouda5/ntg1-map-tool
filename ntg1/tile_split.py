@@ -11,6 +11,7 @@ out-of-sequence block numbers; ``subset.builder(replaced=…, added=…, extra=�
 from __future__ import annotations
 
 import collections
+import os
 from struct import pack, pack_into, unpack_from
 from typing import Optional
 
@@ -321,6 +322,10 @@ def split_tiles(disc, pairs: list, osm, include=None, simplify_m: Optional[float
     size = {m.name: m.size for m in disc.members}
     _LINES.update(disc=disc, osm=osm, clips=clips, include=include, simplify_m=simplify_m, lines=lines, cache=cache)
     from . import progress as P
+    if cache and clips and osm is None:              # the lines the build cache has
+        P.plan_units(progress, "split", {p: os.path.getsize(clips["ED722_" + p]) / 1e6 for p, _ in pairs},
+                     workers=workers, cached=[p for p, _ in pairs if os.path.exists(os.path.join(
+                         cache, "ED722_%s-line-%s.pkl" % (p, _line_key(p))))])
     P.start(progress, "split", len(pairs))
     try:
         bases = dict(zip([p for p, _ in pairs], osm_xac._run(_line_of, [p for p, _ in pairs], workers,

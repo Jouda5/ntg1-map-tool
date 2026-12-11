@@ -180,28 +180,32 @@ class BackendStateTests(unittest.TestCase):
 class TimingsTests(unittest.TestCase):
     def test_timings_and_estimate(self):
         import json
+        from ntg1 import osm_country as oc
         from ntg1.progress import OSM_STAGES
         with tempfile.TemporaryDirectory() as tmp:
             path = os.path.join(tmp, "timings.json")
             self.assertEqual(osm.timings(path), [])
-            base = osm.estimate(10, 100.0, 1000.0, path)
+            base = osm.estimate(10, 100.0, 1000.0, path, workers=4)
             rates = {k: r for k, _, _, r in OSM_STAGES}
-            self.assertAlmostEqual(base["seconds"], rates["renumber"] + 100 * rates["cut"] + rates["index"]
-                                   + 1000 * (rates["write"] + rates["verify"])
-                                   + 10 * sum(rates[k] for k in ("roads", "input", "level3", "level4", "layout",
-                                                                 "entry", "map", "assemble")))
+            parts = oc.PART_PER_EXTRACT * 100.0          # 10 tiles of 40 MB on 4 workers: 3 rounds
+            share = parts / 4
+            self.assertAlmostEqual(base["seconds"], rates["renumber"] + rates["index"]
+                                   + 100 * (rates["cut"] + rates["entry"] + rates["map"])
+                                   + 1000 * (rates["assemble"] + rates["write"] + rates["verify"])
+                                   + share * (rates["roads"] + rates["input"])
+                                   + parts * (rates["level3"] + rates["level4"] + rates["layout"]))
             self.assertFalse(base["measured"])
             with open(path, "w") as f:
-                json.dump({"roads": {"rate": 100.0, "seconds": 400.0, "scale": 4.0, "unit": "tile",
+                json.dump({"roads": {"rate": 30.0, "seconds": 400.0, "scale": 4.0, "unit": "share MB",
                                      "when": "2026-12-07 08:52"},
-                           "layout": {"rate": 200.0, "unit": "tile"}, "bogus": {"rate": "x"}}, f)
+                           "layout": {"rate": 200.0, "unit": "tile"},          # an old unit: not used
+                           "bogus": {"rate": "x"}}, f)
             rows = osm.timings(path)
             self.assertEqual([r["key"] for r in rows], ["roads", "layout"])
             self.assertEqual(rows[0]["when"], "2026-12-07 08:52")
-            own = osm.estimate(10, 100.0, 1000.0, path)
-            self.assertAlmostEqual(own["seconds"] - base["seconds"],
-                                   10 * (100.0 - rates["roads"] + 200.0 - rates["layout"]))
-            self.assertTrue(own["measured"])            # 3000 of the ~4200 s from this computer
+            own = osm.estimate(10, 100.0, 1000.0, path, workers=4)
+            self.assertAlmostEqual(own["seconds"] - base["seconds"], share * (30.0 - rates["roads"]))
+            self.assertTrue(own["measured"])            # most of the time is the roads at this computer's rate
 
 
 @unittest.skipUnless(osm.AVAILABLE, "needs fork")
