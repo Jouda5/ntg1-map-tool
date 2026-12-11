@@ -140,7 +140,8 @@ class Area:
     def __init__(self, sides: list):
         self.sides = []                     # the halves of a split tile are the tile's whole area
         for s in sides:
-            s = getattr(s, "base", s)
+            while hasattr(s, "base"):       # a piece of a split tile (split again: a piece of a piece)
+                s = s.base
             if not any(s is x for x in self.sides):
                 self.sides.append(s)
         self.cache = {}

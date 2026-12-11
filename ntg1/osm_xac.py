@@ -1564,7 +1564,7 @@ def _tile_stamp(t) -> str:
     clips = _JOB["clips"]
     with open(clips[t], "rb") as f:
         part = hashlib.sha1(f.read()).hexdigest()
-    sides = h and (h["parent"], h["sides"].axis, h["sides"].at, h["sides"].low)
+    sides = h and (h["parent"],) + h["sides"].stamp()
     return _stamp(CACHE_VERSION, t, old, part, _JOB["include_key"], _JOB["simplify_m"], sides, sorted(_JOB["shared"][t]))
 
 

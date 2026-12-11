@@ -413,11 +413,13 @@ def ras_with_cells(raw: bytes, points: set, tile: int) -> bytes:
 
 # -- the place index ----------------------------------------------------------------------------
 
-def ort_with_tile(frame: bytes, group: int, beside: int, tile: int, which=None) -> tuple:
+def ort_with_tile(frame: bytes, group: int, beside: int, tile, which=None) -> tuple:
     """``ED722_<r>.ort`` (``ORTSNAMEN``) in which the places that list the tile ``beside``
     among the tiles where they have streets list ``tile`` as well: (bytes, places changed).
     ``which(place record)`` -> (it still has streets in ``beside``, it has streets in
     ``tile``), for a tile whose names were divided; without it every such place lists both.
+    ``tile`` may be a list of tiles (the pieces of a tile split more than once): ``which``
+    then gives a flag for ``beside`` and one for each of them.
     A place's trailer holds its tile numbers as u16 words, bit 15 set on all but the last
     (no limit known: the disc lists places in up to 49 tiles; 15 was assumed before the
     Benelux regions were read); the words follow its text in the name stream, so
@@ -435,8 +437,9 @@ def ort_with_tile(frame: bytes, group: int, beside: int, tile: int, which=None) 
             shift_at.append(len(out) + r.stream_start - last)      # this block's new stream offset
         if beside not in words:
             continue
-        stay, add = which(r) if which else (True, True)
-        new_words = [w for w in words if w != beside or stay] + ([tile] if add and tile not in words else [])
+        tiles = list(tile) if isinstance(tile, (list, tuple)) else [tile]
+        stay, *adds = which(r) if which else (True,) * (len(tiles) + 1)
+        new_words = [w for w in words if w != beside or stay] + [t for t, add in zip(tiles, adds) if add and t not in words]
         if new_words and new_words != words:
             end = r.stream_end
             out += stream[last:end - 2 * len(words)]

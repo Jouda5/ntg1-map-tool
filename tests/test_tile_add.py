@@ -86,6 +86,20 @@ class RuleTests(unittest.TestCase):
         self.assertEqual([east.inside(p) for p in ((10, 0), (60, 0), (60, 200))], [False, True, False])
         self.assertTrue(all(west.half(p) != east.half(p) for p in ((49, 0), (50, 0), (51, 7))))
 
+    def test_a_half_split_again(self):
+        from types import SimpleNamespace as NS
+        from ntg1.osm_tile import HalfSides
+        base = NS(inside=lambda p: p[1] < 100)
+        west, east = HalfSides(base, 0, 50, True), HalfSides(base, 0, 50, False)
+        south, north = HalfSides(east, 1, 40, True), HalfSides(east, 1, 40, False)     # the east half again
+        points = [(10, 0), (60, 0), (60, 50), (10, 50), (60, 200)]
+        self.assertEqual([[s.inside(p) for p in points] for s in (west, south, north)],
+                         [[True, False, False, True, False], [False, True, False, False, False],
+                          [False, False, True, False, False]])
+        self.assertEqual([[s.half(p) for p in points[:4]] for s in (west, south, north)],
+                         [[True, False, False, True], [False, True, False, False], [False, False, True, False]])
+        self.assertEqual((west.stamp(), north.stamp()), ((0, 50, True), (1, 40, False, 0, 50, False)))
+
     def test_views_nest(self):
         from types import SimpleNamespace as NS
         from ntg1 import xac_relayout as xr

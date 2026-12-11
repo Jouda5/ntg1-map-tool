@@ -467,14 +467,22 @@ class HalfSides:
     (``base``) on one side of ``at`` on an axis (0: a north-south line at x = ``at``, the
     half is west of it when ``low``; 1: an east-west line at y = ``at``). The other half
     is the same with ``low`` reversed, so the two halves cut a crossing road at the same
-    point."""
+    point. A half split again has a ``HalfSides`` as its ``base``: a piece of the tile
+    then lies on its side of every line above it."""
 
     def __init__(self, base: Sides, axis: int, at: int, low: bool):
         self.base, self.axis, self.at, self.low = base, axis, at, low
-        self.lat0 = getattr(base, "lat0", None)       # the whole tile's, for both halves
+        self.lat0 = getattr(base, "lat0", None)       # the whole tile's, for all its pieces
 
     def half(self, p) -> bool:
-        return (p[self.axis] < self.at) == self.low
+        """The point lies on this piece's side of its line, and of the lines above it."""
+        return (p[self.axis] < self.at) == self.low and (not isinstance(self.base, HalfSides) or self.base.half(p))
+
+    def stamp(self) -> tuple:
+        """The lines that make the piece: (axis, at, low), then those of the half it
+        divides, if it was split from one."""
+        own = (self.axis, self.at, self.low)
+        return own + self.base.stamp() if isinstance(self.base, HalfSides) else own
 
     def inside(self, p) -> bool:
         return self.half(p) and self.base.inside(p)
