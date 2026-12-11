@@ -233,7 +233,7 @@ class DiscTests(unittest.TestCase):
         first, second = set(listed[::3]), set(listed[1::3])
         new, changed = tile_add.ort_with_tile(frame, region, parent, [2905, 2906],
                                               lambda r: (r.text not in first | second, r.text in first, r.text in second))
-        self.assertEqual(changed, len(first | second))
+        self.assertEqual(changed, sum(1 for t in listed if t in first | second))     # names repeat
         for a, b in zip(old.records, read_locality_text(new, region).records):
             before, after = [w & 0x7FFF for w in a.trailer_words], [w & 0x7FFF for w in b.trailer_words]
             if parent in before and a.text in first | second:       # a name may be in both

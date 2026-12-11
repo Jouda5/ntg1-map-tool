@@ -150,6 +150,9 @@ class EntryTests(unittest.TestCase):
         self.assertEqual(_level_groups(d, tiles, {"ED722_ZZ00": "ED722_BE06"}),
                          [["ED722_ZZ00", "ED722_BE06"], ["ED722_NL00"], ["ED722_LU00", "ED722_LU01"]])
         self.assertEqual(_level_groups(d, ["ED722_LU00", "ED722_LU02"], {}), [["ED722_LU00", "ED722_LU02"]])
+        # as build_group gets it from split_tiles: the parent by its code, both halves in halves
+        self.assertEqual(_level_groups(d, tiles, {"ED722_ZZ00": "BE06", "ED722_BE06": "BE06"}),
+                         [["ED722_ZZ00", "ED722_BE06"], ["ED722_NL00"], ["ED722_LU00", "ED722_LU01"]])
 
 
 if __name__ == "__main__":

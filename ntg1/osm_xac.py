@@ -1930,7 +1930,8 @@ def _level_groups(disc, tiles: list, whole: dict) -> list:
     index = {"ED722_" + c: i for i, c in enumerate(table.codes)}
     parts = collections.defaultdict(list)
     for t in tiles:
-        parts[table.region.get(index.get(whole.get(t, t)))].append(t)
+        w = whole.get(t, t)             # split_tiles names the parent by its code ("NL14")
+        parts[table.region.get(index.get(w if w.startswith("ED722_") else "ED722_" + w))].append(t)
     return [parts[r] for r in sorted(parts, key=lambda r: (r is None, r or 0))]
 
 
