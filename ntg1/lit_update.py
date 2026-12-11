@@ -1300,14 +1300,15 @@ def country_blocks(lit, name: str) -> tuple:
     return first, directory.block - 1
 
 
-def lit_for_tiles(lit, country: str, report: dict, osm, incoming: dict) -> dict:
+def lit_for_tiles(lit, country: str, report: dict, osm, incoming: dict, points: Optional[tuple] = None) -> dict:
     """New LIT blocks for ``country`` (its name in the English country list, or its code) from the
     roads of a ``build_group`` report and the address points of ``osm``; the result is
-    read back and compared (``check_update``). ``report["entry"]`` gets the counts."""
+    read back and compared (``check_update``). ``report["entry"]`` gets the counts.
+    ``points``: (addresses, places) as ``entry_points`` gives them, instead of ``osm``."""
     from .gdb_country import built_roads
-    from .osm_house_numbers import address_points, place_points
     first, last = country_blocks(lit, country)
-    roads, addresses, places = built_roads(report), address_points(osm, places=False), place_points(osm)
+    addresses, places = points if points is not None else entry_points(osm)
+    roads = built_roads(report)
     # a block that comes out larger than the file's largest is done again with a lower
     # budget, so that additions to it stop earlier (they are counted as not added)
     budgets = {}
@@ -1324,6 +1325,13 @@ def lit_for_tiles(lit, country: str, report: dict, osm, incoming: dict) -> dict:
     report["entry"] = stats
     stats["check"] = check_update(lit, first, last, blocks, stats["renumbered"])
     return blocks
+
+
+def entry_points(osm) -> tuple:
+    """(addresses, places) of an extract, what ``lit_for_tiles`` reads of it: the address
+    points with a street, and the addresses with a place and no street."""
+    from .osm_house_numbers import address_points, place_points
+    return address_points(osm, places=False), place_points(osm)
 
 
 # -- checking a result ----------------------------------------------------------------------

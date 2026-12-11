@@ -491,6 +491,55 @@ def _with_references(incoming: dict, lit, changed) -> dict:
     return out
 
 
+def _country_entry_input(code: str, new_paths, area, taken, extracts: str) -> tuple:
+    """((addresses, places), left-out segments) of the country's extracts: what
+    destination entry and the map take of them (``lit_update.entry_points``,
+    ``gdb_country.left_out_segments`` of the extracts in ``new_paths``)."""
+    from .gdb_country import left_out_segments
+    from .lit_update import entry_points
+    parts, left = [], []
+    for path in country(code).extracts:
+        osm = road_extract(extract_file(path, extracts))
+        if path in new_paths:
+            left += left_out_segments(osm, area, taken)
+        parts.append(osm)
+    osm = parts[0] if len(parts) == 1 else _merge(parts)
+    del parts
+    return entry_points(osm), left
+
+
+def country_entry_input(code: str, new_paths, area, taken, extracts: str = EXTRACT_DIR) -> tuple:
+    """``_country_entry_input`` in a process of its own where it can fork: a whole
+    country's roads and addresses (the Netherlands' about 1.7 GB pickled) never enter the
+    main process, which holds destination entry's LIT and index meanwhile (Benelux: 33 GB
+    with them, Dec 10)."""
+    import gc
+    import multiprocessing
+    import pickle
+    import tempfile
+    if "fork" not in multiprocessing.get_all_start_methods():
+        return _country_entry_input(code, new_paths, area, taken, extracts)
+    with tempfile.TemporaryDirectory(prefix="ntg1-entry-") as tmp:
+        out = os.path.join(tmp, "entry.pkl")
+
+        def work():
+            result = _country_entry_input(code, new_paths, area, taken, extracts)
+            with open(out, "wb") as f:
+                pickle.dump(result, f, protocol=pickle.HIGHEST_PROTOCOL)
+        gc.collect()
+        gc.freeze()                                 # the child's collections copy nothing of ours
+        try:
+            child = multiprocessing.get_context("fork").Process(target=work)
+            child.start()
+            child.join()
+        finally:
+            gc.unfreeze()
+        if child.exitcode != 0:
+            raise RuntimeError("reading the extracts of %s for destination entry failed" % code)
+        with open(out, "rb") as f:
+            return pickle.load(f)
+
+
 def map_and_entry(disc, report: dict, progress=None, include=roads, extracts: str = EXTRACT_DIR,
                   built_up: bool = True) -> tuple:
     """({map tile: bytes} for ``gdb_writer.build_gdb``, {LIT block: bytes}) with the roads
@@ -501,7 +550,7 @@ def map_and_entry(disc, report: dict, progress=None, include=roads, extracts: st
     destination entry. ``report["entry"]``: {code: counts}."""
     import functools
     from .gdb import GdbFile
-    from .gdb_country import gdb_for_tiles, left_out_segments, report_area
+    from .gdb_country import gdb_for_tiles, report_area
     from .lit import LitFile
     from .lit_country import default_index_cache, incoming_index
     from .lit_update import Patched, lit_for_tiles
@@ -525,20 +574,16 @@ def map_and_entry(disc, report: dict, progress=None, include=roads, extracts: st
             land += land_use_extract(extract_file(path, extracts))
     P.start(progress, "entry", len(report["country_tiles"]))
     for code, tiles in report["country_tiles"].items():
-        parts = []
-        for path in country(code).extracts:
-            osm = road_extract(extract_file(path, extracts))
-            if path not in done:
-                left += left_out_segments(osm, area, taken)
-                done.add(path)
-            parts.append(osm)
-        osm = parts[0] if len(parts) == 1 else _merge(parts)
-        del parts
+        new_paths = [p for p in country(code).extracts if p not in done]
+        points, segments = country_entry_input(code, new_paths, area, taken, extracts)
+        left += segments
+        done.update(new_paths)
+        del segments
         own = {t: v for t, v in report.items() if t in set(tiles)}
         # each country on the LIT as the ones before left it: blocks that point into two
         # countries (neighbours, shared indexes) carry both updates (Benelux: 10 or more)
-        new = lit_for_tiles(Patched(lit, dict(blocks)) if blocks else lit, code, own, osm, incoming)
-        del osm
+        new = lit_for_tiles(Patched(lit, dict(blocks)) if blocks else lit, code, own, None, incoming, points=points)
+        del points
         blocks.update(new)
         incoming = _with_references(incoming, Patched(lit, blocks), new)
         entry[code] = own["entry"]
