@@ -203,6 +203,45 @@ class DiscTests(unittest.TestCase):
         self.assertEqual([v for v in mine[street] if (v >> 16) & 0x7FFF in (a, b)],
                          [0x80000000 | a << 16 | other, 0x80000000 | b << 16 | perm[other]])
 
+    def test_streets_of_three_pieces(self):
+        """A tile split twice: a street in all three pieces names the other two in each."""
+        raw = self.member("MO00")
+        records, classes, mmi = tile_split._names_of(raw)
+        a, b, c = unpack_from(">H", raw, 76)[0], 2905, 2906
+        copies = {b: tile_split._with_section(raw, "ZE-NAMEN-MMI", no.retile_aux(mmi, a, b)),
+                  c: tile_split._with_section(raw, "ZE-NAMEN-MMI", no.retile_aux(mmi, a, c))}
+        same = {"old": {i: i for i in range(len(records))}, "new": {}}
+        out, both = tile_split.link_streets(a, mmi, {a: (raw, same), b: (copies[b], same), c: (copies[c], same)}, {})
+        streets = sum(1 for r in records if classes[r.row] & 255 == tile_split.STREET_CLASS)
+        self.assertEqual((both, sorted(out)), (3 * streets, [a, b, c]))
+        rows = {t: {k: vals for k, _, vals in no.aux_table(tile_split._names_of(out[t])[2])} for t in out}
+        for t in (a, b, c):
+            for k, vals in rows[t].items():
+                self.assertTrue({0x80000000 | o << 16 | k for o in (a, b, c) if o != t} <= set(vals))
+
+    def test_place_index_of_three_pieces(self):
+        from ntg1 import tile_add
+        from ntg1.locality_text import read_locality_text
+        from ntg1.subset import tile_table
+        table = tile_table(self.disc)
+        parent = table.codes.index("LU01")
+        region = table.region[parent]
+        m = next(x for x in self.disc.members if x.name == "ED722_%d.ort" % region)
+        frame = self.disc.read(m.offset, m.size)
+        old = read_locality_text(frame, region)
+        listed = [r.text for r in old.records if parent in [w & 0x7FFF for w in r.trailer_words]]
+        first, second = set(listed[::3]), set(listed[1::3])
+        new, changed = tile_add.ort_with_tile(frame, region, parent, [2905, 2906],
+                                              lambda r: (r.text not in first | second, r.text in first, r.text in second))
+        self.assertEqual(changed, len(first | second))
+        for a, b in zip(old.records, read_locality_text(new, region).records):
+            before, after = [w & 0x7FFF for w in a.trailer_words], [w & 0x7FFF for w in b.trailer_words]
+            if parent in before and a.text in first | second:       # a name may be in both
+                self.assertEqual(after, [w for w in before if w != parent]
+                                 + [t for t, s in ((2905, first), (2906, second)) if a.text in s])
+            else:
+                self.assertEqual(after, before)
+
     def test_place_index(self):
         for code in ("LU01", "BE01", "NL01"):     # Belgium's and the Netherlands' catalogs are padded
             with self.subTest(code):

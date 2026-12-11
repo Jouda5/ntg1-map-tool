@@ -25,7 +25,7 @@ What the step does for the countries, together (``build``):
    disc's). The build stops right after reading a tile's roads when it has more links
    than any tile could hold (``MAX_LINKS``), and at the layout for one that is close
    and still does not fit; it starts again with that tile split. A half that does not
-   fit either is an error (one split per tile so far);
+   fit either is split again, up to ``MAX_PIECES`` pieces of one tile (Dec 11);
 4. the map (GDB layers 0-4) and destination entry (LIT) from the roads as built:
    ``map_and_entry``, one country after the other for the entry, all of them at once
    for the map;
@@ -87,6 +87,7 @@ WORKERS = default_workers()
 # beyond this many links no tile fits; a tile below it may still not (its layout tells)
 LINKS_PER_BLOCK = 1950
 MAX_LINKS = LINKS_PER_BLOCK * MAX_TILE_BLOCKS
+MAX_PIECES = 8                  # pieces of one tile (splits of its halves included); more is an error
 GDB_MEMBER = "ED722_15_v32a.gdb"
 LIT_MEMBER = "ED722a.LIT"
 
@@ -372,14 +373,15 @@ def _plan_routing(progress, sizes: dict, splits=(), workers: int = WORKERS) -> N
     How much of each comes from the build cache is said as each stage starts."""
     from . import progress as P
     every = dict(sizes)
-    for p, n in splits:
-        every["ED722_" + n] = sizes.get("ED722_" + p, 0.0)
+    for p, n in splits:                             # a piece split again: its tile's part
+        every["ED722_" + n] = every.get("ED722_" + p, 0.0)
     for key in ("roads", "input"):
         P.plan_units(progress, key, every, workers=workers)
     for key in ("level3", "level4", "layout"):
         P.plan_units(progress, key, every)
     if splits:
-        P.plan_units(progress, "split", {p: sizes.get("ED722_" + p, 0.0) for p, _ in splits}, workers=workers)
+        P.plan_units(progress, "split", {"%s/%d" % (p, i): every.get("ED722_" + p, 0.0) for i, (p, _) in enumerate(splits)},
+                     workers=workers)
         P.plan(progress, "level2", len(splits))
 
 
@@ -456,17 +458,23 @@ def build_routing(disc, codes, report: dict, progress=None, workers: int = WORKE
                 extra = report["extra_blocks"]
             break
         except osm_xac.TileTooLarge as e:
-            halves = {"ED722_" + x for pair in splits for x in pair}
-            if any(t in halves for t in e.tiles):
-                raise InvalidError("a half of a split tile is still too large (more than one split per tile "
-                                   "is not done yet): %s" % e) from e
-            for t in e.tiles:
+            root = {}
+            for p, n in splits:
+                root[n] = root.get(p, p)
+            for t in e.tiles:                       # a piece of a split tile is split again
+                whole = root.get(t[6:], t[6:])
+                if 1 + sum(1 for x in root.values() if x == whole) >= MAX_PIECES:
+                    raise InvalidError("%s would need more than %d pieces: %s" % (whole, MAX_PIECES, e)) from e
                 splits.append((t[6:], next(codes_left)))
             P.reset(progress, ROUTING_STAGES)
             if progress:
                 progress("%s; built again with %s split" % (e, ", ".join(t[6:] for t in e.tiles)))
     report["split_pairs"] = list(splits)
-    report["country_tiles"] = {c: tiles[c] + ["ED722_" + n for p, n in splits if "ED722_" + p in tiles[c]] for c in codes}
+    country_of = {t: c for c in codes for t in tiles[c]}
+    for p, n in splits:                             # in order: a piece's piece follows it
+        country_of["ED722_" + n] = country_of.get("ED722_" + p)
+    report["country_tiles"] = {c: tiles[c] + ["ED722_" + n for _, n in splits if country_of["ED722_" + n] == c]
+                               for c in codes}
     return replaced, added, extra
 
 

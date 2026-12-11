@@ -221,6 +221,7 @@ def overlay(disc, replaced: dict, added: Optional[dict] = None):
         m.name, m.offset, m.size = name, base + sum(len(b) for b in blobs), len(data)
         blobs.append(data)
         members.append(m)
+        by_name[name] = m               # a later added member may join the archive of this one
     view.members = members
     extra = b"".join(blobs)
     view.overlay_end = base + len(extra)
