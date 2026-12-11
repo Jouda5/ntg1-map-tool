@@ -485,6 +485,47 @@ its blocks. A block appended to the file needs every later block
 renumbered (all references are block numbers), or blocks at the end of the
 file that the run jumps to; no build has needed it yet.
 
+**Which countries need them (Dec 11).** The room of each country is its
+blocks times the file's largest block (45,807 bytes) over the bytes they
+hold now (V19, `country_blocks` of every code):
+
+| Room | Countries |
+|---|---|
+| ×1.8–1.9 | Finland 1.79, Ireland 1.86, Estonia 1.89 |
+| ×1.9–2.1 | Portugal, Denmark, Slovenia, the Netherlands, Norway, Slovakia, Croatia, Lithuania, Poland, Romania, Luxembourg, Czechia (2.05), Latvia, Sweden, Greece, Germany, Hungary, the UK |
+| ×2.1–2.3 | Belgium, Austria, Switzerland, Italy, Serbia and Montenegro (2.22), France, Bulgaria, Spain, Bosnia (2.31) |
+| one to four blocks | Albania 1 block (10 KB, 12 routing tiles), North Macedonia 1 (12 KB, 10 tiles), Bosnia 2 (40 KB, 22 tiles), Serbia and Montenegro 4 (83 KB, 39 tiles); Andorra, Liechtenstein, San Marino, Monaco, Gibraltar, the Vatican (small countries, little to add) |
+
+Czechia from OSM took ×1.46 of its bytes (5.6 → 8.2 MB, 1.92 M house
+numbers), within its ×2.05. The western countries have about the same room
+and NAVTEQ's 2017 data there is as dense as OSM's, so they should fit,
+the three at ×1.8–1.9 with the least margin. **The four Balkan countries
+cannot**: NAVTEQ had almost no streets there (Serbia's 39 routing tiles
+have 4 entry blocks, Albania's 12 have one), and OSM has tens of thousands
+of streets and house numbers in each. Their blocks fill at about twice
+today's bytes, and `update_streets` then leaves the rest out
+(`new_no_room`; the build does not stop). So **region 6 from OSM needs new
+block numbers** for Albania, Bosnia, Serbia and Montenegro and North
+Macedonia, or it keeps only a few thousand of their streets.
+
+Ways to get them, for a later session (none tried):
+1. **Move the country to the end.** Its run is written into new blocks
+   appended to the directory (as many as it needs, in one run, so "the
+   entry after" still works), the references into it are patched as now
+   (`incoming_index`, `patch_outside`), and its old blocks are left
+   unreferenced. Needs the raw country table in block 1 (first block of
+   each country, `subset_lit.country_blocks`) patched, and an answer from
+   the firmware: does anything take a country's extent from the block
+   numbers (from its first block to the next country's)? `country_blocks`
+   does, so the reader would need the table's own extent.
+2. **Renumber the LIT.** Every kept block is decoded and every reference
+   moved by a block-number map; the same step would drop the blocks of
+   left-out regions (M6b, "Shrink the LIT"). Needs an inventory of the raw
+   tables (type 24) that hold block numbers outside the schema's
+   references, and it re-encodes thousands of blocks.
+Option 1 changes least and fits the region-6 case; the firmware question
+decides it (REA on the destination-entry readers).
+
 `check_update` reads the result back: every old entry is the same thing at
 its new number, every reference lands on an entry, each list is in order
 with indexes that follow the rule, each town's last-name reference is

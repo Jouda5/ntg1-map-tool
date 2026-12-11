@@ -98,7 +98,9 @@ are in git history (commit `94bd719` and earlier). The plan forward is in
   - dense countries: a routing tile holds at most 34 blocks and only one
     straight split per tile exists (Benelux needed no second split); a
     destination-entry country that outgrows its blocks needs new block
-    numbers (not written); a full map tile drops its least roads;
+    numbers (not written; region 6 needs them for Albania, Bosnia, Serbia
+    and Montenegro and North Macedonia, which have one to four blocks
+    each, [LIT.md](LIT.md), Dec 11); a full map tile drops its least roads;
   - new crossings at routing levels 2–4 between rebuilt tiles;
   - build time and memory: a Czech build peaks at 10.7 GB, the Benelux
     destination entry at 33 GB; restarts repeat uncached work (above);

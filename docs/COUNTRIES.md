@@ -358,6 +358,10 @@ Next, by gain:
   original has a crossing there (ROADMAP M6). Not needed with whole
   regions from OSM.
 - A country whose destination entry outgrows its blocks (new LIT blocks).
+  Measured Dec 11 ([LIT.md](LIT.md), "Which countries need them"):
+  Albania, Bosnia, Serbia and Montenegro and North Macedonia (region 6)
+  have one to four blocks each and need new ones; the others have ×1.8 to
+  ×2.3 their bytes of room (Czechia used ×1.46).
 - Build time and memory for large regions (Czechia: 2 h 16 min on the Mac
   Pro, 10.7 GB at the peak; Benelux destination entry 33 GB), and restarts
   that repeat uncached work ([PERFORMANCE.md](PERFORMANCE.md)). A region
