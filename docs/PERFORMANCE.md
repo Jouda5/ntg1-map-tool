@@ -70,6 +70,23 @@ measured on Luxembourg): about 6 h 20 min in all.
 The parallel steps are no longer the problem: most of the time left is in
 steps that run on one core.
 
+### Mac Pro, Dec 8–10 (real builds, 11 workers)
+
+- **Czechia v6** (`osm-countries … CZ … --regions 6`, no build cache, the
+  extract already downloaded): **2 h 16 min** from start to the
+  read-back (about 3 h on the M1 Pro before the speed-ups). The progress
+  estimate said about 19 h.
+- **Benelux** (`osm-regions … 1,2,3`): the last restart, with roads, tile
+  inputs, levels and layouts from the cache, took **3 h 26 min**. The
+  estimate said 28 h at one point, because it counts each stage at the
+  rate of a run that did the work. The whole build from nothing was never
+  timed in one piece (about eight restarts, [COUNTRIES.md](COUNTRIES.md)
+  "Results (Dec 8–10)").
+- Seen on every Benelux restart: the split lines (25–36 tiles) are not
+  cached and took about 28 min each time; destination entry ran at about
+  33 GB with no memory free and swapped (it runs in the main process, one
+  country after another).
+
 ## Done
 
 All give the same image byte for byte (`luxembourg-osm` v5 rebuilt,
@@ -130,6 +147,20 @@ SHA-256 `40eb8f0d…2145e`).
   [--watch]`, stage rates per computer in `~/.cache/ntg1/timings.json`.
 
 ## Next, by gain
+
+### 0. Restarts and memory, from the Benelux builds (Dec 10)
+
+Small and worth doing before the next large region:
+- **Cache the split lines** (`osm_xac` split step) per parent tile, keyed
+  like the other per-tile caches: about 28 min less on every restart.
+- **Estimate with the cache**: a stage whose results come from the cache
+  should count at its cached rate (seconds), not at the rate of a run that
+  computed it (`ntg1/progress.py`, `timings.json`); the app shows the same
+  estimate.
+- **Destination entry's memory** (33 GB on Benelux): measure which
+  structures hold it (the LIT reference index, the patched blocks of the
+  earlier countries, the OSM addresses) and free or stream them per
+  country. On a 32 GB computer Benelux would swap even longer.
 
 ### 1. Layout: cheap fixes, then in parallel (up to about 2 h on Benelux)
 

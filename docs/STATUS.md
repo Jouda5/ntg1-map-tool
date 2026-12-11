@@ -1,4 +1,4 @@
-# Project assessment — December 1, 2026 (updated December 6)
+# Project assessment — December 1, 2026 (updated December 11)
 
 "Where we are" is the current state; the rest is the hand-over review of
 Dec 1, with its tables kept up to date. This is the hand-over review written when the project moved from the
@@ -8,32 +8,45 @@ ChatGPT/Codex agent to Claude. It replaces the old status files
 are in git history (commit `94bd719` and earlier). The plan forward is in
 [ROADMAP.md](ROADMAP.md); the format summary is in [FORMAT.md](FORMAT.md).
 
-## Where we are (updated Dec 7)
+## Where we are (updated Dec 11)
 
-- **Build machine (Dec 7):** long builds move to a second computer, a Mac
-  Pro (Intel, 24 threads, 48 GB); the M1 Pro is for daily work, and its
-  local caches (`~/.cache/ntg1`: extracts, build caches, intermediate
-  images) were removed. The code stays on the share for both; on the Mac
-  Pro the source ISO, the caches and intermediate images are on its local
-  disk, and only final images go to `outputs/`. On the build Mac: compile the C route search
-  (`python3 -m ntg1 build-native`, needs the Xcode command-line tools;
-  without it the Python search runs, about 26 times slower), download the
-  extracts again (the app or `osm-countries --list` names them), and start
-  with **progress in percent** for long tasks (ROADMAP M6), then the
-  Benelux build from OSM ([COUNTRIES.md](COUNTRIES.md), "Results").
+- **Next step: the car test of the fixed Czech disc.** No disc has been
+  tried on the unit since Dec 7. `czechia-osm` v6 (Dec 10) carries the
+  fixes for the faults of the first car test and waits for it
+  ([HARDWARE-TESTS.md](HARDWARE-TESTS.md), "`czechia-osm` v6").
 
 - **Whole countries are built from OpenStreetMap**, in all three
   databases: routing (XAC), map display (GDB) and destination entry
-  (LIT). Luxembourg (three tiles, two of them split) and Czechia (66 tiles,
-  about 3 h with six worker processes) are built this way, and their test
-  discs read back in full. Tiles built together decide their shared edges
-  once for both, so roads cross between them (Dec 5). Since Dec 6 one
-  **general step** builds any of the disc's 38 countries by its code
-  (`ntg1/osm_country.py`, `python3 -m ntg1 osm-countries`,
-  [COUNTRIES.md](COUNTRIES.md)): its Geofabrik extracts, its tiles, the
-  splits it needs (decided by the build), its destination-entry blocks;
-  several countries are built as one group, and with chosen regions kept
-  in the same build.
+  (LIT). Luxembourg (three tiles, two of them split) and Czechia (66 tiles)
+  are built this way, and their test discs read back in full. Tiles built
+  together decide their shared edges once for both, so roads cross between
+  them (Dec 5). Since Dec 6 one **general step** builds any of the disc's
+  38 countries by its code (`ntg1/osm_country.py`, `python3 -m ntg1
+  osm-countries`, [COUNTRIES.md](COUNTRIES.md)): its Geofabrik extracts,
+  its tiles, the splits it needs (decided by the build), its
+  destination-entry blocks; several countries are built as one group, and
+  with chosen regions kept in the same build.
+- **The first multi-country region from OSM** (Dec 10, [COUNTRIES.md](COUNTRIES.md),
+  "Results (Dec 8–10)"): Benelux, regions 1–3 with Belgium, the
+  Netherlands and Luxembourg all from OSM (`osm-regions … 1,2,3`): 87
+  tiles, 36 of them split once (123 tiles), 1.29 GB, read back with all
+  manifest MD5s. It took about eight restarts, each on a fault only a dense
+  multi-country build shows (oversized tiles found one at a time, a half
+  without level 3/4, unspellable names, the place indexes of Belgium and
+  the Netherlands, their street lists already out of order on the disc,
+  two countries' updates to shared LIT blocks, a full overview map tile,
+  unreadable house-number records); all fixed on master (Dec 7–10). The
+  last run took 3 h 26 min with most stages from the cache.
+- **Build machine:** long builds run on a Mac Pro (Intel, 24 threads,
+  48 GB) since Dec 7, with the C route search compiled and progress in
+  percent (`python3 -m ntg1 progress`); the M1 Pro is for daily work. The
+  build runs from a clone on the Mac Pro's local disk; the source ISO,
+  extracts, caches and the images of Dec 10 are under `~/.cache/ntg1/`
+  there (not copied to `outputs/` yet). Czechia from nothing: 2 h 16 min
+  (about 3 h on the M1 Pro). Left from that work: split lines are not
+  cached (about 28 min on each Benelux restart), destination entry reached
+  33 GB and swapped, and the time estimate counts cached stages as if they
+  ran (it showed 19–28 h) ([PERFORMANCE.md](PERFORMANCE.md)).
 - **Region subsets of the original data work** (`ntg1/subset.py`, Dec 2):
   any of the 16 regions, with block numbers compacted, the detailed map
   of left-out areas blanked and their countries cut from destination
@@ -42,47 +55,53 @@ are in git history (commit `94bd719` and earlier). The plan forward is in
   `added-tile` (boot, map) and `rename-all` (the new name in destination
   entry and on the map). **`czechia-osm` v5** (Dec 7), the first disc with
   generated roads tested in the car, loads, draws the new OSM streets and
-  guides a short local route. Six faults found there are under analysis,
-  no code changed yet: a new roundabout is not treated as one; longer
-  routes fail ("cannot navigate") or start without a route line; the car's
-  position and a destination on a new street snap to roads of the 2017
-  data; new streets have no built-up area behind them (map areas are still
-  the original's). The integrity checks and the subset discs are not
-  tested yet ([HARDWARE-TESTS.md](HARDWARE-TESTS.md), "`czechia-osm` v5 in
-  the car").
+  guides a short local route. Its six faults were analysed and fixed on
+  master the same evening, with Tomas's approval:
+  - a new roundabout routed against its direction (ring pieces lost the
+    roundabout flag; higher-level runs lost their one-way sense):
+    `072fe6a`, `3189b87`, [ROUNDABOUTS.md](ROUNDABOUTS.md);
+  - long routes refused or drawn without a route line (2,241 dead border
+    slots, naming nodes with no link at that level; V19 has none):
+    `278fe08`, [LONG-ROUTES.md](LONG-ROUTES.md);
+  - a destination on a new street ending on a 2017 road (stale name
+    trailers, the blocks the firmware searches for a street): `7147d3a`,
+    [SNAPPING.md](SNAPPING.md);
+  - no built-up area behind new streets (map areas were the original's):
+    OSM residential land use added as fill on layers 0–1, `3de0219`,
+    `3c252dc`, [AREAS.md](AREAS.md);
+  - the car's position on a 2017 road next to the new street: no cause
+    found at the desk (the matcher sees new links like old ones); to be
+    looked at again on v6.
+  None of the fixes has been tried on the unit yet. The integrity checks
+  and the subset discs are not tested either.
 - **The end-user app** ([APP.md](APP.md), [APP-PLAN.md](APP-PLAN.md)):
   version 1 is implemented (Dec 6, `ntg1app/`, `python3 -m ntg1app`): open
   and verify the disc image, choose regions on a map drawn from the disc,
   build and check a smaller image. Its builds equal the CLI's byte for
-  byte. Packaged builds (PyInstaller, CI for six targets) are prepared but
-  not run yet. Since Dec 6 it also offers, as an experiment, the same
-  whole regions with every country rebuilt from OSM, downloading the
-  extracts it needs (APP.md §12); tried for region 3 (Luxembourg) only.
-- **Blocking an app that builds chosen countries from OSM** (ROADMAP M6,
+  byte. The packaged builds (PyInstaller, a manual CI workflow for six
+  targets) are green since Dec 7. It also offers, as an experiment, the
+  same whole regions with every country rebuilt from OSM, downloading the
+  extracts it needs (APP.md §12), with the build's progress (Dec 7); tried
+  in the app for region 3 (Luxembourg) only.
+- **Left for an app that builds chosen regions from OSM** (ROADMAP M6,
   M6b). Decided Dec 6: the first version with OSM data offers **whole
   regions** (the 16 of the original disc), **every country in them
   rebuilt from OSM**, the other regions left out (`python3 -m ntg1
   osm-regions`); countries inside a region come after it.
-  - ~~a general country step~~ and ~~a build that keeps chosen regions
-    and rebuilds countries from OSM together~~: done Dec 6
-    ([COUNTRIES.md](COUNTRIES.md)); the countries are built on the kept
-    regions' numbering, so the block numbers of left-out regions are free
-    for them. Not tried yet with a country larger than Czechia (no other
-    extract on disk);
+  - ~~a general country step~~, ~~a build that keeps chosen regions and
+    rebuilds countries from OSM together~~ (Dec 6) and ~~a first
+    multi-country region~~ (Benelux, Dec 10). Not tried yet: a region
+    larger than Benelux (region 6 has 15 countries);
   - dense countries: a routing tile holds at most 34 blocks and only one
-    straight split per tile exists; a destination-entry country that
-    outgrows its blocks needs new block numbers (not written); a full map
-    tile drops its least roads;
-  - ~~roads towards a tile that is not rebuilt~~: not needed with whole
-    regions from OSM (every kept tile is rebuilt; roads towards a left-out
-    region end at the edge, as nothing is beyond); new crossings at
-    routing levels 2–4 between rebuilt tiles;
-  - build time and memory (a Czech build peaks at 10.7 GB; the app asks
-    for 12 GB for an OSM build); ~~downloads of the extracts~~ (in the app,
-    Dec 6);
+    straight split per tile exists (Benelux needed no second split); a
+    destination-entry country that outgrows its blocks needs new block
+    numbers (not written); a full map tile drops its least roads;
+  - new crossings at routing levels 2–4 between rebuilt tiles;
+  - build time and memory: a Czech build peaks at 10.7 GB, the Benelux
+    destination entry at 33 GB; restarts repeat uncached work (above);
   - ODbL attribution before any image is distributed.
-  POIs, places, postcodes, map areas and labels stay the original's for
-  now; that limits the content, not the app.
+  POIs, places, postcodes, labels and map areas other than the built-up
+  fill stay the original's for now; that limits the content, not the app.
 
 ## Short version (hand-over, Dec 1)
 
@@ -189,7 +208,7 @@ Validated by the previous agent, and spot-checked again in this review where mar
 
 | Area | State | Why it matters |
 |---|---|---|
-| Hardware acceptance | **First results Dec 4:** with a new reliable burner, a burned unmodified V19 loads and works (M1b passed), `added-tile` (2,906 tiles) boots and shows the map normally, and `rename-all` shows the edited name in destination entry (LIT) and on the map (GDB), so edited LIT and GDB archives are accepted. **Dec 7:** `czechia-osm` v5 loads, shows the new OSM roads and guides a short local route; faults with a new roundabout, long routes, and position and destinations on new streets (under analysis, [HARDWARE-TESTS.md](HARDWARE-TESTS.md)). Untested: integrity checks, guidance on a renamed street, long routes on generated levels 2–4 | Every other result rests on assumptions about what the unit accepts; brick risk must be ruled out first (ROADMAP M1a) |
+| Hardware acceptance | **First results Dec 4:** with a new reliable burner, a burned unmodified V19 loads and works (M1b passed), `added-tile` (2,906 tiles) boots and shows the map normally, and `rename-all` shows the edited name in destination entry (LIT) and on the map (GDB), so edited LIT and GDB archives are accepted. **Dec 7:** `czechia-osm` v5 loads, shows the new OSM roads and guides a short local route; faults with a new roundabout, long routes, position and destinations on new streets and the built-up area, fixed on master the same evening ([HARDWARE-TESTS.md](HARDWARE-TESTS.md)). `czechia-osm` v6 (Dec 10) with the fixes and the Benelux disc from OSM wait for a car test; nothing tested on the unit since Dec 7. Untested: integrity checks, guidance on a renamed street, long routes on generated levels 2–4 | Every other result rests on assumptions about what the unit accepts; brick risk must be ruled out first (ROADMAP M1a) |
 | Brick risk (M1a desk) | Desk traces closed Dec 1 ([BRICK-RISK.md](BRICK-RISK.md)): a flash update needs a head-unit command plus a different software basket; disc identity comes from the unchanged software archive; asserts only log; the nav box persists settings/EEPROM/DTCs, no map geometry; book type only feeds read-error DTCs | Map-only discs keep the software archive identical, so they can't start an update on their own |
 | Display data `.gdb` (1.41 GB) | **Decoded for reading** (Dec 1): layers, clusters, tiles, polygons/polylines/points, names, georeference; checked on 4,856 tiles and V16, shown in the viewer. Attribute meanings only observed. **Writer** (Dec 1): tiles and the whole file re-encode (file byte-identical), labels can be renamed; road polylines of the most detailed layer are generated from the road model (Monaco test discs). **A country's roads on layers 0–4** (Dec 3, `ntg1/gdb_country.py`): the roads of rebuilt routing tiles with categories, road-number shields and per-layer simplification; Luxembourg, 157 tiles (test disc `luxembourg-osm`); Czechia, 2,998 tiles (Dec 4, `czechia-osm`). Tiles never pass the original's largest (32,117 bytes, 1,418 elements); in a full tile the least roads give way. Built-up areas from OSM residential land use added to the original's on layers 0–1 (Dec 7, [AREAS.md](AREAS.md)). Open: other areas, labels and points from OSM, dividing a full tile ([GDB-LIT.md](GDB-LIT.md)) | Needed to show updated roads on the map |
 | `.LIT` (797 MB) | Role from firmware: destination-entry location index (spelling, HNR ranges, voice lists). **Decoded for reading** (Dec 1, [LIT.md](LIT.md)): the file carries its own record schema (`TTD`), which `ntg1/lit_records.py` interprets like the firmware does; countries, towns, postcodes, streets with crossings and house numbers, and POIs all decode. Some field meanings are open. **Writer** (Dec 1): every block re-encodes byte-identically, names can be renamed. **Generation** (Dec 2): street lists of single-block countries from the road model, with all references renumbered (Monaco test disc). **A country in many blocks** (Dec 3, `ntg1/lit_update.py`): its layout and list rules, and an update in place that adds the streets, house numbers and crossings of rebuilt road tiles and renumbers every reference (Luxembourg's 24 blocks: 1,893 streets and 17,766 house numbers added; test disc `luxembourg-osm`). A block that would pass the size limit hands records to its neighbours, with positions and names converted to the new block (Dec 4): Czechia's 250 blocks take 14,951 streets and 1.92 M house numbers (test disc `czechia-osm` v3). Open: postcodes, places and POIs from OSM; new block numbers for a country that outgrows the sum of its blocks | Needed for address search of updated data |

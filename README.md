@@ -17,8 +17,11 @@ eventually from OpenStreetMap, that can be burned and used in NTG1 cars.
   [docs/HARDWARE-TESTS.md](docs/HARDWARE-TESTS.md)):** a burned copy of the
   original loads, a disc with one tile more boots and shows the map, and a
   disc with a street renamed in the destination-entry (LIT) and map (GDB)
-  databases shows the new name in both. Discs with roads from OSM are built
-  and waiting to be tried.
+  databases shows the new name in both. **First disc with roads from OSM in
+  the car (Dec 7):** `czechia-osm` v5 loads, draws the new streets and
+  guides a short route; its six faults (roundabout, long routes, snapping to
+  2017 roads, no built-up area) were fixed on master the same evening.
+  Image v6 with the fixes is built (Dec 10) and waits for the next car test.
 - **Map-display database (`.gdb`, 30 % of the disc): decoded for reading**
   (`ntg1/gdb.py`, `python3 -m ntg1 gdb`), shown as an overlay in the viewer.
   Its roads lie exactly on the XAC links.
@@ -55,9 +58,16 @@ eventually from OpenStreetMap, that can be burned and used in NTG1 cars.
   `python3 -m ntg1 osm-countries ISO CZ OUT.iso` builds the disc's
   countries from their Geofabrik extracts, splits the tiles that need it,
   and with `--regions` keeps only chosen regions in the same build.
+- **Whole regions from OpenStreetMap** (Dec 10, build Mac): Benelux
+  (regions 1–3, all three countries from OSM, 87 tiles of which 36 are
+  split, 123 in all) and Czechia v6 (region 6, Czechia from OSM) are built
+  and read back; Czechia takes 2 h 16 min from nothing
+  ([docs/COUNTRIES.md](docs/COUNTRIES.md), "Results",
+  [docs/PERFORMANCE.md](docs/PERFORMANCE.md)).
 - **Open:** a map tile beyond the format's size limit, more than one split
   per routing tile ([docs/TILES.md](docs/TILES.md)), places, postcodes,
-  POIs, map areas and labels from OSM, all of Europe.
+  POIs, labels and map areas other than built-up areas from OSM, all of
+  Europe, ODbL attribution, and the car tests of the discs from OSM.
 
 Read [docs/STATUS.md](docs/STATUS.md) for the full assessment,
 [docs/ROADMAP.md](docs/ROADMAP.md) for the plan and

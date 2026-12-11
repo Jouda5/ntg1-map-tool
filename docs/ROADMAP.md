@@ -47,31 +47,32 @@ and Czechia (Dec 3–5, M6); on the unit, M1b and the `added-tile` and
 `rename-all` discs (Dec 4).
 
 **Next** ([STATUS.md](STATUS.md) "Where we are" has the list): the app's
-version 1 is done (M8, Dec 6). For an app that builds chosen countries from
-OSM, the general country step and regions with OSM countries in one build
-are done (Dec 6, [COUNTRIES.md](COUNTRIES.md)); the first version offers
-whole regions, all from OSM (above). Left for that: a first multi-country
-region from OSM (needs its extracts), denser tile splitting, new LIT
-blocks, build time and memory for large regions, and ODbL attribution.
+version 1 is done (M8, Dec 6). For an app that builds chosen regions from
+OSM, the general country step, regions with OSM countries in one build
+(Dec 6, [COUNTRIES.md](COUNTRIES.md)) and a first multi-country region
+(Benelux, Dec 10) are done; the first version offers whole regions, all
+from OSM (above). Left for that: the car tests of the discs from OSM
+(below), restarts that repeat uncached work and the memory of destination
+entry ([PERFORMANCE.md](PERFORMANCE.md)), a region larger than Benelux,
+denser tile splitting, new LIT blocks, and ODbL attribution.
 
 **First car test of a country from OSM (Dec 7):** `czechia-osm` v5 loads,
-draws the new streets and guides a short local route, but shows six faults
-([HARDWARE-TESTS.md](HARDWARE-TESTS.md), "`czechia-osm` v5 in the car"):
-(1) a new roundabout is routed against its direction; (2) longer routes
-fail with "cannot navigate" and (6) a long one starts without a route
-line; (3) the car's position and (5) a destination on a new street snap to
-2017 roads; (4) new streets have no built-up area behind them. They are
-being analysed (roundabouts; long routes on levels 2–4; snapping to new
-streets; built-up areas from OSM) before any code change. Faults 1, 2, 3,
-5 and 6 are likely on every disc from OSM, so they matter before more
-country builds.
+draws the new streets and guides a short local route, but showed six
+faults ([HARDWARE-TESTS.md](HARDWARE-TESTS.md), "`czechia-osm` v5 in the
+car"): (1) a new roundabout routed against its direction; (2) longer
+routes fail with "cannot navigate" and (6) a long one starts without a
+route line; (3) the car's position and (5) a destination on a new street
+snap to 2017 roads; (4) new streets have no built-up area behind them.
+Faults 1, 2/6, 5 and 4 were analysed and **fixed on master the same
+evening** (M6, "Car-test fixes"); fault 3 has no cause found at the desk.
+**`czechia-osm` v6** (Dec 10) carries the fixes and is the next disc for
+the car. No disc has been tried on the unit since Dec 7.
 
 **From Dec 7** long builds run on a second computer, an older Intel Mac
-kept for them (the M1 Pro is needed for daily work; its caches were
-removed). The first task there: **progress in percent for every
-long-running task** (M6, "Country, then Europe"), then the Benelux build
-from OSM again (`osm-regions … 1,2,3`, [COUNTRIES.md](COUNTRIES.md),
-"Results": it was stopped in the layout, and its levels 3/4 need a look).
+Pro kept for them (the M1 Pro is needed for daily work). Done there:
+progress in percent for the OSM build (M6, "Country, then Europe"), the
+Benelux build from OSM (Dec 10, all three countries, 36 tiles split) and
+`czechia-osm` v6 (Dec 10, 2 h 16 min from nothing).
 
 ### What needs the unit, and what doesn't
 
@@ -81,8 +82,8 @@ destination entry the LIT and map labels the GDB, Dec 4; guidance not yet
 reported), does the unit tolerate
 missing tiles and changed global structures (M6b discs), the software version
 and dual-layer support, and whether it accepts generated data and behaves
-sensibly on it (**accepts it**, Dec 7, `czechia-osm` v5; behaviour on it
-has faults, below). These answers lower risk or choose between options; they
+sensibly on it (**accepts it**, Dec 7, `czechia-osm` v5; its faults are
+fixed on master, v6 waits for the car). These answers lower risk or choose between options; they
 don't block desk work. Replacing whole countries with OSM means XAC, XAH, GDB
 and LIT all have to be regenerated anyway, and we always write correct CRCs
 and MD5s whether or not the unit checks them.
@@ -102,7 +103,8 @@ burn as soon as the drive works:
 | 4b | Monaco's road tile laid out again, all references moved (`relayout-monaco`) | XAC writer, reference inventory | ready |
 | 5 | Monaco from OSM: XAC, GDB and LIT entries | LIT, attribute meanings, OSM importer | ready (`monaco-osm`: map and destination entry; `monaco-osm-routing`: also routing) |
 | 6 | One small country from OSM (`luxembourg-osm-routing`: routing; `luxembourg-osm`: also map and destination entry) | hierarchy and global writers, M6b | ready; as a country-subset disc: open |
-| 6b | A large country from OSM (`czechia-osm`: routing, map and destination entry) | parallel build | **v5 tested Dec 7**: loads, new streets on the map, short route guided; six faults under analysis ([HARDWARE-TESTS.md](HARDWARE-TESTS.md)) |
+| 6b | A large country from OSM (`czechia-osm`: routing, map and destination entry) | parallel build | **v5 tested Dec 7**: loads, new streets on the map, short route guided; six faults, fixes on master Dec 7, fault 3 open ([HARDWARE-TESTS.md](HARDWARE-TESTS.md)); **v6 ready** (Dec 10, region 6 with Czechia from OSM, the fixes in) |
+| 6c | A whole region from OSM (`benelux-osm`: regions 1–3, every country from OSM) | general country step, M6b | **ready** (Dec 10); the form of the first app version with OSM data |
 
 ### Order of desk work
 
@@ -658,6 +660,36 @@ not bit-exact.
       all of them and destination entry per country. The `luxembourg-osm`
       and `czechia-osm` kinds go through it. With `--regions`, chosen
       regions are kept in the same build (M6b).
+- [x] **Car-test fixes** (Dec 7, approved by Tomas; first car test of
+      `czechia-osm` v5, [HARDWARE-TESTS.md](HARDWARE-TESTS.md)). On master
+      the same evening, on discs from `czechia-osm` v6 (Dec 10), not tried
+      in the car yet:
+  - [x] roundabouts keep their flag, and higher-level runs keep the
+        one-way sense of their one-way pieces (`072fe6a`, `3189b87`,
+        [ROUNDABOUTS.md](ROUNDABOUTS.md); `CACHE_VERSION` 5);
+  - [x] no border slot names a node without links at its level
+        (`osm_xac.clear_dead_slots`, `278fe08`, and the `dead slots` count
+        of the read-back; [LONG-ROUTES.md](LONG-ROUTES.md));
+  - [x] name trailers written from the links' blocks, so address guidance
+        ends on a new street (`7147d3a`, [SNAPPING.md](SNAPPING.md));
+  - [x] built-up fill (polygon `0x13`) from OSM residential land use on map
+        layers 0–1 (`3de0219`, `3c252dc`, [AREAS.md](AREAS.md));
+  - [ ] the car's position on a 2017 road next to a new street (fault 3):
+        no cause found at the desk; look again after the v6 drive;
+  - [ ] follow-ups: new border pairs with slots at levels 2–4, the class-0
+        motorway breaks (Ostrava, D3), whether the unit applies the one-way
+        bits of generated links, one roundabout arm that ends 16 m short.
+- [x] **A first multi-country region from OSM** (Dec 8–10, Benelux,
+      `osm-regions … 1,2,3`, [COUNTRIES.md](COUNTRIES.md) "Results (Dec
+      8–10)"): Belgium, the Netherlands and Luxembourg from OSM, 87 tiles,
+      36 split once, levels 3 and 4 chosen per region. Faults it found,
+      fixed on master: every oversized tile is found before the layout
+      (`699b51a`), a split half without level 3 or 4 has no unit there
+      (`9074da6`), unreadable house-number records (`f7fd877`), OSM names
+      the disc cannot spell (`05c403d`), the place index of every region
+      (`e9a5eb6`), street lists out of order on the disc (`a9c6507`,
+      `be0d326`), countries updated one on another's LIT (`de8c403`), a
+      full map tile at layer 4 (`269d855`). Hardware test open.
 - [ ] Country, then Europe. Performance: streaming builds, local scratch disk
       for temporaries, keep only final images on the network drive.
   - [ ] **Progress in percent for every long-running task** (decided Dec 7,
@@ -679,6 +711,12 @@ not bit-exact.
         are weighted by their measured times ([COUNTRIES.md](COUNTRIES.md),
         "Build time and memory") and the weights refined from a run's own
         timings. Stages that resume from the build cache count as done.
+  - [ ] **Restarts and memory** (seen on Benelux, Dec 8–10,
+        [PERFORMANCE.md](PERFORMANCE.md)): the split lines are not cached
+        (about 28 min on every restart), destination entry reached 33 GB
+        on the 48 GB Mac Pro and swapped, and the time estimate counts
+        stages that come from the cache as if they ran (it showed 19 h for
+        a 2 h 16 min Czech build and 28 h for a 4–5 h Benelux restart);
   - [x] Czechia measured (Dec 4, [CZECHIA.md](CZECHIA.md)): 66 tiles; two
         dense tiles built from OSM stay within 34 blocks (32 and 27), the
         whole country needs about 120–250 of the disc's 806 spare block
@@ -703,7 +741,11 @@ not bit-exact.
         item "roads that cross between two rebuilt tiles"): routing, map
         and destination entry built again, 2 h 55 min with the extract
         already cut, read back in full. Image v5 (Dec 5): the same with
-        the final edge rules (1,402 new border pairs), read back in full;
+        the final edge rules (1,402 new border pairs), read back in full.
+        Image v6 (Dec 10, build Mac): region 6 with Czechia from OSM and
+        the car-test fixes, the rest of the region the original's,
+        2 h 16 min from nothing, read back (9 manifest MD5s, 1,044
+        members); no tile needed a split;
 - [ ] ODbL attribution and share-alike obligations for distributed images.
 
 ## M6b — Country selection and disc budget

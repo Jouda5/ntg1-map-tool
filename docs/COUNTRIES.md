@@ -182,7 +182,61 @@ on the disc.
   (`NL0V`, `NL14`, `BE0J`; `NL18` has only level 2). `osm_xac.build_group`
   now searches levels 3 and 4 over each region apart (a split half with its
   parent's region); a build of one region is unchanged, cache key
-  included. Built again on the Mac Pro.
+  included. Built again on the Mac Pro: "Results (Dec 8–10)".
+
+## Results (Dec 8–10)
+
+Built on the Mac Pro ([PERFORMANCE.md](PERFORMANCE.md)) from a clone of
+master; images under `~/.cache/ntg1/out/` there.
+
+- **Regions 1–3 all from OSM** (`osm-regions … 1,2,3`, image
+  `benelux-osm.iso`, 1.29 GB, SHA-256 `8b823800…0012e5e2`, master
+  `269d855`, so with the car-test fixes of Dec 7): Belgium, the
+  Netherlands and Luxembourg from OSM, nothing else of Europe. 87 tiles,
+  36 of them split once (the 25 found when the roads were read and 11 more
+  found by the size check before the layout: `BE00`, `BE02`, `BE04`,
+  `BE05`, `BE09`, `BE0A`, `BE0B`, `BE0I`, `BE0N`, `BE0Y`, `NL09`), 123
+  tiles laid out; no half needed a second split. Destination entry: 19,890
+  new streets in Belgium and 1,901 in Luxembourg (the Netherlands' count
+  was not noted).
+  Read back: all 9 manifest MD5s over 326 members. Not checked yet on the
+  image: the levels of `ZZ0N`, a half with no level-4 unit.
+  The build stopped about eight times on the way, each on a fault no
+  smaller build had shown; each was fixed on master and the build resumed
+  from its cache:
+  - an oversized tile stopped the serial layout, one at a time (three
+    rounds of about 2 h): every tile's size is now estimated before the
+    layout and all are split together (`699b51a`);
+  - a split half with no level-4 through route laid out an empty block:
+    such a level is now stored as the disc stores a tile without it
+    (`9074da6`, [TILES.md](TILES.md));
+  - 11 of the disc's 10.9 M house-number records do not read to their end
+    (one in `NL0T`): they come out empty (`f7fd877`);
+  - an OSM name the disc cannot spell (a way named "µ"): no new name
+    (`05c403d`);
+  - the place index of Belgium and the Netherlands (a padded catalog), a
+    header field behind the name stream left pointing at its old place
+    (Luxembourg's split discs had it too), and a limit of 15 tiles per
+    place (the disc lists up to 49) (`e9a5eb6`);
+  - street lists of the original out of order (Belgium 33 of 657, the
+    Netherlands about 100): only the lists that were in order must stay
+    so, and no crossing is put into one out of order (`a9c6507`,
+    `be0d326`);
+  - two countries' updates of the same LIT blocks (blocks that point into
+    both): each country is now updated on the LIT the ones before left
+    (`de8c403`);
+  - a layer-4 map tile with 1,409 elements (limit 1,400) after every road
+    it may drop: the remaining new roads give way too, least category and
+    shortest first (`269d855`).
+- **Czechia v6** (`osm-countries … CZ … --regions 6`, image
+  `czechia-osm.iso`, 1.55 GB, SHA-256 `2634e403…3c2b784270`, master
+  `269d855`): region 6 with Czechia from OSM and its other countries as
+  on the original. 2 h 16 min with no build cache; no tile needed a split.
+  Read back: all 9 manifest MD5s over 1,044 members. Destination entry:
+  14,949 new streets; the build reported about 800,000 house numbers,
+  where the full-disc images v3–v5 had 1.92 M: to be checked in the build
+  log (another count, or numbers lost). The car-test checklist is in
+  [HARDWARE-TESTS.md](HARDWARE-TESTS.md), "`czechia-osm` v6".
 
 ## Build time and memory (Dec 6)
 
@@ -301,7 +355,8 @@ Next, by gain:
   original has a crossing there (ROADMAP M6). Not needed with whole
   regions from OSM.
 - A country whose destination entry outgrows its blocks (new LIT blocks).
-- Downloads of the extracts (the app), build time and memory for large
-  countries (Czechia: about 3 h with six workers, 10.7 GB at the peak;
-  see "Build time and memory").
+- Build time and memory for large regions (Czechia: 2 h 16 min on the Mac
+  Pro, 10.7 GB at the peak; Benelux destination entry 33 GB), and restarts
+  that repeat uncached work ([PERFORMANCE.md](PERFORMANCE.md)). A region
+  larger than Benelux has not been built.
 - ODbL attribution before any image is distributed.
