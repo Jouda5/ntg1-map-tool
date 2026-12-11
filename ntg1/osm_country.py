@@ -464,7 +464,7 @@ def build_routing(disc, codes, report: dict, progress=None, workers: int = WORKE
             for t in e.tiles:                       # a piece of a split tile is split again
                 whole = root.get(t[6:], t[6:])
                 if 1 + sum(1 for x in root.values() if x == whole) >= MAX_PIECES:
-                    raise InvalidError("%s would need more than %d pieces: %s" % (whole, MAX_PIECES, e)) from e
+                    raise InvalidError("%s is still too large in %d pieces: %s" % (whole, MAX_PIECES, e)) from e
                 splits.append((t[6:], next(codes_left)))
             P.reset(progress, ROUTING_STAGES)
             if progress:

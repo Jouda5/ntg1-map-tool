@@ -64,8 +64,8 @@ eventually from OpenStreetMap, that can be burned and used in NTG1 cars.
   and read back; Czechia takes 2 h 16 min from nothing
   ([docs/COUNTRIES.md](docs/COUNTRIES.md), "Results",
   [docs/PERFORMANCE.md](docs/PERFORMANCE.md)).
-- **Open:** a map tile beyond the format's size limit, more than one split
-  per routing tile ([docs/TILES.md](docs/TILES.md)), places, postcodes,
+- **Open:** a map tile beyond the format's size limit, new
+  destination-entry blocks ([docs/LIT.md](docs/LIT.md)), places, postcodes,
   POIs, labels and map areas other than built-up areas from OSM, all of
   Europe, and the car tests of the discs from OSM.
 

@@ -57,7 +57,8 @@ the parts of each tile joined.
    stops there (`osm_xac.TileTooLarge`) and starts again with that tile
    split. A tile under that line that still does not fit stops the build at
    its layout, and is split the same way. A half that does not fit either
-   is an error: one split per tile is all `tile_split` does.
+   is split again (Dec 11, [TILES.md](TILES.md) "More pieces"), up to
+   eight pieces of one tile.
 4. The map's road layers 0–4 (GDB) over the area of all the countries,
    with the roads the tiles leave out and the map draws taken from each
    extract once; destination entry (LIT) country by country, each from its
@@ -356,8 +357,9 @@ Next, by gain:
 
 ## Open
 
-- More than one split per tile, or a split along another line than a
-  straight cell line (a dense capital's tile).
+- ~~More than one split per tile~~ (Dec 11, [TILES.md](TILES.md) "More
+  pieces"); a split along another line than a straight cell line is not
+  done (pieces stay rectangles cut along cell lines).
 - Roads towards tiles that are not rebuilt end at the tile edge unless the
   original has a crossing there (ROADMAP M6). Not needed with whole
   regions from OSM.

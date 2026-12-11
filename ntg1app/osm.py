@@ -26,7 +26,7 @@ from .jobs import JobCancelled
 
 AVAILABLE = hasattr(os, "fork") and sys.platform != "win32"
 # regions built this way and read back in full (docs/COUNTRIES.md "Results"): an attempt
-# at any other region may stop on a tile that needs more than one split, or on time
+# at any other region may stop on time, memory or a country without destination-entry room
 TESTED_REGIONS = {3}
 # Czechia: 66 tiles in about 3 h with six workers, at most 10.7 GB (Dec 5); a rough rule
 MINUTES_PER_TILE = 3.0

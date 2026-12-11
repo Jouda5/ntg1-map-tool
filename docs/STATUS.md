@@ -95,8 +95,10 @@ are in git history (commit `94bd719` and earlier). The plan forward is in
     rebuilds countries from OSM together~~ (Dec 6) and ~~a first
     multi-country region~~ (Benelux, Dec 10). Not tried yet: a region
     larger than Benelux (region 6 has 15 countries);
-  - dense countries: a routing tile holds at most 34 blocks and only one
-    straight split per tile exists (Benelux needed no second split); a
+  - dense countries: a routing tile holds at most 34 blocks; a tile is
+    split as often as it needs since Dec 11 (a half that does not fit is
+    split again, [TILES.md](TILES.md) "More pieces"; Benelux needed no
+    second split); a
     destination-entry country that outgrows its blocks needs new block
     numbers (not written; region 6 needs them for Albania, Bosnia, Serbia
     and Montenegro and North Macedonia, which have one to four blocks

@@ -271,7 +271,7 @@ y = 5,509,900 (cells 294 / 319). 202 new border node pairs join the halves:
 - Where a POI search tree branches follows the parent's tree; the vendor's
   rule is not known ([XAC-WRITER.md](XAC-WRITER.md), "The POI table").
 - Levels 3 and 4 still have one block each.
-- A tile is split once, along a straight line.
+- A piece is cut along straight cell lines only (below, "More pieces").
 
 Open questions for the unit, besides the two under "Adding a tile": whether
 the order of a `NACHBARN` row matters; what `FE_MIX_INFO` holds per tile (16
@@ -289,3 +289,44 @@ sizes of an empty unit; in the `.b` containers (the region's and
 header alone (`osm_xac.empty_unit`, `report[tile]["levels_emptied"]`). The
 block number the clone had is not used; the renumbering closes the gap. A
 half without level 2 is refused (not written yet).
+
+## More pieces (Dec 11)
+
+A dense tile may not fit in two halves. `split_tiles` takes pairs whose
+parent is a piece made earlier in the list: `LU00:ZZ00, ZZ00:ZZ01` cuts
+`LU00` in two and then the eastern half in two (the parent code may repeat
+too: `LU00:ZZ00, LU00:ZZ01` halves the western half again). Each pair
+halves the piece as it is at that point:
+
+- `HalfSides` nests: a piece of a half lies on its side of every line
+  above it (`half()` tests them all; `stamp()` names them for the caches).
+  The lines are searched depth by depth: every first split at once, then
+  each half within its own sides, border nodes and cells, on the tile's
+  cell grid.
+- Every piece names the tile it came from as its `parent`: the pieces of a
+  tile are searched as the one tile they were at every level, with new
+  border pairs where roads cross their lines. Each new piece takes over the
+  tile's **original** blocks in the neighbours' slots and global POIs (the
+  neighbours still name those until the pieces are built), on its own side;
+  the tile's new pieces are built before it. A new piece joins the archive
+  of the tile (a piece of a new piece is not on the source disc).
+- The street cross-references (`link_streets`) tie a street over all the
+  pieces of its tile; the place index lists every piece a place has
+  streets in (`ort_with_tile` with a list of tiles).
+- `osm_country.build_routing` splits a piece that is still too large
+  again, up to `MAX_PIECES` (8) pieces of one tile, instead of stopping.
+
+A tile split once gives the same pairs, order, cache keys and image as
+before: Luxembourg `--splits LU00:ZZ00,LU02:ZZ01` gave `f98ead49…` again
+(Mac Pro, fresh cache, 25 min). Luxembourg with `LU00` in three pieces
+(`--splits LU00:ZZ00,ZZ00:ZZ01,LU02:ZZ02`; image
+`check-lu-nested.iso` on the build Mac, sha256 `21d1771d…`): `LU00` cut
+at x = 442,091 (cells 1,004 / 802), its eastern half at y = 5,524,900
+(355 / 447), `LU02` at y = 5,509,900 (294 / 319); blocks `LU00` 28,
+`ZZ00` 15, `ZZ01` 14, `LU02` 18, `ZZ02` 17, `LU01` 8; 260 new border pairs
+(205 with two pieces of `LU00`); read back with all 9 manifest MD5s. Found
+on the way: the halves of every split tile had been searched for levels 3
+and 4 as a group of their own, outside their region (`_level_groups`
+looked the parent up by the wrong name); fixed, so images with split tiles
+built before Dec 11 (Luxembourg, Benelux) choose levels 3 and 4
+differently from a build now. Not tried on the unit.

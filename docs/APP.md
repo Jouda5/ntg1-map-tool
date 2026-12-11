@@ -33,8 +33,7 @@ The app only offers what the `ntg1` backend can do today.
 
 **It can't, because the backend can't yet:**
 - **Build every region from OpenStreetMap for sure.** A region other than 3
-  is an attempt: a dense tile that needs more than one split stops the
-  build, a country whose destination entry outgrows its blocks is not
+  is an attempt: a country whose destination entry outgrows its blocks is not
   handled, and a large region takes hours and up to about 11 GB of memory
   (ROADMAP M6/M6b, [COUNTRIES.md](COUNTRIES.md)). POIs, places and
   postcodes stay the original's. The image carries the ODbL notice
@@ -611,8 +610,9 @@ codes, never display text. Minimum set:
 4. Read-back check of a burned disc (M1b) and a burning guide per OS.
 5. **OpenStreetMap update**: in the app since Dec 6 as an experimental
    choice (§12): whole regions, every country in them rebuilt from OSM,
-   with downloads of the extracts. Left: a real capacity limit from the built tiles, the regions that need more
-   than one split per tile, build time and memory for large regions.
+   with downloads of the extracts. Left: a real capacity limit from the
+   built tiles, new destination-entry blocks (region 6), build time and
+   memory for large regions.
 6. Other disc versions; countries inside a region.
 7. **Optional content** (§11): a *Contents* step where the user leaves out
    POIs or chosen POI categories, later house numbers and map-display
@@ -895,8 +895,9 @@ App: `ntg1app/osm.py`, `ntg1app/downloads.py`,
 - Any other region is an **attempt**: the app offers it and says so. It
   needs its extracts (from tens of MB to several GB per country), takes hours
   (Czechia's 66 tiles: about 3 h with six workers, 10.7 GB of memory at the
-  peak), and stops with `osm_tile_too_large` if a dense tile needs more than
-  one split (a dense capital's tile may; not known before the build).
+  peak), and stops with `osm_tile_too_large` only if a tile is still too
+  large in eight pieces (a dense tile is split as often as it needs since
+  Dec 11).
   A country whose destination entry outgrows its blocks is not
   handled yet either (COUNTRIES.md "Open").
 - macOS and Linux only: the backend forks its worker processes.

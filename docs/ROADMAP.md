@@ -593,8 +593,11 @@ not bit-exact.
           are split (new tiles `ZZ00`, `ZZ01`: 26, 28, 17 and 18 blocks,
           `LU01` 7), 202 new border node pairs (image v5: 205), test disc `luxembourg-osm`
           (images v2 and v3);
-    - [ ] more than one split per tile; a tile split along something
-          other than a straight cell line; hardware test;
+    - [x] more than one split per tile (Dec 11, [TILES.md](TILES.md)
+          "More pieces"): a half that does not fit is split again;
+          Luxembourg with `LU00` in three pieces built and read back;
+    - [ ] a tile split along something other than a straight cell line;
+          hardware test;
   - [ ] (not needed for the first version with OSM data, Dec 6: every kept
         tile is rebuilt) roads that cross towards a tile that is not rebuilt end at the
         tile edge unless the original has a border node there (a new
@@ -861,8 +864,8 @@ wait for M6c.
       chosen regions rebuilt by `osm_country.build_regions` in a child
       process that cancels at once; the Geofabrik extracts downloaded on
       the user's click and checked against their MD5. Tried for region 3
-      (Luxembourg); any other region is an attempt (one split per tile,
-      hours, memory).
+      (Luxembourg); any other region is an attempt (hours, memory; new
+      destination-entry blocks for the Balkan countries of region 6).
 - [ ] Read the DVD in the app (raw drive read per OS); today the user makes
       an `.iso` first (help text in the app).
 - [ ] Country picker inside a region (needs per-country subsets, M6b; after
