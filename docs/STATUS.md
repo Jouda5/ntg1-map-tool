@@ -41,8 +41,8 @@ are in git history (commit `94bd719` and earlier). The plan forward is in
   48 GB) since Dec 7, with the C route search compiled and progress in
   percent (`python3 -m ntg1 progress`); the M1 Pro is for daily work. The
   build runs from a clone on the Mac Pro's local disk; the source ISO,
-  extracts, caches and the images of Dec 10 are under `~/.cache/ntg1/`
-  there (not copied to `outputs/` yet). Czechia from nothing: 2 h 16 min
+  extracts and caches are under `~/.cache/ntg1/` there; the images of
+  Dec 10 are in `outputs/`. Czechia from nothing: 2 h 16 min
   (about 3 h on the M1 Pro). Left from that work: split lines are not
   cached (about 28 min on each Benelux restart), destination entry reached
   33 GB and swapped, and the time estimate counts cached stages as if they
@@ -72,7 +72,10 @@ are in git history (commit `94bd719` and earlier). The plan forward is in
   - the car's position on a 2017 road next to the new street: no cause
     found at the desk (the matcher sees new links like old ones); to be
     looked at again on v6.
-  None of the fixes has been tried on the unit yet. The integrity checks
+  A desk check of v6 (Dec 11) found every fix on the image (no dead slot,
+  no stale trailer, the home roundabout flagged and one-way, the built-up
+  fill around the new houses). None of the fixes has been tried on the
+  unit yet. The integrity checks
   and the subset discs are not tested either.
 - **The end-user app** ([APP.md](APP.md), [APP-PLAN.md](APP-PLAN.md)):
   version 1 is implemented (Dec 6, `ntg1app/`, `python3 -m ntg1app`): open

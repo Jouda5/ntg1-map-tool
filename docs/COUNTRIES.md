@@ -187,10 +187,10 @@ on the disc.
 ## Results (Dec 8–10)
 
 Built on the Mac Pro ([PERFORMANCE.md](PERFORMANCE.md)) from a clone of
-master; images under `~/.cache/ntg1/out/` there.
+master; images copied to `outputs/` (Dec 11).
 
 - **Regions 1–3 all from OSM** (`osm-regions … 1,2,3`, image
-  `benelux-osm.iso`, 1.29 GB, SHA-256 `8b823800…0012e5e2`, master
+  `test-benelux-osm.iso`, 1.29 GB, SHA-256 `8b823800…0012e5e2`, master
   `269d855`, so with the car-test fixes of Dec 7): Belgium, the
   Netherlands and Luxembourg from OSM, nothing else of Europe. 87 tiles,
   36 of them split once (the 25 found when the roads were read and 11 more
@@ -199,8 +199,11 @@ master; images under `~/.cache/ntg1/out/` there.
   tiles laid out; no half needed a second split. Destination entry: 19,890
   new streets in Belgium and 1,901 in Luxembourg (the Netherlands' count
   was not noted).
-  Read back: all 9 manifest MD5s over 326 members. Not checked yet on the
-  image: the levels of `ZZ0N`, a half with no level-4 unit.
+  Read back: all 9 manifest MD5s over 326 members, no dead border slot
+  (0 of 92,705). `ZZ0N`, a half with no level-4 unit, has the tile-table
+  rows and containers of its parent `NL14` (which has no level 4 on the
+  original either); its levels 2 and 3 expand (681 and 91 links), its 347
+  border slots are live.
   The build stopped about eight times on the way, each on a fault no
   smaller build had shown; each was fixed on master and the build resumed
   from its cache:
@@ -229,13 +232,13 @@ master; images under `~/.cache/ntg1/out/` there.
     it may drop: the remaining new roads give way too, least category and
     shortest first (`269d855`).
 - **Czechia v6** (`osm-countries … CZ … --regions 6`, image
-  `czechia-osm.iso`, 1.55 GB, SHA-256 `2634e403…3c2b784270`, master
+  `test-czechia-osm-v6.iso`, 1.55 GB, SHA-256 `2634e403…3c2b784270`, master
   `269d855`): region 6 with Czechia from OSM and its other countries as
   on the original. 2 h 16 min with no build cache; no tile needed a split.
   Read back: all 9 manifest MD5s over 1,044 members. Destination entry:
-  14,949 new streets; the build reported about 800,000 house numbers,
-  where the full-disc images v3–v5 had 1.92 M: to be checked in the build
-  log (another count, or numbers lost). The car-test checklist is in
+  14,949 new streets and 1.92 M house numbers, as v3–v5 (798,616 on
+  street records, 1,118,048 village addresses). Desk check of the car-test
+  fixes passed (Dec 11, [HARDWARE-TESTS.md](HARDWARE-TESTS.md)). The car-test checklist is in
   [HARDWARE-TESTS.md](HARDWARE-TESTS.md), "`czechia-osm` v6".
 
 ## Build time and memory (Dec 6)
