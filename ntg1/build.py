@@ -30,6 +30,7 @@ class DiscBuilder:
         self.archives: dict[str, fldb.Archive] = {}
         self.changed: set[str] = set()
         self._md5_cache: dict[str, str] = {}
+        self.root_files: dict[str, bytes] = {}   # files added to the disc's root (``add_root_file``)
 
     # -- edits -------------------------------------------------------------
     def archive(self, container_name: str) -> fldb.Archive:
@@ -69,6 +70,16 @@ class DiscBuilder:
         self.changed.add(container)
         self._md5_cache.pop(container, None)
 
+    def add_root_file(self, name: str, data: bytes) -> None:
+        """A new file in the disc's root, its data after every other file (the OSM licence
+        notice, ``ntg1/odbl.py``). The loader skips root files that are not FLDB archives,
+        as it does the manifest; the manifest does not list it."""
+        if not any(f.name.upper() == name.upper() for f in self.template.files):
+            self.template.add_file(name, len(data))
+        else:                                   # a source built by us: the notice is replaced
+            name = next(f.name for f in self.template.files if f.name.upper() == name.upper())
+        self.root_files[name] = data
+
     # -- output ------------------------------------------------------------
     def _manifest_item(self):
         return next(c for c in self.source.containers if c.kind == "md5")
@@ -106,6 +117,8 @@ class DiscBuilder:
         if self.changed:
             m = self.manifest()
             files[self._manifest_item().name] = (len(m), iter([m]))
+        for name, data in self.root_files.items():
+            files[name] = (len(data), iter([data]))
         return files
 
     def stream(self, keep_trailing: bool = True) -> tuple[int, Iterator[bytes]]:

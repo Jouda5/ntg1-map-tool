@@ -37,8 +37,9 @@ The app only offers what the `ntg1` backend can do today.
   build, a country whose destination entry outgrows its blocks is not
   handled, and a large region takes hours and up to about 11 GB of memory
   (ROADMAP M6/M6b, [COUNTRIES.md](COUNTRIES.md)). POIs, places and
-  postcodes stay the original's. The image does not carry the ODbL
-  attribution yet, so it is for the user's own use (§12).
+  postcodes stay the original's. The image carries the ODbL notice
+  `OSM_LICENSE.TXT` (Dec 11, [ODBL.md](ODBL.md)); it holds the user's
+  original disc's content too, so it is for the user's own use (§12).
 - Select single countries inside a region (eastern Europe, UK/Ireland,
   Italy/Greece … are one region each). Decided Dec 6: the first version
   with OSM data offers whole regions too, every country in them from OSM;
@@ -610,8 +611,7 @@ codes, never display text. Minimum set:
 4. Read-back check of a burned disc (M1b) and a burning guide per OS.
 5. **OpenStreetMap update**: in the app since Dec 6 as an experimental
    choice (§12): whole regions, every country in them rebuilt from OSM,
-   with downloads of the extracts. Left: attribution on the disc itself,
-   a real capacity limit from the built tiles, the regions that need more
+   with downloads of the extracts. Left: a real capacity limit from the built tiles, the regions that need more
    than one split per tile, build time and memory for large regions.
 6. Other disc versions; countries inside a region.
 7. **Optional content** (§11): a *Contents* step where the user leaves out
@@ -921,8 +921,9 @@ App: `ntg1app/osm.py`, `ntg1app/downloads.py`,
   from OpenStreetMap* → *Map display and destination entry* → *Writing the
   image* → *Checking the image*.
 - **Done**: "Map data of the kept regions: OpenStreetMap", the attribution
-  (© OpenStreetMap contributors, ODbL 1.0) and the request not to share the
-  image while the disc does not show the attribution itself; equivalent
+  (© OpenStreetMap contributors, ODbL 1.0), that the disc carries it as
+  `OSM_LICENSE.TXT` ([ODBL.md](ODBL.md)) and that the image is for the
+  user's own use (it holds the original disc's content); equivalent
   command `python3 -m ntg1 osm-regions <iso> <regions> <out>`.
 
 ### 12.3 The build

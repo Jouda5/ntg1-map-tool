@@ -362,4 +362,6 @@ Next, by gain:
   Pro, 10.7 GB at the peak; Benelux destination entry 33 GB), and restarts
   that repeat uncached work ([PERFORMANCE.md](PERFORMANCE.md)). A region
   larger than Benelux has not been built.
-- ODbL attribution before any image is distributed.
+- ~~ODbL attribution before any image is distributed~~: the notice
+  `OSM_LICENSE.TXT` on every disc from OSM (Dec 11, [ODBL.md](ODBL.md));
+  its hardware test (`licence-file`) is open.

@@ -124,6 +124,11 @@ class StringHit:
     text: str
 
 
+# root files the vendor manifest does not list: the manifest itself, and the text files a
+# build adds (the OpenStreetMap licence notice, ntg1/odbl.py)
+UNLISTED_KINDS = ("md5", "txt")
+
+
 class Disc:
     def __init__(self, path: str, map_path: Optional[str] = None, require_full_integrity: bool = True):
         self.path = os.path.realpath(path)
@@ -429,12 +434,12 @@ class Disc:
             if cached and cached == self.expectedMD5:
                 self.verifiedMD5Count = len(cached)
                 if progress:
-                    total = sum(c.size for c in self.containers if c.kind != "md5")
+                    total = sum(c.size for c in self.containers if c.kind not in UNLISTED_KINDS)
                     progress(total, total, "")
                 return
         demand(not self.damage, "ISO is not fully recovered: the selected ddrescue map marks "
                f"{sum(d.size for d in self.damage)} unresolved bytes")
-        payloads = [c for c in self.containers if c.kind != "md5"]
+        payloads = [c for c in self.containers if c.kind not in UNLISTED_KINDS]
         demand(bool(payloads), "ISO has no payload files to validate")
         demand(bool(self.expectedMD5), "ISO has no readable MD5 manifest; full-content validation is required")
         checked = 0

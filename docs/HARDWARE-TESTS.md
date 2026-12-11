@@ -47,6 +47,7 @@ python3 -m ntg1 testdisc mbndvdca-entg1v19_valid.iso luxembourg-osm-routing outp
 python3 -m ntg1 testdisc mbndvdca-entg1v19_valid.iso luxembourg-osm outputs/test-luxembourg-osm-v5.iso
 python3 -m ntg1 testdisc mbndvdca-entg1v19_valid.iso czechia-osm outputs/test-czechia-osm-v5.iso
 python3 -m ntg1 testdisc mbndvdca-entg1v19_valid.iso added-tile outputs/test-added-tile.iso
+python3 -m ntg1 testdisc mbndvdca-entg1v19_valid.iso licence-file outputs/test-licence-file.iso
 python3 -m ntg1 testdisc mbndvdca-entg1v19_valid.iso luxembourg-split outputs/test-luxembourg-split-v4.iso
 python3 -m ntg1 testdisc mbndvdca-entg1v19_valid.iso bad-crc outputs/test-bad-crc.iso
 python3 -m ntg1 testdisc mbndvdca-entg1v19_valid.iso bad-md5 outputs/test-bad-md5.iso
@@ -80,6 +81,7 @@ python3 -m ntg1 osm-regions mbndvdca-entg1v19_valid.iso 1,2,3 outputs/test-benel
 | `monaco-osm` | `gdb-monaco-osm` plus Monaco's streets in destination entry updated from OSM 2026 (63 streets added, positions, house numbers and crossings updated). Check: destination entry → Monaco → town MONACO or MONTE-CARLO → street list includes new names (for example `CANTON, TUNNEL`, `JEAN BOUIN, RUE`); choosing one shows it on the map and starts guidance (routing still uses the 2017 roads, so the unit snaps to the nearest old road). Also check that Monaco POIs (restaurants, petrol stations) are still found: their records were renumbered. |
 | `bad-crc` | Does the unit complain, skip the Vatican tile, show no streets there, or crash? Remove the disc after the test. |
 | `bad-md5` | Does it boot normally (manifest unchecked) or refuse/complain? |
+| `licence-file` | The unchanged V19 plus **one text file in the disc's root**, `OSM_LICENSE.TXT`: the OpenStreetMap licence notice that every disc built from OSM carries since Dec 11 ([ODBL.md](ODBL.md)); the manifest does not list it. Expected: nothing differs from the unmodified copy (the loader skips root files that are not `.db` archives, as it does the manifest). Check: boot, map, a route, destination entry. Any message about the disc, or a disc that is not accepted: note it, and build OSM discs with `--no-licence-file` until it is understood. Burn it with the next OSM disc; a disc from OSM built after Dec 11 carries the file anyway. |
 | `missing-tile` (M6b) | Detailed Vatican tile removed. Does the unit boot and show the map (the map comes from the GDB, so the Vatican streets should still be drawn)? Enter a Vatican street as destination (the LIT still lists it): is there an error message, a fallback to the sparse tile, a hang? Route from Rome into the Vatican: does guidance stop at the border? See [SUBSETS.md](SUBSETS.md). |
 | `missing-country` (M6b) | All Vatican tiles removed. Same checks; also: does Vatican still appear in the country list, and what happens when it is chosen? Remove the disc after the test. |
 | `subset-west` (M6b) | Only France (with Monaco, Andorra), Belgium, Netherlands, Luxembourg, Switzerland (with Liechtenstein) and Germany keep their routing data; every other region is removed, and the global block numbers are compacted. Run after `missing-country`. Check: boot and map; a long route inside the kept area (Paris → Munich, Amsterdam → Zurich), which uses the long-distance levels; a route **to the cut border** (Strasbourg → Vienna, Munich → Milan): does guidance stop at the border, route along it, or report no route? Destination entry of a town in a removed country (the LIT still lists them): message, hang or crash? The map of removed countries is still drawn (GDB unchanged). A POI search near Frankfurt (global POIs were renumbered). Remove the disc after the test. |
@@ -330,6 +332,8 @@ route calculation do not need the real place.
 0. **`czechia-osm` v6** around home (the checks above): it decides
    whether the fixes of Dec 7 work, and every later disc from OSM is built
    the same way. Then `benelux-osm` for the region form, without GPS.
+   `licence-file` before the first disc from OSM built after Dec 11 (v6
+   and `benelux-osm` don't carry the notice; later ones do).
 1. ~~**`rename-all`**~~ (done Dec 4, passed; guidance was not reported). Cheap, and
    answers the biggest open question: which screen reads XAC, LIT or GDB,
    and whether edited LIT and GDB files load. Details below.

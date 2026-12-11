@@ -13,7 +13,9 @@ LBA and size in both directory trees (both-endian fields), and the volume space
 size in both volume descriptors. Path tables reference only the root
 directory, which doesn't move. An unchanged layout therefore reproduces the
 source image byte for byte (checked in tests). Limits: flat root only, files
-< 4 GiB (single extent), the same file set as the template.
+< 4 GiB (single extent), the same file set as the template plus files added to
+the root with ``add_file`` (their records go into the root directories' unused
+room, their data after every other file).
 """
 from __future__ import annotations
 
@@ -42,7 +44,7 @@ class IsoTemplate:
         self.read = read
         self.image_size = image_size
         self.descriptors: list[int] = []   # absolute offsets of PVD / SVD sectors
-        roots = []
+        roots = self.roots = []            # (descriptor type, root LBA, root size)
         for sector in range(16, 64):
             d = read(sector * SECTOR, SECTOR)
             if d[1:6] != b"CD001":
@@ -102,6 +104,57 @@ class IsoTemplate:
                 return f
         raise KeyError(name)
 
+    def add_file(self, name: str, size: int) -> IsoFile:
+        """A new file in the root of both trees (``name``: as the Joliet tree shows it; the
+        primary tree gets it in capitals). Its records go in at their sorted place in the
+        root directories, which must have the room within their first sector (the NTG1
+        discs use a few hundred of its 2,048 bytes); the records after it move down. The
+        file's data comes last, after every other file; ``stream`` needs it in
+        ``contents``."""
+        if any(f.name.upper() == name.upper() for f in self.files):
+            raise ValueError("%s is on the disc already" % name)
+        if not name or any(c not in "ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789_." for c in name.upper()) \
+                or name.count(".") != 1:
+            raise ValueError("%r: only letters, digits, '_' and one '.'" % name)
+        head = bytearray(self.head)
+        new = IsoFile(name, -1, size, [])
+        for kind, lba, length in self.roots:
+            start = lba * SECTOR
+            records, p = [], 0                      # (offset in the directory, length, identifier)
+            while p < min(length, SECTOR) and head[start + p]:
+                n = head[start + p]
+                records.append((p, n, bytes(head[start + p + 33:start + p + 33 + head[start + p + 32]])))
+                p += n
+            used = p
+            if any(head[start + used:start + min(length, SECTOR)]) or length > SECTOR and any(
+                    self.read(start + SECTOR, length - SECTOR)[:1]):
+                raise ValueError("the root directory goes on past its first sector")
+            if kind == 2:
+                ident = name.encode("utf-16-be")
+            else:
+                versioned = any(b";" in i for _, _, i in records[2:])
+                ident = (name.upper() + (";1" if versioned else "")).encode("ascii")
+            n = 33 + len(ident) + (1 - len(ident) % 2)
+            if used + n > min(length, SECTOR):
+                raise ValueError("no room for %s in the root directory" % name)
+            model = records[2][0] if len(records) > 2 else records[0][0]
+            rec = bytearray(n)
+            rec[0] = n
+            rec[18:25] = head[start + model + 18:start + model + 25]    # a file's recording time
+            rec[28:32] = struct.pack("<H", 1) + struct.pack(">H", 1)     # volume sequence number
+            rec[32] = len(ident)
+            rec[33:33 + len(ident)] = ident
+            at = next((o for o, _, i in records[2:] if _sort_key(i, kind) > _sort_key(ident, kind)), used)
+            head[start + at:start + used + n] = bytes(rec) + bytes(head[start + at:start + used])
+            for f in self.files:
+                f.records = [r + n if start + at <= r < start + used else r for r in f.records]
+            new.records.append(start + at)
+        if len(head) != len(self.head):
+            raise AssertionError("head size changed")
+        self.head = bytes(head)
+        self.files.append(new)
+        return new
+
     def build(self, sizes: dict[str, int], keep_trailing: bool = True) -> tuple[bytes, list[int], int]:
         """Patched head, new LBAs (template order) and total image size for new file sizes."""
         head = bytearray(self.head)
@@ -127,6 +180,8 @@ class IsoTemplate:
         head, lbas, total = self.build(sizes, keep_trailing)
         yield head
         for f, lba in zip(self.files, lbas):
+            if f.lba < 0 and f.name not in contents:
+                raise ValueError(f"{f.name}: an added file needs its contents")
             if f.name in contents:
                 size, chunks = contents[f.name]
             else:
@@ -142,6 +197,15 @@ class IsoTemplate:
         yield bytes(self.pad_sectors * SECTOR)
         if keep_trailing and self.trailing_bytes:
             yield bytes(self.trailing_bytes)
+
+
+def _sort_key(ident: bytes, kind: int) -> bytes:
+    """Directory order: by name, then extension (ISO 9660 9.3), the version left out."""
+    if kind == 2:
+        return ident
+    base = ident.split(b";")[0]
+    name, _, ext = base.partition(b".")
+    return name.ljust(32, b" ") + b"." + ext
 
 
 def _copy(read: Reader, offset: int, size: int, chunk: int = 4 * 1024 * 1024) -> Iterator[bytes]:

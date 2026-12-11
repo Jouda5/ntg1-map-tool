@@ -5,6 +5,11 @@
 Kinds (all keep the software and GPS archives byte-identical):
 
   copy        unchanged rebuild of the source (must equal it; sanity check)
+  licence-file  the unchanged source plus one text file in the disc's root, the
+              OpenStreetMap licence notice OSM_LICENSE.TXT every disc built from OSM
+              carries (ntg1/odbl.py; here for Czechia, the data date left out). Tests
+              that the unit accepts a root file that is not a .db archive and not in
+              the manifest
   rename      Vatican street "CENTRO DEL BOSCO, VIALE" -> "... VIALE EXTENSION"
               (needs the member from the legacy rename image under outputs/)
   rename-lit  the rename disc plus the same rename in the destination-entry
@@ -75,7 +80,7 @@ from .core import Disc
 
 RENAME_ISO = "outputs/restricted-rename-2026-10-27/mbndvdca-entg1v19_vatican_rename.iso"
 RENAME_MEMBER = "ED722_VA01_1.xac"
-KINDS = ("copy", "rename", "rename-lit", "rename-all", "gdb-monaco", "gdb-monaco-osm", "monaco-osm",
+KINDS = ("copy", "licence-file", "rename", "rename-lit", "rename-all", "gdb-monaco", "gdb-monaco-osm", "monaco-osm",
          "relayout-monaco", "monaco-osm-routing", "luxembourg-osm-routing", "luxembourg-osm", "added-tile", "luxembourg-split", "czechia-osm",
          "bad-crc", "bad-md5",
          "missing-tile",
@@ -213,6 +218,10 @@ def builder(source: Disc, kind: str, repo_root: str = ".") -> DiscBuilder:
         raise ValueError(f"unknown test disc kind {kind!r}; choose from {', '.join(KINDS)}")
     b = DiscBuilder(source)
     if kind == "copy":
+        return b
+    if kind == "licence-file":
+        from . import odbl
+        b.add_root_file(odbl.FILE_NAME, odbl.notice(["CZ"], dates={}))
         return b
     if kind in ("gdb-monaco", "gdb-monaco-osm", "monaco-osm", "monaco-osm-routing"):
         b.replace_member(GDB_MEMBER, monaco_gdb(source, kind != "gdb-monaco"))

@@ -14,15 +14,17 @@
                                  write a new image with replaced members (new CRCs, layout, MD5s)
   testdisc ISO KIND OUT          hardware test discs (see ntg1/testdiscs.py)
   osm-countries ISO CODE,... OUT [--regions R,...] [--splits PARENT:NEW,...] [--workers N]
-                [--cache DIR] [--extracts DIR]
+                [--cache DIR] [--extracts DIR] [--no-licence-file]
                                  countries rebuilt from OpenStreetMap: routing, map, destination
                                  entry (ntg1/osm_country.py); CODE is the disc's country code;
                                  --regions keeps only these regions (as ``subset``); --splits
-                                 splits tiles from the start (else as the build finds them)
+                                 splits tiles from the start (else as the build finds them);
+                                 the OSM licence notice OSM_LICENSE.TXT goes in the disc's root
+                                 (ntg1/odbl.py) unless --no-licence-file
   osm-countries --list           the country codes and the Geofabrik extracts each needs
   build-native                   compile the route search for the long-distance levels (C, optional:
                                  without it the same search runs in Python, about 30 times slower)
-  osm-regions ISO REGION,... OUT [--workers N] [--cache DIR] [--extracts DIR]
+  osm-regions ISO REGION,... OUT [--workers N] [--cache DIR] [--extracts DIR] [--no-licence-file]
                                  a disc of whole regions (see ``regions``), every country in them
                                  from OpenStreetMap, the other regions left out
   progress [STATUS.json]         the state of a running (or the last) OSM build: percent, time
@@ -229,14 +231,16 @@ def main(argv: list[str]) -> int:
         print(f"re-opened: {check.verifiedMD5Count} manifest MD5s OK, {len(check.members)} members")
     elif command in ("osm-countries", "osm-regions"):
         from .osm_country import EXTRACT_DIR, WORKERS, build, region_codes
-        out, opts = rest[1], dict(zip(rest[2::2], rest[3::2]))
+        flags = ("--no-trailing", "--no-licence-file")
+        paired = [x for x in rest if x not in flags]
+        out, opts = paired[1], dict(zip(paired[2::2], paired[3::2]))
         report = {}
         if command == "osm-regions":
-            regions = {int(x) for x in rest[0].split(",")}
+            regions = {int(x) for x in paired[0].split(",")}
             codes = region_codes(disc, regions)
             print(f"regions {sorted(regions)}: countries {' '.join(codes)}")
         else:
-            codes = rest[0].split(",")
+            codes = paired[0].split(",")
             regions = {int(x) for x in opts["--regions"].split(",")} if "--regions" in opts else None
         splits = [tuple(x.split(":")) for x in opts["--splits"].split(",")] if "--splits" in opts else ()
         from .osm_country import BUILD_DIR
@@ -248,7 +252,8 @@ def main(argv: list[str]) -> int:
         try:
             builder = build(disc, codes, regions, report, progress=tracker,
                             workers=int(opts.get("--workers", WORKERS)), cache=cache,
-                            extracts=opts.get("--extracts", EXTRACT_DIR), splits=splits)
+                            extracts=opts.get("--extracts", EXTRACT_DIR), splits=splits,
+                            licence="--no-licence-file" not in rest)
             tracker(f"splits {report['split_pairs']}, {report['new_border_pairs']} new border pairs, "
                     f"{sum(len(v) for v in report['extra_blocks'].values())} extra blocks")
             if report.get("left_out_members_touched"):
@@ -270,6 +275,9 @@ def main(argv: list[str]) -> int:
                                         progress=lambda done, total, _: tracker.update("verify", done, total))
             tracker.finish("verify")
             tracker.close(f"re-opened: {check.verifiedMD5Count} manifest MD5s OK, {len(check.members)} members")
+            if report.get("licence_file"):
+                from .odbl import SHORT
+                print(f"{SHORT} (notice on the disc: {report['licence_file']})")
         except BaseException as e:
             tracker.close(f"stopped: {type(e).__name__}: {e}")
             raise

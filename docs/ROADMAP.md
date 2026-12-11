@@ -54,7 +54,8 @@ OSM, the general country step, regions with OSM countries in one build
 from OSM (above). Left for that: the car tests of the discs from OSM
 (below), restarts that repeat uncached work and the memory of destination
 entry ([PERFORMANCE.md](PERFORMANCE.md)), a region larger than Benelux,
-denser tile splitting, new LIT blocks, and ODbL attribution.
+denser tile splitting and new LIT blocks (ODbL attribution: on every disc
+from OSM since Dec 11, [ODBL.md](ODBL.md)).
 
 **First car test of a country from OSM (Dec 7):** `czechia-osm` v5 loads,
 draws the new streets and guides a short local route, but showed six
@@ -746,7 +747,15 @@ not bit-exact.
         the car-test fixes, the rest of the region the original's,
         2 h 16 min from nothing, read back (9 manifest MD5s, 1,044
         members); no tile needed a split;
-- [ ] ODbL attribution and share-alike obligations for distributed images.
+- [ ] ODbL attribution and share-alike obligations for distributed images
+      ([ODBL.md](ODBL.md)):
+  - [x] the notice `OSM_LICENSE.TXT` in the root of every disc from OSM
+        (countries, what of them is from OSM, the extracts and the date of
+        their data; `ntg1/odbl.py`, `IsoTemplate.add_file`), the app's
+        result and About screens, the CLI's last line (Dec 11);
+  - [ ] hardware test: `licence-file` (the unchanged V19 plus the notice);
+  - [ ] share-alike and the offer of the OSM-derived data, if images are
+        ever shared (they hold the original disc's content, so not now).
 
 ## M6b — Country selection and disc budget
 
@@ -862,7 +871,8 @@ wait for M6c.
       all-Europe build is large); the download manager exists (A9).
 - [ ] Burning guide (M1b media notes) and read-back check.
 - [ ] Packaged builds run on each target (CI), signing and notarisation;
-      ODbL attribution in the app and on the disc when OSM data is used.
+      ODbL attribution in the app and on the disc when OSM data is used
+      (done Dec 11, [ODBL.md](ODBL.md)).
 
 ---
 

@@ -67,7 +67,7 @@ eventually from OpenStreetMap, that can be burned and used in NTG1 cars.
 - **Open:** a map tile beyond the format's size limit, more than one split
   per routing tile ([docs/TILES.md](docs/TILES.md)), places, postcodes,
   POIs, labels and map areas other than built-up areas from OSM, all of
-  Europe, ODbL attribution, and the car tests of the discs from OSM.
+  Europe, and the car tests of the discs from OSM.
 
 Read [docs/STATUS.md](docs/STATUS.md) for the full assessment,
 [docs/ROADMAP.md](docs/ROADMAP.md) for the plan and

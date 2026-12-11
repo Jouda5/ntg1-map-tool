@@ -555,13 +555,14 @@ def map_and_entry(disc, report: dict, progress=None, include=roads, extracts: st
 
 
 def build(disc, codes, keep_regions=None, report: Optional[dict] = None, progress=None, workers: int = WORKERS,
-          cache: Optional[str] = None, extracts: str = EXTRACT_DIR, splits=()):
+          cache: Optional[str] = None, extracts: str = EXTRACT_DIR, splits=(), licence: bool = True):
     """A ``DiscBuilder`` with the countries ``codes`` rebuilt from OSM in all three
     databases (module notes). ``keep_regions``: a region subset (``subset.builder``)
     that holds the countries; the countries are then built on the subset's numbering
     (``subset.kept_members``), so every block number of the left-out regions is free
     for their tiles. ``splits``: as for ``build_routing``. ``report["subset"]``: the
-    subset's report."""
+    subset's report. ``licence``: the OSM licence notice in the disc's root
+    (``odbl.notice``, ``report["licence_file"]``)."""
     from . import progress as P
     from . import subset
     from .xac_relayout import overlay
@@ -601,6 +602,10 @@ def build(disc, codes, keep_regions=None, report: Optional[dict] = None, progres
                           progress=assembled if isinstance(progress, P.Tracker) else None)
     P.finish(progress, "assemble")
     report["subset"] = s.report
+    if licence:
+        from . import odbl
+        b.add_root_file(odbl.FILE_NAME, odbl.notice(codes, extracts))
+        report["licence_file"] = odbl.FILE_NAME
     return b
 
 

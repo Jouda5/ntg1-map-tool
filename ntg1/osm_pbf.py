@@ -126,6 +126,29 @@ def _blobs(f) -> Iterator[tuple[str, int, int]]:
         f.seek(at + dsize)
 
 
+def header(path: str) -> dict:
+    """The file's ``OSMHeader``: ``program`` (writingprogram), ``source``, ``timestamp``
+    (osmosis_replication_timestamp, Unix seconds: the data's date in a Geofabrik
+    extract), ``base_url`` (its replication URL); the fields the file has."""
+    with open(path, "rb") as f:
+        for btype, at, dsize in _blobs(f):
+            if btype != "OSMHeader":
+                return {}                   # the header is the first blob or missing
+            f.seek(at)
+            out = {}
+            for num, _, v in _fields(_blob_data(f.read(dsize))):
+                if num == 16:
+                    out["program"] = bytes(v).decode("utf-8", "replace")
+                elif num == 17:
+                    out["source"] = bytes(v).decode("utf-8", "replace")
+                elif num == 32:
+                    out["timestamp"] = v - (1 << 64) if v >= 1 << 63 else v
+                elif num == 34:
+                    out["base_url"] = bytes(v).decode("utf-8", "replace")
+            return out
+    return {}
+
+
 def blocks(path: str, _report=None) -> Iterator[bytes]:
     """Decompressed ``OSMData`` blobs (PrimitiveBlock bytes). ``_report(bytes read, file
     size)`` after each blob."""

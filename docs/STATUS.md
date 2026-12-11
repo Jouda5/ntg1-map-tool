@@ -102,7 +102,10 @@ are in git history (commit `94bd719` and earlier). The plan forward is in
   - new crossings at routing levels 2–4 between rebuilt tiles;
   - build time and memory: a Czech build peaks at 10.7 GB, the Benelux
     destination entry at 33 GB; restarts repeat uncached work (above);
-  - ODbL attribution before any image is distributed.
+  - ~~ODbL attribution~~: every image from OSM carries the notice
+    `OSM_LICENSE.TXT` in its root, and the app shows it (Dec 11,
+    [ODBL.md](ODBL.md)); the test disc `licence-file` checks on the unit
+    that a root file of ours is accepted.
   POIs, places, postcodes, labels and map areas other than the built-up
   fill stay the original's for now; that limits the content, not the app.
 

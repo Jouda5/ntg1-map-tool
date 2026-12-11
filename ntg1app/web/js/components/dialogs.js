@@ -68,6 +68,7 @@ export function about(ctx) {
     h("p", {}, t("app.title") + " — " + t("about.version", { version: a.version || "" })),
     h("p", { class: "muted" }, t("about.platform", { platform: a.platform || "", machine: a.machine || "", python: a.python || "" })),
     h("p", {}, t("about.licence")),
+    h("p", {}, t("about.osmLicence")),
     a.osm_available ? speed(a.timings || []) : null,
     h("h3", {}, t("about.cache")),
     h("p", {}, h("code", {}, a.cache_dir || "")),
