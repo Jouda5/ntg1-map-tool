@@ -116,6 +116,15 @@ Two more leads from the snapping analysis (`docs/SNAPPING.md` on branch
   Telling them apart: does the Brno line appear once the dead slots are
   fixed, or does a long route on `luxembourg-osm-routing` (new routing,
   original map) draw its line?
+  **Confirmed from the firmware (Dec 12, [GDB-LIT.md](GDB-LIT.md) "Not
+  decoded yet"):** the 225 MB region of the map file after the layer
+  headers holds those reference tables, records of a tile key and an
+  element number in that tile, read by `gdb_verweise_c` (`0c40b608`) for
+  `gdb_route_c` and `CISGdbRouteMatcher`. A rebuilt map tile numbers its
+  elements anew, so the records of every rebuilt tile are stale; the
+  unit only logs a failed check. What that does to the route line is
+  still to be seen on the unit (v6: is the line there on a short and a
+  long route over OSM roads?).
 - **The home tile's level 1** has 96 connected parts on v5 against 21 on
   V19 (147 border nodes against 120), and 111 forbidden turns against
   2,429. Small cut-off parts can make a picked destination unreachable;

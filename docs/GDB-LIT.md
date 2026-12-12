@@ -60,8 +60,8 @@ At +0xEF: build timestamp `20171202204257` and dataset `ED722`.
 | +0x0A | u32 min scale, u32 max scale (map scale 1:N this layer serves) |
 | +0x12 | 16 × u32, all `0x7FFFFFFF` (unknown) |
 | +0x52 | u8 coordinate **shift**: native = tile origin + (local << shift) |
-| +0x53 | u8 unknown (7, 6, 2, 1, 1, 1, 1) |
-| +0x54 | 1,075 bytes not parsed yet (u32-ish values, mostly `00 xx xx 00`) |
+| +0x53 | u8 (7, 6, 2, 1, 1, 1, 1): read only for tiles the unit makes up from road tiles (`0c3f64a2`) |
+| +0x54 | 1,075 bytes: u8 flag (0), u16 count (268), 268 u32 values, the same on every layer (their meaning is open; no tile keys or counts) |
 | +0x487 | u32 cluster count = `clusters_x × clusters_y` |
 | +0x48B | per cluster `(u32 offset, u16 header size)`, then per cluster `(u16 tile count, u16 dictionary size)` |
 
@@ -80,7 +80,12 @@ ceil((max_x − min_x) / (cell << pot))`.
 
 ### Clusters (`gdb_cluster_c`, tile list parsed at `0c3f54dc`)
 
-A cluster header holds one 18-byte entry per tile, then a token dictionary:
+A cluster header holds one 18-byte entry per tile, then a token dictionary,
+and nothing else: all 7,255 headers of the file are rebuilt byte for byte
+from the two (Dec 12). Its size in the layer header is `18 × tiles + 510 +
+token text`; the dictionary-size field beside it is `510 + token text`, or
+0 where the cluster has no tokens (the 510 zero bytes are written all the
+same: that was the "more bytes than those two" of 73 % of the clusters).
 
 | Tile entry | Field |
 |---|---|
@@ -93,7 +98,31 @@ Key → (layer, x, y) in cells (`0c3f3b58`): bit 31 clear and bit 15 clear →
 layer 0, x = low 16 bits, y = high 16 bits; bit 15 set → layer 1, x = low 15
 bits; bit 31 set → layer = low half >> 12, x, y = 12 bits each (with bit 30
 also set: 8-bit fields). Tile origin = (`min_x` + x·cell, `min_y` + y·cell).
-A search table maps each cell of the cluster to its tile (`0c3f5880`).
+
+**How a cluster is divided into tiles** (all 136,132 entries, Dec 12): a
+tile is a square of 2^p cells or the half of one (`pot_x` = `pot_y` or
+`pot_y` + 1), aligned to its own size, and the tiles cover every cell of
+the cluster exactly once. A square has a south and a north half, a half a
+west and an east one. Layer 0 has no tile above 2^5 cells (16 or more tiles
+in each of its clusters, 490 at most, in Paris; the other layers at most
+120, 45, 41, 17, 3 and 2). The coordinate bits are the smallest of 8, 12
+and 16 that hold the tile's width `(cell << pot_x) >> shift`; the flag is
+always 0 (it would select a second table that V19 does not have). Entries
+are in Z-order of their first cells (x in the lower bit: south-west,
+south-east, north-west, north-east), and the tiles' data follows the header
+in the same order; empty sea (one polygon) and the empty tile are stored
+once and shared.
+
+**The unit** (`0c3f54dc`, `0c3f5b04`, `0c3f5880`) reads the header into one
+block of memory and builds a table there that gives every cell of the
+cluster its tile, from each entry's key and size (one byte per cell up to
+255 tiles, two above). It checks neither the order of the entries nor
+their shape; it needs every cell covered (the table is not cleared), the
+key at the tile's first cell, and the data offsets rising with the
+entries (`0c3f6a2c` finds a tile by its offset). Its limits are 65,535
+tiles, a header of 64 KB and a tile of 64 KB (`0c3fa0d2`; a tile is
+allocated at its own size); none on the elements of a tile was found. All
+its checks only log.
 
 Dictionary: 255 u16 cumulative end offsets, then the token text. Byte value
 `c` (1…255) is a token if its entry is non-empty (`0c3f6a94`); tokens nest.
@@ -127,13 +156,18 @@ bits: 1 flag bit F, 2-bit mode, 5-bit width W, reference point X0, Y0 with
 two 5-bit widths A, C, a first point (X0 + W bits, Y0 + W bits), then per
 point sign + A bits and sign + C bits as deltas. Mode 2: two-point segment
 (W-bit extents and two orientation bits). With F set each point carries 2
-more flag bits (polygon edge flags). The stream is padded to a byte.
+more flag bits: the flags of the polygon edge from this point to the next
+(2: the edge is not outlined, as along a tile border or where an area was
+cut in pieces; only 0 and 2 occur). Every polygon of the file has F, no
+polyline has. The stream is padded to a byte.
 Single points: 8 bits → u8 x, u8 y; 12 → `b0 + (b2&15)<<8`,
 `b1 + (b2&0xF0)<<4`; 16/24/32 → plain.
 
 **Side record** (polylines with head bit 6, `0c3fde50`): first byte bit 7 →
 4 bytes; bit 6 → count-dependent length; else u16 size at +2. Content not
-decoded.
+decoded. Only road lines have one, and not few (Dec 12): 3.4 % of the
+polylines of layer 0 (63 % of its motorway lines, 65 % of category 1),
+25 % on layer 1, 39 %, 61 %, 33 % and 31 % on layers 2 to 5.
 
 **Strings** (`0c3fa5a0`): u16 count; every 256th and 16th string is preceded
 by a skip byte (0xFF → u16); header byte = prefix length (from the previous
@@ -165,7 +199,7 @@ skipped; Node test `viewer/tests/test_gdb_layer.mjs`);
 
 ### Not decoded yet (GDB)
 
-- The 1,075-byte block in each layer header and byte +0x53.
+- The meaning of the 268 values in each layer header's 1,075-byte block.
 - Attribute and point-code meanings; the side records; the class prefix
   (unused in V19).
 - How elements tie to XAC links, if at all (needed only if the firmware
@@ -174,10 +208,16 @@ skipped; Node test `viewer/tests/test_gdb_layer.mjs`);
 - The 225 MB between the last layer header (ends at 81,261) and the first
   cluster (224,866,632): 16 % of the file, not read by `ntg1/gdb.py`. It
   starts with 32-byte records and a structure with its own bounding box,
-  a 1,000-unit grid and an offset table; `CISGdbBlobDirectory` in the
-  firmware is a candidate reader. Nothing in it looks like an offset into
-  the cluster area (such values are rarer there than by chance), and the
-  writer keeps it in place.
+  a 1,000-unit grid and an offset table. From the firmware (Dec 12): it
+  holds the **route reference tables** (`CISGdbRefTableDirectory`, parser
+  `gdb_verweise_c` `0c40b608`), records of a tile key and the number of
+  an element in that tile, which `gdb_route_c` and `CISGdbRouteMatcher`
+  use to find the road lines of a route for the route line on the map.
+  The writer keeps the region in place. **In every tile we rebuild the
+  element numbers no longer fit** (and after a tile is divided the key
+  leads to the piece at its first cell); the unit only logs that. Whether
+  the route line on rebuilt tiles suffers from it has to be seen on the
+  unit; rebuilding the tables is open work.
 - The string-table skip values near 250: the original sometimes writes 248
   in the long form and 250 in the short one (2 of 1,139 sampled tiles);
   both decode the same.
@@ -348,13 +388,48 @@ restricted local roads, then unnamed local roads (on an overview layer,
 unnamed roads of its lowest category). Luxembourg v3: 93 pedestrian lines
 in the fullest tiles of layer 0, no routing road; the fullest tile has
 31,721 bytes and 1,300 elements. A tile that is still over the limits is
-refused: it has to be divided. A cluster header holds its tile list and
-its token dictionary, and in 73 % of the clusters more bytes than those
-two (not decoded; the table that gives a cell its tile is the likely
-content), so a tile cannot be divided yet.
+refused. That was the rule until Dec 12, and it still is where a tile
+cannot be divided (below).
 
-Open: dividing a tile, the side records of the few polylines that have
-one, the `0x100000` bit on some ramps, E-road numbers (`int_ref`), one line
+**Dividing a tile (Dec 12).** Where V19 had few roads its tiles are large,
+and OSM's roads do not fit: the first Balkans build left 358,306 road
+pieces out on layer 0 (102,708 of them named), 14,333 on layer 1 and
+about 3,000 to 7,000 on each of layers 2 to 4. With all its roads the
+Belgrade tile needs 225 KB and 11,047 elements, where V19's had 11 KB; 180
+tiles of layer 0 are over the limits. `rebuild_tile` now divides such a
+tile the way the original's tiles are divided ("How a cluster is divided
+into tiles" above) before it leaves anything out:
+- a square tile becomes a south and a north half, a half a west and an
+  east one, and each piece is fitted the same way, so a tile is divided
+  only as far as its content needs (Belgrade: 11 or more tiles);
+- **areas** are clipped to the piece; an edge keeps its flag when it is
+  cut, and every edge along the piece's border gets flag 2 (not outlined),
+  as 99.8 % of the original's edges along a tile border have;
+- **lines** are cut on the border with the cut point rounded to the grid,
+  the same point in both pieces (the original's neighbours share theirs in
+  99.5 % of the cases); a line that only runs along the cut belongs to the
+  piece above or to the right; a cut line loses its side record;
+- a **point** goes to the piece it lies in (on the cut: the one above or
+  to the right, the unit's own rule for a cell); none is repeated;
+- the order of the elements stays; each piece has its own strings and
+  attribute table, and the coordinate bits of its width;
+- `build_gdb` writes the cluster with the new entries in Z-order, the data
+  in the same order, and the cluster's header size and tile count in the
+  layer header.
+
+A cluster takes no more tiles than the fullest of its layer on the
+original (490, 120, 45, 41, 17 on layers 0 to 4; the unit's memory for a
+cluster is not known, so the original's own range is kept). Beyond that,
+and in a tile of a single cell, the least roads give way as before
+(`full_not_divided` in the build's map counts). The tile limits stay at
+32,000 bytes and 1,400 elements. Not tried on the unit: nothing new for
+its reader (clusters with many small tiles are what dense cities are on
+the original), but no disc of ours has changed a cluster's tile list
+before.
+
+Open: the route reference tables (above), the side records (a rebuilt
+road has none; the original has one on most main roads),
+the `0x100000` bit on some ramps, E-road numbers (`int_ref`), one line
 for a motorway from layer 1 up, areas, labels and POI points from OSM.
 
 ## LIT container and directories

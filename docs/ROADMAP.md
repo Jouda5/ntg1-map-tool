@@ -388,16 +388,25 @@ path for an updated map.
 - [x] Built-up areas from OSM residential land use, added to the
       original's fill on layers 0 and 1 (Dec 7, [AREAS.md](AREAS.md);
       car-test fault 4). Hardware test with `czechia-osm` v6.
+- [x] A map tile that needs more than the original's largest (32,117
+      bytes, 1,418 elements) **is divided into smaller tiles** (Dec 12,
+      [GDB-LIT.md](GDB-LIT.md) "Dividing a tile"): the cluster header is
+      decoded in full (tile entries and the dictionary, nothing else; the
+      unit builds its cell table itself), and a full tile becomes halves
+      as the original's tiles are. Found on the Balkans build, which left
+      358,306 road pieces of layer 0 out. Roads give way only where a
+      cluster is as full as the original's fullest or a tile is a single
+      cell. Hardware test with `test-balkans-osm` v2.
+- [ ] The map's **route reference tables** (the 225 MB region after the
+      layer headers, Dec 12): records of tile key and element number that
+      the unit uses to draw the route line. Every rebuilt tile numbers its
+      elements anew, so the records of rebuilt tiles are stale. First find
+      out on the unit what that costs (a missing or misplaced route line
+      on OSM roads?), then decode and rebuild them.
 - [ ] GDB generation, rest: other areas (water, forests, parks), labels
-      and POI points from the model;
-      layers 5 and 6; a map tile that needs more than the original's
-      largest (32,117 bytes, 1,418 elements: found Dec 3 over all 103,540
-      tiles) has to be divided, which needs the part of a cluster header
-      that is not decoded (73 % of the clusters hold more than the tile
-      list and the dictionary; the cell table is the likely content);
-      until then the least roads give way in a full tile (pedestrian
-      streets the routing lacks first); the 225 MB region after the layer
-      headers (not decoded; kept as is).
+      and POI points from the model; layers 5 and 6; side records of road
+      lines (most main roads of the original have one, a rebuilt road
+      none).
 - [x] Test discs `rename-lit` and `rename-all` (hardware: `rename-all` passed
       Dec 4, both screens show the new name): the Vatican rename also in
       the LIT, and also on the map label ([HARDWARE-TESTS.md](HARDWARE-TESTS.md)).
