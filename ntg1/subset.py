@@ -275,22 +275,37 @@ def empty_unit_names(raw_container: bytes) -> bytes:
 def patch_global_pois(raw: bytes, bmap: dict) -> tuple:
     """A ``.poi`` member with every link reference renumbered; references into removed
     tiles get the largest number of their width (no such block). Returns (bytes, how
-    many references named a removed block)."""
-    from .xac_refs import _poi_reference_positions
+    many references named a removed block).
+
+    A reference keeps its width, unless its new number needs more: region 6 has five
+    one-byte references into Albania's first blocks, which come after block 255 once its
+    tiles from OSM have 20-30 blocks each (Balkans build, Dec 12). Then the section is
+    written again with that reference wider (``xac_refs.rewrite_global_pois``; the
+    records, the block table and the sizes follow) and the member grows."""
+    from .xac_refs import _poi_reference_positions, rewrite_global_pois
     out, lost = bytearray(raw), 0
+    grown = []                          # (section at, size, new payload)
     for name, at, size in _sections_of(raw):
         if name != "GLOBAL POIS":
             continue
         payload = raw[at + 20:at + size]
-        for pos, pw, ow in _poi_reference_positions(payload, True):
+        changes, wider = {}, False
+        for k, (pos, pw, ow) in enumerate(_poi_reference_positions(payload, True)):
             p = at + 20 + pos
             block = int.from_bytes(raw[p:p + pw], "big")
             if block in bmap:
                 new = bmap[block]
             else:
                 new, lost = (1 << (8 * pw)) - 1, lost + 1
-            demand(new < 1 << (8 * pw), "Block number does not fit the POI reference")
-            out[p:p + pw] = new.to_bytes(pw, "big")
+            changes[k] = (new, int.from_bytes(raw[p + pw:p + pw + ow], "big"))
+            if new < 1 << (8 * pw):
+                out[p:p + pw] = new.to_bytes(pw, "big")
+            else:
+                wider = True
+        if wider:
+            grown.append((at, size, rewrite_global_pois(payload, changes)))
+    for at, size, payload in sorted(grown, reverse=True):
+        out[at + 16:at + size] = pack(">I", len(payload)) + payload
     return bytes(out), lost
 
 

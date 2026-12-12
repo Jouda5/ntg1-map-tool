@@ -173,6 +173,33 @@ class DiscTests(unittest.TestCase):
         for name in ("ED722_LU00_1.xac", "ED722_LU01_2.xac", "ED722_3_3.b", "ED722_4.b", "ED722_3.poi", "ED722.xah"):
             self.assertEqual(s.rewrite(name, self.raw(name)), self.raw(name), name)
 
+    def test_a_global_poi_reference_widens_when_its_block_does_not_fit(self):
+        """Region 6 has five one-byte references into Albania's first blocks; renumbered
+        past 255 (its tiles from OSM have 20-30 blocks each) they take a byte more."""
+        from struct import unpack_from
+        from ntg1.xac_refs import _poi_reference_positions
+        raw = self.raw("ED722_6.poi")
+
+        def refs(member):
+            out = []
+            for name, at, size in ss._sections_of(member):
+                if name == "GLOBAL POIS":
+                    payload = member[at + 20:at + size]
+                    self.assertEqual(unpack_from(">I", member, at + 16)[0], len(payload))
+                    out += [(int.from_bytes(payload[p:p + pw], "big"), int.from_bytes(payload[p + pw:p + pw + ow], "big"), pw)
+                            for p, pw, ow in _poi_reference_positions(payload, True)]
+            return out
+        old = refs(raw)
+        self.assertEqual(sum(1 for _, _, pw in old if pw == 1), 5)
+        bmap = {b: b + 300 for b, _, _ in old}
+        new, lost = ss.patch_global_pois(raw, bmap)
+        self.assertEqual(lost, 0)
+        self.assertGreaterEqual(len(new), len(raw) + 5)        # 5 bytes, the block table's alignment
+        self.assertEqual([(b, o) for b, o, _ in refs(new)], [(b + 300, o) for b, o, _ in old])
+        # a renumbering that fits patches in place, byte for byte the same size
+        same, _ = ss.patch_global_pois(raw, {b: b for b, _, _ in old})
+        self.assertEqual(same, raw)
+
     def test_luxembourg_alone(self):
         from ntg1 import xac_relayout as xr
         s = ss.Subset({3}, self.table)
