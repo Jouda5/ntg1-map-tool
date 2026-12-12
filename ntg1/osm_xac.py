@@ -1977,6 +1977,43 @@ def _search_hook(progress, key: str):
     return hook
 
 
+def _split_level2(group: dict, tables, tiles: list, whole: dict, joins, progress=None,
+                  cache: Optional[str] = None, names: Optional[dict] = None) -> dict:
+    """{tile: level-2 links} of the pieces of the split tiles (``whole``: piece -> its
+    parent): each parent's pieces are searched as the one tile they were
+    (``group_selection`` over them, joined at ``joins``). With a ``cache``, each parent's
+    result is kept there, named by its pieces' inputs (``names``: piece -> the cache name
+    of its input, ``_input_name``) and their joins, so a restart does not search again."""
+    from . import higher_levels as hl
+    parts = {}
+    for t in tiles:
+        if t in whole:
+            parts.setdefault(whole[t], []).append(t)
+
+    def name(parent):
+        part = parts[parent]
+        own = sorted(map(sorted, (j for j in joins if j[0][0] in part and j[1][0] in part)))
+        return "%s-%s-level2" % (str(parent).replace("/", "_"), _stamp(CACHE_VERSION, [(t, names[t]) for t in part], own))
+    if cache is not None:                               # the stage's scale: the splits (pieces - 1)
+        kept = {p for p in parts if os.path.exists(os.path.join(cache, name(p) + ".pkl"))}
+        P.plan(progress, "level2", sum(len(v) - 1 for p, v in parts.items() if p not in kept),
+               sum(len(v) - 1 for p, v in parts.items() if p in kept))
+    P.start(progress, "level2", None)
+    saved, hl.PROGRESS = hl.PROGRESS, _search_hook(progress, "level2")
+    within = {}
+    try:
+        for parent in sorted(parts, key=str):
+            part = {t: group[t] for t in parts[parent]}
+
+            def search(part=part):
+                return group_selection(part, tables, 2, {t: set(x.links) for t, x in part.items()}, joins)
+            within.update(search() if cache is None else _cached(name(parent), search, cache))
+    finally:
+        hl.PROGRESS = saved
+    P.finish(progress, "level2")
+    return within
+
+
 def _level_groups(disc, tiles: list, whole: dict) -> list:
     """The tiles split by the disc's region (a split tile's new half by its parent's), in
     tile order: the groups over which levels 3 and 4 are chosen."""
@@ -2153,14 +2190,8 @@ def build_group(disc, tiles: list, osm, include=None, simplify_m: Optional[float
         if len(tiles) > 1:
             within = {}
             if whole:
-                P.start(progress, "level2", None)
-                hl.PROGRESS = _search_hook(progress, "level2")
-            for parent in set(whole.values()):
-                part = {t: group[t] for t in tiles if whole.get(t) == parent}
-                within.update(group_selection(part, tables, 2, {t: set(x.links) for t, x in part.items()}, joins))
-            if whole:
-                hl.PROGRESS = saved_hook
-                P.finish(progress, "level2")
+                within = _split_level2(group, tables, tiles, whole, joins, progress, cache=cache, names=None if cache is None else {
+                    t: _input_name(t, new_border[t], moved[t]) for t in whole})
             for t in tiles:
                 if t not in within:
                     within[t] = level2[t]
