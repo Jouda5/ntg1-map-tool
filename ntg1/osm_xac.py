@@ -2247,7 +2247,7 @@ def build_group(disc, tiles: list, osm, include=None, simplify_m: Optional[float
             return estimate()
         key = _stamp(CACHE_VERSION, LAYOUT_VERSION, include_key, simplify_m, t, input_name(t),
                      sorted((lv, sorted(map(repr, v))) for lv, v in chosen[t].items()),
-                     sorted(repr(m) for m in marks if m[0] == t), bool(h))
+                     sorted({repr(m) for m in marks if m[0] == t}), bool(h))
         return _cached("%s-%s-sizes" % (t, key), estimate, cache)
     if progress:
         progress("checking the size of %d tiles before the layout" % len(tiles))
@@ -2260,7 +2260,7 @@ def build_group(disc, tiles: list, osm, include=None, simplify_m: Optional[float
     if cache is not None:
         for t in tiles:
             chain = chains[t] = _stamp(chain, t, input_name(t), sorted((lv, sorted(map(repr, v))) for lv, v in chosen[t].items()),
-                                       sorted(repr(m) for m in marks if m[0] == t), bool(halves.get(t)))
+                                       sorted({repr(m) for m in marks if m[0] == t}), bool(halves.get(t)))
     P.plan_units(progress, "layout", {t: size(t) / 1e6 for t in tiles}, cached=None if cache is None else [
         t for t in tiles if os.path.exists(os.path.join(cache, "%s-%s-layout.pkl" % (t, chains[t])))])
     P.start(progress, "layout", len(tiles))

@@ -267,7 +267,17 @@ its own), which today takes 6–11 min per large extract on one core.
   (size, time), the kept regions, the source ISO and the code of the
   modules they run (`STAGE_MODULES`), so a change anywhere computes them
   again. Progress shows them as cached ("destination entry from the
-  cache").
+  cache"). Checked on Luxembourg (two splits, Dec 12): the second build
+  took both from the cache in 6 s (1m27s and 57 s the first time), and the
+  two images are the same (`de5da7c0…`; not `f98ead49…` any more, because
+  of the romanized names and V19's punctuation of the same day).
+- **The layout cache after a cold build** (Dec 12): the second Luxembourg
+  build laid out every tile again (3m26s). A build that computes levels 3
+  and 4 recorded their border marks twice (once in the level search, once
+  more after it), one that takes them from the cache once, and the marks
+  are part of the size and layout keys: so the keys a cold build wrote were
+  never found again. The keys now count each mark once; the keys of warm
+  builds are unchanged, so the caches of earlier builds stay valid.
 
 ### 4. Profile "roads from OSM" (1 h even with 11 workers)
 
