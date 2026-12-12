@@ -22,6 +22,7 @@ from typing import Optional
 from .lit import LitError, TokenTable
 from .lit_records import (BEGIN, END, EV_CALL, EV_END, EV_INT, EV_JUMP, EV_REPEAT, EV_RETURN, FIELD_TYPE,
                           Block, Interpreter, Ref, Schema, Struct)
+from .latin import fold
 
 
 def encode_tokens(tokens: TokenTable) -> bytes:
@@ -374,7 +375,7 @@ def encode_text(tokens: TokenTable, text: str, strict: bool = False) -> bytes:
             ch.encode("latin-1")
             chars.append(ch)
         except UnicodeEncodeError:
-            chars.append(unicodedata.normalize("NFKD", ch).encode("ascii", "ignore").decode())
+            chars.append(fold(ch))
     raw = "".join(chars).encode("latin-1")
     expansions = sorted(((tokens.expand(bytes((c,))), c) for c in tokens.codes), key=lambda e: -len(e[0]))
     out = bytearray()

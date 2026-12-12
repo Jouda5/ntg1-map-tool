@@ -30,6 +30,7 @@ from .gdb import (FORM_POINT, FORM_POLYGON, FORM_POLYLINE, NO_NAME, TILE_STRING_
                   _attribute_table, parse_tile_elements, parse_tile_strings_raw)
 from .gdb_writer import encode_tile
 from .model import PEDESTRIAN, RoadModel, distance_m
+from .latin import fold
 
 ROAD = 0x400000
 LABEL_LENGTHS = (150, 300, 600, 900, 1300, 2500)      # metres: priority 1 below 150 m … 7 above 2,500 m
@@ -161,7 +162,7 @@ def encode_label(text: str, dictionary: dict, ascii_only: bool = False) -> bytes
                 ch.encode("latin-1")
             folded.append(ch)
         except UnicodeEncodeError:
-            folded.append(unicodedata.normalize("NFKD", ch).encode("ascii", "ignore").decode())
+            folded.append(fold(ch))
     raw = "".join(folded).encode("latin-1")
     from .gdb import expand_tokens
     tokens = sorted(((expand_tokens(bytes((c,)), dictionary), c) for c in dictionary), key=lambda t: -len(t[0]))

@@ -19,7 +19,8 @@ class RuleTests(unittest.TestCase):
         # a Belgian way named "µ" (Dec 8) left an empty text that stopped the build
         self.assertEqual(sn.disc_text("µ"), "")
         self.assertFalse(sn.writable(sn.disc_text("µ")))
-        self.assertFalse(sn.writable(sn.disc_text("Улица")))
+        self.assertTrue(sn.writable(sn.disc_text("Улица")))         # Cyrillic is romanized (latin.py)
+        self.assertFalse(sn.writable(sn.disc_text("Οδός")))         # Greek is not (yet)
         self.assertFalse(sn.writable("A" * 224))
         self.assertFalse(sn.writable("A\x02B"))
         self.assertTrue(sn.writable(sn.disc_text("Rue de l'Abbaye")))

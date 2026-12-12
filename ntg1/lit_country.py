@@ -22,6 +22,7 @@ from .lit import LitError, TokenTable
 from .lit_build import controls_for
 from .lit_records import Block, Field, Record, Ref, Struct, decode_block
 from .lit_writer import encode_block, encode_text
+from .latin import fold
 
 PAGE_NAMES = 50
 
@@ -56,7 +57,7 @@ class _Sym:
 
 
 def collation_key(text: str):
-    plain = unicodedata.normalize("NFKD", text).encode("ascii", "ignore").decode()
+    plain = fold(text)
     return (plain, text)
 
 
@@ -140,7 +141,7 @@ def _list_items(block, head):
 
 
 def _letter(text: str) -> int:
-    plain = unicodedata.normalize("NFKD", text[:1]).encode("ascii", "ignore")
+    plain = fold(text[:1]).encode("ascii")
     return plain[0] if plain else ord("?")
 
 
@@ -432,7 +433,7 @@ def invert_name(display: str) -> str:
 
 
 def _plain(text: str) -> str:
-    return unicodedata.normalize("NFKD", text).encode("ascii", "ignore").decode().upper()
+    return fold(text).upper()
 
 
 def house_struct(numbers) -> Optional[Struct]:

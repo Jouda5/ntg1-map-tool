@@ -37,6 +37,7 @@ from .gdb_writer import TileOver64K, encode_tile
 from .link_attributes import decode
 from .model import PEDESTRIAN, distance_m
 from .model_xac import functional_class
+from .latin import fold
 
 LAYER_CATEGORIES = {0: 7, 1: 3, 2: 2, 3: 1, 4: 1}       # the highest road category a layer shows
 NAME_LAYERS = (0, 1)                                    # layers whose labels carry street names
@@ -81,7 +82,7 @@ def display_text(name: str) -> str:
         if ch in KEPT_ACCENTS or ord(ch) < 128:
             out.append(ch)
         else:
-            out.append(unicodedata.normalize("NFKD", ch).encode("ascii", "ignore").decode())
+            out.append(fold(ch))
     return " ".join("".join(out).replace("~", " ").replace("§", " ").split())
 
 

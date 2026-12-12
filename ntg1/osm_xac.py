@@ -1495,7 +1495,7 @@ def set_border_slots(member: bytes, changes: dict) -> bytes:
 
 CLIP_MARGIN = 0.1           # degrees around a tile's old roads: its part of the extract
 CACHE_VERSION = 5           # bump when what the per-tile phases of build_group compute changes
-LAYOUT_VERSION = 2          # bump when build() changes (the layouts kept in the cache)
+LAYOUT_VERSION = 3          # bump when build() changes (the layouts kept in the cache); 3: Cyrillic names (latin.py)
 _JOB = {}                   # what build_group's worker processes read (inherited by fork)
 
 
@@ -2269,6 +2269,11 @@ def build_group(disc, tiles: list, osm, include=None, simplify_m: Optional[float
         h = halves.get(t)
 
         def lay_out(t=t, rep=rep, h=h):
+            from .latin import style_for
+            with style_for(h["parent"] if h and h.get("parent") else t[6:]):    # Cyrillic as the country writes it
+                return _lay_out(t, rep, h)
+
+        def _lay_out(t, rep, h):
             tile_osm = osm
             if osm_of:
                 import pickle

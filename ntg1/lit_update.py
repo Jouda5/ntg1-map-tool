@@ -1334,6 +1334,12 @@ def lit_for_tiles(lit, country: str, report: dict, osm, incoming: dict, points: 
     Montenegro, North Macedonia: docs/LIT.md) moves to new blocks at the end of the file
     (``lit_move``, unless ``move`` is false) and is updated there; the new blocks are in
     the result, and ``incoming`` is brought up to the new numbering in place."""
+    from .latin import style_for
+    with style_for(country if len(country) == 2 else ""):         # Cyrillic as the country writes it
+        return _lit_for_tiles(lit, country, report, osm, incoming, points, move)
+
+
+def _lit_for_tiles(lit, country: str, report: dict, osm, incoming: dict, points, move: bool) -> dict:
     from .gdb_country import built_roads
     first, last = country_blocks(lit, country)
     addresses, places = points if points is not None else entry_points(osm)

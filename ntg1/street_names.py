@@ -26,13 +26,14 @@ import unicodedata
 from struct import pack, pack_into, unpack_from
 
 from .core import demand
+from .latin import fold
 
 
 def disc_text(name: str) -> str:
     """OSM name -> the disc's spelling: upper case, accents removed, inverted street type
     ("Rue de l'Abbaye" -> "ABBAYE, RUE DE L")."""
     from .lit_country import invert_name
-    plain = unicodedata.normalize("NFKD", name).encode("ascii", "ignore").decode()
+    plain = fold(name)
     return " ".join(invert_name(plain).replace("'", " ").replace("-", " ").split())
 
 
