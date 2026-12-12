@@ -292,6 +292,13 @@ def encode_strings(raw: Sequence[bytes]) -> bytes:
     return bytes(out)
 
 
+class TileOver64K(GdbError):
+    """A tile whose 16-bit header offsets cannot reach its tables; ``size``: its bytes."""
+    def __init__(self, size: int):
+        super().__init__("tile larger than 64 KB (%d bytes)" % size)
+        self.size = size
+
+
 def encode_tile(elements: Sequence[Element], raw_strings: Sequence[bytes], attributes: Sequence[int],
                 bits: int, keep_modes: bool = False) -> bytes:
     """A whole tile: header, elements, string table, attribute table."""
@@ -300,7 +307,7 @@ def encode_tile(elements: Sequence[Element], raw_strings: Sequence[bytes], attri
     strings_at = 4 + len(body)
     attrs_at = strings_at + len(strings)
     if attrs_at + 4 * len(attributes) > 0xFFFF:
-        raise GdbError("tile larger than 64 KB")
+        raise TileOver64K(attrs_at + 4 * len(attributes))
     return (struct.pack(">HH", strings_at, attrs_at) + body + strings
             + b"".join(struct.pack(">I", a) for a in attributes))
 

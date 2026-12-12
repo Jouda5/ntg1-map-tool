@@ -33,7 +33,7 @@ from .gdb import (FORM_POINT, FORM_POLYGON, FORM_POLYLINE, NO_NAME, TILE_STRING_
                   parse_tile_elements, parse_tile_strings_raw)
 from . import gdb_areas
 from .gdb_generate import LABEL_LENGTHS, ROAD, clip_polyline, encode_label
-from .gdb_writer import encode_tile
+from .gdb_writer import TileOver64K, encode_tile
 from .link_attributes import decode
 from .model import PEDESTRIAN, distance_m
 from .model_xac import functional_class
@@ -545,7 +545,12 @@ def rebuild_tile(gdb, layer: int, entry, dictionary: dict, index: _Index, area: 
             out.append(Element(len(out), e.form, e.klass, 0, old_ref(e), e.attribute, e.points, 0))
         counts = Counter(e.attribute for e in out if e.form != FORM_POINT)
         table = [a for a, n in counts.most_common() if n >= 2][:0xFFFF]
-        return encode_tile(out, strings, table, entry.bits), len(out)
+        try:
+            return encode_tile(out, strings, table, entry.bits), len(out)
+        except TileOver64K as e:
+            # too large to encode at all (a dense Balkan tile from OSM): its size alone,
+            # for the loops below that make it fit
+            return Oversize(e.size), len(out)
 
     data, count = assemble(new)
     # a tile holds no more than the original's largest: new built-up fill gives way first,
@@ -584,12 +589,21 @@ def rebuild_tile(gdb, layer: int, entry, dictionary: dict, index: _Index, area: 
         stats["roads_left_out"] += sum(1 for x in gone if not x[3])
         stats["named_roads_left_out"] += sum(1 for x in gone if not x[3] and x[1] is not None)
         data, count = assemble(new)
-    if len(data) > TILE_BYTES or count > TILE_ELEMENTS:
+    if len(data) > TILE_BYTES or count > TILE_ELEMENTS or isinstance(data, Oversize):
         raise GdbError("layer %d tile %08x: %d bytes and %d elements, more than a tile holds (%d, %d)"
                        % (layer, entry.key, len(data), count, TILE_BYTES, TILE_ELEMENTS))
     stats["new"] += len(new)
     stats["most_elements"] = max(stats["most_elements"], count)
     return data
+
+
+class Oversize:
+    """Stands for a tile too large to encode (``gdb_writer.TileOver64K``): only its length."""
+    def __init__(self, size: int):
+        self.size = size
+
+    def __len__(self) -> int:
+        return self.size
 
 
 def rebuild_area(gdb, segs: list, area: Area, box, layers=(0, 1, 2, 3, 4), report: Optional[dict] = None,

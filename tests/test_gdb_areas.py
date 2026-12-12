@@ -163,6 +163,23 @@ class TileFillTests(unittest.TestCase):
             gc.TILE_ELEMENTS = old
         self.assertEqual(len(full), 4)
         self.assertEqual(stats["roads_left_out"], 3)
+        # a tile too large to encode at all (over 64 KB, Balkans Dec 12) is made to fit the
+        # same way instead of stopping the build
+        from ntg1.gdb_writer import TileOver64K
+        real = gc.encode_tile
+
+        def encode(elements, *args, **kw):
+            if len(elements) > 4:
+                raise TileOver64K(70000)
+            return real(elements, *args, **kw)
+        gc.encode_tile = encode
+        try:
+            stats = Counter()
+            full = parse_tile_elements(gc.rebuild_tile(gdb, 0, entry, {}, gc._Index(lines, 1280), area, stats), 16)
+        finally:
+            gc.encode_tile = real
+        self.assertEqual(len(full), 4)
+        self.assertEqual(stats["roads_left_out"], 3)
 
 
 if __name__ == "__main__":
