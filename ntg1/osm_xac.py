@@ -1994,6 +1994,7 @@ def _split_level2(group: dict, tables, tiles: list, whole: dict, joins, progress
         part = parts[parent]
         own = sorted(map(sorted, (j for j in joins if j[0][0] in part and j[1][0] in part)))
         return "%s-%s-level2" % (str(parent).replace("/", "_"), _stamp(CACHE_VERSION, [(t, names[t]) for t in part], own))
+    kept = set()
     if cache is not None:                               # the stage's scale: the splits (pieces - 1)
         kept = {p for p in parts if os.path.exists(os.path.join(cache, name(p) + ".pkl"))}
         P.plan(progress, "level2", sum(len(v) - 1 for p, v in parts.items() if p not in kept),
@@ -2010,7 +2011,8 @@ def _split_level2(group: dict, tables, tiles: list, whole: dict, joins, progress
             within.update(search() if cache is None else _cached(name(parent), search, cache))
     finally:
         hl.PROGRESS = saved
-    P.finish(progress, "level2")
+    P.finish(progress, "level2", "level 2 of split tiles from the cache: %s" % ", ".join(sorted(map(str, kept)))
+             if cache is not None and kept else None)
     return within
 
 
