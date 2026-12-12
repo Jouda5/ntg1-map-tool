@@ -73,6 +73,88 @@ class MapRuleTests(unittest.TestCase):
         self.assertEqual(gc.layer_lines(segs, 2, 5)[0][0] & 0xFF, 1)
 
 
+class OldArea:
+    """``gdb_country.Area`` as it was before Dec 12 (answers kept per tile and cell, and
+    per point without a limit): the reference for ``AreaTests``."""
+
+    def __init__(self, sides: list):
+        self.sides = []
+        for s in sides:
+            while hasattr(s, "base"):
+                s = s.base
+            if not any(s is x for x in self.sides):
+                self.sides.append(s)
+        self.cache = {}
+        self.cells = []
+        self.around = [{} for _ in self.sides]
+        for s in self.sides:
+            flags = {}
+            for cell, pts in s.grid.items():
+                f = 0
+                for _, _, own in pts:
+                    f |= 1 if own else 2
+                flags[cell] = f
+            self.cells.append(flags)
+
+    def _around(self, k: int, cell: tuple) -> int:
+        hit = self.around[k].get(cell)
+        if hit is None:
+            flags, (cx, cy) = self.cells[k], cell
+            near = wide = 0
+            for gx in range(cx - 3, cx + 4):
+                for gy in range(cy - 3, cy + 4):
+                    f = flags.get((gx, gy), 0)
+                    wide |= f
+                    if abs(gx - cx) <= 1 and abs(gy - cy) <= 1:
+                        near |= f
+            hit = self.around[k][cell] = (wide if near and wide in (1, 2) else 0) if wide else 2
+        return hit
+
+    def inside(self, p) -> bool:
+        key = (int(p[0]), int(p[1]))
+        hit = self.cache.get(key)
+        if hit is None:
+            hit = False
+            for k, s in enumerate(self.sides):
+                a = self._around(k, (key[0] // s.cell, key[1] // s.cell))
+                if a == 1 or (a == 0 and s.inside(key)):
+                    hit = True
+                    break
+            self.cache[key] = hit
+        return hit
+
+
+class AreaTests(unittest.TestCase):
+    def test_area_is_the_old_area(self):
+        import random
+        from ntg1.osm_tile import HalfSides, Sides
+        rnd = random.Random(12)
+        # a row of tiles 3 km wide, each with its own roads and its neighbours' near
+        # the border, a gap without roads, a far tile, and a tile split in two
+        sides = []
+        for t in range(4):
+            x0 = t * 3000 + (9000 if t == 3 else 0)
+            own = [(x0 + rnd.randrange(3000), rnd.randrange(3000)) for _ in range(300)]
+            other = [(x0 + rnd.choice((-1, 1)) * rnd.randrange(400) + (3000 if rnd.random() < .5 else 0),
+                      rnd.randrange(3000)) for _ in range(60)]
+            sides.append(Sides(own, other))
+        sides.append(HalfSides(sides[1], 0, 4500, True))
+        sides.append(HalfSides(sides[1], 0, 4500, False))
+        old = OldArea(sides[:1] + sides[2:])
+        for limit in (gc.Area.CACHE_LIMIT, 7):
+            new = gc.Area(sides[:1] + sides[2:])
+            new.CACHE_LIMIT = limit
+            pts = [(rnd.uniform(-2000, 23000), rnd.uniform(-2000, 5000)) for _ in range(3000)]
+            pts += rnd.sample(pts, 1000)                # asked again
+            got, want = [new.inside(p) for p in pts], [old.inside(p) for p in pts]
+            self.assertEqual(got, want)
+            self.assertGreater(sum(want), 300)
+            self.assertGreater(len(want) - sum(want), 300)
+            if limit == 7:
+                self.assertLessEqual(len(new.cache), 7)
+                self.assertLessEqual(sum(len(a) for a in new.answers.values()), 7)
+
+
 class SelectionTests(unittest.TestCase):
     def test_a_selection_is_a_set_of_kinds_or_a_test_of_the_tags(self):
         from ntg1 import osm_tile

@@ -83,7 +83,7 @@ captured = {}
 
 
 def main(argv):
-    from ntg1.core import Disc
+    from ntg1.__main__ import _open
     iso = argv[0]
     rest = argv[1:]
     full = "--full" in rest
@@ -93,7 +93,7 @@ def main(argv):
     if rest and not rest[0].startswith("--"):
         codes = rest.pop(0).split(",")
     opts = dict(zip(rest[::2], rest[1::2]))
-    disc = Disc(iso, require_full_integrity=False)
+    disc = _open(iso)
     regions = {int(x) for x in opts["--regions"].split(",")} if "--regions" in opts else None
     if not codes:
         codes = osm_country.region_codes(disc, regions)
@@ -149,11 +149,9 @@ def main(argv):
             a = (captured.get("areas") or [None])[-1]
             extra = ""
             if a is not None:
-                extra = " | area cache %d points, around %d cells (%d sides)" % (
-                    len(a.cache), sum(len(d) for d in a.around), len(a.sides))
-                for k in ("cells_cache",):
-                    if hasattr(a, k):
-                        extra += ", %s %d" % (k, len(getattr(a, k)))
+                cells = getattr(a, "around", None) or list(getattr(a, "answers", {}).values())
+                extra = " | area cache %d points, %d cell answers (%d sides)" % (
+                    len(a.cache), sum(len(d) for d in cells), len(a.sides))
             say("  %s | %s, peak %.2f GB%s" % (line[:60], fp(), sampler.peak / GB, extra))
             if tm:
                 import tracemalloc
@@ -167,7 +165,9 @@ def main(argv):
         say("map done in %.0f s: %d tiles %.2f GB; now %s, peak %.2f GB" % (
             time.time() - t, len(out), sum(map(len, out.values())) / GB, fp(), sampler.peak / GB))
         if a is not None:
-            say("  area: cache %.2f GB, around %.2f GB" % (deep(a.cache) / GB, deep(a.around) / GB))
+            say("  area: cache %.2f GB, cell answers %.2f GB, cells %.2f GB" % (
+                deep(a.cache) / GB, deep(getattr(a, "around", None) or getattr(a, "answers", None)) / GB,
+                deep(getattr(a, "cells", None) or getattr(a, "owners", None)) / GB))
         say("  footprint trace (s, GB):", sampler.trace)
         if not full:
             sampler.running = False
