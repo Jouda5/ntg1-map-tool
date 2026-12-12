@@ -7,7 +7,13 @@ after each map layer, the size of the area test's caches. Stops after the map un
 ``--full``.
 
     python3 tools/map_memory.py ISO LU --splits LU00:ZZ00,LU02:ZZ01 --cache DIR [--tracemalloc]
-    python3 tools/map_memory.py ISO --regions 1,2,3 --cache DIR
+    python3 tools/map_memory.py ISO --regions 1,2,3 --cache DIR --no-sizes --compare-old --full --out X.iso
+
+``--no-sizes``: no deep sizes (they take minutes and GBs on Benelux). ``--compare-old``:
+first the map with the old area test (``tests.test_country_map_entry.OldArea``) in a
+forked child, with its footprint and the SHA-256 of its tiles, then the map in this
+process; the two hashes must agree. ``--full``: go on to assemble the disc; ``--out``:
+write it there (with ``--full``).
 
 Lines go to stdout, flushed.
 """
@@ -82,13 +88,22 @@ class Sampler(threading.Thread):
 captured = {}
 
 
+def tiles_sha(tiles: dict) -> str:
+    import hashlib
+    h = hashlib.sha256()
+    for k in sorted(tiles):
+        h.update(repr(k).encode() + b"\0" + tiles[k])
+    return h.hexdigest()
+
+
 def main(argv):
     from ntg1.__main__ import _open
     iso = argv[0]
     rest = argv[1:]
-    full = "--full" in rest
-    tm = "--tracemalloc" in rest
-    rest = [x for x in rest if x not in ("--full", "--tracemalloc")]
+    flags = ("--full", "--tracemalloc", "--no-sizes", "--compare-old")
+    full, tm, sizes, compare = (f in rest for f in flags)
+    sizes = not sizes
+    rest = [x for x in rest if x not in flags]
     codes, opts = [], {}
     if rest and not rest[0].startswith("--"):
         codes = rest.pop(0).split(",")
@@ -131,11 +146,15 @@ def main(argv):
         gc.collect()
         say("map starts:", fp())
         roads = [v["roads"] for v in report.values() if isinstance(v, dict) and "roads" in v]
-        say("  report roads: %d tiles, %d roads, %.2f GB" % (len(roads), sum(map(len, roads)), deep(roads) / GB))
-        say("  report sides: %d, %.2f GB" % (len(report["sides"]), deep(report["sides"]) / GB))
-        say("  report whole: %.2f GB" % (deep(report) / GB))
-        say("  left-out segments: %d, %.2f GB" % (len(left_out or ()), deep(left_out or []) / GB))
-        say("  land use: %d items, %.2f GB" % (len(land_use or ()), deep(land_use or []) / GB))
+        say("  report roads: %d tiles, %d roads; %d sides; %d left-out segments; %d land use items" % (
+            len(roads), sum(map(len, roads)), len(report["sides"]), len(left_out or ()), len(land_use or ())))
+        if sizes:
+            say("  report roads %.2f GB, sides %.2f GB, whole %.2f GB; left-out %.2f GB; land use %.2f GB" % (
+                deep(roads) / GB, deep(report["sides"]) / GB, deep(report) / GB, deep(left_out or []) / GB,
+                deep(land_use or []) / GB))
+        del roads
+        if compare:
+            old_map(gdb, report, osm, include, left_out, land_use)
         rep, add = captured.get("replaced") or {}, captured.get("added") or {}
         say("  routing members: %d replaced %.2f GB, %d added %.2f GB" % (
             len(rep), sum(map(len, rep.values())) / GB, len(add), sum(len(v[0]) for v in add.values()) / GB))
@@ -164,7 +183,8 @@ def main(argv):
         a = (captured.get("areas") or [None])[-1]
         say("map done in %.0f s: %d tiles %.2f GB; now %s, peak %.2f GB" % (
             time.time() - t, len(out), sum(map(len, out.values())) / GB, fp(), sampler.peak / GB))
-        if a is not None:
+        say("  map tiles sha256 %s" % tiles_sha(out))
+        if a is not None and sizes:
             say("  area: cache %.2f GB, cell answers %.2f GB, cells %.2f GB" % (
                 deep(a.cache) / GB, deep(getattr(a, "around", None) or getattr(a, "answers", None)) / GB,
                 deep(getattr(a, "cells", None) or getattr(a, "owners", None)) / GB))
@@ -175,15 +195,43 @@ def main(argv):
         return out
     gdb_country.gdb_for_tiles = gdb_for_tiles
 
+    def old_map(gdb, report, osm, include, left_out, land_use):
+        """The map with the old area test in a forked child: its footprint and tiles' hash."""
+        import multiprocessing
+        gc.collect()
+        gc.freeze()
+
+        def work():
+            from tests.test_country_map_entry import OldArea
+            gdb_country.Area = OldArea
+            child = Sampler()
+            child.start()
+            start = M.footprint() or 0
+            t = time.time()
+            out = real_gdb(gdb, dict(report), osm, lambda line: say("  old: %s | %s, peak %.2f GB" % (
+                line[:60], fp(), child.peak / GB)), include, left_out, land_use)
+            say("old map done in %.0f s: child started at %.2f GB, peak %.2f GB; tiles sha256 %s" % (
+                time.time() - t, start / GB, child.peak / GB, tiles_sha(out)))
+            say("  old footprint trace (s, GB):", child.trace)
+        p = multiprocessing.get_context("fork").Process(target=work)
+        p.start()
+        p.join()
+        gc.unfreeze()
+        say("old map child exit %s; parent %s" % (p.exitcode, fp()))
+
     from ntg1.progress import Tracker
     report = {}
     tracker = Tracker(status_file=os.path.join(cache, "progress.json"), every=60)
     try:
-        osm_country.build(disc, codes, regions, report, progress=tracker, cache=cache, splits=splits,
-                          workers=int(opts.get("--workers", osm_country.WORKERS)))
+        b = osm_country.build(disc, codes, regions, report, progress=tracker, cache=cache, splits=splits,
+                              workers=int(opts.get("--workers", osm_country.WORKERS)))
+        say("built, peak during map %.2f GB, now %s" % (sampler.peak / GB, fp()))
+        if "--out" in opts:
+            sha = b.write(opts["--out"], keep_trailing=True)
+            say("wrote %s sha256 %s, peak since the map %.2f GB" % (opts["--out"], sha, sampler.peak / GB))
     finally:
+        sampler.running = False
         tracker.close("map_memory done")
-    say("built, peak during map %.2f GB" % (sampler.peak / GB))
 
 
 if __name__ == "__main__":
