@@ -887,9 +887,14 @@ def build(disc, tile: str, osm, sides, include=None, report: Optional[dict] = No
                                 old.points[e.to].y - old.points[e.from_].y) for e in old.edges}
 
     # street names
-    ze_sec = next(s for s in old_secs if s.name == "ZE-NAMEN")
-    ze = disc.read(m1.offset + ze_sec.offset, ze_sec.size)
-    texts = NameDecoder.street_names_by_id(ze[20:], ze_sec)
+    # a tile without street names (CS0U: roads, but no ZE-NAMEN, ZE-NAMEN-MMI or
+    # HAUSNUMMERN) stays without: its new roads have no names, as its old ones had none
+    ze_sec = next((s for s in old_secs if s.name == "ZE-NAMEN"), None)
+    named_tile = ze_sec is not None
+    ze = disc.read(m1.offset + ze_sec.offset, ze_sec.size) if named_tile else None
+    texts = NameDecoder.street_names_by_id(ze[20:], ze_sec) if named_tile else {}
+    if not named_tile:
+        report["names_no_section"] = True
     by_text = {}
     for nid, t in texts.items():
         if t.get("text"):
@@ -899,13 +904,13 @@ def build(disc, tile: str, osm, sides, include=None, report: Optional[dict] = No
     wanted = {}                         # new disc text -> links that carry it
     new_norm = {}                       # normalized OSM name -> new disc text
     for lid, i in nt.link_info.items():
-        names = list(i["names"])
+        names = list(i["names"]) if named_tile else []
         if not names and i["tags"] and i["tags"].get("name"):
             nid = by_text.get(normalize_name(i["tags"]["name"]))
             text = sn.disc_text(i["tags"]["name"])
             if nid is not None:
                 names = [nid]
-            elif sn.writable(text):     # not a name with nothing the disc can spell ("µ")
+            elif named_tile and sn.writable(text):     # not a name with nothing the disc can spell ("µ")
                 wanted.setdefault(text, []).append(lid)
                 new_norm[normalize_name(i["tags"]["name"])] = text
         link_names[lid] = names
@@ -913,9 +918,12 @@ def build(disc, tile: str, osm, sides, include=None, report: Optional[dict] = No
     # has a name (the trailer too, but every trailer is written again once the links have
     # their blocks, below); numbered after the old ones here, sorted in at the end
     from . import name_order
-    mmi_sec = next(s for s in old_secs if s.name == "ZE-NAMEN-MMI")
-    mmi = disc.read(m1.offset + mmi_sec.offset, mmi_sec.size)
-    old_recs = name_order.read_parents(mmi[20:], name_order.read_names(ze[20:]))
+    if named_tile:
+        mmi_sec = next(s for s in old_secs if s.name == "ZE-NAMEN-MMI")
+        mmi = disc.read(m1.offset + mmi_sec.offset, mmi_sec.size)
+        old_recs = name_order.read_parents(mmi[20:], name_order.read_names(ze[20:]))
+    else:
+        mmi, old_recs = None, []
     named_old = [(e, e.nameIDs[0]) for e in old.edges if e.nameIDs]
     additions = []
     for text in sorted(wanted):
@@ -1052,9 +1060,11 @@ def build(disc, tile: str, osm, sides, include=None, report: Optional[dict] = No
             if offs:
                 blocks_of[nid].add(bi)
     recs = name_order.with_trailers(recs, blocks_of)
-    new_ze = _frame("ZE-NAMEN", xac_refs.rebuild_names(name_order.write_names(ze[20:], recs), by_block))
-    new_mmi = _frame("ZE-NAMEN-MMI", name_order.write_mmi(mmi[20:], recs, name_order.catalog(ze[20:]), perm,
-                                                          tile_number))
+    new_ze = new_mmi = None
+    if named_tile:
+        new_ze = _frame("ZE-NAMEN", xac_refs.rebuild_names(name_order.write_names(ze[20:], recs), by_block))
+        new_mmi = _frame("ZE-NAMEN-MMI", name_order.write_mmi(mmi[20:], recs, name_order.catalog(ze[20:]), perm,
+                                                              tile_number))
     if new_hn is not None:
         new_hn = name_order.reorder_house_numbers(new_hn, perm)
 
@@ -1069,6 +1079,7 @@ def build(disc, tile: str, osm, sides, include=None, report: Optional[dict] = No
         return link_ref(lid)
     new_po = None
     if poi_keep:                        # a tile without POIs has no section (as 68 tiles of the disc)
+        demand(named_tile, "%s has POIs but no street names" % tile)
         from . import poi_table
         new_po = xac_refs.rebuild_pois(po[20:], poi_fn, lambda c: perm[c] or 0)
         classes = name_order.catalog(ze[20:])
@@ -2468,7 +2479,9 @@ def check_names(view, tile: str) -> dict:
     (``name_order.stale_trailers``; 0 on every tile of the original disc)."""
     from . import name_order
     m1 = next(m for m in view.members if m.name == tile + "_1.xac")
-    ze = dict(_sections_of(view, m1))["ZE-NAMEN"]
+    ze = dict(_sections_of(view, m1)).get("ZE-NAMEN")
+    if ze is None:                      # a tile without street names (CS0U)
+        return {"names": 0, "with_links": 0, "stale": 0}
     payload = ze[20:]
     return {"names": len(name_order.read_names(payload)),
             "with_links": len(name_order.association_blocks(payload)),

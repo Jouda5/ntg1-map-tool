@@ -173,6 +173,15 @@ SHA-256 `40eb8f0d…2145e`).
   25.5 GB (NL); with the child, while it reads (about a minute), 29.2 and
   34.6 GB. Entry's time is unchanged (31 and 39 min): it is CPU-bound.
   Benelux on its cache: the same image (`8b823800…0012e5e2`), 2h47m.
+- **Sides: only the ring at each distance** (`c1f303b`, Dec 12): for each
+  new node `osm_tile.Sides.inside` looked for the nearest NAVTEQ road ring
+  by ring, but scanned the whole square of cells at every distance, so a
+  node far from the 2017 roads cost O(r³) cells. The Balkan tiles, where
+  OSM has many roads NAVTEQ 2017 does not, took 15–25 min each in "roads
+  from OSM" (the first Balkans build projected 5 h). It now visits the
+  cells of the ring only, in the same order (same results, unit test
+  against the old scan); on the same tiles about 11× faster (46 of 72
+  tiles in 10 min).
 
 ## Next, by gain
 
@@ -254,7 +263,9 @@ its own), which today takes 6–11 min per large extract on one core.
 
 Where: `osm_xac._graph_job` → `osm_tile.tile_graph_from_osm`. Not
 profiled per tile yet. It may hide another slow search like the road
-matching did. Profile one dense tile (`NL0X`) with cProfile first.
+matching did. Profile one dense tile (`NL0X`) with cProfile first. Partly
+done Dec 12: the side test (`Sides.inside`) was one such search (see
+Done); a profile of a dense tile after that fix is still to do.
 
 ### 5. Less memory and disk (for 8 GB laptops and large regions)
 

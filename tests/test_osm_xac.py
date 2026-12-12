@@ -506,6 +506,16 @@ class DiscTests(unittest.TestCase):
         self.assertEqual(unpack_from(">H", raw, r + 16)[0], 0)
         self.assertEqual(raw[r + 20:r + 44], table.empty_row_tail)
 
+    def test_a_tile_with_roads_and_no_street_names(self):
+        """CS0U has roads but no ZE-NAMEN, ZE-NAMEN-MMI or HAUSNUMMERN (the only such tile in
+        AB/BA/CS/MK); build keeps it without names, and the read-back counts none."""
+        from ntg1 import osm_xac
+        m = next(x for x in self.disc.members if x.name == "ED722_CS0U_1.xac")
+        names = [s.name for s in self.disc.inspect(m).sections]
+        self.assertIn("VEKTORBLOCK", names)
+        self.assertNotIn("ZE-NAMEN", names)
+        self.assertEqual(osm_xac.check_names(self.disc, "ED722_CS0U"), {"names": 0, "with_links": 0, "stale": 0})
+
     def test_rebuilders_keep_content(self):
         from ntg1 import xac_refs
         from ntg1.housenumbers import HouseNumberDecoder
