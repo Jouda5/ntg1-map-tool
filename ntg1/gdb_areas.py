@@ -297,6 +297,8 @@ def tile_fill(layer: int, shift: int, bits: int, origin: tuple, bounds: tuple, e
     add = dilate(erode(add, w), w)
     add = [a & o for a, o in zip(dilate(add, w), osm)]
     limit = (1 << bits) - 1
+    edge_x = (min(limit, (tx0 - origin[0]) >> shift), min(limit, (tx1 - origin[0]) >> shift))
+    edge_y = (min(limit, (ty0 - origin[1]) >> shift), min(limit, (ty1 - origin[1]) >> shift))
 
     def local(p) -> tuple:
         X, Y = x0 + p[0] * c, y0 + p[1] * c
@@ -323,6 +325,11 @@ def tile_fill(layer: int, shift: int, bits: int, origin: tuple, bounds: tuple, e
             pts.pop()
         if len(pts) < 3:
             continue
+        # a point's flag is its edge's, the one to the next point: only an edge along the
+        # tile's border is not outlined
+        pts = [(a[0], a[1], BORDER_FLAG if a[2] and b[2] and (
+            (a[0] == b[0] and a[0] in edge_x) or (a[1] == b[1] and a[1] in edge_y)) else 0)
+            for a, b in zip(pts, pts[1:] + pts[:1])]
         out.append(Element(0, FORM_POLYGON, 0xFFFF, 0, NO_NAME, BUILT_UP, pts, 0, b"",
                            any(f for _, _, f in pts), -1))
         if stats is not None:

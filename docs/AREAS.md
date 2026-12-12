@@ -111,8 +111,14 @@ Two ways to write the result:
   is set. Within 20 km, `0x13` points have flag 0 inside the tile (33,815)
   and flag 2 on the tile border (1,450; 208 inside), and every point of the
   background rectangle has flag 2. So flag 2 most likely marks an edge
-  along the tile border that is not to be outlined. New polygons clipped
-  to a tile set flag 2 on their points on the tile border and 0 elsewhere.
+  along the tile border that is not to be outlined. Measured on the whole
+  file (Dec 12, [GDB-LIT.md](GDB-LIT.md) "Dividing a tile"): the flag of a
+  point is that of the **edge from it to the next point**; of the edges
+  along a tile border 99.8 % carry flag 2, and the other flagged edges are
+  cuts between the pieces of an area. New polygons clipped to a tile set
+  flag 2 on the first point of each edge along the tile border and 0
+  elsewhere (until Dec 12 on every point on the border, so the edge from
+  the border into the tile was flagged too).
 - **Layers.** Layers 0 and 1 only: around home `0x13` is on layer 1 too
   (1,024 polygons within 20 km) and on no higher layer, where only water
   and the background remain.
@@ -136,7 +142,7 @@ home, see the check). What differs from the plan above:
   A window larger than 2 M cells takes coarser cells.
 - **Outlines.** Outer outlines only (holes are filled, as in the
   original's coarse outlines), Douglas-Peucker with one cell, points on the
-  tile border kept and flagged 2. No point repeats the first at the end
+  tile border kept and the edges along it flagged 2. No point repeats the first at the end
   (none of 2,507 original polygons around home does).
 - **In the build.** `map_and_entry(built_up=True)` (the default, also for
   the app) passes the land use to `gdb_for_tiles`; `rebuild_tile` adds the

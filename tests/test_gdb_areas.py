@@ -113,8 +113,11 @@ class TileFillTests(unittest.TestCase):
         self.assertLess(min(xs), 320)
         self.assertLessEqual(max(xs), 608)
         self.assertEqual(max(ys), 640)                      # runs to the tile's top edge ...
-        self.assertTrue(all(f == ga.BORDER_FLAG for x, y, f in pts if y == 640))   # ... flagged there
-        self.assertTrue(all(f == 0 for x, y, f in pts if y not in (0, 640) and x not in (0, 640)))
+        # ... where its edge is flagged: a point's flag is that of the edge to the next point
+        edges = list(zip(pts, pts[1:] + pts[:1]))
+        self.assertTrue(any(a[1] == b[1] == 640 for a, b in edges))
+        for a, b in edges:
+            self.assertEqual(a[2], ga.BORDER_FLAG if a[1] == b[1] == 640 else 0)
         self.assertEqual(fill[0].attribute, 0x13)
         self.assertEqual(fill[0].name_ref, NO_NAME)
         # nothing to add where the original already covers the land use
