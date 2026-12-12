@@ -1120,24 +1120,34 @@ def build(disc, tile: str, osm, sides, include=None, report: Optional[dict] = No
                          headers=[v[20:76] for v in old_vec2],
                          spare=[i for i in spare or () if i not in banding["added"]], layout=lay2,
                          region=region, new_tails=tails2, shrink=bool(half))
-    demand(level2 is not None, "%s has no road and no crossing at level 2: a tile without level 2 is not written yet" % tile)
-    pays2, addr2, nodes2, links2 = level2
+    # a half of a split tile can have nothing at level 2 (no road of the level on its side
+    # and no crossing of the parent's): it is written as the disc's 44 tiles without
+    # level 2 are (docs/TILES.md "A half without level 2")
+    empty2 = level2 is None
+    demand(not empty2 or (bool(half) and not tails2),
+           "%s has no road and no crossing at level 2: only the half of a split tile is written without level 2" % tile)
+    pays2, addr2, nodes2, links2 = ([], {}, {}, {}) if empty2 else level2
+    lay2.setdefault("added", [])
     report["extra_blocks"] = {k: v for k, v in (((number, 1), banding["added"]), ((number, 2), lay2["added"])) if v}
     lists = ((ends[2], ends[5]), [unpack_from(">4i", p, 4) for p in payloads])
-    refs = encode_references(runs, addr2, back, offs, address_of, *lists)
-    records = unpack_from(">I", refs, 36)[0]
-    sections2 = []
-    for name, data in old2:
-        if name == "VEKTORBLOCK":
-            if not any(n == "VEKTORBLOCK" for n, _ in sections2):
-                sections2 += [(name, _frame("VEKTORBLOCK", p)) for p in pays2]
-        elif name == "LAYER 1 VERWEISE":
-            sections2.append((name, refs))
-        else:
-            sections2.append((name, data))
-    _, layout2 = _assemble(sections2)
-    sections2[0] = ("XAC HEADER", _patch_header(old2[0][1], pays2, layout2, refs_records=records))
-    new2, layout2 = _assemble(sections2)
+    if empty2:
+        refs = None
+        new2, layout2 = empty_level2(old2[0][1], empty_level2_names(disc, table))
+    else:
+        refs = encode_references(runs, addr2, back, offs, address_of, *lists)
+        records = unpack_from(">I", refs, 36)[0]
+        sections2 = []
+        for name, data in old2:
+            if name == "VEKTORBLOCK":
+                if not any(n == "VEKTORBLOCK" for n, _ in sections2):
+                    sections2 += [(name, _frame("VEKTORBLOCK", p)) for p in pays2]
+            elif name == "LAYER 1 VERWEISE":
+                sections2.append((name, refs))
+            else:
+                sections2.append((name, data))
+        _, layout2 = _assemble(sections2)
+        sections2[0] = ("XAC HEADER", _patch_header(old2[0][1], pays2, layout2, refs_records=records))
+        new2, layout2 = _assemble(sections2)
     out = {m1.name: new1, m2.name: new2}
 
     # neighbours' border tails: old border node addresses -> new ones, at both levels
@@ -1152,8 +1162,8 @@ def build(disc, tile: str, osm, sides, include=None, report: Optional[dict] = No
               node_of[n] for n, key in nt.old_of_border.items()
               for p in [next(q for q in old.points if q.recordOffset == key)]}
     vo2 = [s.offset for s in disc.inspect(m2).sections if s.name == "VEKTORBLOCK"]
-    remap2 = {("N", (vo2.index(p.sectionOffset), (p.recordOffset - p.sectionOffset) // 2)): v
-              for p, v in _by_place(g2.points, addr2, nodes2)}
+    remap2 = {} if empty2 else {("N", (vo2.index(p.sectionOffset), (p.recordOffset - p.sectionOffset) // 2)): v
+                                for p, v in _by_place(g2.points, addr2, nodes2)}
     report["border_level1"], report["border_level2"] = len(remap1), len(remap2)
 
     # levels 3 and 4: the tile's units in the region containers, built like level 2
@@ -1184,7 +1194,7 @@ def build(disc, tile: str, osm, sides, include=None, report: Optional[dict] = No
         report["border_level%d" % level] = len(remap)
     for level in emptied:
         del units[level]
-    report["levels_emptied"] = sorted(emptied)
+    report["levels_emptied"] = sorted(emptied) if not empty2 else [2] + sorted(emptied)
     for m in neighbours(disc, m1, src1 + src2 + [i for ids, _, _ in higher for i in ids]):
         rep = {}
         for s in disc.inspect(m).sections:
@@ -1256,8 +1266,42 @@ def build(disc, tile: str, osm, sides, include=None, report: Optional[dict] = No
     # ED722.xah: the tile row and the level rows
     xah = _patch_xah(disc, members["ED722.xah"], old1[0][1], new1, layout1, new2, layout2, refs)
     xah = _patch_xah_units(disc, members["ED722.xah"], xah, number, units)
-    out["ED722.xah"] = _empty_xah_rows(xah, number, emptied, table.empty_row_tail)
+    out["ED722.xah"] = _empty_xah_rows(xah, number, ([2] if empty2 else []) + sorted(emptied), table.empty_row_tail)
     return out
+
+
+EMPTY2_SECTIONS = 2                     # XAC HEADER (framed) +140: the member's sections
+
+
+def empty_level2(header: bytes, names: bytes) -> tuple:
+    """(member bytes, layout) of a ``_2.xac`` without roads, as the disc's 44 tiles without
+    level 2 have it (DE4W, FI1X, NO1V…; 308 bytes): the XAC HEADER and an empty ZF-NAMEN,
+    no VEKTORBLOCK and no LAYER 1 VERWEISE. ``header``: the tile's own level-2 header
+    (framed); it keeps the tile's code, number, region and block number (+108, the number
+    after the tile's level-1 blocks once the disc is renumbered). The fields that differ
+    from a header with blocks: the box (+84) is the empty box, no nodes (+100), no links
+    (+104), no vector blocks (+112), first vector block at 0xFFFFFFFF (+116), size 0 (+120),
+    two sections (+140; four with blocks), no level-1 references (+160)."""
+    from .subset import EMPTY_BOX
+    h = bytearray(header)
+    h[84:100] = EMPTY_BOX
+    pack_into(">2I", h, 100, 0, 0)
+    pack_into(">3I", h, 112, 0, 0xFFFFFFFF, 0)
+    pack_into(">I", h, 140, EMPTY2_SECTIONS)
+    pack_into(">I", h, 160, 0)
+    return _assemble([("XAC HEADER", bytes(h)), ("ZF-NAMEN", names)])
+
+
+def empty_level2_names(disc, table) -> bytes:
+    """The ZF-NAMEN section (framed) of a tile without level 2 on the disc (they are all the same)."""
+    members = {m.name: m for m in disc.members}
+    for (t, lv), (count, _) in sorted(table.rows.items()):
+        name = "ED722_%s_2.xac" % table.codes[t]
+        if lv == 2 and count == 0 and name in members:
+            secs = _sections_of(disc, members[name])
+            if [n for n, _ in secs] == ["XAC HEADER", "ZF-NAMEN"]:
+                return secs[1][1]
+    raise InvalidError("No tile without level 2 on the disc to copy an empty ZF-NAMEN from")
 
 
 def empty_unit(raw: bytes, tile_number: int, b: bool) -> bytes:
@@ -2324,7 +2368,7 @@ def _patch_xah(disc, xah, header1: bytes, new1: bytes, layout1: list, new2: byte
         pack_into(">4i", data, r, *unpack_from(">4i", h, 84))
         pack_into(">H", data, r + 16, unpack_from(">I", h, 112)[0])       # block count
         pack_into(">2I", data, r + 20, *unpack_from(">2I", h, 116))
-        if level == 2:
+        if level == 2 and unpack_from(">I", h, 112)[0]:      # (a level 2 without blocks: _empty_xah_rows)
             w = {n: (o, sz) for n, o, sz in layout}
             pack_into(">2I", data, r + 36, *w["LAYER 1 VERWEISE"])
     return bytes(data)

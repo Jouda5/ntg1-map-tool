@@ -480,10 +480,8 @@ same numbers, names and references, 4,370 of them in another block, each
 position less than a step from where it was (unit test). Without a block
 over the limit the result is the same byte for byte as before.
 
-Still open: **new block numbers**, for a country that outgrows the sum of
-its blocks. A block appended to the file needs every later block
-renumbered (all references are block numbers), or blocks at the end of the
-file that the run jumps to; no build has needed it yet.
+**New block numbers** for a country that outgrows the sum of its blocks:
+see "A country moves to new blocks" below.
 
 **Which countries need them (Dec 11).** The room of each country is its
 blocks times the file's largest block (45,807 bytes) over the bytes they
@@ -508,23 +506,57 @@ today's bytes, and `update_streets` then leaves the rest out
 block numbers** for Albania, Bosnia, Serbia and Montenegro and North
 Macedonia, or it keeps only a few thousand of their streets.
 
-Ways to get them, for a later session (none tried):
-1. **Move the country to the end.** Its run is written into new blocks
-   appended to the directory (as many as it needs, in one run, so "the
-   entry after" still works), the references into it are patched as now
-   (`incoming_index`, `patch_outside`), and its old blocks are left
-   unreferenced. Needs the raw country table in block 1 (first block of
-   each country, `subset_lit.country_blocks`) patched, and an answer from
-   the firmware: does anything take a country's extent from the block
-   numbers (from its first block to the next country's)? `country_blocks`
-   does, so the reader would need the table's own extent.
-2. **Renumber the LIT.** Every kept block is decoded and every reference
-   moved by a block-number map; the same step would drop the blocks of
-   left-out regions (M6b, "Shrink the LIT"). Needs an inventory of the raw
-   tables (type 24) that hold block numbers outside the schema's
-   references, and it re-encodes thousands of blocks.
-Option 1 changes least and fits the region-6 case; the firmware question
-decides it (REA on the destination-entry readers).
+### A country moves to new blocks (Dec 12, `ntg1/lit_move.py`)
+
+Of the two ways considered (move the country to the end of the file, or
+renumber every block after it), the move changes least: every other block
+keeps its number and its bytes, apart from the blocks that point into the
+country. `lit_for_tiles` updates a country in place first; when the update
+was refused room because all of the country's blocks were full
+(`short_of_room_bytes`), it moves the country and updates it again there:
+- **Copy.** The run of blocks is copied, in order, to the numbers after
+  the last block of the file, every reference inside the run moved by the
+  same distance; empty blocks (only the end marker, the grid of the run's
+  last block) follow for the update to spread into: the country's bytes
+  and the refused bytes, a quarter more, one block of slack. The update
+  runs on the copy; if it is still short, again with twice the blocks.
+  Empty blocks left at the end are dropped.
+- **Pointers in.** The blocks that point into the run (`incoming_index`:
+  the country lists in blocks 0 and 1, the POI blocks whose records point
+  back at their names, the global POI index) are patched to the copy, and
+  the country table in block 1 (raw tables with id 7000) names the new
+  first block in every row that named the old one. The index of incoming
+  references follows, so the countries built after it patch the copy.
+- **The old blocks stay** as they were, unreferenced: anything that still
+  reads them finds what it found before. They cost 10–83 KB per country.
+- `replace_blocks` and `build_lit` append blocks after the last (the
+  directory is one flat array of 6-byte entries, and the block count at
+  0x48 follows); `country_blocks` ends a moved country at the next moved
+  one or the end of the file, and ends the country before its old place at
+  its old first block.
+
+`check_relocated` reads the move back: every copied block, and every block
+outside that changed, encodes to its original bytes when its references
+into the copy are moved back. Unit tests (`tests/test_lit_move.py`):
+Luxembourg moved with three empty blocks (every other country keeps its
+extent); Luxembourg moved with its blocks' limit lowered so that its
+records need the new blocks (they spread into them, every record is found
+again with the same content, the empty rest is dropped).
+
+**Firmware** (V19 application, REA and `tools/sh`, Dec 12):
+- The country table is read in one place, `0c437b98`: it looks a row up by
+  the XAC country id (row bytes 4–5) and takes the country record's block
+  and entry from bytes 0–3. Its callers are `CISGdbLitLocDescTransform`
+  (`0c1c8318`, an XAC country id to a LIT country) and the voice-entry list
+  handler (`0c1c9a98`). Nothing found takes a country's extent from block
+  numbers.
+- The main directory (`0c1c71a8`) accepts any block count up to 2^24 and
+  allocates one 8-byte slot per 256 blocks; directories load on demand.
+  V19's 44,401 blocks fill 174 directories, which hold 44,544, so up to 143
+  blocks are added without a new directory (more only adds slots).
+- Not checked: whether some reader treats blocks after the POI category
+  directory (root field 74) as POI data. The hardware test decides it
+  (search a town and a street of a moved country).
 
 `check_update` reads the result back: every old entry is the same thing at
 its new number, every reference lands on an entry, each list is in order
@@ -561,7 +593,7 @@ all 66 rebuilt tiles, 84,126 streets):
 
 Not done: postcodes of new streets (a new street is found by town, not by
 postcode), new places, POIs, the voice-entry lists, streets that OSM no
-longer has (they stay), new block numbers.
+longer has (they stay).
 
 ## Open
 
@@ -575,5 +607,6 @@ longer has (they stay), new block numbers.
 - Generating blocks for new data: streets of single-block countries done
   (see "Building records and country blocks"); streets of a country in
   many blocks are updated in place and spread over the country's blocks
-  ("A country in many blocks"); POIs, postcode areas and new block
-  numbers open.
+  ("A country in many blocks"), and a country that outgrows its blocks
+  moves to new ones ("A country moves to new blocks"); POIs and postcode
+  areas open.

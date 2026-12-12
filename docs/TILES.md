@@ -287,8 +287,25 @@ and 4): the level row in `ED722.xah` with the empty box, count 0 and the
 sizes of an empty unit; in the `.b` containers (the region's and
 `ED722_4.b`) the smart header and the empty `ZF-NAMEN`; in `.v` the smart
 header alone (`osm_xac.empty_unit`, `report[tile]["levels_emptied"]`). The
-block number the clone had is not used; the renumbering closes the gap. A
-half without level 2 is refused (not written yet).
+block number the clone had is not used; the renumbering closes the gap.
+
+**A half without level 2 (Dec 12).** The Balkans build split `CS0G` into
+four pieces, and one of them (`ZZ0C`, west of the second line) had no road of
+level 2 and no crossing of the parent's at that level. V19 has 44 tiles
+without level 2 (19 of them with level 1, such as `DE4W`, `FI1X`, `NO1V`,
+`SP0C`). Each still has a `_2.xac` of 308 bytes: the XAC HEADER and an empty
+`ZF-NAMEN` (the same in all of them), no `VEKTORBLOCK` and no
+`LAYER 1 VERWEISE`. In its header the box (+84) is the empty box, nodes
+(+100), links (+104), vector blocks (+112), size (+120) and level-1
+references (+160) are 0, the first vector block (+116) is `0xFFFFFFFF` and
++140 is 2 (4 with blocks: probably the number of sections). The block number (+108)
+stays: it is the number after the tile's level-1 blocks once the disc is
+renumbered. The `ED722.xah` level-2 row is the empty row of levels 3 and 4
+(empty box, count 0, the native tail). `osm_xac.empty_level2` writes the
+member from the half's own header; `report[tile]["levels_emptied"]` then
+lists 2. Only a half may be written so (a whole tile without level 2 is
+still refused), and only when no new border node of the half is at level 2.
+A unit test compares the member with `DE4W`'s.
 
 ## More pieces (Dec 11)
 

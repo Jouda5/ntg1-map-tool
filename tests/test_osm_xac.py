@@ -467,6 +467,45 @@ class DiscTests(unittest.TestCase):
         self.assertEqual(new_recs[3447], b"")
         self.assertEqual(groups(new_recs), groups(old_recs))
 
+    def test_level_2_without_blocks_as_the_disc_writes_it(self):
+        """A tile's level-2 member emptied (the half of a split tile without level 2) is a
+        native empty one (DE4W, FI1X…: 308 bytes, header and ZF-NAMEN) up to the bytes that
+        name the tile; its xah row is a native empty row (box, count 0, tail)."""
+        from struct import unpack_from
+        from ntg1 import osm_xac
+        from ntg1.subset import EMPTY_BOX, tile_table
+        table = tile_table(self.disc, strict=False)
+        members = {m.name: m for m in self.disc.members}
+        empty = [t for (t, lv), (c, _) in table.rows.items() if lv == 2 and c == 0
+                 and "ED722_%s_2.xac" % table.codes[t] in members]
+        self.assertGreaterEqual(len(empty), 19)
+        names = osm_xac.empty_level2_names(self.disc, table)
+        native = members["ED722_DE4W_2.xac"]
+        native = self.disc.read(native.offset, native.size)
+        identity = set(range(24, 28)) | set(range(34, 38)) | set(range(53, 58)) | set(range(76, 80)) \
+            | {81, 181} | set(range(108, 112))
+        for code in ("LU00", "CZ0A", "DE4V"):
+            m = members.get("ED722_%s_2.xac" % code)
+            if m is None:
+                continue
+            old = osm_xac._sections_of(self.disc, m)
+            new, layout = osm_xac.empty_level2(old[0][1], names)
+            self.assertEqual(len(new), len(native))
+            self.assertEqual([n for n, _, _ in layout], ["XAC HEADER", "ZF-NAMEN"])
+            self.assertEqual(new[196:], native[196:])
+            differ = {i for i in range(196) if new[i] != native[i]}
+            self.assertLessEqual(differ, identity, code)
+            self.assertEqual(new[108:112], old[0][1][108:112])
+        # a native empty row: box, count 0, the tail every empty row has
+        xah = members["ED722.xah"]
+        raw = self.disc.read(xah.offset, xah.size)
+        at = {s.name: s.offset for s in self.disc.inspect(xah).sections}["XAC-STRUKTUR L2"]
+        t = table.codes.index("DE4W")
+        r = at + 24 + 44 * t
+        self.assertEqual(raw[r:r + 16], EMPTY_BOX)
+        self.assertEqual(unpack_from(">H", raw, r + 16)[0], 0)
+        self.assertEqual(raw[r + 20:r + 44], table.empty_row_tail)
+
     def test_rebuilders_keep_content(self):
         from ntg1 import xac_refs
         from ntg1.housenumbers import HouseNumberDecoder
