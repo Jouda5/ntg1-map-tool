@@ -145,11 +145,11 @@ class TrackerTests(unittest.TestCase):
         t.close()
 
     def test_cached_units_count_at_the_cached_rate(self):
-        stages = (("roads", "roads", "share MB", 10.0), ("map", "map", "MB", 1.0))
+        stages = (("roads", "roads", "share MB", 10.0), ("write", "write", "MB", 1.0))
         t = P.Tracker(stages, sink=self.lines.append, every=0, status_file=None, timings_file=None)
         t.plan("roads", 4, cached=6)
         self.assertAlmostEqual(t.stages["roads"].estimate, 4 * 10 + 6 * P.CACHED_RATES["roads"])
-        self.assertAlmostEqual(t.stages["map"].cached_rate, 1.0 * P.CACHED_SHARE)
+        self.assertAlmostEqual(t.stages["write"].cached_rate, 1.0 * P.CACHED_SHARE)
         t.plan("roads", 5)                      # planned again: the cached share is kept
         self.assertAlmostEqual(t.stages["roads"].scale + t.stages["roads"].cached, 5)
         self.assertAlmostEqual(t.stages["roads"].cached, 3)
@@ -157,24 +157,24 @@ class TrackerTests(unittest.TestCase):
 
     def test_rates_only_from_stages_wholly_computed_or_wholly_cached(self):
         stages = (("roads", "roads", "share MB", 10.0), ("input", "input", "share MB", 10.0),
-                  ("layout", "layout", "part MB", 1.0), ("map", "map", "extract MB", 1.0))
+                  ("layout", "layout", "part MB", 1.0), ("assemble", "assemble", "MB", 1.0))
         t = P.Tracker(stages, sink=self.lines.append, every=0, status_file=None, timings_file=self.timings)
         t.plan("roads", 20, cached=0)           # computed in full: its rate
         t.plan("input", 0, cached=40)           # from the cache: its cached rate
         t.plan("layout", 10, cached=10)         # partly cached: neither
-        t.plan("map", 50)                       # not cacheable: its rate
-        for key, seconds in (("roads", 100), ("input", 4), ("layout", 300), ("map", 75)):
+        t.plan("assemble", 50)                  # not cacheable: its rate
+        for key, seconds in (("roads", 100), ("input", 4), ("layout", 300), ("assemble", 75)):
             t.start(key, 1)
             t.stages[key].started -= seconds
             t.finish(key)
         t.close()
         with open(self.timings) as f:
             data = json.load(f)
-        self.assertEqual(set(data), {"roads", "input", "map"})
+        self.assertEqual(set(data), {"roads", "input", "assemble"})
         self.assertAlmostEqual(data["roads"]["rate"], 5, delta=0.1)
         self.assertAlmostEqual(data["input"]["cached_rate"], 0.1, delta=0.01)
         self.assertNotIn("rate", data["input"])
-        self.assertAlmostEqual(data["map"]["rate"], 1.5, delta=0.05)
+        self.assertAlmostEqual(data["assemble"]["rate"], 1.5, delta=0.05)
         again = P.Tracker(stages, sink=self.lines.append, every=0, status_file=None, timings_file=self.timings)
         self.assertAlmostEqual(again.stages["input"].cached_rate, 0.1, delta=0.01)
         self.assertEqual(again.stages["input"].rate, 10.0)
@@ -206,7 +206,7 @@ class TrackerTests(unittest.TestCase):
         st = again.stages
         self.assertEqual((st["roads"].scale, st["roads"].cached), (0.0, 100.0))
         self.assertEqual((st["layout"].scale, st["layout"].cached), (75.0, 25.0))
-        self.assertEqual((st["map"].scale, st["map"].cached), (100.0, 0.0))     # not cacheable
+        self.assertEqual((st["map"].scale, st["map"].cached), (100.0, 0.0))     # not reached before
         again.plan("roads", 100, cached=40)     # the stage says how much really is
         self.assertEqual((st["roads"].scale, st["roads"].cached), (100.0, 40.0))
         again.close()

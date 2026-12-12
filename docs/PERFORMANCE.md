@@ -259,6 +259,16 @@ further step for every first build: decode the PBF file's blocks in
 parallel (`osm_pbf.blocks` / `_parse_block`; each block is compressed on
 its own), which today takes 6–11 min per large extract on one core.
 
+- **Destination entry and the map in the build cache** (Dec 12): every
+  restart of the Balkans build repeated both (27 and 27 min), also after a
+  crash in the assembly. `osm_country.map_and_entry` keeps each stage's
+  result in the build cache under `stage_key`: a hash of the routing result
+  (the members and every tile's built roads), the countries' extracts
+  (size, time), the kept regions, the source ISO and the code of the
+  modules they run (`STAGE_MODULES`), so a change anywhere computes them
+  again. Progress shows them as cached ("destination entry from the
+  cache").
+
 ### 4. Profile "roads from OSM" (1 h even with 11 workers)
 
 Where: `osm_xac._graph_job` → `osm_tile.tile_graph_from_osm`. Not

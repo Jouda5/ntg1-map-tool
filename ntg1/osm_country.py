@@ -548,24 +548,132 @@ def country_entry_input(code: str, new_paths, area, taken, extracts: str = EXTRA
             return pickle.load(f)
 
 
+# the modules whose code decides what destination entry and the map compute: a change to
+# any of them makes their cached results stale (stage_key)
+STAGE_MODULES = ("osm_country", "lit", "lit_update", "lit_move", "lit_country", "lit_writer", "lit_records",
+                 "lit_build", "lit_street", "gdb", "gdb_country", "gdb_areas", "gdb_writer", "gdb_generate",
+                 "latin", "street_names", "osm_house_numbers", "model_osm", "osm_pbf", "osm_tile")
+
+
+def stage_key(replaced: dict, added: dict, report: dict, extracts: str, *more) -> str:
+    """The key of the cached destination entry and map of a build (``map_and_entry``,
+    ``cache``): the routing result (its members, the built roads of every tile), the
+    countries and their extracts (size and time), the code of ``STAGE_MODULES`` and
+    ``more``. Equal keys give equal results; any difference computes them again."""
+    import hashlib
+    import importlib
+    import pickle
+    h = hashlib.sha256()
+    for name in sorted(replaced):
+        h.update(name.encode() + b"\0")
+        h.update(replaced[name])
+    for name in sorted(added):
+        data, joins = added[name]
+        h.update(name.encode() + b"\0" + str(joins).encode() + b"\0")
+        h.update(data)
+    tiles = report["country_tiles"]
+    h.update(repr(sorted((c, list(t)) for c, t in tiles.items())).encode())
+    for t in sorted(k for k, v in report.items() if isinstance(v, dict) and "roads" in v):
+        h.update(t.encode())
+        h.update(pickle.dumps(report[t]["roads"], protocol=4))
+    for code in sorted(tiles):
+        for path in country(code).extracts:
+            f = extract_file(path, extracts)
+            st = os.stat(f) if os.path.exists(f) else None
+            h.update(repr((code, path, st and (st.st_size, int(st.st_mtime)))).encode())
+    for name in STAGE_MODULES:
+        with open(importlib.import_module("ntg1." + name).__file__, "rb") as f:
+            h.update(f.read())
+    h.update(repr(more).encode())
+    return h.hexdigest()[:20]
+
+
+def _stage_cached(cache: Optional[str], name: str, make):
+    """``make()``, or what it gave last time under ``name`` in the build cache ``cache``
+    (None: no cache): (value, whether it came from the cache)."""
+    import pickle
+    if cache is None:
+        return make(), False
+    path = os.path.join(cache, name + ".pkl")
+    if os.path.exists(path):
+        with open(path, "rb") as f:
+            return pickle.load(f), True
+    value = make()
+    os.makedirs(cache, exist_ok=True)
+    with open(path + ".%d" % os.getpid(), "wb") as f:
+        pickle.dump(value, f, protocol=pickle.HIGHEST_PROTOCOL)
+    os.replace(path + ".%d" % os.getpid(), path)
+    return value, False
+
+
 def map_and_entry(disc, report: dict, progress=None, include=roads, extracts: str = EXTRACT_DIR,
-                  built_up: bool = True) -> tuple:
+                  built_up: bool = True, cache: Optional[str] = None, key: Optional[str] = None) -> tuple:
     """({map tile: bytes} for ``gdb_writer.build_gdb``, {LIT block: bytes}) with the roads
     of a ``build_routing`` report: the map's road layers 0-4 of all the countries' area
     (with the roads the tiles leave out and the map draws, from each extract once; with
     ``built_up``, the built-up areas OSM's residential land use adds on layers 0 and 1,
     docs/AREAS.md) and each country's streets, house numbers and crossings in
-    destination entry. ``report["entry"]``: {code: counts}."""
-    import functools
+    destination entry. ``report["entry"]``: {code: counts}.
+
+    ``cache``, ``key``: the build cache and ``stage_key`` of the routing result; each of
+    the two stages is kept there (``entry-KEY``, ``map-KEY``), so a restart after a
+    crash in the map or the assembly does not repeat destination entry (Balkans, Dec 12:
+    27 min) or the map (27 min)."""
     from .gdb import GdbFile
     from .gdb_country import gdb_for_tiles, report_area
+    from .osm_tile import wanted
+    from . import progress as P
+    area, taken = report_area(report), (wanted(include) if include is not None else None)
+    if key is None:
+        cache = None
+    mb = extract_mb(list(report["country_tiles"]), extracts)
+
+    def is_cached(stage):
+        return cache is not None and os.path.exists(os.path.join(cache, "%s-%s.pkl" % (stage, key)))
+    for stage in ("entry", "map"):
+        P.plan(progress, stage, 0.0 if is_cached(stage) else mb, mb if is_cached(stage) else 0.0)
+    (blocks, entry, left), from_cache = _stage_cached(cache, "entry-%s" % key, lambda: _entry(
+        disc, report, progress, area, taken, extracts))
+    report["entry"] = entry
+    if from_cache:
+        for stage in ("index", "entry"):           # the index is read for destination entry only
+            P.plan(progress, stage, 0.0, 1.0)
+        P.start(progress, "index", None)
+        P.finish(progress, "index")
+        P.start(progress, "entry", 1)
+        P.advance(progress, "entry", 1, "destination entry from the cache: %s" % {
+            c: e.get("added") for c, e in entry.items()})
+        P.finish(progress, "entry")
+
+    def make_map():
+        land = []
+        if built_up:
+            for path in dict.fromkeys(p for code in report["country_tiles"] for p in country(code).extracts):
+                land += land_use_extract(extract_file(path, extracts))
+        P.start(progress, "map", 5)                     # the map's road layers 0-4
+        step = (lambda line: P.advance(progress, "map", 1, line)) if isinstance(progress, P.Tracker) else progress
+        tiles = gdb_for_tiles(GdbFile.from_disc(disc), report, None, step, include, left_out=left,
+                              land_use=land if built_up else None)
+        P.finish(progress, "map")
+        return tiles, report.get("map")
+    (tiles, stats), from_cache = _stage_cached(cache, "map-%s" % key, make_map)
+    if from_cache:
+        report["map"] = stats
+        P.start(progress, "map", 1)
+        P.advance(progress, "map", 1, "map from the cache: %d tiles" % len(tiles))
+        P.finish(progress, "map")
+    return tiles, blocks
+
+
+def _entry(disc, report: dict, progress, area, taken, extracts: str) -> tuple:
+    """Destination entry of ``map_and_entry``: (LIT blocks, {code: counts}, the road
+    segments the tiles leave out and the map draws)."""
     from .lit import LitFile
     from .lit_country import default_index_cache, incoming_index
     from .lit_update import Patched, lit_for_tiles
-    from .osm_tile import wanted
     from .testdiscs import _lit_from_iso
     from . import progress as P
-    area, taken = report_area(report), (wanted(include) if include is not None else None)
+    import functools
     lit = LitFile.from_disc(disc)
     index_file = default_index_cache(lit)
     if os.path.exists(index_file):                  # read from its cache
@@ -576,10 +684,7 @@ def map_and_entry(disc, report: dict, progress=None, include=roads, extracts: st
     incoming = incoming_index(functools.partial(_lit_from_iso, disc.path), cache=index_file,
                               progress=lambda done, total: P.update(progress, "index", done, total))
     P.finish(progress, "index")
-    left, done, blocks, entry, land = [], set(), {}, {}, []
-    if built_up:                                    # read before the roads, so the readers fork small
-        for path in dict.fromkeys(p for code in report["country_tiles"] for p in country(code).extracts):
-            land += land_use_extract(extract_file(path, extracts))
+    left, done, blocks, entry = [], set(), {}, {}
     P.start(progress, "entry", len(report["country_tiles"]))
     for code, tiles in report["country_tiles"].items():
         new_paths = [p for p in country(code).extracts if p not in done]
@@ -598,13 +703,7 @@ def map_and_entry(disc, report: dict, progress=None, include=roads, extracts: st
         P.advance(progress, "entry", 1, "destination entry %s: %s"
                   % (code, {k: v for k, v in own["entry"].items() if k != "renumbered"}))
     P.finish(progress, "entry")
-    report["entry"] = entry
-    P.start(progress, "map", 5)                     # the map's road layers 0-4
-    step = (lambda line: P.advance(progress, "map", 1, line)) if isinstance(progress, P.Tracker) else progress
-    tiles = gdb_for_tiles(GdbFile.from_disc(disc), report, None, step, include, left_out=left,
-                          land_use=land if built_up else None)
-    P.finish(progress, "map")
-    return tiles, blocks
+    return blocks, entry, left
 
 
 def build(disc, codes, keep_regions=None, report: Optional[dict] = None, progress=None, workers: int = WORKERS,
@@ -642,7 +741,10 @@ def build(disc, codes, keep_regions=None, report: Optional[dict] = None, progres
         dropped = sorted(set(replaced) & set(removed))
         replaced = {k: v for k, v in replaced.items() if k not in set(removed)}
         report["left_out_members_touched"] = dropped
-    tiles, blocks = map_and_entry(view, report, progress, extracts=extracts)
+    cache = os.path.expanduser(cache or os.path.join(BUILD_DIR, "-".join(codes)))
+    key = stage_key(replaced, added, report, extracts, sorted(keep_regions or ()), getattr(disc, "path", None))
+    report["stage_key"] = key
+    tiles, blocks = map_and_entry(view, report, progress, extracts=extracts, cache=cache, key=key)
     P.start(progress, "assemble", None, "assembling the disc")
     # the subset builder's phases: the routing members, the map, destination entry
     share = {"xac": (0.0, 0.5), "gdb": (0.5, 0.45), "lit": (0.95, 0.05)}

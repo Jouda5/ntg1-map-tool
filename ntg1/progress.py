@@ -74,11 +74,11 @@ OSM_STAGES = (
 # Dec 10); another stage's cached units cost CACHED_SHARE of its rate. This computer's
 # own cached rates replace them.
 CACHED_RATES = {"roads": 0.02, "split": 0.05, "input": 0.01, "level3": 0.001, "level4": 0.001,
-                "layout": 0.001, "index": 10.0}
+                "layout": 0.001, "index": 10.0, "entry": 0.01, "map": 0.01}
 CACHED_SHARE = 0.02
 # Stages whose results the build cache keeps: on a restart in the same cache, what the
 # last run finished of them is taken to come from the cache (until the stage says).
-CACHEABLE = ("roads", "split", "input", "level3", "level4", "layout", "index")
+CACHEABLE = ("roads", "split", "input", "level3", "level4", "layout", "index", "entry", "map")
 
 _MEASURED_AFTER = 60.0          # a stage's own speed is used after this many seconds
 # the stages that have not run yet go at their estimates times the speed of those that
