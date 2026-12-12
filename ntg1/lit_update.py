@@ -166,6 +166,7 @@ class Session:
         self.raws = {}                  # id(name page) -> raw names
         self.grown = Counter()          # block -> estimated bytes added
         self.holder = {}                # id(item) -> the record that holds it now (after a page split)
+        self.short = 0                  # bytes refused because all of the country's blocks were full
         for bi, b in self.blocks.items():
             for r in b.records:
                 self.where[id(r)] = bi
@@ -238,8 +239,12 @@ class Session:
         if self.sizes[block] + self.grown[block] + need + 256 <= self.budgets.get(block, self.limit):
             return True
         # a full block hands records to its neighbours, while the country's blocks have room in all
-        return self.spread and block not in self.budgets and \
-            self.total + need <= len(self.blocks) * (self.limit - 2 * MARGIN)
+        if not self.spread or block in self.budgets:
+            return False
+        if self.total + need <= len(self.blocks) * (self.limit - 2 * MARGIN):
+            return True
+        self.short += need              # the country needs more blocks (``lit_for_tiles`` moves it)
+        return False
 
     def touch(self, record, grow: int = 0) -> None:
         self.changed[id(record)] = record
@@ -1206,6 +1211,9 @@ def update_streets(lit, first: int, last: int, roads: list, addresses: list, inc
         sources |= set(incoming.get(b, ()))
     outside = patch_outside(lit, remap, {b for b in sources if not first <= b <= last})
     count["blocks_changed"], count["blocks_outside_changed"] = len(blocks), len(outside)
+    count["country_bytes"] = s.total
+    if s.short:
+        count["short_of_room_bytes"] = s.short
     count["largest_block"] = max(len(d) for d in blocks.values()) if blocks else 0
     if s.moved:                         # full blocks handed records to their neighbours
         count["records_in_another_block"] = s.moved["records"]
@@ -1275,55 +1283,90 @@ def _encode(s: Session, page, text: str, why: Optional[list] = None) -> Optional
     return None
 
 
+def _base(lit):
+    """The LIT a ``Patched`` view starts from."""
+    while isinstance(lit, Patched):
+        lit = lit.lit
+    return lit
+
+
 def country_blocks(lit, name: str) -> tuple:
     """(first, last) block of the country called ``name`` in the LIT's English list, or
     with the NAVTEQ code ``name`` (two letters, the start of its XAC tile codes: ``CZ``,
-    ``LU``; the country table of ``subset_lit.country_blocks``)."""
+    ``LU``; the country table of ``subset_lit.country_blocks``).
+
+    A country ends where the next one starts, or where the POI part starts (its category
+    directory follows the last country). The starts of the LIT a ``Patched`` view starts
+    from count too, so that the blocks a moved country left (``lit_move``) end the run of
+    the country before them. A country moved to the end of the file runs up to the next
+    moved one, or to the last block."""
     from .lit_records import iter_names
+    from .subset_lit import country_blocks as by_code
     root = lit.decode_block(0).records[0]
     english = next(it for it in root.items if bytes(next(f.value for f in it if f.id == 55)) == b"eng")
     starts = {}
     for text, target, _, _, _ in iter_names(lit, next(f.value for f in english if f.id == 60), {}):
         starts[target.block] = text
-    order = sorted(starts)
     if len(name) == 2:
-        from .subset_lit import country_blocks as by_code
         first = by_code(lit)[name]
         if first not in starts:
             raise LitError("country %s starts at block %d, which no country name leads to" % (name, first))
     else:
-        first = next(b for b in order if starts[b] == name)
-    later = [b for b in order if b > first]
-    if later:
-        return first, later[0] - 1
-    directory = root.get(74)            # the POI category directory follows the last country
-    return first, directory.block - 1
+        first = next(b for b in sorted(starts) if starts[b] == name)
+    directory = root.get(74).block       # the POI category directory follows the last country
+    if first > directory:
+        later = [b for b in starts if b > first]
+        return first, (min(later) if later else len(lit.blocks())) - 1
+    base = _base(lit)
+    bounds = set(starts) | (set(by_code(base).values()) if base is not lit else set())
+    later = [b for b in bounds if first < b < directory]
+    return first, (min(later) if later else directory) - 1
 
 
-def lit_for_tiles(lit, country: str, report: dict, osm, incoming: dict, points: Optional[tuple] = None) -> dict:
+def lit_for_tiles(lit, country: str, report: dict, osm, incoming: dict, points: Optional[tuple] = None,
+                  move: bool = True) -> dict:
     """New LIT blocks for ``country`` (its name in the English country list, or its code) from the
     roads of a ``build_group`` report and the address points of ``osm``; the result is
     read back and compared (``check_update``). ``report["entry"]`` gets the counts.
-    ``points``: (addresses, places) as ``entry_points`` gives them, instead of ``osm``."""
+    ``points``: (addresses, places) as ``entry_points`` gives them, instead of ``osm``.
+
+    A country whose blocks are too few for what it gets (Albania, Bosnia, Serbia and
+    Montenegro, North Macedonia: docs/LIT.md) moves to new blocks at the end of the file
+    (``lit_move``, unless ``move`` is false) and is updated there; the new blocks are in
+    the result, and ``incoming`` is brought up to the new numbering in place."""
     from .gdb_country import built_roads
     first, last = country_blocks(lit, country)
     addresses, places = points if points is not None else entry_points(osm)
     roads = built_roads(report)
-    # a block that comes out larger than the file's largest is done again with a lower
-    # budget, so that additions to it stop earlier (they are counted as not added)
-    budgets = {}
-    for attempt in range(8):
-        stats = {}
-        try:
-            blocks = update_streets(lit, first, last, roads, addresses, incoming, stats, places=places, budgets=budgets)
-            break
-        except BlockTooLarge as e:
-            budgets[e.block] = budgets.get(e.block, e.limit) - (e.size - e.limit) - 256
+
+    def update(L, first: int, last: int, incoming: dict) -> tuple:
+        # a block that comes out larger than the file's largest is done again with a lower
+        # budget, so that additions to it stop earlier (they are counted as not added)
+        budgets = {}
+        for attempt in range(8):
+            stats = {}
+            try:
+                blocks = update_streets(L, first, last, roads, addresses, incoming, stats, places=places,
+                                        budgets=budgets)
+                break
+            except BlockTooLarge as e:
+                budgets[e.block] = budgets.get(e.block, e.limit) - (e.size - e.limit) - 256
+        else:
+            raise LitError("blocks too large after %d attempts: %s" % (attempt + 1, sorted(budgets)))
+        stats["blocks_held_back"] = dict(budgets)
+        return blocks, stats
+
+    blocks, stats = update(lit, first, last, incoming)
+    if move and stats.get("short_of_room_bytes"):
+        from .lit_move import move_country
+        moved, blocks, (first, last), stats, now = move_country(lit, first, last, update, incoming, stats)
+        incoming.clear()
+        incoming.update(now)
+        stats["check"] = check_update(Patched(lit, moved), first, last, blocks, stats["renumbered"])
+        blocks = {**moved, **blocks}
     else:
-        raise LitError("blocks too large after %d attempts: %s" % (attempt + 1, sorted(budgets)))
-    stats["blocks_held_back"] = dict(budgets)
+        stats["check"] = check_update(lit, first, last, blocks, stats["renumbered"])
     report["entry"] = stats
-    stats["check"] = check_update(lit, first, last, blocks, stats["renumbered"])
     return blocks
 
 
@@ -1350,10 +1393,18 @@ class Patched:
         return self.new.get(index) or self.lit.block(index)
 
     def blocks(self) -> list:
-        return [(off, len(self.new[i]) if i in self.new else size) for i, (off, size) in enumerate(self.lit.blocks())]
+        base = [(off, len(self.new[i]) if i in self.new else size) for i, (off, size) in enumerate(self.lit.blocks())]
+        added = sorted(i for i in self.new if i >= len(base))
+        if added and added[-1] != len(base) + len(added) - 1:
+            raise LitError("new blocks %d-%d do not follow the last block %d" % (added[0], added[-1], len(base) - 1))
+        return base + [(0, len(self.new[i])) for i in added]
 
     def decode_block(self, index: int):
         return decode_block(self.schema(), self.new[index], index) if index in self.new else self.lit.decode_block(index)
+
+    def resolve(self, ref, cache: Optional[dict] = None):
+        from .lit import LitFile
+        return LitFile.resolve(self, ref, cache)        # through this view's blocks
 
     def __getattr__(self, name):        # the rest (country tables, names) as the LIT has it
         return getattr(self.lit, name)

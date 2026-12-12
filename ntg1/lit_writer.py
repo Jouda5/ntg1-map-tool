@@ -469,10 +469,15 @@ def replace_blocks(lit, new_blocks: dict) -> bytes:
     """The whole LIT file with some blocks replaced (block index -> new bytes).
 
     Blocks keep their numbers, so references stay valid; the directory is
-    recomputed because later blocks move."""
+    recomputed because later blocks move. Indexes from the file's block count on
+    are new blocks appended in order (``lit_move``); they must follow without a gap."""
     data = lit.read(0, lit.size)
     blocks = [new_blocks[i] if i in new_blocks else memoryview(data)[o:o + s]
               for i, (o, s) in enumerate(lit.blocks())]
+    added = sorted(i for i in new_blocks if i >= len(blocks))
+    if added and added != list(range(len(blocks), len(blocks) + len(added))):
+        raise LitError("new blocks %s do not follow block %d" % (added, len(blocks) - 1))
+    blocks += [new_blocks[i] for i in added]
     return b"".join(build_lit(_Prefix(lit, data), blocks))
 
 
