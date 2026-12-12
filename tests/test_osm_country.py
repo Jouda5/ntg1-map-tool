@@ -72,7 +72,7 @@ class EntryReferenceTests(unittest.TestCase):
         first, _ = country_blocks(lit, "LU")
         blocks = [first, first + 1]
         patched = Patched(lit, {b: lit.block(b) for b in blocks})
-        self.assertEqual(patched.resolve, lit.resolve)                      # the rest is the LIT's
+        self.assertEqual(patched.header, lit.header)                        # the rest is the LIT's
         got = oc._with_references({}, patched, blocks)
         want = {}
         for b in blocks:

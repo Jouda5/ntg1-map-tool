@@ -122,7 +122,7 @@ class MoveTests(unittest.TestCase):
         self.assertLessEqual(max(len(after.block(b)) for b in range(a, z + 1)), limit)
         self.assertTrue(all(after.decode_block(b).entry_count for b in range(a, z + 1)))
         same = lu.same_content(before, a, z, new, stats["renumbered"])
-        self.assertEqual(same["records"], 26000)
+        self.assertEqual(same["records"], 26000 + stats["moved"]["blocks_added"])    # with each block's end marker
         check = lu.check_update(before, a, z, new, stats["renumbered"])
         self.assertEqual((check["names"], check["house_numbers"]), (7846, check["house_numbers_before"]))
         self.assertFalse(any(b > z for b in incoming))
