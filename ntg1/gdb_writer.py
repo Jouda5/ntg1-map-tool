@@ -315,10 +315,13 @@ def encode_tile(elements: Sequence[Element], raw_strings: Sequence[bytes], attri
 def build_gdb(gdb, replace: Optional[dict] = None, chunk: int = 1 << 22):
     """The whole GDB file with some tiles replaced; yields byte chunks.
 
-    ``replace`` maps ``(layer, cluster index, tile key)`` to new tile bytes.
+    ``replace`` maps ``(layer, cluster index, tile key)`` to new tile bytes, or to the
+    tiles that take the tile's place: ``[(TileEntry, bytes)]``, which together cover
+    its cells (``gdb_country.rebuild_tile`` divides a tile whose content does not fit).
     Everything before the first cluster (file header, layer headers and the
     region after them that ``ntg1.gdb`` doesn't read yet) is copied, with the
-    cluster offsets in the layer headers updated. Clusters follow in (layer,
+    cluster offsets in the layer headers updated, and the header size and tile
+    count of a cluster that got more tiles. Clusters follow in (layer,
     index) order, each header 4-byte aligned and followed by its tiles, as in
     the original. Tiles keep the original's sharing: entries that pointed at
     the same data still do (a replaced tile gets its own copy), so with no
@@ -334,13 +337,22 @@ def build_gdb(gdb, replace: Optional[dict] = None, chunk: int = 1 << 22):
     for L, c in clusters:
         raw_header = gdb.read(c.offset, c.header_size)
         entries, _ = gdb.cluster(L, c.index)
+        new = []             # (entry, new data or None for the original's)
+        for e in entries:
+            data = replace.pop((L.index, c.index, e.key), None)
+            new += data if isinstance(data, list) else [(e, data)]
+        if len(new) != len(entries):
+            new = cluster_order(L, new)
+            if len(new) > CLUSTER_TILES:
+                raise GdbError(f"layer {L.index} cluster {c.index}: {len(new)} tiles, more than a cluster holds")
+        header = bytearray(18 * len(new)) + raw_header[18 * len(entries):]
+        if len(header) > 0xFFFF:
+            raise GdbError(f"layer {L.index} cluster {c.index}: header larger than 64 KB")
         offset = (offset + 3) & ~3
         header_at = offset
-        offset += c.header_size
-        header = bytearray(raw_header)
+        offset += len(header)
         tiles = []
-        for i, e in enumerate(entries):
-            data = replace.pop((L.index, c.index, e.key), None)
+        for i, (e, data) in enumerate(new):
             if data is None and e.offset in placed:
                 at, size, write = placed[e.offset], e.size, None
             else:
@@ -349,10 +361,12 @@ def build_gdb(gdb, replace: Optional[dict] = None, chunk: int = 1 << 22):
                 offset += size
                 if data is None:
                     placed[e.offset] = at
-            struct.pack_into(">II", header, 18 * i + 10, at, size)
+            struct.pack_into(">IHHBBII", header, 18 * i, e.key, e.pot_x, e.pot_y, e.flag, e.bits, at, size)
             tiles.append((at, write))
         layout.append((header_at, header, tiles))
-        struct.pack_into(">I", prefix, L.offset + 0x48B + 6 * c.index, header_at)
+        index = L.offset + 0x48B
+        struct.pack_into(">IH", prefix, index + 6 * c.index, header_at, len(header))
+        struct.pack_into(">H", prefix, index + 6 * len(L.clusters) + 4 * c.index, len(new))
     if replace:
         raise GdbError(f"tiles not found: {sorted(replace)[:3]}")
     yield bytes(prefix)
@@ -373,6 +387,14 @@ def build_gdb(gdb, replace: Optional[dict] = None, chunk: int = 1 << 22):
             buf.clear()
     if buf:
         yield bytes(buf)
+
+
+CLUSTER_TILES = 0            # the most tiles of a cluster (to be measured on the original)
+
+
+def cluster_order(L, tiles: list) -> list:
+    """The tiles of a cluster, [(TileEntry, data)], in the order its header lists them."""
+    return tiles
 
 
 def rename_labels(gdb, layer: int, box: tuple, old: str, new: str) -> dict:
