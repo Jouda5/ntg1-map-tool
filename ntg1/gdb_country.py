@@ -33,7 +33,7 @@ from .gdb import (FORM_POINT, FORM_POLYGON, FORM_POLYLINE, NO_NAME, TILE_STRING_
                   expand_tokens, parse_tile_elements, parse_tile_strings_raw)
 from . import gdb_areas
 from .gdb_generate import LABEL_LENGTHS, ROAD, clip_polyline, encode_label
-from .gdb_writer import TileOver64K, encode_tile
+from .gdb_writer import CLUSTER_TILES, TileOver64K, encode_tile
 from .link_attributes import decode
 from .model import PEDESTRIAN, distance_m
 from .model_xac import functional_class
@@ -492,7 +492,7 @@ def _assemble(c: _Content, raw: list, dictionary: dict, bits: int) -> tuple:
     for e, pts, whole in c.polygons[:at] + c.fill + c.polygons[at:] + c.lines:
         out.append(Element(len(out), e.form, e.klass, 0, old_ref(e), e.attribute, pts, 0,
                            e.side_record if whole else b"",
-                           e.point_flags if whole else e.form == FORM_POLYGON and any(p[2] for p in pts),
+                           e.point_flags if whole else e.form == FORM_POLYGON,
                            e.stream_mode if whole else -1))
     merged = [(a, None, pts, (e, whole)) for a, e, pts, whole in c.kept] + [(a, text, pts, None) for a, text, pts, _, _ in c.new]
     merged.sort(key=lambda r: -(r[0] & 0xFF))
@@ -521,16 +521,16 @@ def _assemble(c: _Content, raw: list, dictionary: dict, bits: int) -> tuple:
 
 def _clip_polygon(pts: list, box: tuple) -> list:
     """A polygon's part inside ``box`` (Sutherland-Hodgman, cut points rounded to the
-    grid; a point on the box's border gets ``gdb_areas.BORDER_FLAG``), or [] when
-    nothing with an area is left."""
+    grid), or [] when nothing with an area is left. A point's flag is its edge's, the one
+    to the next point (``gdb_areas.BORDER_FLAG``: not outlined): an edge keeps its flag
+    when it is cut, and every edge along the box's border is flagged, as the original's
+    edges along a tile's border are (docs/GDB-LIT.md, "Dividing a tile")."""
     x0, y0, x1, y1 = box
     xs, ys = [p[0] for p in pts], [p[1] for p in pts]
-    if min(xs) >= x0 and max(xs) <= x1 and min(ys) >= y0 and max(ys) <= y1:
-        ring = list(pts)
-    elif max(xs) <= x0 or min(xs) >= x1 or max(ys) <= y0 or min(ys) >= y1:
+    if max(xs) <= x0 or min(xs) >= x1 or max(ys) <= y0 or min(ys) >= y1:
         return []
-    else:
-        ring = list(pts)
+    ring = list(pts)
+    if not (min(xs) >= x0 and max(xs) <= x1 and min(ys) >= y0 and max(ys) <= y1):
         for axis, limit, keep_low in ((0, x0, False), (0, x1, True), (1, y0, False), (1, y1, True)):
             if not ring:
                 return []
@@ -544,18 +544,23 @@ def _clip_polygon(pts: list, box: tuple) -> list:
                     lo, hi = (a, b) if a[:2] <= b[:2] else (b, a)       # the same cut point whichever way round
                     t = (limit - lo[axis]) / (hi[axis] - lo[axis])
                     other = round(lo[1 - axis] + t * (hi[1 - axis] - lo[1 - axis]))
-                    out.append((limit, other, 0) if axis == 0 else (other, limit, 0))
+                    # going out, the next edge runs along the cut; coming in, it is the rest of this one
+                    flag = gdb_areas.BORDER_FLAG if ia else a[2]
+                    out.append((limit, other, flag) if axis == 0 else (other, limit, flag))
             ring = out
     out = []
-    for x, y, f in ring:
-        if x in (x0, x1) or y in (y0, y1):
-            f |= gdb_areas.BORDER_FLAG
-        if not out or out[-1][:2] != (x, y):
-            out.append((x, y, f))
+    for p in ring:
+        if out and out[-1][:2] == p[:2]:
+            out[-1] = p                     # the edge between them had no length: the later point's edge counts
+        else:
+            out.append(p)
     if len(out) > 1 and out[0][:2] == out[-1][:2]:
         out.pop()
     if len(pts) >= 3 and (len(out) < 3 or not sum(a[0] * b[1] - b[0] * a[1] for a, b in zip(out, out[1:] + out[:1]))):
         return []
+    for i, (a, b) in enumerate(zip(out, out[1:] + out[:1])):
+        if (a[0] == b[0] and a[0] in (x0, x1)) or (a[1] == b[1] and a[1] in (y0, y1)):
+            out[i] = (a[0], a[1], a[2] | gdb_areas.BORDER_FLAG)
     return out
 
 
@@ -625,13 +630,14 @@ class Room:
 
 
 def cluster_room(gdb, L, ci: int) -> int:
-    """How many more tiles the cluster may take. None yet: ``gdb_writer.build_gdb`` does
-    not write a cluster with more tiles than the original's (work in progress)."""
-    return 0
+    """How many more tiles the cluster may take: up to the most that a cluster of its
+    layer has on the original (``gdb_writer.CLUSTER_TILES``)."""
+    return max(0, CLUSTER_TILES.get(L.index, 0) - L.clusters[ci].tile_count)
 
 
 def tile_bits(extent: int) -> int:
-    """The coordinate width of a tile whose local coordinates run from 0 to ``extent``."""
+    """The coordinate width of a tile whose local coordinates run from 0 to ``extent``:
+    the smallest of 8, 12 and 16 bits that holds it (every tile of the original)."""
     return 8 if extent <= 0xFF else 12 if extent <= 0xFFF else 16
 
 
@@ -740,10 +746,12 @@ def rebuild_tile(gdb, layer: int, entry, dictionary: dict, index: _Index, area: 
 
     def fit(c: _Content, dx: int, dy: int, pot_x: int, pot_y: int, bits: int) -> list:
         """The tiles of the content of 2^pot_x by 2^pot_y cells at cell (dx, dy) of the
-        original tile: one if it fits, else, while the cluster has room, its halves or
-        quarters, each fitted the same way."""
-        nx, ny = (2 if pot_x else 1), (2 if pot_y else 1)
-        divisible = room is not None and nx * ny > 1 and room.tiles >= nx * ny - 1
+        original tile: one if it fits, else, while the cluster has room, its two halves,
+        each fitted the same way. Halves as the original's: a square tile has a south
+        and a north half, a half a west and an east one."""
+        across = pot_x > pot_y              # a half: divided across x
+        divisible = room is not None and room.tiles >= 1 and (pot_x if across else pot_y) > 0 \
+            and pot_x - pot_y in (0, 1)
         count = c.count()
         if not (divisible and count > TILE_ELEMENTS):
             data, count = _assemble(c, raw, dictionary, bits)
@@ -752,19 +760,19 @@ def rebuild_tile(gdb, layer: int, entry, dictionary: dict, index: _Index, area: 
                 stats["most_elements"] = max(stats["most_elements"], count)
                 return [(dx, dy, pot_x, pot_y, bits, data)]
         if not divisible:
-            if room is not None and nx * ny > 1:
-                stats["no_room"] += 1
+            if room is not None:
+                stats["full_not_divided"] += 1
             return [(dx, dy, pot_x, pot_y, bits, shed(c, bits))]
-        room.tiles -= nx * ny - 1
+        room.tiles -= 1
         stats["divided"] += 1
         w, h = (L.cell_w << pot_x) >> L.shift, (L.cell_h << pot_y) >> L.shift
+        px, py = (pot_x - 1, pot_y) if across else (pot_x, pot_y - 1)
         out = []
-        for j in range(ny):
-            for i in range(nx):
-                part = (i * w // nx, j * h // ny, (i + 1) * w // nx, (j + 1) * h // ny)
-                px, py = pot_x - (nx == 2), pot_y - (ny == 2)
-                out += fit(_cut(c, part, i == nx - 1, j == ny - 1), dx + (i << px), dy + (j << py), px, py,
-                           tile_bits(max(part[2] - part[0], part[3] - part[1])))
+        for k in (0, 1):
+            part = (k * w // 2, 0, (k + 1) * w // 2, h) if across else (0, k * h // 2, w, (k + 1) * h // 2)
+            out += fit(_cut(c, part, k == 1 or not across, k == 1 or across),
+                       dx + (k << px if across else 0), dy + (0 if across else k << py), px, py,
+                       tile_bits(max(part[2] - part[0], part[3] - part[1])))
         return out
 
     tiles = fit(content, 0, 0, entry.pot_x, entry.pot_y, entry.bits)

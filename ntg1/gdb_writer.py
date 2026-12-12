@@ -29,7 +29,7 @@ from __future__ import annotations
 import struct
 from typing import Optional, Sequence
 
-from .gdb import FORM_POINT, FORM_POLYGON, FORM_POLYLINE, NO_NAME, Element, GdbError
+from .gdb import FORM_POINT, FORM_POLYGON, FORM_POLYLINE, NO_NAME, Element, GdbError, split_key
 
 
 def _need(v: int) -> int:
@@ -342,8 +342,8 @@ def build_gdb(gdb, replace: Optional[dict] = None, chunk: int = 1 << 22):
             data = replace.pop((L.index, c.index, e.key), None)
             new += data if isinstance(data, list) else [(e, data)]
         if len(new) != len(entries):
-            new = cluster_order(L, new)
-            if len(new) > CLUSTER_TILES:
+            new = cluster_order(new)
+            if len(new) > CLUSTER_TILES.get(L.index, 0):
                 raise GdbError(f"layer {L.index} cluster {c.index}: {len(new)} tiles, more than a cluster holds")
         header = bytearray(18 * len(new)) + raw_header[18 * len(entries):]
         if len(header) > 0xFFFF:
@@ -389,12 +389,20 @@ def build_gdb(gdb, replace: Optional[dict] = None, chunk: int = 1 << 22):
         yield bytes(buf)
 
 
-CLUSTER_TILES = 0            # the most tiles of a cluster (to be measured on the original)
+# the most tiles a cluster of each layer has on the original (layer 0: Paris); a cluster
+# whose tiles are divided takes no more (the unit's limits are 65,535 tiles and a 64 KB
+# header, but its memory for a cluster is not known)
+CLUSTER_TILES = {0: 490, 1: 120, 2: 45, 3: 41, 4: 17}
 
 
-def cluster_order(L, tiles: list) -> list:
-    """The tiles of a cluster, [(TileEntry, data)], in the order its header lists them."""
-    return tiles
+def cluster_order(tiles: list) -> list:
+    """The tiles of a cluster, [(TileEntry, data)], in the order its header lists them:
+    the Z-order of their first cells, x in the lower bit (every cluster of the original).
+    The tiles' data follows in the same order; the unit looks a tile up by its offset."""
+    def z(item) -> int:
+        _, x, y = split_key(item[0].key)
+        return sum(((x >> b & 1) << 2 * b) | ((y >> b & 1) << 2 * b + 1) for b in range(16))
+    return sorted(tiles, key=z)
 
 
 def rename_labels(gdb, layer: int, box: tuple, old: str, new: str) -> dict:
