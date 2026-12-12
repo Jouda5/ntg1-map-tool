@@ -213,12 +213,15 @@ class Sides:
         x, y = p
         cx, cy = int(x // self.cell), int(y // self.cell)
         best, found_at = None, None
+        grid = self.grid
         for r in range(0, 240):
+            # the cells of ring r (at distance r in either axis), in the order of a scan
+            # of the whole square, column by column; only the ring, so that a point far
+            # from the old roads (the Balkans: NAVTEQ had few) costs O(r) per ring, not O(r^2)
             for gx in range(cx - r, cx + r + 1):
-                for gy in range(cy - r, cy + r + 1):
-                    if r and max(abs(gx - cx), abs(gy - cy)) != r:
-                        continue
-                    for qx, qy, side in self.grid.get((gx, gy), ()):
+                edge = gx == cx - r or gx == cx + r
+                for gy in (range(cy - r, cy + r + 1) if edge else ((cy - r, cy + r) if r else (cy,))):
+                    for qx, qy, side in grid.get((gx, gy), ()):
                         d = ((qx - x) * 1.117) ** 2 + (qy - y) ** 2
                         if best is None or d < best[0]:
                             best = (d, side)

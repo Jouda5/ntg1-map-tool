@@ -74,6 +74,38 @@ class RuleTests(unittest.TestCase):
         self.assertTrue(s.inside((200, 50)))
         self.assertFalse(s.inside((9000, 0)))
 
+    def test_sides_scan_only_the_rings(self):
+        # the same answers as a scan of every cell of the square, ties included (the first
+        # point found in scan order wins)
+        import random
+
+        def square_scan(self, p):
+            x, y = p
+            cx, cy = int(x // self.cell), int(y // self.cell)
+            best, found_at = None, None
+            for r in range(0, 240):
+                for gx in range(cx - r, cx + r + 1):
+                    for gy in range(cy - r, cy + r + 1):
+                        if r and max(abs(gx - cx), abs(gy - cy)) != r:
+                            continue
+                        for qx, qy, side in self.grid.get((gx, gy), ()):
+                            d = ((qx - x) * 1.117) ** 2 + (qy - y) ** 2
+                            if best is None or d < best[0]:
+                                best = (d, side)
+                if best is not None and found_at is None:
+                    found_at = r
+                if found_at is not None and r >= found_at + 1:
+                    break
+            return bool(best and best[1])
+        rnd = random.Random(7)
+        inside = [(rnd.randrange(20000), rnd.randrange(20000)) for _ in range(200)] + [(500, 500)]
+        outside = [(rnd.randrange(20000), rnd.randrange(20000)) for _ in range(200)] + [(500, 500)]
+        s = osm_tile.Sides(inside, outside)
+        for p in [(rnd.randrange(-9000, 29000), rnd.randrange(-9000, 29000)) for _ in range(500)] + [(500, 500)]:
+            self.assertEqual(s.inside(p), square_scan(s, p), p)
+        far = osm_tile.Sides([(0, 0)], [(40000, 0)])
+        self.assertEqual([far.inside((19000 + i, 3)) for i in (0, 2000)], [True, False])
+
 
     def test_road_is_cut_at_the_old_border_node(self):
         # a road along x (its shape points go, the junction at x=600 stays); the old tile's nodes end at x=300 and the
