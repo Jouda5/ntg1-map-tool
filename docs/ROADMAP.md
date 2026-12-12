@@ -54,8 +54,10 @@ OSM, the general country step, regions with OSM countries in one build
 from OSM (above). Left for that: the car tests of the discs from OSM
 (below), restarts that repeat uncached work and the memory of destination
 entry ([PERFORMANCE.md](PERFORMANCE.md)), a region larger than Benelux,
-denser tile splitting and new LIT blocks (ODbL attribution: on every disc
-from OSM since Dec 11, [ODBL.md](ODBL.md)).
+and denser tile splitting (ODbL attribution: on every disc from OSM since
+Dec 11, [ODBL.md](ODBL.md); new LIT blocks for a country that outgrows its
+own, and Cyrillic names, since Dec 12: the Balkan countries of region 6,
+[LIT.md](LIT.md)).
 
 **First car test of a country from OSM (Dec 7):** `czechia-osm` v5 loads,
 draws the new streets and guides a short local route, but showed six
@@ -106,6 +108,7 @@ burn as soon as the drive works:
 | 6 | One small country from OSM (`luxembourg-osm-routing`: routing; `luxembourg-osm`: also map and destination entry) | hierarchy and global writers, M6b | ready; as a country-subset disc: open |
 | 6b | A large country from OSM (`czechia-osm`: routing, map and destination entry) | parallel build | **v5 tested Dec 7**: loads, new streets on the map, short route guided; six faults, fixes on master Dec 7, fault 3 open ([HARDWARE-TESTS.md](HARDWARE-TESTS.md)); **v6 ready** (Dec 10, region 6 with Czechia from OSM, the fixes in) |
 | 6c | A whole region from OSM (`benelux-osm`: regions 1–3, every country from OSM) | general country step, M6b | **ready** (Dec 10); the form of the first app version with OSM data |
+| 6d | The Balkan countries from OSM (`test-balkans-osm`: region 6 with Albania, Bosnia, Serbia and Montenegro, North Macedonia from OSM) | new LIT blocks, romanized names | **ready** (Dec 12): checks that a moved country is found in destination entry |
 
 ### Order of desk work
 
@@ -864,8 +867,8 @@ wait for M6c.
       chosen regions rebuilt by `osm_country.build_regions` in a child
       process that cancels at once; the Geofabrik extracts downloaded on
       the user's click and checked against their MD5. Tried for region 3
-      (Luxembourg); any other region is an attempt (hours, memory; new
-      destination-entry blocks for the Balkan countries of region 6).
+      (Luxembourg); any other region is an attempt (hours, memory; region 6's
+      Balkan countries built Dec 12 with new destination-entry blocks).
 - [ ] Read the DVD in the app (raw drive read per OS); today the user makes
       an `.iso` first (help text in the app).
 - [ ] Country picker inside a region (needs per-country subsets, M6b; after

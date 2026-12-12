@@ -1495,7 +1495,7 @@ def set_border_slots(member: bytes, changes: dict) -> bytes:
 
 CLIP_MARGIN = 0.1           # degrees around a tile's old roads: its part of the extract
 CACHE_VERSION = 5           # bump when what the per-tile phases of build_group compute changes
-LAYOUT_VERSION = 3          # bump when build() changes (the layouts kept in the cache); 3: Cyrillic names (latin.py)
+LAYOUT_VERSION = 4          # bump when build() changes (the layouts kept in the cache); 3: Cyrillic names (latin.py), 4: V19 punctuation only
 _JOB = {}                   # what build_group's worker processes read (inherited by fork)
 
 

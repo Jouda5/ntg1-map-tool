@@ -37,6 +37,22 @@ are in git history (commit `94bd719` and earlier). The plan forward is in
   two countries' updates to shared LIT blocks, a full overview map tile,
   unreadable house-number records); all fixed on master (Dec 7–10). The
   last run took 3 h 26 min with most stages from the cache.
+- **The Balkan countries of region 6 from OSM** (Dec 12,
+  [LIT.md](LIT.md) "A country moves to new blocks"): Albania, Bosnia,
+  Serbia and Montenegro and North Macedonia (`osm-countries AB BA CS MK
+  --regions 6`), 99 routing tiles after the splits, image
+  `outputs/test-balkans-osm.iso` (1.61 GB, read back with all manifest
+  MD5s). Their destination-entry blocks were far too small (one to four
+  each): each country moved to **new blocks at the end of the LIT**
+  (44,401 → 44,426 blocks), so 27,841 streets and their house numbers are
+  in. OSM's Cyrillic names are romanized as V19 spells them
+  (`ntg1/latin.py`: Serbian DJ/DZ, Macedonian ZH/CH/KJ); before that most
+  of Serbia's and all of North Macedonia's streets had no name. Eight runs:
+  a slow side test (11× faster now), a half without level 2, tiles without
+  street names, a map tile over 64 KB, one-byte POI references into
+  Albania (fixed on the way). Not tried on the unit. The map leaves many
+  OSM roads out where its tiles are full (layer 0: 358,306 road pieces,
+  10,270 of them named): V19's map tiles hold at most 32 KB.
 - **Build machine:** long builds run on a Mac Pro (Intel, 24 threads,
   48 GB) since Dec 7, with the C route search compiled and progress in
   percent (`python3 -m ntg1 progress`); the M1 Pro is for daily work. The
@@ -94,15 +110,17 @@ are in git history (commit `94bd719` and earlier). The plan forward is in
   - ~~a general country step~~, ~~a build that keeps chosen regions and
     rebuilds countries from OSM together~~ (Dec 6) and ~~a first
     multi-country region~~ (Benelux, Dec 10). Not tried yet: a region
-    larger than Benelux (region 6 has 15 countries);
+    larger than Benelux (region 6 has 15 countries; its four Balkan
+    countries built Dec 12);
   - dense countries: a routing tile holds at most 34 blocks; a tile is
     split as often as it needs since Dec 11 (a half that does not fit is
     split again, [TILES.md](TILES.md) "More pieces"; Benelux needed no
     second split); a
-    destination-entry country that outgrows its blocks needs new block
-    numbers (not written; region 6 needs them for Albania, Bosnia, Serbia
-    and Montenegro and North Macedonia, which have one to four blocks
-    each, [LIT.md](LIT.md), Dec 11); a full map tile drops its least roads;
+    ~~a destination-entry country that outgrows its blocks needs new
+    block numbers~~ (it moves to new blocks at the end of the LIT, Dec 12,
+    [LIT.md](LIT.md); the Balkan countries of region 6, not tried on the
+    unit); a full map tile drops its least roads (many in the Balkans,
+    where V19 had few roads: a denser map would need more map tiles);
   - new crossings at routing levels 2–4 between rebuilt tiles;
   - build time and memory: a Czech build peaks at 10.7 GB, the Benelux
     destination entry at 33 GB; restarts repeat uncached work (above);
@@ -221,7 +239,7 @@ Validated by the previous agent, and spot-checked again in this review where mar
 | Hardware acceptance | **First results Dec 4:** with a new reliable burner, a burned unmodified V19 loads and works (M1b passed), `added-tile` (2,906 tiles) boots and shows the map normally, and `rename-all` shows the edited name in destination entry (LIT) and on the map (GDB), so edited LIT and GDB archives are accepted. **Dec 7:** `czechia-osm` v5 loads, shows the new OSM roads and guides a short local route; faults with a new roundabout, long routes, position and destinations on new streets and the built-up area, fixed on master the same evening ([HARDWARE-TESTS.md](HARDWARE-TESTS.md)). `czechia-osm` v6 (Dec 10) with the fixes and the Benelux disc from OSM wait for a car test; nothing tested on the unit since Dec 7. Untested: integrity checks, guidance on a renamed street, long routes on generated levels 2–4 | Every other result rests on assumptions about what the unit accepts; brick risk must be ruled out first (ROADMAP M1a) |
 | Brick risk (M1a desk) | Desk traces closed Dec 1 ([BRICK-RISK.md](BRICK-RISK.md)): a flash update needs a head-unit command plus a different software basket; disc identity comes from the unchanged software archive; asserts only log; the nav box persists settings/EEPROM/DTCs, no map geometry; book type only feeds read-error DTCs | Map-only discs keep the software archive identical, so they can't start an update on their own |
 | Display data `.gdb` (1.41 GB) | **Decoded for reading** (Dec 1): layers, clusters, tiles, polygons/polylines/points, names, georeference; checked on 4,856 tiles and V16, shown in the viewer. Attribute meanings only observed. **Writer** (Dec 1): tiles and the whole file re-encode (file byte-identical), labels can be renamed; road polylines of the most detailed layer are generated from the road model (Monaco test discs). **A country's roads on layers 0–4** (Dec 3, `ntg1/gdb_country.py`): the roads of rebuilt routing tiles with categories, road-number shields and per-layer simplification; Luxembourg, 157 tiles (test disc `luxembourg-osm`); Czechia, 2,998 tiles (Dec 4, `czechia-osm`). Tiles never pass the original's largest (32,117 bytes, 1,418 elements); in a full tile the least roads give way. Built-up areas from OSM residential land use added to the original's on layers 0–1 (Dec 7, [AREAS.md](AREAS.md)). Open: other areas, labels and points from OSM, dividing a full tile ([GDB-LIT.md](GDB-LIT.md)) | Needed to show updated roads on the map |
-| `.LIT` (797 MB) | Role from firmware: destination-entry location index (spelling, HNR ranges, voice lists). **Decoded for reading** (Dec 1, [LIT.md](LIT.md)): the file carries its own record schema (`TTD`), which `ntg1/lit_records.py` interprets like the firmware does; countries, towns, postcodes, streets with crossings and house numbers, and POIs all decode. Some field meanings are open. **Writer** (Dec 1): every block re-encodes byte-identically, names can be renamed. **Generation** (Dec 2): street lists of single-block countries from the road model, with all references renumbered (Monaco test disc). **A country in many blocks** (Dec 3, `ntg1/lit_update.py`): its layout and list rules, and an update in place that adds the streets, house numbers and crossings of rebuilt road tiles and renumbers every reference (Luxembourg's 24 blocks: 1,893 streets and 17,766 house numbers added; test disc `luxembourg-osm`). A block that would pass the size limit hands records to its neighbours, with positions and names converted to the new block (Dec 4): Czechia's 250 blocks take 14,951 streets and 1.92 M house numbers (test disc `czechia-osm` v3). Open: postcodes, places and POIs from OSM; new block numbers for a country that outgrows the sum of its blocks | Needed for address search of updated data |
+| `.LIT` (797 MB) | Role from firmware: destination-entry location index (spelling, HNR ranges, voice lists). **Decoded for reading** (Dec 1, [LIT.md](LIT.md)): the file carries its own record schema (`TTD`), which `ntg1/lit_records.py` interprets like the firmware does; countries, towns, postcodes, streets with crossings and house numbers, and POIs all decode. Some field meanings are open. **Writer** (Dec 1): every block re-encodes byte-identically, names can be renamed. **Generation** (Dec 2): street lists of single-block countries from the road model, with all references renumbered (Monaco test disc). **A country in many blocks** (Dec 3, `ntg1/lit_update.py`): its layout and list rules, and an update in place that adds the streets, house numbers and crossings of rebuilt road tiles and renumbers every reference (Luxembourg's 24 blocks: 1,893 streets and 17,766 house numbers added; test disc `luxembourg-osm`). A block that would pass the size limit hands records to its neighbours, with positions and names converted to the new block (Dec 4): Czechia's 250 blocks take 14,951 streets and 1.92 M house numbers (test disc `czechia-osm` v3). **New blocks** (Dec 12, `ntg1/lit_move.py`): a country that outgrows the sum of its blocks moves to new blocks at the end of the file (the four Balkan countries of region 6). Open: postcodes, places and POIs from OSM | Needed for address search of updated data |
 | Link attributes | **Meanings established** (Dec 1, [ATTRIBUTES.md](ATTRIBUTES.md)) by matching 86,703 links to OSM: direction of travel, speed category, ramp, controlled access, dual carriageway, class; roundabout/tunnel/bridge/unpaved flags. A few bits open; turn restrictions are in the node records (below) | New roads need correct one-way and class |
 | Road model | **Started** (Dec 1, [MODEL.md](MODEL.md)): one model filled from XAC tiles or OSM; on Luxembourg the two agree on 94 % of road length, 83 % of classes, 93 % of directions | Input for all generators |
 | Routing quantities (costs/ETA in local records, summaries) | Approximate formula fits about 99.86 % of paths; the original compiler's exact arithmetic is not reproduced | Needed for new roads, but only approximately (see ROADMAP) |

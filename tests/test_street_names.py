@@ -24,6 +24,9 @@ class RuleTests(unittest.TestCase):
         self.assertFalse(sn.writable("A" * 224))
         self.assertFalse(sn.writable("A\x02B"))
         self.assertTrue(sn.writable(sn.disc_text("Rue de l'Abbaye")))
+        # characters V19's names never have (Serbia from OSM, Dec 12)
+        self.assertEqual(sn.disc_text('Ulica "Kralja Petra"; 2'), "ULICA KRALJA PETRA 2")
+        self.assertEqual(sn.disc_text("A=B (Novi Sad) & C/D"), "A B (NOVI SAD) & C/D")
 
     def test_anchor_key(self):
         self.assertEqual(sn.anchor_key("ABBAYE, RUE DE L"), b"ABBAYE R")

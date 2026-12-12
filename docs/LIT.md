@@ -558,20 +558,23 @@ again with the same content, the empty rest is dropped).
   directory (root field 74) as POI data. The hardware test decides it
   (search a town and a street of a moved country).
 
-**First build (Balkans, Dec 12, `test-balkans-osm`).** Albania, Bosnia and
-Serbia and Montenegro moved, each on the first try; North Macedonia fitted
-in its one block. The file grows from 44,401 to 44,415 blocks:
+**First build (Balkans, Dec 12, `test-balkans-osm`).** All four countries
+moved, each on the first try except Serbia and Montenegro (second try, the
+first copy's 7 blocks were short). The file grows from 44,401 to 44,426
+blocks, within the 174 directories of the original (room for 44,544):
 
 | Country | Old blocks | New blocks | Streets added (with numbers) | Bytes | House numbers (before) |
 |---|---|---|---|---|---|
 | Albania | 23 | 44401–44403 | 3,845 (400) | 159,839 | 527 (2) |
-| Bosnia | 434–435 | 44404–44407 | 4,047 (2,130) | 290,871 | 4,038 (2,341) |
-| Serbia and Montenegro | 1306–1309 | 44408–44414 | 5,817 (3,495) | 439,784 | 9,117 (8,351) |
-| North Macedonia | 12915 (in place) | – | 93 (18) | 14,698 | 508 (508) |
+| Bosnia | 434–435 | 44404–44407 | 4,048 (2,131) | 291,080 | 4,038 (2,341) |
+| Serbia and Montenegro | 1306–1309 | 44408–44423 | 18,437 (15,905) | 1,584,519 | 18,806 (8,351) |
+| North Macedonia | 12915 | 44424–44425 | 1,511 (584) | 78,205 | 622 (508) |
 
-Blocks pointing in that were patched: 5, 7 and 13 (`blocks_outside`).
-`check_update` passed on each. The largest block stays under the file's
-largest (45,724 at most, against 45,807).
+Blocks pointing in that were patched: 5, 7, 13 and 9. `check_update`
+passed on each; the largest block is 44,789 bytes (the file's largest
+45,807). An earlier run, before Cyrillic names were romanized
+(`ntg1/latin.py`), added only 5,817 streets to Serbia (7 new blocks) and 93
+to North Macedonia (not moved). Not checked on the unit yet.
 
 `check_update` reads the result back: every old entry is the same thing at
 its new number, every reference lands on an entry, each list is in order

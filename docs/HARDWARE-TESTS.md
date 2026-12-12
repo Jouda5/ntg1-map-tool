@@ -297,6 +297,43 @@ If v6 still fails a fault, two smaller discs from Dec 7 isolate it:
 long routes) and `test-home-osm-trailers.iso` (the original with only the
 home tile from OSM and the trailer fix: address guidance and position).
 
+### `test-balkans-osm`: checks (Dec 12, not burned yet)
+
+Built Dec 12 on the build Mac from branch `claude/project-thread-9qwpyk`
+at `63dc06b` (merged to master the same day): region 6 kept, Albania,
+Bosnia, Serbia and Montenegro and North Macedonia from OSM, the rest of
+region 6 (Czechia included) as on the original. Image
+`outputs/test-balkans-osm.iso` (1.61 GB, SHA-256 `2668ee6d…94846873`),
+read back: all 9 manifest MD5s over 1,098 members. What is new on it:
+the four countries' destination-entry records are in **new LIT blocks
+after the end of the file** (44401–44425), and the country table points
+there ([LIT.md](LIT.md) "A country moves to new blocks"). Nothing on the
+unit has read a block past 44,400 before, so this disc answers whether
+the firmware accepts them. Also not burned yet: `test-licence-file.iso`
+(the ODbL notice, row above); burn that one first if only one disc goes
+in, it is the smaller risk.
+
+The checks need no drive in the Balkans; the unit is parked anywhere:
+1. The disc loads (as `czechia-osm`), the map draws around Belgrade,
+   Sarajevo, Skopje and Tirana at the 50 m scale.
+2. **Destination entry, country:** pick Serbia (one country with
+   Montenegro on the disc, code CS; note the name the unit shows), then
+   *Beograd*: the town list opens. Then a street NAVTEQ 2017 did not
+   have (any street of a district built after 2017; the streets list
+   should be far longer than before: 18,437 streets were added to the
+   country) and an old one (*Knez Mihailova*): both found, with house
+   numbers. The same for *North Macedonia*
+   (Skopje, a street with ZH or CH in its name, spelled as typed: ZH
+   for Ж), *Bosnia* (Sarajevo) and *Albania* (Tiranë, typed TIRANE).
+3. **Another country as a control:** a Czech town and street, a
+   Slovak one: unchanged and still found (their blocks did not move).
+4. A route to the Belgrade street of step 2: calculated, ends on the
+   street (from home it is long; the route line and arrival time are
+   what matter).
+5. Note any error, a frozen keyboard or a list that does not open, with
+   a photo: a failure in step 2 alone means the unit does not take the
+   new LIT blocks (docs/LIT.md "Not checked").
+
 ## Results so far (Dec 11, 2026)
 
 - **M1b passed:** a burned, unmodified V19 loads. The burner and media chain

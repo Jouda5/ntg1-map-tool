@@ -34,7 +34,13 @@ def disc_text(name: str) -> str:
     ("Rue de l'Abbaye" -> "ABBAYE, RUE DE L")."""
     from .lit_country import invert_name
     plain = fold(name)
-    return " ".join(invert_name(plain).replace("'", " ").replace("-", " ").split())
+    text = invert_name(plain).replace("'", " ").replace("-", " ")
+    # only what V19's street names use (A-Z, digits, space and . , / ( ) &): an OSM name
+    # with a quote, ";" or "=" (Serbia, Dec 12) has a space there
+    return " ".join("".join(c if c.isalnum() or c in DISC_PUNCTUATION else " " for c in text).split())
+
+
+DISC_PUNCTUATION = " .,/()&"
 
 
 MAX_TEXT = 223                  # bytes of a street search text (street_search_writer)
