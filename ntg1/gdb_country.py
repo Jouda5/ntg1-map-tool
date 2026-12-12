@@ -565,9 +565,9 @@ def _clip_polygon(pts: list, box: tuple) -> list:
 
 
 def _clip_line(pts: list, box: tuple, last_x: bool, last_y: bool) -> list:
-    """A line's pieces inside ``box``, cut points rounded to the grid. A piece that only
+    """A line's pieces inside ``box``, cut points rounded to the grid. A stretch that
     runs along the box's upper x or y border belongs to the box beyond it, unless the box
-    is the last on that side (``last_x``, ``last_y``)."""
+    is the last on that side (``last_x``, ``last_y``): it is drawn once."""
     x0, y0, x1, y1 = box
     xs, ys = [p[0] for p in pts], [p[1] for p in pts]
     if min(xs) >= x0 and max(xs) <= x1 and min(ys) >= y0 and max(ys) <= y1:
@@ -584,8 +584,21 @@ def _clip_line(pts: list, box: tuple, last_x: bool, last_y: bool) -> list:
                     cut.append(q)
             if len(cut) >= 2:
                 pieces.append(cut)
-    return [p for p in pieces if not ((not last_x and all(q[0] == x1 for q in p))
-                                      or (not last_y and all(q[1] == y1 for q in p)))]
+    if (last_x or max(xs) < x1) and (last_y or max(ys) < y1):
+        return pieces
+    out = []
+    for piece in pieces:
+        cur = [piece[0]]
+        for a, b in zip(piece, piece[1:]):
+            if (not last_x and a[0] == b[0] == x1) or (not last_y and a[1] == b[1] == y1):
+                if len(cur) >= 2:
+                    out.append(cur)
+                cur = [b]
+            else:
+                cur.append(b)
+        if len(cur) >= 2:
+            out.append(cur)
+    return out
 
 
 def _cut(c: _Content, box: tuple, last_x: bool, last_y: bool) -> _Content:

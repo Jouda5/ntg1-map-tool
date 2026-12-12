@@ -198,6 +198,13 @@ class DivideTests(unittest.TestCase):
         self.assertEqual(gc._clip_line(along, box_w, False, True), [])
         self.assertEqual(gc._clip_line(along, box_e, True, True), [along])
         self.assertEqual(gc._clip_line([(320, 10, 0), (320, 90, 0)], box_e, True, True), [[(320, 10, 0), (320, 90, 0)]])
+        # a line that runs along the cut for a stretch (a border river on an overview layer): the
+        # stretch is drawn once, in the piece beyond the cut
+        bend = [(100, 10, 0), (160, 20, 0), (160, 80, 0), (120, 90, 0), (120, 95, 0)]
+        self.assertEqual(gc._clip_line(bend, box_w, False, True),
+                         [[(100, 10, 0), (160, 20, 0)], [(160, 80, 0), (120, 90, 0), (120, 95, 0)]])
+        self.assertEqual(gc._clip_line(bend, box_e, True, True), [[(160, 20, 0), (160, 80, 0)]])
+        self.assertEqual(gc._clip_line(bend, (0, 0, 320, 320), True, True), [bend])
         point = lambda x, y: (Element(0, FORM_POINT, 0xFFFF, 0, NO_NAME, 5, [(x, y, 0)], 0), [(x, y, 0)], True)
         c = gc._Content(points=[point(160, 5), point(320, 320), point(0, 0)])
         self.assertEqual([p[1] for p in gc._cut(c, box_w, False, True).points], [[(0, 0, 0)]])
