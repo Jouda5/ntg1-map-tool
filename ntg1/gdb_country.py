@@ -29,8 +29,8 @@ import unicodedata
 from collections import Counter, defaultdict
 from typing import Optional
 
-from .gdb import (FORM_POINT, FORM_POLYGON, FORM_POLYLINE, NO_NAME, TILE_STRING_BASE, Element, GdbError, expand_tokens,
-                  parse_tile_elements, parse_tile_strings_raw)
+from .gdb import (FORM_POINT, FORM_POLYGON, FORM_POLYLINE, NO_NAME, TILE_STRING_BASE, Element, GdbError, TileEntry,
+                  expand_tokens, parse_tile_elements, parse_tile_strings_raw)
 from . import gdb_areas
 from .gdb_generate import LABEL_LENGTHS, ROAD, clip_polyline, encode_label
 from .gdb_writer import TileOver64K, encode_tile
@@ -451,23 +451,29 @@ class _Index:
         return [self.lines[i] for i in sorted(found)]
 
 
-def rebuild_tile(gdb, layer: int, entry, dictionary: dict, index: _Index, area: Area, stats: Optional[Counter] = None,
-                 land_use=None) -> bytes:
-    """The tile with the area's old roads taken out and the new lines put in; with
-    ``land_use`` (``gdb_areas.LandUseIndex``) also the built-up area that OSM adds to the
-    tile's own (``gdb_areas.tile_fill``)."""
-    stats = stats if stats is not None else Counter()
-    L = gdb.layer(layer)
-    data = gdb.read(entry.offset, entry.size)
-    elements = parse_tile_elements(data, entry.bits)
-    raw = parse_tile_strings_raw(data)
-    origin = gdb.tile_origin(L, entry)
-    box = gdb.tile_bounds(L, entry)
-    limit = (1 << entry.bits) - 1
-    numbers_fit = 0xA7 not in dictionary and ord("~") not in dictionary
+class _Content:
+    """What a tile, or a piece of a divided one, holds, in its own local coordinates:
+    ``polygons``, ``fill`` (new built-up areas), ``lines`` (not roads) and ``points`` as
+    (element, points, whole); ``kept`` old roads as (attribute, element, points, whole);
+    ``new`` roads as (attribute, text, points, map only, length). ``whole``: the points
+    are all of the element's own, moved at most."""
+    __slots__ = ("polygons", "fill", "lines", "kept", "new", "points")
 
+    def __init__(self, polygons=(), fill=(), lines=(), kept=(), new=(), points=()):
+        self.polygons, self.fill, self.lines = list(polygons), list(fill), list(lines)
+        self.kept, self.new, self.points = list(kept), list(new), list(points)
+
+    def count(self) -> int:
+        return (len(self.polygons) + len(self.fill) + len(self.lines) + len(self.kept) + len(self.new)
+                + len(self.points))
+
+
+def _assemble(c: _Content, raw: list, dictionary: dict, bits: int) -> tuple:
+    """(tile bytes or ``Oversize``, element count) of a tile's content. ``raw``: the
+    strings of the original tile, which the old elements' names point into."""
     strings: list = []
     string_at: dict = {}
+    numbers_fit = 0xA7 not in dictionary and ord("~") not in dictionary
 
     def ref(raw_text) -> int:
         if raw_text is None:
@@ -481,7 +487,171 @@ def rebuild_tile(gdb, layer: int, entry, dictionary: dict, index: _Index, area: 
         i = e.name_ref - TILE_STRING_BASE
         return ref(raw[i]) if 0 <= i < len(raw) else e.name_ref
 
-    kept = []                               # (attribute, element, points)
+    out: list = []
+    at = gdb_areas.insert_at([e for e, _, _ in c.polygons])
+    for e, pts, whole in c.polygons[:at] + c.fill + c.polygons[at:] + c.lines:
+        out.append(Element(len(out), e.form, e.klass, 0, old_ref(e), e.attribute, pts, 0,
+                           e.side_record if whole else b"",
+                           e.point_flags if whole else e.form == FORM_POLYGON and any(p[2] for p in pts),
+                           e.stream_mode if whole else -1))
+    merged = [(a, None, pts, (e, whole)) for a, e, pts, whole in c.kept] + [(a, text, pts, None) for a, text, pts, _, _ in c.new]
+    merged.sort(key=lambda r: -(r[0] & 0xFF))
+    for attribute, text, pts, old in merged:
+        if old is not None:
+            e, whole = old
+            out.append(Element(len(out), FORM_POLYLINE, e.klass, 0, old_ref(e), attribute, pts, 0,
+                               e.side_record if whole else b"", e.point_flags if whole else False,
+                               e.stream_mode if whole else -1))
+        else:
+            if text and "§" in text and not numbers_fit:
+                text = "~".join(p for p in text.split("~") if "§" not in p) or None
+            r = ref(encode_label(text, dictionary) if text else b"")
+            out.append(Element(len(out), FORM_POLYLINE, 0xFFFF, 0, r, attribute, pts, 0))
+    for e, pts, _ in c.points:
+        out.append(Element(len(out), e.form, e.klass, 0, old_ref(e), e.attribute, pts, 0))
+    counts = Counter(e.attribute for e in out if e.form != FORM_POINT)
+    table = [a for a, n in counts.most_common() if n >= 2][:0xFFFF]
+    try:
+        return encode_tile(out, strings, table, bits), len(out)
+    except TileOver64K as e:
+        # too large to encode at all (a dense Balkan tile from OSM): its size alone, for
+        # the caller that divides it or makes it fit
+        return Oversize(e.size), len(out)
+
+
+def _clip_polygon(pts: list, box: tuple) -> list:
+    """A polygon's part inside ``box`` (Sutherland-Hodgman, cut points rounded to the
+    grid; a point on the box's border gets ``gdb_areas.BORDER_FLAG``), or [] when
+    nothing with an area is left."""
+    x0, y0, x1, y1 = box
+    xs, ys = [p[0] for p in pts], [p[1] for p in pts]
+    if min(xs) >= x0 and max(xs) <= x1 and min(ys) >= y0 and max(ys) <= y1:
+        ring = list(pts)
+    elif max(xs) <= x0 or min(xs) >= x1 or max(ys) <= y0 or min(ys) >= y1:
+        return []
+    else:
+        ring = list(pts)
+        for axis, limit, keep_low in ((0, x0, False), (0, x1, True), (1, y0, False), (1, y1, True)):
+            if not ring:
+                return []
+            inside = (lambda p: p[axis] <= limit) if keep_low else (lambda p: p[axis] >= limit)
+            out = []
+            for a, b in zip(ring, ring[1:] + ring[:1]):
+                ia, ib = inside(a), inside(b)
+                if ia:
+                    out.append(a)
+                if ia != ib:
+                    lo, hi = (a, b) if a[:2] <= b[:2] else (b, a)       # the same cut point whichever way round
+                    t = (limit - lo[axis]) / (hi[axis] - lo[axis])
+                    other = round(lo[1 - axis] + t * (hi[1 - axis] - lo[1 - axis]))
+                    out.append((limit, other, 0) if axis == 0 else (other, limit, 0))
+            ring = out
+    out = []
+    for x, y, f in ring:
+        if x in (x0, x1) or y in (y0, y1):
+            f |= gdb_areas.BORDER_FLAG
+        if not out or out[-1][:2] != (x, y):
+            out.append((x, y, f))
+    if len(out) > 1 and out[0][:2] == out[-1][:2]:
+        out.pop()
+    if len(pts) >= 3 and (len(out) < 3 or not sum(a[0] * b[1] - b[0] * a[1] for a, b in zip(out, out[1:] + out[:1]))):
+        return []
+    return out
+
+
+def _clip_line(pts: list, box: tuple, last_x: bool, last_y: bool) -> list:
+    """A line's pieces inside ``box``, cut points rounded to the grid. A piece that only
+    runs along the box's upper x or y border belongs to the box beyond it, unless the box
+    is the last on that side (``last_x``, ``last_y``)."""
+    x0, y0, x1, y1 = box
+    xs, ys = [p[0] for p in pts], [p[1] for p in pts]
+    if min(xs) >= x0 and max(xs) <= x1 and min(ys) >= y0 and max(ys) <= y1:
+        pieces = [list(pts)]
+    elif max(xs) < x0 or min(xs) > x1 or max(ys) < y0 or min(ys) > y1:
+        return []
+    else:
+        pieces = []
+        for piece in clip_polyline([p[:2] for p in pts], box):
+            cut = []
+            for x, y in piece:
+                q = (round(x), round(y), 0)
+                if not cut or cut[-1] != q:
+                    cut.append(q)
+            if len(cut) >= 2:
+                pieces.append(cut)
+    return [p for p in pieces if not ((not last_x and all(q[0] == x1 for q in p))
+                                      or (not last_y and all(q[1] == y1 for q in p)))]
+
+
+def _cut(c: _Content, box: tuple, last_x: bool, last_y: bool) -> _Content:
+    """The content inside ``box`` (local: min x, min y, max x, max y), in the box's own
+    coordinates: areas and lines clipped to it, a point where it lies (on a shared border:
+    in the box above it)."""
+    x0, y0, x1, y1 = box
+    out = _Content()
+
+    def move(pts: list) -> list:
+        return [(x - x0, y - y0, f) for x, y, f in pts]
+
+    def same(a: list, b: list) -> bool:
+        return len(a) == len(b) and all(p[:2] == q[:2] for p, q in zip(a, b))
+
+    for source, target in ((c.polygons, out.polygons), (c.fill, out.fill)):
+        for e, pts, whole in source:
+            part = _clip_polygon(pts, box) if len(pts) >= 3 else (_clip_line(pts, box, last_x, last_y) or [[]])[0]
+            if part:
+                target.append((e, move(part), whole and part == pts))
+    for e, pts, whole in c.lines:
+        for part in _clip_line(pts, box, last_x, last_y):
+            out.lines.append((e, move(part), whole and same(part, pts)))
+    for attribute, e, pts, whole in c.kept:
+        for part in _clip_line(pts, box, last_x, last_y):
+            out.kept.append((attribute, e, move(part), whole and same(part, pts)))
+    for attribute, text, pts, extra, _ in c.new:
+        for part in _clip_line(pts, box, last_x, last_y):
+            out.new.append((attribute, text, move(part), extra,
+                            sum(math.hypot(b[0] - a[0], b[1] - a[1]) for a, b in zip(part, part[1:]))))
+    for e, pts, whole in c.points:
+        x, y = pts[0][:2]
+        if x0 <= x and y0 <= y and (x < x1 or (last_x and x == x1)) and (y < y1 or (last_y and y == y1)):
+            out.points.append((e, move(pts), whole))
+    return out
+
+
+class Room:
+    """How many more tiles a cluster may take when its full tiles are divided."""
+    def __init__(self, tiles: int):
+        self.tiles = tiles
+
+
+def cluster_room(gdb, L, ci: int) -> int:
+    """How many more tiles the cluster may take. None yet: ``gdb_writer.build_gdb`` does
+    not write a cluster with more tiles than the original's (work in progress)."""
+    return 0
+
+
+def tile_bits(extent: int) -> int:
+    """The coordinate width of a tile whose local coordinates run from 0 to ``extent``."""
+    return 8 if extent <= 0xFF else 12 if extent <= 0xFFF else 16
+
+
+def rebuild_tile(gdb, layer: int, entry, dictionary: dict, index: _Index, area: Area, stats: Optional[Counter] = None,
+                 land_use=None, room: Optional[Room] = None):
+    """The tile with the area's old roads taken out and the new lines put in; with
+    ``land_use`` (``gdb_areas.LandUseIndex``) also the built-up area that OSM adds to the
+    tile's own (``gdb_areas.tile_fill``). The tile's bytes, or, where the content needs
+    more than one tile and the cluster has ``room``, the tiles that take its place:
+    [(``TileEntry``, bytes)] (``gdb_writer.build_gdb``)."""
+    stats = stats if stats is not None else Counter()
+    L = gdb.layer(layer)
+    data = gdb.read(entry.offset, entry.size)
+    elements = parse_tile_elements(data, entry.bits)
+    raw = parse_tile_strings_raw(data)
+    origin = gdb.tile_origin(L, entry)
+    box = gdb.tile_bounds(L, entry)
+    limit = (1 << entry.bits) - 1
+
+    kept = []                               # (attribute, element, points, whole)
     for e in elements:
         if not is_road(e):
             continue
@@ -491,17 +661,17 @@ def rebuild_tile(gdb, layer: int, entry, dictionary: dict, index: _Index, area: 
                    origin[1] + ((e.points[0][1] + e.points[1][1]) << L.shift) / 2)
             flags = [area.inside(mid)] * 2
         if not any(flags):
-            kept.append((e.attribute, e, e.points))
+            kept.append((e.attribute, e, e.points, True))
             stats["old_kept"] += 1
         elif all(flags):
             stats["old_removed"] += 1
         elif e.side_record:
-            kept.append((e.attribute, e, e.points))
+            kept.append((e.attribute, e, e.points, True))
             stats["old_kept"] += 1
         else:
             stats["old_cut"] += 1
             for run in _outside_runs(e.points, flags):
-                kept.append((e.attribute, e, [e.points[i] for i in run]))
+                kept.append((e.attribute, e, [e.points[i] for i in run], False))
 
     new = []                                # (attribute, text, points, extra, length)
     for attribute, text, pts, extra in index.in_box(box):
@@ -519,83 +689,90 @@ def rebuild_tile(gdb, layer: int, entry, dictionary: dict, index: _Index, area: 
     fill = []
     if land_use is not None and layer in gdb_areas.AREA_LAYERS:
         fill = gdb_areas.tile_fill(layer, L.shift, entry.bits, origin, box, elements, land_use, stats)
+    content = _Content([(e, e.points, True) for e in others if e.form == FORM_POLYGON],
+                       [(e, e.points, True) for e in fill],
+                       [(e, e.points, True) for e in others if e.form == FORM_POLYLINE],
+                       kept, new,
+                       [(e, e.points, True) for e in others if e.form == FORM_POINT])
 
-    def assemble(lines: list) -> tuple:
-        strings.clear()
-        string_at.clear()
-        out: list = []
-        polygons = [e for e in others if e.form == FORM_POLYGON]
-        at = gdb_areas.insert_at(polygons)
-        for e in polygons[:at] + fill + polygons[at:] + [e for e in others if e.form == FORM_POLYLINE]:
-            out.append(Element(len(out), e.form, e.klass, 0, old_ref(e), e.attribute, e.points, 0,
-                               e.side_record, e.point_flags, e.stream_mode))
-        merged = [(a, None, pts, e) for a, e, pts in kept] + [(a, text, pts, None) for a, text, pts, _, _ in lines]
-        merged.sort(key=lambda r: -(r[0] & 0xFF))
-        for attribute, text, pts, e in merged:
-            if e is not None:
-                whole = pts is e.points
-                out.append(Element(len(out), FORM_POLYLINE, e.klass, 0, old_ref(e), attribute, pts, 0,
-                                   e.side_record if whole else b"", e.point_flags if whole else False,
-                                   e.stream_mode if whole else -1))
-            else:
-                if text and "§" in text and not numbers_fit:
-                    text = "~".join(p for p in text.split("~") if "§" not in p) or None
-                r = ref(encode_label(text, dictionary) if text else b"")
-                out.append(Element(len(out), FORM_POLYLINE, 0xFFFF, 0, r, attribute, pts, 0))
-        for e in [e for e in others if e.form == FORM_POINT]:
-            out.append(Element(len(out), e.form, e.klass, 0, old_ref(e), e.attribute, e.points, 0))
-        counts = Counter(e.attribute for e in out if e.form != FORM_POINT)
-        table = [a for a, n in counts.most_common() if n >= 2][:0xFFFF]
-        try:
-            return encode_tile(out, strings, table, entry.bits), len(out)
-        except TileOver64K as e:
-            # too large to encode at all (a dense Balkan tile from OSM): its size alone,
-            # for the loops below that make it fit
-            return Oversize(e.size), len(out)
+    def over(data, count: int) -> bool:
+        return len(data) > TILE_BYTES or count > TILE_ELEMENTS
 
-    data, count = assemble(new)
-    # a tile holds no more than the original's largest: new built-up fill gives way first,
-    # the smallest pieces first
-    while (len(data) > TILE_BYTES or count > TILE_ELEMENTS) and fill:
-        fill.sort(key=lambda e: len(e.points))
-        over = max(len(data) - TILE_BYTES, 0) // 12 + max(count - TILE_ELEMENTS, 0) + 1
-        stats["fill_left_out"] += min(over, len(fill))
-        del fill[:over]
-        data, count = assemble(new)
-    # a tile holds no more than the original's largest. Where it would, the least of the
-    # roads give way: those only the map has, then restricted local roads, then unnamed
-    # local roads (on an overview layer, unnamed roads of its lowest category); unnamed
-    # before named and short before long
-    rank = lambda x: 0 if x[3] else (1 if x[0] & 0xFF == 6 else 2)
-    least = LAYER_CATEGORIES[layer] if layer > 0 else 4      # an overview layer: its lowest category, unnamed
-    spare = sorted((x for x in new if x[3] or x[0] & 0xFF == 6 or (x[0] & 0xFF == least and x[1] is None)),
-                   key=lambda x: (rank(x), x[1] is not None, x[4]))
-    while (len(data) > TILE_BYTES or count > TILE_ELEMENTS) and spare:
-        over = max(len(data) - TILE_BYTES, 0) // 12 + max(count - TILE_ELEMENTS, 0) + 8
-        gone, spare = spare[:over], spare[over:]
-        gone_ids = {id(x) for x in gone}
-        new = [x for x in new if id(x) not in gone_ids]
-        stats["map_only_left_out"] += sum(1 for x in gone if x[3])
-        stats["roads_left_out"] += sum(1 for x in gone if not x[3])
-        data, count = assemble(new)
-    # and where that is not enough, any road: the least category first, short before long
-    # (Benelux, layer 4: a tile 9 elements over with every unnamed road gone)
-    rest = sorted(new, key=lambda x: (-(x[0] & 0xFF), x[4]))
-    while (len(data) > TILE_BYTES or count > TILE_ELEMENTS) and rest:
-        over = max(len(data) - TILE_BYTES, 0) // 12 + max(count - TILE_ELEMENTS, 0) + 8
-        gone, rest = rest[:over], rest[over:]
-        gone_ids = {id(x) for x in gone}
-        new = [x for x in new if id(x) not in gone_ids]
-        stats["map_only_left_out"] += sum(1 for x in gone if x[3])
-        stats["roads_left_out"] += sum(1 for x in gone if not x[3])
-        stats["named_roads_left_out"] += sum(1 for x in gone if not x[3] and x[1] is not None)
-        data, count = assemble(new)
-    if len(data) > TILE_BYTES or count > TILE_ELEMENTS or isinstance(data, Oversize):
-        raise GdbError("layer %d tile %08x: %d bytes and %d elements, more than a tile holds (%d, %d)"
-                       % (layer, entry.key, len(data), count, TILE_BYTES, TILE_ELEMENTS))
-    stats["new"] += len(new)
-    stats["most_elements"] = max(stats["most_elements"], count)
-    return data
+    def shed(c: _Content, bits: int) -> bytes:
+        """The content made to fit one tile."""
+        data, count = _assemble(c, raw, dictionary, bits)
+        # a tile holds no more than the original's largest: new built-up fill gives way
+        # first, the smallest pieces first
+        while over(data, count) and c.fill:
+            c.fill.sort(key=lambda x: len(x[1]))
+            n = max(len(data) - TILE_BYTES, 0) // 12 + max(count - TILE_ELEMENTS, 0) + 1
+            stats["fill_left_out"] += min(n, len(c.fill))
+            del c.fill[:n]
+            data, count = _assemble(c, raw, dictionary, bits)
+        # then the least of the roads give way: those only the map has, then restricted
+        # local roads, then unnamed local roads (on an overview layer, unnamed roads of its
+        # lowest category); unnamed before named and short before long
+        rank = lambda x: 0 if x[3] else (1 if x[0] & 0xFF == 6 else 2)
+        least = LAYER_CATEGORIES[layer] if layer > 0 else 4      # an overview layer: its lowest category, unnamed
+        spare = sorted((x for x in c.new if x[3] or x[0] & 0xFF == 6 or (x[0] & 0xFF == least and x[1] is None)),
+                       key=lambda x: (rank(x), x[1] is not None, x[4]))
+        # and where that is not enough, any road: the least category first, short before
+        # long (Benelux, layer 4: a tile 9 elements over with every unnamed road gone)
+        for any_road in (False, True):
+            if any_road:
+                spare = sorted(c.new, key=lambda x: (-(x[0] & 0xFF), x[4]))
+            while over(data, count) and spare:
+                n = max(len(data) - TILE_BYTES, 0) // 12 + max(count - TILE_ELEMENTS, 0) + 8
+                gone, spare = spare[:n], spare[n:]
+                gone_ids = {id(x) for x in gone}
+                c.new = [x for x in c.new if id(x) not in gone_ids]
+                stats["map_only_left_out"] += sum(1 for x in gone if x[3])
+                stats["roads_left_out"] += sum(1 for x in gone if not x[3])
+                if any_road:
+                    stats["named_roads_left_out"] += sum(1 for x in gone if not x[3] and x[1] is not None)
+                data, count = _assemble(c, raw, dictionary, bits)
+        if over(data, count) or isinstance(data, Oversize):
+            raise GdbError("layer %d tile %08x: %d bytes and %d elements, more than a tile holds (%d, %d)"
+                           % (layer, entry.key, len(data), count, TILE_BYTES, TILE_ELEMENTS))
+        stats["new"] += len(c.new)
+        stats["most_elements"] = max(stats["most_elements"], count)
+        return data
+
+    def fit(c: _Content, dx: int, dy: int, pot_x: int, pot_y: int, bits: int) -> list:
+        """The tiles of the content of 2^pot_x by 2^pot_y cells at cell (dx, dy) of the
+        original tile: one if it fits, else, while the cluster has room, its halves or
+        quarters, each fitted the same way."""
+        nx, ny = (2 if pot_x else 1), (2 if pot_y else 1)
+        divisible = room is not None and nx * ny > 1 and room.tiles >= nx * ny - 1
+        count = c.count()
+        if not (divisible and count > TILE_ELEMENTS):
+            data, count = _assemble(c, raw, dictionary, bits)
+            if not over(data, count):
+                stats["new"] += len(c.new)
+                stats["most_elements"] = max(stats["most_elements"], count)
+                return [(dx, dy, pot_x, pot_y, bits, data)]
+        if not divisible:
+            if room is not None and nx * ny > 1:
+                stats["no_room"] += 1
+            return [(dx, dy, pot_x, pot_y, bits, shed(c, bits))]
+        room.tiles -= nx * ny - 1
+        stats["divided"] += 1
+        w, h = (L.cell_w << pot_x) >> L.shift, (L.cell_h << pot_y) >> L.shift
+        out = []
+        for j in range(ny):
+            for i in range(nx):
+                part = (i * w // nx, j * h // ny, (i + 1) * w // nx, (j + 1) * h // ny)
+                px, py = pot_x - (nx == 2), pot_y - (ny == 2)
+                out += fit(_cut(c, part, i == nx - 1, j == ny - 1), dx + (i << px), dy + (j << py), px, py,
+                           tile_bits(max(part[2] - part[0], part[3] - part[1])))
+        return out
+
+    tiles = fit(content, 0, 0, entry.pot_x, entry.pot_y, entry.bits)
+    if len(tiles) == 1:
+        return tiles[0][5]
+    stats["pieces"] += len(tiles)
+    return [(TileEntry(entry.key + dx + (dy << 16), pot_x, pot_y, entry.flag, bits, 0, len(data)), data)
+            for dx, dy, pot_x, pot_y, bits, data in tiles]
 
 
 class Oversize:
@@ -608,11 +785,14 @@ class Oversize:
 
 
 def rebuild_area(gdb, segs: list, area: Area, box, layers=(0, 1, 2, 3, 4), report: Optional[dict] = None,
-                 progress=None, land_use=None) -> dict:
+                 progress=None, land_use=None, divide: bool = True) -> dict:
     """Replacement tiles (``gdb_writer.build_gdb``'s ``replace``) for every tile of the
     layers that touches ``box`` (native: min x, min y, max x, max y) and changes.
     ``segs``: ``segments(...)`` of the built roads, with ``left_out_segments`` if wanted;
-    ``land_use``: a ``gdb_areas.LandUseIndex`` for the built-up areas OSM adds."""
+    ``land_use``: a ``gdb_areas.LandUseIndex`` for the built-up areas OSM adds;
+    ``divide``: a tile whose content does not fit is divided into smaller tiles while its
+    cluster has room for them (a list of tiles in the result), before any road is left
+    out."""
     out = {}
     report = report if report is not None else {}
     for layer in layers:
@@ -622,19 +802,21 @@ def rebuild_area(gdb, segs: list, area: Area, box, layers=(0, 1, 2, 3, 4), repor
         stats = Counter(lines=len(lines), points=sum(len(l[2]) for l in lines))
         for ci in gdb.clusters_in(L, *box):
             entries, dictionary = gdb.cluster(L, ci)
+            room = Room(cluster_room(gdb, L, ci)) if divide else None
             for e in entries:
                 x0, y0, x1, y1 = gdb.tile_bounds(L, e)
                 if x1 < box[0] or x0 > box[2] or y1 < box[1] or y0 > box[3]:
                     continue
                 old = gdb.read(e.offset, e.size)
-                new = rebuild_tile(gdb, layer, e, dictionary, index, area, stats, land_use)
+                new = rebuild_tile(gdb, layer, e, dictionary, index, area, stats, land_use, room)
                 stats["tiles"] += 1
-                stats["largest"] = max(stats["largest"], len(new))
+                sizes = [len(new)] if isinstance(new, bytes) else [len(data) for _, data in new]
+                stats["largest"] = max(stats["largest"], *sizes)
                 if new != old:
                     out[(layer, ci, e.key)] = new
                     stats["changed"] += 1
                     stats["bytes_old"] += len(old)
-                    stats["bytes_new"] += len(new)
+                    stats["bytes_new"] += sum(sizes)
         report[layer] = dict(stats)
         if progress:
             progress("map layer %d: %s" % (layer, dict(stats)))
