@@ -278,6 +278,10 @@ its own), which today takes 6–11 min per large extract on one core.
   are part of the size and layout keys: so the keys a cold build wrote were
   never found again. The keys now count each mark once; the keys of warm
   builds are unchanged, so the caches of earlier builds stay valid.
+  Checked on Luxembourg from an empty cache: the second build wrote no
+  pickle and took 8m54s against 21m13s (the same image); of its 9 minutes,
+  8 are assembling and writing the image, 35 s level 2 of the split tiles
+  (not cached yet).
 
 ### 4. Profile "roads from OSM" (1 h even with 11 workers)
 
