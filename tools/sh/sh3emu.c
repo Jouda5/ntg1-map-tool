@@ -3,7 +3,7 @@
  *
  *   cc -O2 -o sh3emu tools/sh/sh3emu.c
  *   ./sh3emu IMAGE.decoded.bin [--max N] [--dvd DISC.iso] [--flash ADDR=FILE] [--flash-out FILE]
- *            [--patch ADDR=WORD] [--bp ADDR] [--reg rN=VALUE] [--io ADDR=VALUE] [--adc INPUT=VALUE]
+ *            [--most-on] [--patch ADDR=WORD] [--bp ADDR] [--reg rN=VALUE] [--io ADDR=VALUE] [--adc INPUT=VALUE]
  *            [--tap ADDR] [--trace LO-HI] [--dump ADDR:LENGTH] [--dvd-quiet] [--pclk N] [-v]
  *
  *   cc -O2 -shared -fPIC -DSH3EMU_LIB -o libsh3emu.so tools/sh/sh3emu.c     (for ctypes, see test_sh3emu.py)
@@ -17,9 +17,9 @@
  * analog converter, DMA, and the transmit side of the three serial ports (their text goes
  * to stdout, one line per channel of the software's console multiplexer). Of the board: the
  * pins that load the FPGA, the missing development Ethernet board, the FPGA's port to the
- * MOST transceiver as plain register memory, and the FPGA's port to the DVD drive with an
- * ATAPI drive behind it that serves an image file (sh3emu_ata.c; its interrupt arrives on
- * the IRL pins). Every other device register keeps the value last written and reads back as
+ * MOST transceiver with the chip behind it (sh3emu_most.c), and the FPGA's port to the DVD
+ * drive with an ATAPI drive behind it that serves an image file (sh3emu_ata.c; its interrupt
+ * arrives on the IRL pins). Every other device register keeps the value last written and reads back as
  * that; all such accesses are counted and reported, which is how the next missing device
  * shows itself. No MMU, no cache. Time: one instruction is one peripheral clock
  * (36.864 MHz), so a simulated second costs about 37 million instructions.
@@ -29,9 +29,18 @@
  * next depends on the flash: the software compares the packages on the disc with the ones
  * in the flash and installs what differs, as on a real update. --flash puts a file there
  * before the start (the application package as it is on the disc belongs at A0030000),
- * --flash-out keeps the 4 MB for the next run. Not modelled yet: the GPS receiver and the
- * MOST transceiver. About 20 seconds after the start the software shuts itself down in good
- * order; the missing MOST network is the likely reason (not traced).
+ * --flash-out keeps the 4 MB for the next run.
+ *
+ * Without --most-on the MOST ring is dark and the software shuts the box down in good order
+ * about 20 seconds after the start. With it the software's network layer reaches "network
+ * on" and the box stays on. The GPS receiver is not modelled: the database manager asks for
+ * the version of the receiver's software and would wait 35 seconds and then try to update
+ * it. For V19 the patches
+ *   --patch 0c2296ba=e064 --patch 0c2296bc=7064 --patch 0c2296be=7064 --patch 0c2296c0=000b --patch 0c2296c2=0009
+ * make the version query answer 300 (no update wanted). With both, the database manager
+ * opens the map database, loads its tables, the map task opens the map file and the software
+ * reports itself fully operable. It then waits for the head unit, which is not modelled:
+ * nothing answers on the MOST network, so no destination and no route request arrives.
  *
  * --patch replaces one instruction word of the loaded image. The software's console falls
  * silent after 10 seconds when no logging terminal answers on the serial line; for V19
@@ -45,6 +54,7 @@
 #include <string.h>
 
 #include "sh3emu_ata.c"
+#include "sh3emu_most.c"
 
 #define RAM_SIZE   0x04000000u          /* area 3: 0x0C000000..0x0FFFFFFF */
 #define FLASH_SIZE 0x01000000u          /* area 0, mirrored */
@@ -117,8 +127,7 @@ typedef struct Machine {
     uint8_t con_cur[3], con_esc[3];
     uint64_t adc_at;                    /* cycle at which the running analog scan ends, 0: none */
     uint16_t adc[8];                    /* the eight analog inputs, 10 bits */
-    uint8_t most_reg[0x400];            /* registers of the MOST transceiver behind the FPGA port */
-    uint32_t most_ptr;
+    Most most;                          /* the MOST transceiver behind its FPGA port */
     uint64_t con_bytes;
     char fatal_msg[256];
     jmp_buf jb;
@@ -454,7 +463,7 @@ static uint32_t io_read(Machine *m, uint32_t a, int size)
         v = (m->adc[((m->reg_a4[0x90] & 4) ? 4 : 0) + ((ca >> 2) & 3)] >> 2) & 0xFF; break;
     case 0xA4000082u: case 0xA4000086u: case 0xA400008Au: case 0xA400008Eu:     /* lower 2 bits */
         v = (m->adc[((m->reg_a4[0x90] & 4) ? 4 : 0) + ((ca >> 2) & 3)] & 3) << 6; break;
-    case 0xB820008Cu: v = m->most_reg[m->most_ptr++ & 0x3FF]; break;            /* MOST transceiver: next byte */
+    case 0xB820008Cu: v = most_read(&m->most); break;               /* MOST transceiver: next byte */
     case 0xB8000008u: v = store_get(m, ca, size) | (m->ata.intrq ? 0x24 : 0); break;    /* FPGA interrupt status */
     case 0xFFFFFE92u: v = m->tstr; break;
     case 0xFFFFFE94u: case 0xFFFFFEA0u: case 0xFFFFFEACu:
@@ -512,10 +521,10 @@ static void io_write(Machine *m, uint32_t a, int size, uint32_t v)
     /* The FPGA's port to the MOST transceiver (OS8104), registers 4 bytes apart from 0xB8200080:
        3 data, 4 count, 5/6 address, 9 control (bit 4 starts and clears itself, bit 5 write, bit 6 end), 22 status. */
     case 0xB82000A4u:
-        if (v & 0x10) m->most_ptr = (store_get(m, 0xB8200094u, 2) << 8 | (store_get(m, 0xB8200098u, 2) & 0xFF)) & 0x3FF;
+        if (v & 0x10) m->most.ptr = (store_get(m, 0xB8200094u, 2) << 8 | (store_get(m, 0xB8200098u, 2) & 0xFF)) & 0x3FF;
         if (v & 0x40) store_put(m, 0xB82000D8u, 2, store_get(m, 0xB82000D8u, 2) | 4);
         store_put(m, ca, size, v & ~0x10u); return;
-    case 0xB820008Cu: m->most_reg[m->most_ptr++ & 0x3FF] = (uint8_t)v; return;
+    case 0xB820008Cu: most_write(&m->most, (uint8_t)v); return;
     case 0xB82000D8u: store_put(m, ca, size, store_get(m, ca, size) & ~v); return;      /* written ones clear */
     default: break;
     }
@@ -989,8 +998,10 @@ Machine *sh3_new(void)
     m->cycles_per_pclk = 1;             /* the software's microsecond delay gives up when an instruction takes much less */
     for (int i = 0; i < 8; i++) m->adc[i] = 0x200;
     ata_init(&m->ata);
+    most_init(&m->most);
 #ifdef SH3EMU_LIB
     m->ata.quiet = 1;
+    m->most.quiet = 1;
 #endif
     for (int ch = 0; ch < 3; ch++) { m->tmu[ch].tcor = m->tmu[ch].tcnt = 0xFFFFFFFFu; }
     return m;
@@ -1054,6 +1065,7 @@ uint64_t sh3_cycles(Machine *m) { return m->cycles - m->idle_cycles; }
 uint32_t sh3_device_read(Machine *m, uint32_t address, int size) { return io_read(m, address, size); }
 void sh3_device_write(Machine *m, uint32_t address, int size, uint32_t value) { io_write(m, address, size, value); }
 int sh3_dvd(Machine *m, const char *path, int quiet) { m->ata.quiet = quiet; return ata_open(&m->ata, path); }
+void sh3_most_ring(Machine *m, int on) { m->most.ring = on; }
 
 /* ---------------------------------------------------------------- command line */
 
@@ -1080,6 +1092,7 @@ static void report(Machine *m, int stop, int io_summary)
            m->spc, m->ssr);
     for (int i = 0; i < 16; i++) printf("r%-2d %08x%s", i, m->r[i], i % 8 == 7 ? "\n" : "  ");
     printf("flash: %u words programmed, %u erases\n", m->flash_programs, m->flash_erases);
+    printf("MOST: ring %s, %llu control messages sent\n", m->most.ring ? "on" : "off", (unsigned long long)m->most.sent);
     printf("DMA transfers: %llu units; DVD drive: %llu commands, %llu sectors read\n", (unsigned long long)m->dma_units,
            (unsigned long long)m->ata.commands, (unsigned long long)m->ata.sectors_read);
     printf("interrupts taken: FPGA (IRL) %llu ", (unsigned long long)m->irl_taken);
@@ -1128,6 +1141,7 @@ int main(int argc, char **argv)
         else if (!strcmp(argv[i], "--dvd") && i + 1 < argc) {
             if (ata_open(&m->ata, argv[++i])) { perror(argv[i]); return 2; }
         } else if (!strcmp(argv[i], "--dvd-quiet")) m->ata.quiet = 1;
+        else if (!strcmp(argv[i], "--most-on")) m->most.ring = 1;
         else if (!strcmp(argv[i], "--trace") && i + 1 < argc) {
             unsigned lo, hi;
             if (sscanf(argv[++i], "%x-%x", &lo, &hi) == 2) { m->trace_lo = lo; m->trace_hi = hi; }

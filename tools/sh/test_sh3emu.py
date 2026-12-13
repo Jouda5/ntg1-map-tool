@@ -50,6 +50,7 @@ def library():
         lib.sh3_device_read.restype = ctypes.c_uint32
         lib.sh3_device_write.argtypes = [ctypes.c_void_p, ctypes.c_uint32, ctypes.c_int, ctypes.c_uint32]
         lib.sh3_dvd.argtypes = [ctypes.c_void_p, ctypes.c_char_p, ctypes.c_int]
+        lib.sh3_most_ring.argtypes = [ctypes.c_void_p, ctypes.c_int]
         _LIB = lib
     return _LIB
 
@@ -435,6 +436,76 @@ class Devices(unittest.TestCase):
         self.assertEqual(self.cpu.run(10), LIMIT, self.cpu.message())
         self.assertEqual(self.cpu.read(SCRATCH, 2048), self.image[9 * 2048:10 * 2048])
         self.assertEqual(self.lib.sh3_device_read(self.m, 0xA400003C, 4) & 2, 2)        # transfer end
+
+
+MOST = 0xB8200080
+M_DATA, M_HIGH, M_LOW, M_CONTROL = 0x0C, 0x14, 0x18, 0x24
+XSR, MSGC, MSGS, NPR, CM2, MPR, SBC, XCMB, XTS = 0x81, 0x85, 0x86, 0x87, 0x8E, 0x90, 0x96, 0xC0, 0xD5
+
+
+class Transceiver(unittest.TestCase):
+    """The MOST transceiver behind its FPGA port: what the software's network layer reads and writes."""
+
+    def setUp(self):
+        self.cpu = Cpu()
+        self.lib, self.m = self.cpu.lib, self.cpu.m
+
+    def at(self, register):
+        self.lib.sh3_device_write(self.m, MOST + M_HIGH, 2, register >> 8)
+        self.lib.sh3_device_write(self.m, MOST + M_LOW, 2, register & 0xFF)
+        self.lib.sh3_device_write(self.m, MOST + M_CONTROL, 2, 0x10)
+
+    def get(self, register, count=1):
+        self.at(register)
+        values = [self.lib.sh3_device_read(self.m, MOST + M_DATA, 2) for _ in range(count)]
+        return values[0] if count == 1 else values
+
+    def put(self, register, *values):
+        self.at(register)
+        for v in values:
+            self.lib.sh3_device_write(self.m, MOST + M_DATA, 2, v)
+
+    def test_after_reset(self):
+        revision = self.get(XCMB + 4, 3)
+        self.assertNotEqual(revision, [0, 0, 0])                    # zeros: "ERROR in chip revision"
+        self.assertEqual(self.get(MSGS), 0x04)                      # power-on
+        self.put(MSGC, 0x04)                                        # the software resets that bit
+        self.assertEqual(self.get(MSGS), 0)
+        self.put(MSGS, 0xFF)                                        # the status itself is read only
+        self.assertEqual(self.get(MSGS), 0)
+
+    def test_registers_keep_values_and_the_pointer_counts_up(self):
+        self.put(0x8A, 0x01, 0x70)                                  # node address, two bytes in one access
+        self.assertEqual(self.get(0x8A, 2), [0x01, 0x70])
+        self.put(MSGC, 0x40)                                        # receive buffer enable stays, commands do not
+        self.assertEqual(self.get(MSGC), 0x40)
+        self.put(MSGC, 0x41)
+        self.assertEqual(self.get(MSGC), 0x40)
+
+    def test_ring_off_no_light(self):
+        self.put(CM2, 0x00), self.put(XSR, 0x63)
+        self.assertEqual(self.get(CM2) & 0x40, 0)                   # no activity at the receiver
+        self.assertEqual(self.get(SBC), 0)
+        self.assertEqual(self.get(XSR), 0x63)
+        self.put(XCMB, 0, 0, 0x01, 0x00, 1, 2, 3)
+        self.put(MSGC, 0x80)                                        # send: nobody takes it
+        self.assertEqual(self.get(MSGS) & 0x42, 0x02)               # finished, not delivered
+        self.assertEqual(self.get(XTS), 0x00)
+
+    def test_ring_on_light_lock_and_a_delivered_message(self):
+        self.lib.sh3_most_ring(self.m, 1)
+        self.put(XSR, 0x63)
+        self.assertEqual(self.get(CM2) & 0x40, 0x40)                # activity
+        self.assertEqual(self.get(XSR) & 0x01, 0)                   # no lock error; the masks stay
+        self.assertEqual(self.get(XSR) & 0x60, 0x60)
+        self.assertGreater(self.get(SBC), 5)                        # the timing master's bandwidth value
+        self.assertEqual((self.get(NPR), self.get(MPR)), (1, 2))    # second of two nodes
+        self.put(XCMB, 0, 0, 0x01, 0x00, 1, 2, 3)
+        self.put(MSGC, 0x80)
+        self.assertEqual(self.get(MSGS) & 0x42, 0x42)               # finished and delivered
+        self.assertEqual(self.get(XTS), 0x10)
+        self.put(MSGC, 0x02)                                        # the software acknowledges
+        self.assertEqual(self.get(MSGS) & 0x02, 0)
 
 
 if __name__ == "__main__":
