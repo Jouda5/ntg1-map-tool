@@ -412,6 +412,15 @@ read-back details were not recorded.
    next (a disc with them rewritten), and `subset-east` (original data,
    region 6 only, old tables) separates the rebuilt Czech data from the
    subset form.
+
+   **The disc for (b):** `outputs/test-czechia-osm-v6-l4.iso` (Dec 13,
+   1,550,684,160 bytes as v6, SHA-256 `78cb4b38…22a3f427`): v6 with only
+   `L4 LOAD TABLE` rewritten. Read back against v6: of 1,044 members only
+   `ED722.xah` differs, and in it only that section (6,293 bytes; 923
+   lists changed, none names an absent region, Czechia–Czechia `[6]`);
+   all 9 manifest MD5s and the 416 member CRCs of the changed archive are
+   right. Insert it right after another disc and start a short route at
+   once.
 2. **Brno route avoids the D1** between Praha and Želiv. The only sensible
    route is the D1 all the way. The unit instead took the D4 south out of
    Praha, left it east towards Votice on minor roads (via Cholín) to the
