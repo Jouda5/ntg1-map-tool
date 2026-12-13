@@ -251,6 +251,7 @@ def _with_class(links: dict, info: dict, templates, lid, cls: int, why: str) -> 
 
 
 TRAVEL = {0: 0, 0x08: 1, 0x10: -1, 0x18: 2}     # attribute bits 4-3 -> travel a -> b (2: closed)
+OUTSIDE_M = 300.0           # border nodes that lead outside this near each other: one crossing
 
 
 def class_view(nt: NewTile) -> tuple:
@@ -272,7 +273,8 @@ def group_classes(views: dict, pairs=(), report: Optional[dict] = None) -> dict:
     tiles built together be driven both ways (``attribute_encode.connect_directed``,
     docs/LONG-ROUTES.md). ``views``: {tile: ``class_view``}; the tiles are joined where
     their old border nodes share a place and at the new border node ``pairs``; an old
-    border node without a partner among the tiles leads outside. Each tile has made its
+    border node without a partner among the tiles leads outside, to a place it shares
+    with the other such nodes near it. Each tile has made its
     own networks one piece before (``connect_classes``), without the direction of travel
     and without its neighbours: a motorway junction's slip roads, a piece that took a
     side road's class, and the same across a tile edge are closed here."""
@@ -281,7 +283,26 @@ def group_classes(views: dict, pairs=(), report: Optional[dict] = None) -> dict:
         for n, xy in border.items():
             at[xy].append((t, n))
     joined = {tn: group[0] for group in at.values() if len(group) > 1 for tn in group}
-    anchors = {group[0] for group in at.values() if len(group) == 1}
+    # the crossings outside: the border nodes without a partner, those within OUTSIDE_M of
+    # each other one place (the carriageways of one road at a border)
+    alone = sorted((xy, group[0]) for xy, group in at.items() if len(group) == 1)
+    cells, place = collections.defaultdict(list), {}
+    for k, (xy, tn) in enumerate(alone):
+        cells[(int(xy[0] // OUTSIDE_M), int(xy[1] // OUTSIDE_M))].append(k)
+
+    def find(k):
+        while place.setdefault(k, k) != k:
+            place[k] = place[place[k]]
+            k = place[k]
+        return k
+    for k, ((x, y), _) in enumerate(alone):
+        cx, cy = int(x // OUTSIDE_M), int(y // OUTSIDE_M)
+        for i in (cx - 1, cx, cx + 1):
+            for j in (cy - 1, cy, cy + 1):
+                for m in cells.get((i, j), ()):
+                    if m < k and math.hypot(alone[m][0][0] - x, alone[m][0][1] - y) <= OUTSIDE_M:
+                        place[find(k)] = find(m)
+    anchors = {tn: find(k) for k, (_, tn) in enumerate(alone)}
     for a, b in pairs:
         a, b = tuple(a), tuple(b)
         if a[0] in views and b[0] in views:
@@ -295,7 +316,8 @@ def group_classes(views: dict, pairs=(), report: Optional[dict] = None) -> dict:
     for (t, lid), cls in ae.connect_directed(pieces, anchors, report=levels).items():
         out[t][lid] = cls
     if report is not None:
-        report.update(levels=levels, links=sum(map(len, out.values())), tiles=len(out), main_road_links=len(pieces))
+        report.update(levels=levels, links=sum(map(len, out.values())), tiles=len(out), main_road_links=len(pieces),
+                      outside_places=len(set(anchors.values())))
     return dict(out)
 
 
@@ -2281,6 +2303,10 @@ def build_group(disc, tiles: list, osm, include=None, simplify_m: Optional[float
                 report["classes_driven"]["tiles"], "; ".join(
                     "class %d: %d raised, %d sunk, %d parts left" % (k, v["raised"], v["sunk"], v["parts_left"])
                     for k, v in sorted(report["classes_driven"]["levels"].items()))))
+            for k, v in sorted(report["classes_driven"]["levels"].items()):
+                for size, (t, lid), out in v["left"][:10]:
+                    progress("  class %d, left stranded: %.1f km at %s link %s%s" % (
+                        k, size / 1000.0, t, lid, ", leads outside" if out else ""))
         if cache is None:
             for t in tiles:
                 apply_classes(inputs[t], classes.get(t, {}))

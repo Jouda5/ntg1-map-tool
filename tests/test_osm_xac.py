@@ -315,7 +315,9 @@ class RuleTests(unittest.TestCase):
         b.tile.links[1] = TileLink(1, 2, 3, service)
         del b.old_of_border[1], a.old_of_border[1]
         views = {"A": ox.class_view(a), "B": ox.class_view(b)}
-        self.assertEqual(ox.group_classes(views), {"B": {0: 4}})            # a one-way from a dead end: no main road
+        report = {}
+        self.assertEqual(ox.group_classes(views, report=report), {})        # two dead ends: no way round at all
+        self.assertEqual((report["levels"][0]["parts_left"], report["outside_places"]), (3, 2))
         self.assertEqual(ox.group_classes(views, [[("A", 1), ("B", 1)]]), {"B": {1: 0}})
 
     def test_replace_unit(self):

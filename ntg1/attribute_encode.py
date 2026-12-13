@@ -396,12 +396,12 @@ def connect_classes(pieces: dict, anchors=(), bridge: float = BRIDGE_M, short_ga
 RISE_SHARE = 0.5            # a part of a class network may raise a way to the rest up to this share of its own length
 RISE_FLOOR_M = 300.0        # ... or this much, whichever is more
 RISE_MOST_M = 40000.0       # ... and never more than this
-SINK_MOST_M = 10000.0       # a longer part that cannot be joined is left as it is
+SINK_SHARE = 0.1            # a part that cannot be joined sinks when it is at most this share of the core's length
 RISE_ROUNDS = 400
 
 
 def connect_directed(pieces: dict, anchors=(), levels=LEVELS, report: Optional[dict] = None, share: float = RISE_SHARE,
-                     floor: float = RISE_FLOOR_M, most: float = RISE_MOST_M, sink_most: float = SINK_MOST_M) -> dict:
+                     floor: float = RISE_FLOOR_M, most: float = RISE_MOST_M, sink_share: float = SINK_SHARE) -> dict:
     """Routing classes that make the network of every class one piece **in the direction
     of travel**: from any link of class <= k every other is reached over links of class
     <= k, one-ways respected.
@@ -415,7 +415,12 @@ def connect_directed(pieces: dict, anchors=(), levels=LEVELS, report: Optional[d
     ``pieces``: {id: (node a, node b, length, class, travel, main)}; ``travel``: 0 both
     ways, 1 a -> b, -1 b -> a, 2 closed; ``main``: the class OSM's tags give a main road
     (``main_road_class``), else None. ``anchors``: nodes where the network goes on
-    outside; the outside is taken as one place that every anchor leads to and from.
+    outside, {node: outside place} (or just the nodes, each with a place of its own). The
+    anchors of one place lead to and from it: the two carriageways of a motorway at a
+    border crossing turn into each other abroad. Two places are not joined: a road that
+    can only be left through one crossing and re-entered through another is not driven
+    (the D3 on the first build with this rule; on a disc of one region the other side is
+    not there at all).
 
     For k = 0..3 in turn: the core is the largest strongly connected part of the class
     <= k links. A link outside it is stranded. Each part of stranded links (joined to each
@@ -426,22 +431,25 @@ def connect_directed(pieces: dict, anchors=(), levels=LEVELS, report: Optional[d
     least ``floor``, at most ``most``). That repeats until nothing more is joined. A part
     still stranded then sinks by one class and is looked at again one level down (a road
     is as important as the network it joins), unless it leads outside or is longer than
-    ``sink_most``.
+    ``sink_share`` of the core (a core that small is not the network).
 
     Returns {id: new class} for the pieces that change; ``report`` gets per level the
-    pieces raised and sunk and the stranded parts left."""
+    pieces raised and sunk and the stranded parts left (``left``: (length, a piece's id,
+    leads outside) each)."""
     import heapq
-    index = {}                                      # node -> number; 0 is the outside
-    anchors = set(anchors)
+    index = {}                                      # node or outside place -> number
+    anchors = anchors if isinstance(anchors, dict) else {x: x for x in anchors}
     ids = list(pieces)
     ends, length, cls, main = [], [], [], []
     for i in ids:
         p = pieces[i]
-        ends.append(tuple(0 if x in anchors else index.setdefault(x, len(index) + 1) for x in p[:2]))
+        ends.append(tuple(index.setdefault(("outside", anchors[x]) if x in anchors else ("node", x), len(index))
+                          for x in p[:2]))
         length.append(float(p[2]))
         cls.append(p[3])
         main.append(p[5] if len(p) > 5 else None)
-    n = len(index) + 1
+    n = len(index)
+    outside = {x for key, x in index.items() if key[0] == "outside"}
     fwd, bwd = [[] for _ in range(n)], [[] for _ in range(n)]     # node -> [(next node, piece)] with / against travel
     for p, i in enumerate(ids):
         travel, (a, b) = pieces[i][4], ends[p]
@@ -453,8 +461,8 @@ def connect_directed(pieces: dict, anchors=(), levels=LEVELS, report: Optional[d
             bwd[a].append((b, p))
     drivable = [pieces[i][4] != 2 for i in ids]
 
-    def core_of(k) -> set:
-        """The nodes of the largest strongly connected part of the class <= k links."""
+    def core_of(k) -> tuple:
+        """(the nodes of the largest strongly connected part of the class <= k links, its length)."""
         number, low, comp = [0] * n, [0] * n, [-1] * n
         on, stack, count, parts = [False] * n, [], 0, 0
         for root in range(n):
@@ -506,12 +514,10 @@ def connect_directed(pieces: dict, anchors=(), levels=LEVELS, report: Optional[d
                     first.setdefault(comp[a], p)
         if size:
             best = max(size, key=lambda c: (size[c], -first[c]))
-            return {x for x in range(n) if comp[x] == best}
-        # one-way chains only: the outside if the level reaches it, else an end of its longest link
+            return {x for x in range(n) if comp[x] == best}, size[best]
+        # one-way chains only: an end of the level's longest link
         level = [p for p in range(len(ids)) if cls[p] <= k and drivable[p]]
-        if not level or any(0 in ends[p] for p in level):
-            return {0}
-        return {ends[max(level, key=lambda p: (length[p], -p))][0]}
+        return ({ends[max(level, key=lambda p: (length[p], -p))][0]} if level else set()), 0.0
 
     def weight(p: int, k: int) -> int:
         m = main[p]
@@ -561,7 +567,7 @@ def connect_directed(pieces: dict, anchors=(), levels=LEVELS, report: Optional[d
     for k in levels:
         raised, hopeless = 0, set()
         for _ in range(RISE_ROUNDS):
-            core = core_of(k)
+            core = core_of(k)[0]
             parts = [g for g in stranded_parts(core, k) if g[0] not in hopeless]
             if not parts:
                 break
@@ -598,17 +604,20 @@ def connect_directed(pieces: dict, anchors=(), levels=LEVELS, report: Optional[d
                 changed = changed or bool(way)
             if not changed:
                 break
-        core = core_of(k)
-        sunk = left = 0
+            hopeless.clear()                        # the core has grown: a way may be shorter now
+        core, core_length = core_of(k)
+        sunk, left = 0, []
         for g in stranded_parts(core, k):
-            if any(0 in ends[p] for p in g) or sum(length[p] for p in g) > sink_most:
-                left += 1
+            size = sum(length[p] for p in g)
+            out = any(x in outside for p in g for x in ends[p])
+            if out or size > sink_share * core_length:
+                left.append((size, ids[g[0]], out))
                 continue
             for p in g:
                 cls[p] = k + 1
             sunk += len(g)
         if report is not None:
-            report[k] = {"raised": raised, "sunk": sunk, "parts_left": left}
+            report[k] = {"raised": raised, "sunk": sunk, "parts_left": len(left), "left": sorted(left, key=repr, reverse=True)}
     return {i: c for p, (i, c) in enumerate(zip(ids, cls)) if c != pieces[i][3]}
 
 

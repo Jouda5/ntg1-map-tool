@@ -111,7 +111,7 @@ class RuleTests(unittest.TestCase):
         report = {}
         got = ae.connect_directed(dict(a, **b, **ramps), anchors={"in", "out"}, report=report)
         self.assertEqual(got, {"on": 0, "off": 0})
-        self.assertEqual(report[0], {"raised": 2, "sunk": 0, "parts_left": 0})
+        self.assertEqual(report[0], {"raised": 2, "sunk": 0, "parts_left": 0, "left": []})
         done = dict(a, **b, **ramps)
         done.update(on=("e1", "b1", 400.0, 0, 1, 1), off=("c1", "e2", 500.0, 0, 1, 1))
         self.assertEqual(ae.connect_directed(done, anchors={"in", "out"}), {})
@@ -133,6 +133,27 @@ class RuleTests(unittest.TestCase):
         self.assertEqual(ae.connect_directed(far, anchors={"in", "out"}), {"t0": 2})
         far["t1"] = ("q", "r", 4 * km, 0, 0, 0)
         self.assertEqual(ae.connect_directed(far, anchors={"in", "out"}), {"link": 0})
+        # a road entered from the network that leads to another border crossing and has a gap
+        # in its way back: the gap is closed. A way round through the other crossing does not
+        # count (the D3 on the first Czech build: every crossing led to one outside, and a
+        # turning loop back to the border was raised instead of the 55 m in the carriageway)
+        d3 = dict(a, s0=("e2", "s1", 10 * km, 0, 1, 0), s1=("s1", "at", 10 * km, 0, 0, 0),
+                  n0=("s1", "g", 9 * km, 0, 1, 0), gap=("g", "h", 55.0, 2, 1, 1), n1=("h", "w2", 900.0, 0, 1, 0),
+                  loop=("g", "s1", 40.0, 2, 1, 1))
+        self.assertEqual(ae.connect_directed(d3, {"in": "west", "out": "east", "at": "south"}), {"gap": 0})
+        self.assertEqual(ae.connect_directed(d3, {"in", "out", "at"}), {"gap": 0})
+        # the two carriageways at one crossing turn into each other abroad
+        stub = {"o": ("x", "bo", 6 * km, 0, 1, 0), "i": ("bi", "x", 6 * km, 0, 1, 0), "t": ("x", "y", 9 * km, 0, 0, 0)}
+        self.assertEqual(ae.connect_directed(stub, {"bo": "A17", "bi": "A17"}, report=report), {})
+        self.assertEqual(report[0]["parts_left"], 0)
+        self.assertEqual(ae.connect_directed(stub, {"bo", "bi"}, report=report), {})      # two places: left as they are
+        self.assertEqual([(size, out) for size, _, out in report[0]["left"]], [(6 * km, True), (6 * km, True)])
+        # a part sinks only beside a core much larger than itself: two of a size are both left
+        apart = {"c": (1, 2, 4 * km, 0, 0, 0), "big": (5, 6, 5 * km, 0, 0, 0), "x": (2, 5, 30 * km, 3, 0, 3)}
+        self.assertEqual(ae.connect_directed(apart, levels=(0,), report=report), {})
+        self.assertEqual(report[0]["parts_left"], 1)
+        apart["c"] = (1, 2, 400.0, 0, 0, 0)
+        self.assertEqual(ae.connect_directed(apart, levels=(0,)), {"c": 1})
         # one-way streets: a pair that leads round is fine, a dead end the wrong way sinks
         town = {"m0": ("in", "t1", km, 3, 0, 3), "m1": ("t1", "t2", km, 3, 0, 3),
                 "o1": ("t1", "u", 200.0, 3, 1, 3), "o2": ("u", "t2", 200.0, 3, 1, 3),
