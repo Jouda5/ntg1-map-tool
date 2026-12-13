@@ -217,8 +217,75 @@ the direction of every disc level-2 link is its run's `run_travel` (289 of
 289, 248 of 248, `directions_agree`).
 
 Still open: proposal 5 (does the unit apply bits 4–3 on our one-way
-links?) and 6 (the cut-off arm). The fix makes the home ring internal, so
+links?); 6 (the cut-off arm) was answered on Dec 13, below. The fix makes the home ring internal, so
 the route there no longer depends on 5.
+
+## v6 in the car (Dec 13): the whole ring painted, and the arm
+
+Fault 6 of the v6 car test ([HARDWARE-TESTS.md](HARDWARE-TESTS.md)): at
+the 50 m scale the route line comes in on one arm, the whole ring is
+blue, the line leaves on the next arm, runs about 60 m along that street,
+turns sharply back along a short connecting piece and goes on along the
+parallel main street. Three separate things, measured on the v6 image.
+
+**The route is right.** The ring at level 1 is seven links, all one-way
+counter-clockwise, with the 28 junction records
+`local_records.short_records` gives and no forbidden turn; no
+level-2, 3 or 4 link within 300 m. A route search on the image (four cost
+models, with and without the records) takes the ring the right way: five
+of seven ring links to the east exit, three to the south-east one, never
+all seven. The sharp turn back is the road layout in OSM: the village's
+main street no longer runs straight into the ring but bends onto the
+secondary road 44 m before it. **Tomas confirmed on Dec 13 that OSM is
+right there.** So v6 fixed what v5 got wrong (v5 routed over the old end
+of the street), and only the painting was wrong.
+
+**The whole ring painted: a closed map line.** At the 50 m scale the unit
+matches each link of the route to the map's road lines by itself
+([GDB-LIT.md](GDB-LIT.md), "The route line and the reference tables"): it
+takes the first line of the tile that has both of the link's end points
+among its points and paints the piece between them. The map builder drew
+the ring as one closed line of eight points, the first and the last the
+same (`gdb_country.chains`, its loop for rings without an end). For the
+ring link that ends on the closing point the unit finds that point at
+number 0 and the link's start at number 6, and paints points 0 to 6: the
+rest of the ring. The route to the east exit runs over that link, so the
+ring came out blue all round. The original has no closed road line and
+none that passes a point twice (0 of 31,350 road lines of that area on
+layer 0); v6 had 217 closed ones there and 181 links matched this way.
+A ring on the original is two open lines that end at two of its arms.
+
+*Fix (Dec 13):* `gdb_country.open_lines`: no road line of the map passes
+a point twice. A loop is cut in two at points where other roads join, a
+ring that is a loop from end to end starts at such a point. In the home
+routing tile's area layer 0 goes from 7,646 lines to 7,919 with the same
+total length. Where two pieces of a ring, or a road and a side street,
+still share two points, the link between them gets a table entry that
+names its own line, as on the original (`gdb_refs.shared_pairs`). Test:
+`tests/test_map_open_lines.py`.
+
+**The arm that ends short of the ring (open item 6) is a dead end in
+OSM.** The piece that looked cut off is the old straight end of the main
+street. In OSM it is a way tagged only `highway=service`, 36 m long, two
+nodes, its far end in no other way: the access to a small car park. The
+builder cuts nothing. Its fault was in the attributes: the stub lies on
+the 2017 through road, so it took that link's word, with routing class 3,
+its road-number list and the street's name
+(`osm_xac.new_tile_input`), and the map drew it as a main road that
+stops in front of the ring. In the Czech build 8,260 of 827,206 service
+and track links carried the word of a through road (class 0 to 3) this
+way, 706 of them dead-end stubs.
+
+*Fix (Dec 13):* `attribute_encode.may_inherit` takes the disc link's
+word: a `highway=service` or `track` piece does not inherit from a disc
+link of routing class 0 to 3; it is encoded from the templates as what
+OSM says it is. A through road that OSM tags as a service road loses its
+old class that way, which is what OSM says, too. `osm_xac.CACHE_VERSION`
+6. Test: `tests/test_minor_road_inherit.py`.
+
+Only the car can confirm: the ring painted along the route only, and
+the stub drawn as a minor road. Guidance through the ring (which exit is
+announced) is still not driven.
 
 ## Proposals (Dec 7, before the fix)
 
@@ -255,6 +322,8 @@ the route there no longer depends on 5.
    OSM work at all.
 6. **The cut-off arm**: why the main road stops 16 m short of the ring
    (needs the Czech extract on the build Mac again, about 900 MB).
+   *Answered Dec 13: a dead-end service road in OSM that inherited the
+   old main road's class; see "v6 in the car" above.*
 
 Order after the check: 1 and 2 (they fix the roundabout and the long
 routes over new roundabouts whatever 5 finds), 3 with them, 5 and the car
