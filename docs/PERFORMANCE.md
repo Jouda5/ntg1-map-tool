@@ -281,7 +281,19 @@ its own), which today takes 6–11 min per large extract on one core.
   Checked on Luxembourg from an empty cache: the second build wrote no
   pickle and took 8m54s against 21m13s (the same image); of its 9 minutes,
   8 are assembling and writing the image, 35 s level 2 of the split tiles
-  (not cached yet).
+  (cached since, below).
+- **Level 2 of the split tiles in the build cache** (Dec 12): each parent's
+  pieces are searched at level 2 as the tile they were
+  (`osm_xac._split_level2`), and that search ran again on every restart
+  (Luxembourg 38 s for two splits, about 23 s a split; Benelux has 25–36).
+  It is kept per parent as `<parent>-<key>-level2.pkl`, the key made of
+  the pieces' input names (`_input_name`) and the joins between them, so
+  a changed piece searches its parent again; progress counts it as cached
+  and the log says "level 2 of split tiles from the cache". Checked on
+  Luxembourg (two splits, clips and graphs only in a fresh cache): both
+  builds `de5da7c0…`, 19m58s and 9m09s; the second wrote no pickle and
+  took every stage up to the map from the cache, so all of its time is
+  assembling, writing and reading back the image.
 
 ### 4. Profile "roads from OSM" (1 h even with 11 workers)
 

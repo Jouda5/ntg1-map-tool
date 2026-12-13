@@ -728,8 +728,10 @@ not bit-exact.
         "Build time and memory") and the weights refined from a run's own
         timings. Stages that resume from the build cache count as done.
   - [ ] **Restarts and memory** (seen on Benelux, Dec 8–10,
-        [PERFORMANCE.md](PERFORMANCE.md)): the split lines are not cached
-        (about 28 min on every restart), destination entry reached 33 GB
+        [PERFORMANCE.md](PERFORMANCE.md)): the split lines were not cached
+        (about 28 min on every restart; cached since Dec 11, and since
+        Dec 12 every stage up to the map is: destination entry, the map,
+        level 2 of split tiles), destination entry reached 33 GB
         on the 48 GB Mac Pro and swapped, and the time estimate counts
         stages that come from the cache as if they ran (it showed 19 h for
         a 2 h 16 min Czech build and 28 h for a 4–5 h Benelux restart);
