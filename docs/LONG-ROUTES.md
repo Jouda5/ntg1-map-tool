@@ -86,7 +86,8 @@ is real at class 0 but does not cut off Praha or Brno.**
   0, 36, 0, 136), 49 tile numbers (1–209: tiles of `AB`, `AU`, `BA`, `BE`,
   `CS`, `CH`, `AN`), then 1,225 lists of region numbers (0–15) ended by
   `FFFF`; 1,225 = 50 × 49 / 2, so probably the level-4 regions to load per
-  pair of 50 entries. **No offsets or sizes**: no u32 at any alignment
+  pair of 50 entries (decoded since: 49 country keys and the lists of the
+  1,225 pairs of keys, [SUBSETS.md](SUBSETS.md)). **No offsets or sizes**: no u32 at any alignment
   equals an `ED722_4.b` offset or size. On v5 2,661 of the 2,905 entries of
   `ED722_4.b` moved (mostly by −2,552 bytes), and nothing in the table
   names them. Candidate 4 is out for this table; `FE_MIX_INFO`,
