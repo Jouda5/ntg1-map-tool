@@ -2304,9 +2304,9 @@ def build_group(disc, tiles: list, osm, include=None, simplify_m: Optional[float
                     "class %d: %d raised, %d sunk, %d parts left" % (k, v["raised"], v["sunk"], v["parts_left"])
                     for k, v in sorted(report["classes_driven"]["levels"].items()))))
             for k, v in sorted(report["classes_driven"]["levels"].items()):
-                for size, (t, lid), out in v["left"][:10]:
+                for metres, (t, lid), out in v["left"][:10]:
                     progress("  class %d, left stranded: %.1f km at %s link %s%s" % (
-                        k, size / 1000.0, t, lid, ", leads outside" if out else ""))
+                        k, metres / 1000.0, t, lid, ", leads outside" if out else ""))
         if cache is None:
             for t in tiles:
                 apply_classes(inputs[t], classes.get(t, {}))
