@@ -206,14 +206,39 @@ class System(unittest.TestCase):
         cpu.set(PC, BASE)
         self.assertEqual(cpu.run(100000), LIMIT, cpu.message())
         ticks = cpu.word(counter)
-        # one underflow every (100 + 1) * 4 * 4 CPU cycles
-        self.assertTrue(55 <= ticks <= 65, ticks)
+        # one underflow every (100 + 1) * 4 peripheral clocks, one instruction per clock
+        self.assertTrue(240 <= ticks <= 250, ticks)
         self.assertEqual(cpu.word(counter + 4), 0x400)
         self.assertEqual(cpu.lib.sh3_interrupts(cpu.m, 0), ticks)
         self.assertEqual(cpu.get(SR) & 0x700000F0, 0x40000000)
         self.assertGreater(cpu.get(1), 20000)               # the loop's r1, untouched by the handler's r1
         self.assertEqual(cpu.get(32 + 6), 0x77)             # bank 1's r6
         self.assertTrue(loop <= cpu.get(PC) < loop + 6)
+
+    def test_analog_scan_interrupt(self):
+        vbr, counter = 0x0C003000, 0x0C004000
+        main = Asm(BASE)
+        main.lit(0, vbr).w(0x402E)                          # ldc r0,vbr
+        main.lit(1, 0xA400001A).w(0xE20E, 0x2121)           # IPRE: ADC at level 14
+        main.lit(1, 0xA4000090).w(0xE273, 0x2120)           # ADCSR = ADIE, ADST, scan of inputs 0-3
+        main.lit(0, 0x40000000).w(0x400E)                   # ldc r0,sr: interrupts open
+        main.w(0x7101, 0xAFFD, 0x0009)                      # add #1,r1 ; bra . ; nop
+        handler = Asm(vbr + 0x600)
+        handler.lit(0, counter).w(0x6102, 0x7101, 0x2012)   # counter += 1
+        handler.lit(2, 0xFFFFFFD8).w(0x6222, 0x1021)        # INTEVT -> counter+4
+        handler.lit(2, 0xA4000000).w(0x6222, 0x1022)        # INTEVT2 -> counter+8
+        handler.lit(2, 0xA4000084).w(0x6220, 0x622C, 0x1023)    # upper 8 bits of input 1 -> counter+12
+        handler.lit(2, 0xA4000090).w(0xE113, 0x2210)        # ADCSR = 0x13: stop, clear ADF
+        handler.w(0x002B, 0x0009)                           # rte ; nop
+        cpu = Cpu()
+        cpu.load(BASE, main.code())
+        cpu.load(vbr + 0x600, handler.code())
+        cpu.set(PC, BASE)
+        self.assertEqual(cpu.run(20000), LIMIT, cpu.message())
+        self.assertEqual(cpu.word(counter), 1)
+        self.assertEqual(cpu.word(counter + 4), 0x220)      # the level, 14, as an IRL code
+        self.assertEqual(cpu.word(counter + 8), 0x980)
+        self.assertEqual(cpu.word(counter + 12), 0x80)      # inputs rest at mid-scale
 
     def test_trapa(self):
         vbr = 0x0C003000

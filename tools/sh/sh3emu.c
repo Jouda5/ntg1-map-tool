@@ -2,7 +2,8 @@
  * navigation software, written from the Renesas manuals.
  *
  *   cc -O2 -o sh3emu tools/sh/sh3emu.c
- *   ./sh3emu IMAGE.decoded.bin [--max N] [--bp ADDR] [--reg rN=VALUE] [--io ADDR=VALUE] [-v]
+ *   ./sh3emu IMAGE.decoded.bin [--max N] [--bp ADDR] [--reg rN=VALUE] [--io ADDR=VALUE]
+ *            [--adc INPUT=VALUE] [--tap ADDR] [--pclk N] [-v]
  *
  *   cc -O2 -shared -fPIC -DSH3EMU_LIB -o libsh3emu.so tools/sh/sh3emu.c     (for ctypes, see test_sh3emu.py)
  *
@@ -11,11 +12,18 @@
  *
  * What is modelled: the CPU with privileged state (SR, register banks, SSR/SPC, VBR,
  * exceptions, interrupts, SLEEP), 64 MB of RAM in area 3, a flash array in area 0, the
- * timer unit, the interrupt controller's priorities, and the transmit side of the three
- * serial ports (their text goes to stdout). Every other device register keeps the value
- * last written and reads back as that; all such accesses are counted and reported, which
- * is how the next missing device shows itself. No MMU, no cache, no timing beyond
- * "one instruction is one CPU cycle".
+ * timer unit, the interrupt controller's priorities, the analog converter, and the
+ * transmit side of the three serial ports (their text goes to stdout, one line per channel
+ * of the software's console multiplexer). Of the board: the pins that load the FPGA, the
+ * missing development Ethernet board, and the FPGA's port to the MOST transceiver as plain
+ * register memory. Every other device register keeps the value last written and reads back
+ * as that; all such accesses are counted and reported, which is how the next missing
+ * device shows itself. No MMU, no cache. Time: one instruction is one peripheral clock
+ * (36.864 MHz), so a simulated second costs about 37 million instructions.
+ *
+ * With this the V19 image starts VxWorks and the whole navigation application; its tasks
+ * reach their main loops and wait for the DVD drive, whose controller (FPGA at 0xB8300000)
+ * is the next device to model.
  */
 #include <setjmp.h>
 #include <stdarg.h>
@@ -57,6 +65,9 @@ static const struct { uint16_t evt2; uint8_t ipr, shift, legacy; const char *nam
 #define EXT_SLOTS 65536                 /* generic device bytes, open addressing */
 #define BRANCH_RING 64
 #define OVERRIDE_MAX 64
+#define CON_CHANNELS 48                 /* console lines being collected per serial port */
+#define ADC_SCAN_PCLK 2000              /* peripheral clocks for one scan of four analog inputs */
+#define PCLK_HZ 36864000.0              /* peripheral clock: the system timer divides it to 1 kHz */
 
 typedef struct {
     uint32_t addr; uint8_t size, write; uint64_t count; uint32_t first_pc, first_value, last_value;
@@ -84,7 +95,12 @@ typedef struct Machine {
     uint32_t ring_from[BRANCH_RING], ring_to[BRANCH_RING]; unsigned ring_pos;
     uint8_t *bpmap; int bp_count; int bp_skip;
     uint32_t ov_addr[OVERRIDE_MAX], ov_val[OVERRIDE_MAX]; int ov_n;
-    char con[3][256]; int con_n[3];
+    struct { uint8_t chan, n; char text[250]; } con[3][CON_CHANNELS];
+    uint8_t con_cur[3], con_esc[3];
+    uint64_t adc_at;                    /* cycle at which the running analog scan ends, 0: none */
+    uint16_t adc[8];                    /* the eight analog inputs, 10 bits */
+    uint8_t most_reg[0x400];            /* registers of the MOST transceiver behind the FPGA port */
+    uint32_t most_ptr;
     uint64_t con_bytes;
     char fatal_msg[256];
     jmp_buf jb;
@@ -281,37 +297,54 @@ static void tmu_update(Machine *m)
             if (at < m->next_event) m->next_event = at;
         }
     }
+    if (m->adc_at && m->cycles >= m->adc_at) { m->adc_at = 0; m->reg_a4[0x90] |= 0x80; }    /* ADF */
+    irq_set(m, IRQ_ADC, (m->reg_a4[0x90] & 0xC0) == 0xC0);
+    if (m->adc_at && m->adc_at < m->next_event) m->next_event = m->adc_at;
 }
 
 /* ---- serial output */
 
-static void con_flush(Machine *m, int ch)
+static void con_flush(Machine *m, int port, int k)
 {
     static const char *name[3] = {"sci", "irda", "scif"};
-    if (m->con_n[ch]) {
-        m->con[ch][m->con_n[ch]] = 0;
-        printf("[%s] %s\n", name[ch], m->con[ch]);
-        fflush(stdout);
-        m->con_n[ch] = 0;
-    }
+    int chan = m->con[port][k].chan;
+    if (!m->con[port][k].n) return;
+    m->con[port][k].text[m->con[port][k].n] = 0;
+    if (chan > 32 && chan < 127) printf("[%s/%c] %s\n", name[port], chan, m->con[port][k].text);
+    else if (chan) printf("[%s/%02x] %s\n", name[port], chan, m->con[port][k].text);
+    else printf("[%s] %s\n", name[port], m->con[port][k].text);
+    fflush(stdout);
+    m->con[port][k].n = 0;
 }
 
-static void con_put(Machine *m, int ch, int c)
+static void con_put(Machine *m, int port, int c)
 {
     m->con_bytes++;
-    if (m->putc_cb) { m->putc_cb(ch, c); return; }
-    if (c == '\n') { con_flush(m, ch); return; }
+    if (m->putc_cb) { m->putc_cb(port, c); return; }
+    /* The software's console multiplexer ("Multikonsole") marks a change of channel with E5 <letter>,
+       also in the middle of a line: one line is collected per channel. Line 0 is text before any mark. */
+    if (c == 0xE5 && !m->con_esc[port]) { m->con_esc[port] = 1; return; }
+    if (m->con_esc[port]) {
+        int k = 1;
+        m->con_esc[port] = 0;
+        while (k < CON_CHANNELS - 1 && m->con[port][k].chan && m->con[port][k].chan != c) k++;
+        if (m->con[port][k].chan != c) { con_flush(m, port, k); m->con[port][k].chan = (uint8_t)c; }
+        m->con_cur[port] = (uint8_t)k;
+        return;
+    }
+    int k = m->con_cur[port];
+    if (c == '\n') { con_flush(m, port, k); return; }
     if (c == '\r') return;
-    if (m->con_n[ch] > 240) con_flush(m, ch);
-    if (c >= 32 && c < 127) m->con[ch][m->con_n[ch]++] = (char)c;
-    else m->con_n[ch] += snprintf(m->con[ch] + m->con_n[ch], 8, "\\x%02x", c & 255);
+    if (m->con[port][k].n > 240) con_flush(m, port, k);
+    if (c >= 32 && c < 127) m->con[port][k].text[m->con[port][k].n++] = (char)c;
+    else m->con[port][k].n += (uint8_t)snprintf(m->con[port][k].text + m->con[port][k].n, 8, "\\x%02x", c & 255);
 }
 
 static void serial_irqs(Machine *m)
 {
     irq_set(m, IRQ_SCI_TXI, m->reg_ff[0x284] & 0x80);           /* SCSCR.TIE, TDRE always set */
-    irq_set(m, IRQ_IRDA_TXI, be_get(m->reg_a4 + 0x144, 2) & 0x80);
-    irq_set(m, IRQ_SCIF_TXI, be_get(m->reg_a4 + 0x154, 2) & 0x80);
+    irq_set(m, IRQ_IRDA_TXI, m->reg_a4[0x144] & 0x80);          /* SCSCR1/2 are 8 bits wide */
+    irq_set(m, IRQ_SCIF_TXI, m->reg_a4[0x154] & 0x80);
 }
 
 /* ---- dispatch */
@@ -322,12 +355,28 @@ static uint32_t io_read(Machine *m, uint32_t a, int size)
     uint32_t v;
     if (ca < 0xA4000000u)                           /* area 0: flash */
         return be_get(m->flash + ((ca & (FLASH_SIZE - 1)) & ~(uint32_t)(size - 1)), size);
+    if (ca >= 0xF0000000u && ca < 0xF2000000u) return 0;        /* cache address and data arrays */
+    if (ca >= 0xB0000000u && ca < 0xB4000000u) {    /* area 4: the development Ethernet board, not fitted */
+        v = 0xFFFFFFFFu >> (32 - 8 * size);
+        io_log(m, ca, size, 0, v);
+        return v;
+    }
     for (int i = 0; i < m->ov_n; i++)
         if (m->ov_addr[i] == ca) { io_log(m, ca, size, 0, m->ov_val[i]); return m->ov_val[i]; }
     switch (ca) {
     case 0xFFFFFE88u: v = 0x84; break;              /* SCSSR: TDRE, TEND */
     case 0xA4000148u: case 0xA4000158u: v = 0x0060; break;   /* SCSSR1/2: TEND, TDFE */
     case 0xA400014Eu: case 0xA400015Eu: v = 0; break;        /* SCFDR1/2: both FIFOs empty */
+    case 0xA4000128u:                               /* port E: bit 4 (FPGA INIT) follows bit 5 (PROGRAM) */
+        v = store_get(m, ca, size);
+        v = (v & ~0x10u) | ((v & 0x20) ? 0x10 : 0);
+        break;
+    case 0xA4000130u: v = store_get(m, ca, size) | 0x10; break;     /* port J bit 4: FPGA DONE */
+    case 0xA4000080u: case 0xA4000084u: case 0xA4000088u: case 0xA400008Cu:     /* analog data, upper 8 bits */
+        v = (m->adc[((m->reg_a4[0x90] & 4) ? 4 : 0) + ((ca >> 2) & 3)] >> 2) & 0xFF; break;
+    case 0xA4000082u: case 0xA4000086u: case 0xA400008Au: case 0xA400008Eu:     /* lower 2 bits */
+        v = (m->adc[((m->reg_a4[0x90] & 4) ? 4 : 0) + ((ca >> 2) & 3)] & 3) << 6; break;
+    case 0xB820008Cu: v = m->most_reg[m->most_ptr++ & 0x3FF]; break;            /* MOST transceiver: next byte */
     case 0xFFFFFE92u: v = m->tstr; break;
     case 0xFFFFFE94u: case 0xFFFFFEA0u: case 0xFFFFFEACu:
         v = m->tmu[(ca - 0xFFFFFE94u) / 12].tcor; break;
@@ -346,6 +395,7 @@ static uint32_t io_read(Machine *m, uint32_t a, int size)
 static void io_write(Machine *m, uint32_t a, int size, uint32_t v)
 {
     uint32_t ca = a >= 0xE0000000u ? a : (0xA0000000u | (a & 0x1FFFFFFFu));
+    if (ca >= 0xF0000000u && ca < 0xF2000000u) return;          /* cache address and data arrays */
     io_log(m, ca, size, 1, v);
     if (ca < 0xA4000000u) return;                   /* flash commands: not modelled yet */
     switch (ca) {
@@ -367,6 +417,20 @@ static void io_write(Machine *m, uint32_t a, int size, uint32_t v)
         m->tmu[ch].base = m->cycles;
         tmu_update(m); return;
     }
+    case 0xA4000090u:                               /* ADCSR: ADF (bit 7) can only be cleared, ADST (bit 5) starts a scan */
+        m->reg_a4[0x90] = (uint8_t)((v & 0x7F) | (m->reg_a4[0x90] & v & 0x80));
+        if (!(v & 0x20)) m->adc_at = 0;
+        else if (!m->adc_at && !(m->reg_a4[0x90] & 0x80))
+            m->adc_at = m->cycles + (uint64_t)ADC_SCAN_PCLK * m->cycles_per_pclk;
+        tmu_update(m); return;
+    /* The FPGA's port to the MOST transceiver (OS8104), registers 4 bytes apart from 0xB8200080:
+       3 data, 4 count, 5/6 address, 9 control (bit 4 starts and clears itself, bit 5 write, bit 6 end), 22 status. */
+    case 0xB82000A4u:
+        if (v & 0x10) m->most_ptr = (store_get(m, 0xB8200094u, 2) << 8 | (store_get(m, 0xB8200098u, 2) & 0xFF)) & 0x3FF;
+        if (v & 0x40) store_put(m, 0xB82000D8u, 2, store_get(m, 0xB82000D8u, 2) | 4);
+        store_put(m, ca, size, v & ~0x10u); return;
+    case 0xB820008Cu: m->most_reg[m->most_ptr++ & 0x3FF] = (uint8_t)v; return;
+    case 0xB82000D8u: store_put(m, ca, size, store_get(m, ca, size) & ~v); return;      /* written ones clear */
     default: break;
     }
     store_put(m, ca, size, v);
@@ -798,7 +862,8 @@ Machine *sh3_new(void)
     memset(m->flash, 0xFF, FLASH_SIZE);
     m->sr = SR_MD | SR_RB | SR_BL | SR_IMASK;       /* state after reset */
     m->next_event = UINT64_MAX;
-    m->cycles_per_pclk = 4;
+    m->cycles_per_pclk = 1;             /* the software's microsecond delay gives up when an instruction takes much less */
+    for (int i = 0; i < 8; i++) m->adc[i] = 0x200;
     for (int ch = 0; ch < 3; ch++) { m->tmu[ch].tcor = m->tmu[ch].tcnt = 0xFFFFFFFFu; }
     return m;
 }
@@ -871,8 +936,10 @@ static int io_cmp(const void *a, const void *b)
 static void report(Machine *m, int stop, int io_summary)
 {
     static const char *why[] = {"?", "instruction limit", "breakpoint", "fatal", "deadlock"};
-    for (int ch = 0; ch < 3; ch++) con_flush(m, ch);
+    for (int port = 0; port < 3; port++)
+        for (int k = 0; k < CON_CHANNELS; k++) con_flush(m, port, k);
     printf("\n== stop: %s%s%s\n", why[stop], m->fatal_msg[0] ? ": " : "", m->fatal_msg);
+    printf("simulated time %.3f s\n", (double)m->cycles / (PCLK_HZ * m->cycles_per_pclk));
     printf("instructions %llu, idle cycles %llu, exceptions+interrupts %llu, console bytes %llu\n",
            (unsigned long long)(m->cycles - m->idle_cycles), (unsigned long long)m->idle_cycles,
            (unsigned long long)m->exceptions, (unsigned long long)m->con_bytes);
@@ -905,7 +972,8 @@ int main(int argc, char **argv)
 {
     const char *path = NULL;
     uint64_t max = 200000000ull;
-    int io_summary = 1;
+    int io_summary = 1, tap_n = 0;
+    uint32_t taps[8];
     Machine *m = sh3_new();
     if (!m) { fprintf(stderr, "out of memory\n"); return 2; }
     for (int i = 1; i < argc; i++) {
@@ -920,13 +988,20 @@ int main(int argc, char **argv)
                 m->ov_addr[m->ov_n] = address; m->ov_val[m->ov_n++] = value;
             }
         } else if (!strcmp(argv[i], "--pclk") && i + 1 < argc) m->cycles_per_pclk = (uint32_t)strtoul(argv[++i], NULL, 0);
+        else if (!strcmp(argv[i], "--adc") && i + 1 < argc) {
+            int input; unsigned value;
+            if (sscanf(argv[++i], "%d=%x", &input, &value) == 2 && input >= 0 && input < 8) m->adc[input] = (uint16_t)(value & 0x3FF);
+        } else if (!strcmp(argv[i], "--tap") && i + 1 < argc && tap_n < 8) {
+            taps[tap_n] = (uint32_t)strtoul(argv[++i], NULL, 16);
+            sh3_breakpoint(m, taps[tap_n++]);
+        }
         else if (!strcmp(argv[i], "--no-io-summary")) io_summary = 0;
         else if (!strcmp(argv[i], "-v")) m->verbose = 1;
         else if (argv[i][0] != '-') path = argv[i];
         else { fprintf(stderr, "unknown option %s\n", argv[i]); return 2; }
     }
     if (!path) {
-        fprintf(stderr, "usage: sh3emu IMAGE.decoded.bin [--max N] [--bp ADDR] [--reg rN=HEX] [--io ADDR=HEX] [--pclk N] [-v]\n");
+        fprintf(stderr, "usage: sh3emu IMAGE.decoded.bin [--max N] [--bp ADDR] [--reg rN=HEX] [--io ADDR=HEX] [--adc INPUT=HEX] [--tap ADDR] [--pclk N] [-v]\n");
         return 2;
     }
     FILE *f = fopen(path, "rb");
@@ -947,9 +1022,25 @@ int main(int argc, char **argv)
     m->pc = entry;
     printf("loaded %ld bytes at %08x, entry %08x\n", size, load, entry);
     int stop;
+    uint64_t end = max;
     for (;;) {
-        stop = sh3_run(m, max);
-        break;
+        stop = sh3_run(m, end - sh3_cycles(m));
+        if (stop != STOP_BREAK) break;
+        int tapped = 0;
+        for (int i = 0; i < tap_n; i++)
+            if (taps[i] == m->pc) {                 /* a write(fd, buffer, length) style entry */
+                uint32_t length = m->r[6] > 2000 ? 2000 : m->r[6];
+                printf("[fd %d] ", (int)m->r[4]);
+                for (uint32_t k = 0; k < length; k++) {
+                    int c = (int)rd8(m, m->r[5] + k);
+                    if (c == '\n') { if (k + 1 < length) printf("\n[fd %d] ", (int)m->r[4]); }
+                    else if (c >= 32 && c < 127) putchar(c);
+                    else if (c != '\r') printf("\\x%02x", c);
+                }
+                printf("\n");
+                tapped = 1;
+            }
+        if (!tapped || sh3_cycles(m) >= end) break;
     }
     report(m, stop, io_summary);
     return stop == STOP_LIMIT ? 0 : 1;
