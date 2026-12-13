@@ -19,7 +19,8 @@ are in git history (commit `94bd719` and earlier). The plan forward is in
   it settled; the Brno route avoids the D1 between Praha and Želiv (D4,
   D3 and minor roads instead); a short route loops near its end; the
   route line has gaps at some zoom steps (D8 at 500 m); the built-up
-  outline is off; the roundabout's route line still looks wrong (guidance
+  outline is off (cause found and fixed Dec 13: the fill now takes OSM's
+  own outline, [AREAS.md](AREAS.md)); the roundabout's route line still looks wrong (guidance
   there not tried).
 
 - **Whole countries are built from OpenStreetMap**, in all three

@@ -396,7 +396,9 @@ path for an updated map.
       rule that gives OSM roads to tiles. Test disc `luxembourg-osm`.
 - [x] Built-up areas from OSM residential land use, added to the
       original's fill on layers 0 and 1 (Dec 7, [AREAS.md](AREAS.md);
-      car-test fault 4). Hardware test with `czechia-osm` v6.
+      car-test fault 4). Hardware test with `czechia-osm` v6: shown;
+      its outline was off (v6 fault 3), so since Dec 13 the fill takes
+      OSM's own outline instead of the raster's.
 - [x] A map tile that needs more than the original's largest (32,117
       bytes, 1,418 elements) **is divided into smaller tiles** (Dec 12,
       [GDB-LIT.md](GDB-LIT.md) "Dividing a tile"): the cluster header is

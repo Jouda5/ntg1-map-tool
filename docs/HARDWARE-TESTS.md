@@ -352,6 +352,11 @@ read-back details were not recorded.
    outline of OSM's `landuse=residential` there, the raster and
    simplification of [AREAS.md](AREAS.md) ("Geometry: a raster per tile"),
    or the difference with the original fill (variant A).
+   *Cause found and fixed Dec 13:* the new fill's outline was traced on
+   the 16 m raster and simplified by a cell, so its edges were up to about
+   30 m off OSM's land use, whose ring there does follow the block. The fill
+   now takes OSM's outline itself ([AREAS.md](AREAS.md), "Outline from
+   OSM"). Needs a rebuilt disc to check on the unit.
 4. **A short route makes a loop near its end** (home → the town about 4 km
    away, photo of its end). The destination flag is on the road the
    route arrives on, but the route leaves that road just before the flag,

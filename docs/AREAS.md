@@ -144,6 +144,7 @@ home, see the check). What differs from the plan above:
   original's coarse outlines), Douglas-Peucker with one cell, points on the
   tile border kept and the edges along it flagged 2. No point repeats the first at the end
   (none of 2,507 original polygons around home does).
+  *Replaced Dec 13 by OSM's own outlines, see "Outline from OSM" below.*
 - **In the build.** `map_and_entry(built_up=True)` (the default, also for
   the app) passes the land use to `gdb_for_tiles`; `rebuild_tile` adds the
   fill on layers 0 and 1 and drops it first, smallest pieces first, when a
@@ -160,6 +161,61 @@ On layer 1 (4 tiles): 263 polygons, at most 1,255 bytes more per tile,
 home and 66 of the 74 houses in the fill. Over Czechia's box the fill
 takes 134 s on layer 0 (2,525 tiles, 66,427 polygons) and 29 s on layer 1
 (449 tiles, 20,751 polygons).
+
+### Outline from OSM (Dec 13)
+
+Fault 3 of the `czechia-osm` v6 car test ([HARDWARE-TESTS.md](HARDWARE-TESTS.md)):
+the block of houses on the new street, close to a right-angled area, was
+drawn with a slanted and stepped edge.
+
+**Cause.** The new polygons were outlines traced along the raster's cells
+(16 native units, about 16 m, on layer 0; 32 on layer 1), of what OSM adds
+minus the original, opened by one cell, grown by one inside the land use and
+simplified by a whole cell. Each step moves an edge by up to a cell, so the
+drawn edge was up to about 30 m off OSM's and stepped wherever OSM's runs
+at a slant to the grid. Near home the original's narrow strip along a
+2017 street crosses the residential area, so the difference came out as
+two pieces with jagged edges between them. Measured on the Mac Pro
+(`tools/probe_fill_outline.py`, `tools/probe_fill_context.py`, output kept
+out of the repository): OSM's `landuse=residential` there is one ring of
+117 points whose edge runs parallel to the street behind the houses: the
+right-angled block expected on the unit; v6 had 3 raster pieces (36 points)
+in its place, recomputed one for one from the dump with the old code.
+
+**Fix** (`gdb_areas.tile_fill`). The raster now only decides which land-use
+rings add something (at least `MIN_CELLS` of the opened difference); each
+such ring is added **whole, with OSM's outline**: member ways joined into
+rings (`outer_rings`; rings inside another ring of the item, the holes, are
+left out, so holes stay filled), cut to the tile (`gdb_country._clip_polygon`),
+in tile units, simplified by 3 native units on layer 0 and 16 on layer 1
+(at least half a tile unit), counter-clockwise, edges along the tile border
+flagged 2. A ring overlaps the original fill, which is drawn in the same
+colour before every other area, so the overlap does not show. Near home:
+2 polygons, 111 points on layer 0 (v6: 9 raster pieces, 72 points, in the
+same tile).
+
+Two limits on size:
+- **Only where it adds.** A ring goes into the tile cut to the blocks of
+  32 x 32 cells that hold what it adds (`blocks`: their bounding box when
+  they fill half of it, else runs of blocks), so a town's ring that adds
+  one estate is not copied whole. The cuts are flagged 2, as the tile's
+  border and the original's cuts between the pieces of an area are.
+- **A full tile simplifies again** (`coarser`, in `rebuild_tile`): by 8,
+  16 and 32 native units, keeping the flagged edges, before any fill is
+  left out (then the smallest pieces first, as before).
+
+Measured over Czechia's box on the Mac Pro (`tools/check_fill_country.py`,
+every layer-0/1 tile rebuilt with no road change, Dec 13):
+
+| | raster outline (v6) | OSM outline |
+|---|---|---|
+| layer 0 | 66,427 polygons, 417,142 points, +1.24 MB, at most +4,991 B a tile | 30,358 polygons, 945,273 points, +2.44 MB, at most +10,407 B |
+| layer 1 | 20,751 polygons, 110,072 points, +0.26 MB | 10,602 polygons, 278,494 points, +0.56 MB |
+| left out for room | 0 | 0 (one tile simplified again; without that step 188 pieces of it were left out) |
+| time | 262 s + 47 s | 267 s + 55 s |
+
+Peak memory 0.5 GB either way. Whole rings without the blocks took 1.09 M
+points on layer 0 and 537 k on layer 1 (layer 1 then simplified by 6).
 
 ## Check before coding (read-only)
 

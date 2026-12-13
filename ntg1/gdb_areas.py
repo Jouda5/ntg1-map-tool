@@ -12,8 +12,10 @@ Per map tile and layer:
    burnt in (even-odd, cell centres); what OSM adds is OSM minus the original, opened by
    one cell (slivers along the original's edge do not count);
 2. every outer ring of the land use that adds at least ``MIN_CELLS`` of those cells is
-   added whole, with OSM's own outline: cut to the tile, in tile units, simplified by a
-   few metres (Douglas-Peucker, points on the tile's border kept). It overlaps the
+   added with OSM's own outline, cut to the blocks of ``BLOCK`` cells where it adds and
+   to the tile, in tile units, simplified by a few metres (Douglas-Peucker, points on
+   the cuts kept); a tile that would not hold it simplifies it again (``coarser``,
+   ``gdb_country.rebuild_tile``) before leaving any out. It overlaps the
    original fill, which is drawn in the same colour. Holes are filled, as in the
    original's coarse outlines; anything drawn on them, parks or water, is drawn after
    the fill. (Until Dec 13 the outline was traced along the raster's cells and
