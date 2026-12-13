@@ -113,7 +113,7 @@ for layer in (0, 1):
         print(f"tile {key:08x} bits {bits}: from {a} to {b} m")
     ro = raster([r for _, _, r in own])
     rn = raster([r for _, _, r in new])
-    rl = lines_raster([ln for _, ln in lu], True)
+    rl = lines_raster([ln for _, lines in lu for ln in lines], True)
     rr = lines_raster(roads, False)
     print(f"MAP layer {layer} ({SX:.0f} m x {SY:.0f} m per character, north up)")
     for j in range(H):
