@@ -48,6 +48,7 @@ ROUTING_CLASS = {
     "pedestrian": 6, "footway": 6, "path": 6, "cycleway": 6, "bridleway": 6, "steps": 7,
 }
 RESTRICTED = ("private", "no", "destination")
+CLOSED_CLASS = 6            # the disc's classes 6 and 7: restricted roads, roads being built
 # A service road or a track that the disc does not have: a restricted local road, slow.
 # The disc's own (57 % of its links under paved tracks are class 4 at 71-90 km/h) keep
 # their word through ``inherit``; a new one must not become a short cut through fields
@@ -75,8 +76,8 @@ def restricted(tags: dict) -> bool:
 def routing_class(tags: dict) -> int:
     hw = (tags or {}).get("highway", "road")
     cls = ROUTING_CLASS.get(hw, 4)
-    if cls >= 4 and restricted(tags):
-        cls = 6
+    if restricted(tags):                # also a motorway OSM closes: a section not yet opened
+        cls = max(cls, CLOSED_CLASS)
     return cls
 
 
@@ -130,7 +131,13 @@ def _road(tags: dict) -> tuple:
 class Templates:
     """Learned from disc links matched to OSM: the most common routing class and speed
     category per OSM road type (with access and route number), and the most common
-    remaining bits and pair words per kind of link."""
+    remaining bits and pair words per kind of link.
+
+    Class and speed are not learned from a link ``far_below`` the OSM road. In a tile
+    whose only motorway in OSM was opened after 2017, the disc links under it are the
+    class-6 roads of the building site, and every new motorway piece there was coded
+    class 6 (Czechia v6: D11 north of Hradec Kralove, D55 at Otrokovice, 19 km, and the
+    motorways around them cut off; docs/LONG-ROUTES.md)."""
     classes: dict = field(default_factory=dict)     # (highway, restricted, has ref) -> class
     speeds: dict = field(default_factory=dict)      # (highway, restricted, has ref, oneway) -> category
     words: dict = field(default_factory=dict)       # kind -> bits outside SET_BY_FIELDS
@@ -144,9 +151,12 @@ class Templates:
                                                    for _ in range(5))
         for link, tags, word, pair in rows:
             road = _road(tags)
-            classes[road][word & 7] += 1
-            if _kmh(tags) is None:
-                speeds[road + (link.direction,)][((word >> 5) & 7) + 1] += 1
+            # a disc link far below OSM's main road is not that road in 2017 (the track
+            # along a motorway being built): it says nothing of the road type
+            if not far_below(tags, word & 7):
+                classes[road][word & 7] += 1
+                if _kmh(tags) is None:
+                    speeds[road + (link.direction,)][((word >> 5) & 7) + 1] += 1
             k = (word & 7,) + _kind(link, tags)[1:]
             rest = word & ~SET_BY_FIELDS
             words[k][rest] += 1
@@ -202,6 +212,19 @@ def main_road_class(tags: dict) -> Optional[int]:
     if kind.split("_")[0] in ("motorway", "trunk", "primary", "secondary", "tertiary"):
         return ROUTING_CLASS.get(kind)
     return None
+
+
+def far_below(tags: dict, cls: int) -> bool:
+    """Whether a disc link of routing class ``cls`` is far below the main road OSM has
+    (motorway to tertiary and their slip roads): a restricted link (class 6 or 7) where
+    OSM restricts nothing, or, slip roads apart, a link two or more classes below a
+    motorway, trunk or primary road. A road OSM restricts is never far below."""
+    main = main_road_class(tags)
+    if main is None or restricted(tags):
+        return False
+    if cls >= CLOSED_CLASS:
+        return True
+    return not str(tags.get("highway", "")).endswith("_link") and main <= 2 and cls >= main + 2
 
 
 def road_numbers(tags: dict) -> tuple:
@@ -629,7 +652,6 @@ def is_roundabout(tags: dict) -> bool:
     return (tags or {}).get("junction") in ROUNDABOUT_TAGS
 
 
-CLOSED_CLASS = 6            # the disc's classes 6 and 7: restricted roads, roads being built
 MINOR_HIGHWAYS = ("service", "track")    # osm_tile.minor_roads: below the street network
 THROUGH_CLASS = 3                       # routing classes 0-3 (functional classes 1-4): the through roads
 
@@ -664,13 +686,9 @@ def may_inherit(tags: dict, pair: tuple, word: Optional[int] = None) -> bool:
         return True
     if (tags or {}).get("highway") in MINOR_HIGHWAYS and word & 7 <= THROUGH_CLASS:
         return False
-    main = main_road_class(tags)
-    if main is None or str(tags.get("highway", "")).endswith("_link"):
-        return True
-    cls = word & 7
-    if cls >= CLOSED_CLASS and not restricted(tags):
-        return False
-    return not (main <= 2 and cls >= main + 2)
+    if str((tags or {}).get("highway", "")).endswith("_link"):
+        return True                     # slip roads: as the disc has them
+    return not far_below(tags, word & 7)
 
 
 def ramp_classes(pieces: dict) -> dict:

@@ -194,9 +194,12 @@ def new_tile_input(disc, member_name: str, osm, sides, templates: Optional[ae.Te
     # A piece of a numbered road whose class would still come from a template: the class
     # of the nearest piece of that road that has the disc's (attribute_encode.even_classes)
     import math
+    # a road OSM closes or restricts, of class 6 or 7 (a motorway section not yet opened):
+    # no class network counts it, and none of the rules below raises it
+    shut = {lid for lid, l in links.items() if l.word & 7 >= ae.CLOSED_CLASS and ae.restricted(info[lid]["tags"])}
     pieces = {}
     for lid, a, b, tags, wid in graph.links:
-        if wid is not None:
+        if wid is not None and lid not in shut:
             (ax, ay), (bx, by) = graph.nodes[a], graph.nodes[b]
             known = info[lid]["old"] or "like" in info[lid]
             pieces[lid] = (a, b, math.hypot(bx - ax, by - ay), links[lid].word & 7 if known else None, ae.road_numbers(tags))
@@ -206,13 +209,15 @@ def new_tile_input(disc, member_name: str, osm, sides, templates: Optional[ae.Te
         with_class(lid, cls, "evened")
     # a slip road is not less important than both roads it joins (attribute_encode.ramp_classes)
     slip = lambda lid: bool(links[lid].word & 0x400) or str((info[lid]["tags"] or {}).get("highway", "")).endswith("_link")
-    for lid, cls in ae.ramp_classes({lid: (l.a, l.b, l.word & 7, slip(lid)) for lid, l in links.items()}).items():
+    for lid, cls in ae.ramp_classes({lid: (l.a, l.b, l.word & 7, slip(lid)) for lid, l in links.items()
+                                     if lid not in shut}).items():
         with_class(lid, cls, "ramp")
     # ... and the network of every class in one piece, as on the disc (attribute_encode.connect_classes)
     length = lambda l: math.hypot(graph.nodes[l.a][0] - graph.nodes[l.b][0], graph.nodes[l.a][1] - graph.nodes[l.b][1])
     joined = ae.connect_classes({lid: (l.a, l.b, length(l), l.word & 7, bool(info[lid]["old"]) or info[lid]["tags"] is None,
                                        ae.main_road_class(info[lid]["tags"]))
-                                 for lid, l in links.items()}, set(graph.border) | set(graph.free_cuts))
+                                 for lid, l in links.items() if lid not in shut},
+                                set(graph.border) | set(graph.free_cuts))
     for lid, cls in joined.items():
         with_class(lid, cls, "joined")
     border = {n: _old_tail(records[key]) for n, key in graph.border.items()}
@@ -257,10 +262,11 @@ OUTSIDE_M = 300.0           # border nodes that lead outside this near each othe
 def class_view(nt: NewTile) -> tuple:
     """What ``group_classes`` needs of a tile: ({link: (node a, node b, length, class,
     travel, the class of OSM's road type)} for its main roads (by OSM's type or a class
-    <= 3), {old border node: place})."""
+    <= 3; a road OSM restricts only by its class), {old border node: place})."""
     tile, pieces = nt.tile, {}
     for lid, l in tile.links.items():
-        main = ae.main_road_class(nt.link_info[lid]["tags"])
+        tags = nt.link_info[lid]["tags"]
+        main = None if ae.restricted(tags) else ae.main_road_class(tags)
         if main is None and l.word & 7 > ae.LEVELS[-1]:
             continue
         (ax, ay), (bx, by) = tile.nodes[l.a], tile.nodes[l.b]
@@ -1587,7 +1593,7 @@ def set_border_slots(member: bytes, changes: dict) -> bytes:
 
 
 CLIP_MARGIN = 0.1           # degrees around a tile's old roads: its part of the extract
-CACHE_VERSION = 7           # bump when what the per-tile phases of build_group compute changes; 7: the input alone, classes over the group
+CACHE_VERSION = 8           # bump when what the per-tile phases of build_group compute changes; 8: templates not learned from links far below a main road
 LAYOUT_VERSION = 4          # bump when build() changes (the layouts kept in the cache); 3: Cyrillic names (latin.py), 4: V19 punctuation only
 _JOB = {}                   # what build_group's worker processes read (inherited by fork)
 

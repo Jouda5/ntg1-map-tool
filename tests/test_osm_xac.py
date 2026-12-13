@@ -303,6 +303,9 @@ class RuleTests(unittest.TestCase):
         b.link_info[9] = dict(tags={"highway": "service"}, old=None, names=[])
         views = {"A": ox.class_view(a), "B": ox.class_view(b)}
         self.assertEqual(sorted(views["B"][0]), [0, 1, 2, 3])               # the yard's road is no main road
+        b.link_info[1] = dict(b.link_info[1], tags=dict(mw, access="no"))   # a section OSM closes: left out
+        self.assertEqual(sorted(ox.class_view(b)[0]), [0, 2, 3])
+        b.link_info[1] = dict(b.link_info[1], tags=mw)
         self.assertEqual(views["B"][0][3][3:], (0, -1, 0))                  # class, travel b -> a, motorway
         report = {}
         classes = ox.group_classes(views, report=report)

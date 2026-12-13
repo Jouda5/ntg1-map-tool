@@ -169,6 +169,31 @@ class RuleTests(unittest.TestCase):
         self.assertEqual((word >> 5) & 7, 4)                # and its speed (category 5)
         self.assertEqual(word & 0x03000000, 0x02000000)     # template bit 25
 
+    def test_templates_do_not_learn_a_main_road_from_a_link_far_below_it(self):
+        # the only motorway of the tile was opened after 2017: the disc links under it are
+        # the building site's (class 6, slow); elsewhere a few pieces of a real motorway
+        mw, site = {"highway": "motorway", "ref": "D11"}, 0x02011066
+        t = ae.Templates.learn([(link(direction="forward"), mw, site, ())] * 9)
+        word, _, _ = ae.encode(link(direction="forward", speed_category=2), mw, t)
+        self.assertEqual((word & 7, ((word >> 5) & 7) + 1), (0, 2))            # OSM's rule stands
+        t = ae.Templates.learn([(link(direction="forward"), mw, site, ())] * 9 +
+                               [(link(direction="forward"), mw, 0x02011020, ())] * 2)
+        word, _, _ = ae.encode(link(direction="forward", speed_category=4), mw, t)
+        self.assertEqual((word & 7, ((word >> 5) & 7) + 1), (0, 2))            # the real motorway's
+        # a motorway OSM closes may be the disc's road being built; a primary road two
+        # classes down is not learned, a slip road is (class 6 apart), a street always
+        closed = dict(mw, access="no")
+        self.assertEqual(ae.Templates.learn([(link(), closed, site, ())]).routing_class(closed), 6)
+        self.assertEqual(ae.Templates.learn([(link(), {"highway": "primary"}, 4, ())]).routing_class({"highway": "primary"}), 2)
+        self.assertEqual(ae.Templates.learn([(link(), {"highway": "primary"}, 3, ())]).routing_class({"highway": "primary"}), 3)
+        slip = {"highway": "motorway_link"}
+        self.assertEqual(ae.Templates.learn([(link(), slip, 4, ())]).routing_class(slip), 4)
+        self.assertEqual(ae.Templates.learn([(link(), slip, 6, ())]).routing_class(slip), 1)
+        self.assertEqual(ae.Templates.learn([(link(), {"highway": "residential"}, 6, ())]).routing_class({"highway": "residential"}), 6)
+        self.assertTrue(ae.far_below({"highway": "trunk"}, 3))
+        self.assertFalse(ae.far_below({"highway": "trunk"}, 2))
+        self.assertFalse(ae.far_below({"highway": "service"}, 6))
+
     def test_inherit_changes_only_explicit_tags(self):
         disc = 0x020110A4                                   # two-way, speed category 6
         self.assertEqual(ae.inherit(disc, (), link(direction="forward"), {"highway": "residential"}), disc)
@@ -195,6 +220,9 @@ class RuleTests(unittest.TestCase):
         self.assertFalse(ae.may_inherit({"highway": "primary"}, (), 4))
         self.assertTrue(ae.may_inherit({"highway": "primary"}, (), 3))
         self.assertFalse(ae.may_inherit({"highway": "tertiary"}, (), 6))
+        self.assertTrue(ae.may_inherit(dict(mw, access="no"), (), word))            # a section OSM closes
+        self.assertEqual(ae.routing_class(dict(mw, access="no")), 6)                # ... is class 6 when it is new
+        self.assertEqual(ae.routing_class({"highway": "steps", "access": "private"}), 7)
         self.assertTrue(ae.may_inherit({"highway": "tertiary", "access": "private"}, (), 6))
         self.assertTrue(ae.may_inherit({"highway": "secondary"}, (), 5))
         for tags in ({"highway": "motorway_link"}, {"highway": "residential"}, {"highway": "service"}, None):
