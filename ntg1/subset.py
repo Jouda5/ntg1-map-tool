@@ -23,9 +23,12 @@ What a subset changes:
   level-4 unit in ``ED722_4.b`` (which holds every tile's level-4 unit) becomes an empty
   unit as on the disc; border tail slots that named its nodes become empty slots.
 
+* the lists of ``L4 LOAD TABLE`` (which regions' level-3/4 data a route between two
+  countries needs) name only the kept regions (``compact_l4_load_table``).
+
 Not changed (references to removed tiles by tile number stay): ``NACHBARN``,
-``FE GRUPPEN``, ``L3 GRUPPEN``, ``FE_MIX_INFO``, ``VIA-LISTE``, ``L4 LOAD TABLE``, the
-base ``XAC-STRUKTUR`` rows, ``.ort``, the LIT. Whether the unit accepts this is a
+``FE GRUPPEN``, ``L3 GRUPPEN``, ``FE_MIX_INFO``, ``VIA-LISTE``, the base
+``XAC-STRUKTUR`` rows, ``.ort``, the LIT. Whether the unit accepts this is a
 hardware question (docs/SUBSETS.md).
 """
 from __future__ import annotations
@@ -309,9 +312,84 @@ def patch_global_pois(raw: bytes, bmap: dict) -> tuple:
     return bytes(out), lost
 
 
-def patch_xah(raw: bytes, table: TileTable, new_rows: dict, check_total: bool = True) -> bytes:
+# ``L4 LOAD TABLE`` in ED722.xah (offsets from the start of the framed section, big-endian):
+# +20 u16 1, u16 0, u32 N (keys), u32 offset of the keys (36), u32 offset of the lists
+# (136); at the keys N u16 country keys (the 'LD' keys of FE GRUPPEN); at the lists
+# N*(N+1)/2 lists of region numbers (0-15), each ended by 0xFFFF. The firmware (V19,
+# 0c31371c) stores list(i, j) for i = 0..N-1, j = i, i-1, ..., 0 and reads list(max, min)
+# for a pair of key indices; it only asks whether a region is in a list and never reads
+# past the last terminator. A region not in a pair's list is not loaded for that pair.
+L4_TABLE = "L4 LOAD TABLE"
+L4_KEYS_AT = 36
+L4_KEYS = 49                # keys on the ED722 discs (1,225 lists)
+REGIONS = 16
+END = 0xFFFF
+
+
+def l4_list_index(a: int, b: int) -> int:
+    """Position of the list for the pair of key indices (a, b) (order does not matter)."""
+    i, j = max(a, b), min(a, b)
+    return i * (i + 1) // 2 + (i - j)
+
+
+def l4_load_table(section: bytes, count: Optional[int] = None) -> tuple:
+    """(keys, lists) of a framed ``L4 LOAD TABLE`` section; raises unless the layout is
+    the expected one (``count``: the number of keys, when known)."""
+    demand(len(section) >= L4_KEYS_AT and section[:16].decode("latin-1").rstrip(" \0") == L4_TABLE,
+           "Not an L4 LOAD TABLE section")
+    demand(unpack_from(">I", section, 16)[0] + 20 == len(section), "L4 LOAD TABLE: frame size differs")
+    one, zero, n, keys_at, lists_at = unpack_from(">HHIII", section, 20)
+    demand((one, zero) == (1, 0), "L4 LOAD TABLE: unknown header")
+    demand(n > 0 and (count is None or n == count), "L4 LOAD TABLE: unexpected number of keys (%d)" % n)
+    demand(keys_at == L4_KEYS_AT and keys_at + 2 * n <= lists_at <= len(section) and lists_at % 2 == 0,
+           "L4 LOAD TABLE: keys or lists not where expected")
+    demand(not any(section[keys_at + 2 * n:lists_at]), "L4 LOAD TABLE: padding after the keys is not zero")
+    keys = list(unpack_from(">%dH" % n, section, keys_at))
+    lists, cur, at = [], [], lists_at
+    while len(lists) < n * (n + 1) // 2:
+        demand(at + 2 <= len(section), "L4 LOAD TABLE: fewer lists than pairs of keys")
+        v = unpack_from(">H", section, at)[0]
+        at += 2
+        if v == END:
+            lists.append(cur)
+            cur = []
+        else:
+            demand(v < REGIONS, "L4 LOAD TABLE: region number %d" % v)
+            cur.append(v)
+    demand(not any(section[at:]), "L4 LOAD TABLE: data after the last list")
+    return keys, lists
+
+
+def compact_l4_load_table(section: bytes, keep_regions, count: Optional[int] = None) -> bytes:
+    """The framed ``L4 LOAD TABLE`` section with every list naming only ``keep_regions``
+    (order kept; a list left without regions is just its terminator). The section keeps
+    its size: the lists are written from their offset and the rest is zeros. Keeping every
+    region named gives the same bytes."""
+    _, lists = l4_load_table(section, count)
+    lists_at = unpack_from(">I", section, 32)[0]
+    keep = set(keep_regions)
+    body = b"".join(pack(">%dH" % (len(k) + 1), *k, END) for k in ([r for r in l if r in keep] for l in lists))
+    out = section[:lists_at] + body
+    demand(len(out) <= len(section), "L4 LOAD TABLE grew")
+    return out + bytes(len(section) - len(out))
+
+
+def l4_absent_region_lists(section: bytes, present) -> int:
+    """How many lists of a framed ``L4 LOAD TABLE`` section name a region not in ``present``."""
+    present = set(present)
+    return sum(1 for l in l4_load_table(section)[1] if any(r not in present for r in l))
+
+
+def patch_xah(raw: bytes, table: TileTable, new_rows: dict, check_total: bool = True,
+              keep_regions=None) -> bytes:
+    """``ED722.xah`` with the rows and block total of the new numbering; with
+    ``keep_regions`` also ``L4 LOAD TABLE`` naming only those regions."""
     out = bytearray(raw)
     secs = {n: (at, size) for n, at, size in _sections_of(raw)}
+    if keep_regions is not None:
+        demand(L4_TABLE in secs, "ED722.xah has no L4 LOAD TABLE")
+        at, size = secs[L4_TABLE]
+        out[at:at + size] = compact_l4_load_table(raw[at:at + size], keep_regions, L4_KEYS)
     for lv in (1, 2, 3, 4):
         at = secs["XAC-STRUKTUR L%d" % lv][0]
         for t in range(len(table.codes)):
@@ -388,7 +466,8 @@ class Subset:
         if name.endswith(".poi"):
             return patch_global_pois(raw, self.bmap)[0]
         if name == "ED722.xah":
-            return patch_xah(raw, self.table, self.new_rows, check_total=not self.counted)
+            return patch_xah(raw, self.table, self.new_rows, check_total=not self.counted,
+                             keep_regions=self.keep_regions)
         raise ValueError(name)
 
 
@@ -601,16 +680,21 @@ def node_offsets(payload: bytes, linked: bool = False) -> dict:
     return out
 
 
-def check(view, tiles, table: Optional[TileTable] = None, progress=None) -> collections.Counter:
+def check(view, tiles, table: Optional[TileTable] = None, progress=None, regions=None) -> collections.Counter:
     """Read a (subset) disc back: every vector block of these tiles carries the number its
     row says, and every border tail slot names a node with the same coordinates (within
     ``NEAR`` units). ``progress(done, total, tile code)`` is called per tile.
     ``["dead slots"]`` counts slots whose node has no link at its level: the original has
     none, and a build from OSM must not have any (docs/LONG-ROUTES.md). They are counted,
-    not refused, so that older images can still be read back."""
+    not refused, so that older images can still be read back.
+    ``["l4_absent_region_lists"]``: lists of ``L4 LOAD TABLE`` that name a region not on
+    the disc (``regions``; by default the regions of the table, whose containers are
+    there); 0 on a subset from ``builder``."""
     from . import xac_vector as xv
     table = table or tile_table(view)
     members = {m.name: m for m in view.members}
+    xah = view.read(members["ED722.xah"].offset, members["ED722.xah"].size)
+    l4 = next((xah[at:at + size] for n, at, size in _sections_of(xah) if n == L4_TABLE), None)
     owner = {}
     for (t, lv), (count, first) in table.rows.items():
         for i in range(count):
@@ -647,6 +731,9 @@ def check(view, tiles, table: Optional[TileTable] = None, progress=None) -> coll
         return cache[(t, lv)]
 
     res = collections.Counter()
+    if l4 is not None:
+        res["l4_absent_region_lists"] = l4_absent_region_lists(
+            l4, set(table.region.values()) if regions is None else regions)
     tiles = list(tiles)
     for n, t in enumerate(tiles):
         if progress:
