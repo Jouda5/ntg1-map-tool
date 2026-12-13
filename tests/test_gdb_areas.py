@@ -150,6 +150,39 @@ class TileFillTests(unittest.TestCase):
         for a, b in zip(pts, pts[1:] + pts[:1]):
             self.assertEqual(a[2], ga.BORDER_FLAG if a[0] == b[0] == 640 else 0)
 
+    def test_blocks(self):
+        w = 8
+        self.assertEqual(ga.blocks([0] * 8, w, 2), [])
+        # two cells far apart: not the box around both, but a box each
+        rows = [0b1] + [0] * 6 + [0b10000000]
+        self.assertEqual(sorted(ga.blocks(rows, w, 2)), [(0, 0, 2, 2), (6, 6, 8, 8)])
+        # most of the bounding box: one box
+        rows = [0b11111111] * 4 + [0b00001111] * 4
+        self.assertEqual(ga.blocks(rows, w, 2), [(0, 0, 8, 8)])
+        # a column of blocks: one tall box
+        rows = [0b11] * 8 + [0b11000000]
+        self.assertEqual(sorted(ga.blocks(rows + [0] * 7, w, 2)), [(0, 0, 2, 8), (6, 8, 8, 10)])
+
+    def test_large_ring_cut_to_where_it_adds(self):
+        # a town's ring over the whole tile that the original covers except one corner:
+        # only the blocks around that corner go in, the cuts flagged as the border is
+        bounds = (0, 0, 2048, 2048)
+        own = Element(0, FORM_POLYGON, 0xFFFF, 0, NO_NAME, 0x13,
+                      [(0, 0, 0), (2048, 0, 0), (2048, 1500, 0), (1500, 1500, 0), (1500, 2048, 0), (0, 2048, 0)],
+                      0, b"", False, -1)
+        ring = square(10, 10, 2040, 2040)
+        land = ga.LandUseIndex([((10, 10, 2040, 2040), [ring])])
+        fill = ga.tile_fill(0, 0, 16, (0, 0), bounds, [background(2048), own], land)
+        self.assertEqual(len(fill), 1)
+        pts = fill[0].points
+        xs, ys = [p[0] for p in pts], [p[1] for p in pts]
+        self.assertGreaterEqual(min(xs), 1000)
+        self.assertGreaterEqual(min(ys), 1000)
+        self.assertEqual((max(xs), max(ys)), (2040, 2040))
+        for a, b in zip(pts, pts[1:] + pts[:1]):
+            cut = (a[0] == b[0] == min(xs)) or (a[1] == b[1] == min(ys))
+            self.assertEqual(a[2], ga.BORDER_FLAG if cut else 0)
+
     def test_outer_rings(self):
         outer_a = [(0, 0), (100, 0), (100, 100)]
         outer_b = [(0, 100), (0, 0)]

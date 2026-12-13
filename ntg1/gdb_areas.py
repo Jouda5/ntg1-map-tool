@@ -40,9 +40,10 @@ CELL = {0: 16, 1: 32}            # raster cell in native units (about 15 m and 3
                                  # opened away the strips a new estate adds, Dec 7)
 MAX_CELLS = 1 << 21              # larger windows take coarser cells
 MIN_CELLS = 6                    # smaller pieces are left out
-TOLERANCE_NATIVE = {0: 3, 1: 6}  # outline simplification, native units (about 3 and 6 m)
+TOLERANCE_NATIVE = {0: 3, 1: 16} # outline simplification, native units (about 3 and 16 m)
 TOLERANCE_MIN = 0.5              # ... and at least half a tile unit
 PAD = 3                          # window margin around the land use, in cells
+BLOCK = 32                       # a ring goes into the tile only in blocks of this many cells where it adds
 BORDER_FLAG = 2
 
 
@@ -253,20 +254,29 @@ def tile_fill(layer: int, shift: int, bits: int, origin: tuple, bounds: tuple, e
             # only a ring that adds to the original's fill, and then all of it (the two
             # overlap; both are drawn before every other area): its outline is OSM's, not
             # the raster's (Dec 13: the raster's outline was off by up to two cells)
-            got = burn([(None, [ring + ring[:1]])], x0, y0, c, w, h)
-            cells = sum(bin(g & a).count("1") for g, a in zip(got, add) if g & a)
+            got = [g & a for g, a in zip(burn([(None, [ring + ring[:1]])], x0, y0, c, w, h), add)]
+            cells = sum(bin(g).count("1") for g in got if g)
             if cells < MIN_CELLS:
                 if cells and stats is not None:
                     stats["fill_specks"] = stats.get("fill_specks", 0) + 1
                 continue
-            pts = _tile_ring(ring, origin, shift, ext, tol)
-            if not pts:
-                continue
-            out.append(Element(0, FORM_POLYGON, 0xFFFF, 0, NO_NAME, BUILT_UP, pts, 0, b"",
-                               any(f for _, _, f in pts), -1))
+            # only the blocks of the ring where it adds: a town's ring that adds one
+            # estate is not copied whole into the tile (the cuts are flagged like the
+            # tile's border; the rest of the ring lies on the original's fill)
+            for i0, j0, i1, j1 in blocks(got, w, BLOCK):
+                cut = (min(ext[0], ((x0 - origin[0]) >> shift) + ((i0 * c) >> shift)),
+                       min(ext[1], ((y0 - origin[1]) >> shift) + ((j0 * c) >> shift)),
+                       min(ext[0], ((x0 - origin[0]) >> shift) + ((i1 * c) >> shift)),
+                       min(ext[1], ((y0 - origin[1]) >> shift) + ((j1 * c) >> shift)))
+                pts = _tile_ring(ring, origin, shift, cut, tol)
+                if not pts:
+                    continue
+                out.append(Element(0, FORM_POLYGON, 0xFFFF, 0, NO_NAME, BUILT_UP, pts, 0, b"",
+                                   any(f for _, _, f in pts), -1))
+                if stats is not None:
+                    stats["fill_polygons"] = stats.get("fill_polygons", 0) + 1
+                    stats["fill_points"] = stats.get("fill_points", 0) + len(pts)
             if stats is not None:
-                stats["fill_polygons"] = stats.get("fill_polygons", 0) + 1
-                stats["fill_points"] = stats.get("fill_points", 0) + len(pts)
                 stats["fill_cells"] = stats.get("fill_cells", 0) + cells
     return out
 
@@ -316,24 +326,69 @@ def _inside(p, ring) -> bool:
     return c
 
 
-def _tile_ring(ring: list, origin: tuple, shift: int, ext: tuple, tol: float) -> list:
-    """A land-use ring as a tile's polygon: in tile units, cut to the tile (0..``ext``),
-    simplified, counter-clockwise; a point's flag is that of the edge to the next point,
-    BORDER_FLAG along the tile's border (not outlined), else 0. [] if nothing is left."""
+def blocks(rows: list, w: int, size: int) -> list:
+    """Boxes (column, row, column end, row end) over the ``size`` x ``size`` blocks of
+    cells that hold a set cell: their bounding box when they fill at least half of it,
+    else runs of blocks along each row of blocks, a run joined with the same run in the
+    row of blocks below it."""
+    mask = (1 << size) - 1
+    n = (w + size - 1) // size
+    runs = []                                  # (k0, k1, row of blocks)
+    for b in range(0, (len(rows) + size - 1) // size):
+        bits = 0
+        for r in rows[b * size:(b + 1) * size]:
+            bits |= r
+        k = 0
+        while bits and k < n:
+            if not (bits >> (k * size)) & mask:
+                k += 1
+                continue
+            e = k
+            while e + 1 < n and (bits >> ((e + 1) * size)) & mask:
+                e += 1
+            runs.append((k, e + 1, b))
+            k = e + 1
+    if not runs:
+        return []
+    h = len(rows)
+    box = lambda k0, k1, b0, b1: (k0 * size, b0 * size, min(w, k1 * size), min(h, b1 * size))
+    k0, k1 = min(r[0] for r in runs), max(r[1] for r in runs)
+    b0, b1 = min(r[2] for r in runs), max(r[2] for r in runs) + 1
+    if 2 * sum(r[1] - r[0] for r in runs) >= (k1 - k0) * (b1 - b0):
+        return [box(k0, k1, b0, b1)]
+    out, open_ = [], {}
+    for k0, k1, b in runs:
+        top = open_.pop((k0, k1), None)
+        if top is not None and top[1] == b:
+            open_[(k0, k1)] = (top[0], b + 1)
+        else:
+            if top is not None:
+                out.append(box(k0, k1, *top))
+            open_[(k0, k1)] = (b, b + 1)
+    out += [box(k0, k1, *rb) for (k0, k1), rb in open_.items()]
+    return out
+
+
+def _tile_ring(ring: list, origin: tuple, shift: int, box: tuple, tol: float) -> list:
+    """A land-use ring as a tile's polygon: in tile units, cut to ``box`` (tile units,
+    within the tile), simplified, counter-clockwise; a point's flag is that of the edge
+    to the next point: BORDER_FLAG along the box's border (the tile's border or a cut,
+    not outlined), else 0. [] if nothing is left."""
     from .gdb_country import _clip_polygon
+    bx0, by0, bx1, by1 = box
     u = float(1 << shift)
     local = [((x - origin[0]) / u, (y - origin[1]) / u, 0) for x, y in ring]
-    cut = _clip_polygon(local, (0, 0, ext[0], ext[1]))
+    cut = _clip_polygon(local, box)
     if not cut:
         return []
     pts = []
     for x, y, _ in cut:
-        q = (min(ext[0], max(0, round(x))), min(ext[1], max(0, round(y))))
+        q = (min(bx1, max(bx0, round(x))), min(by1, max(by0, round(y))))
         if not pts or pts[-1] != q:
             pts.append(q)
     while len(pts) > 1 and pts[0] == pts[-1]:
         pts.pop()
-    on = lambda p: p[0] in (0, ext[0]) or p[1] in (0, ext[1])
+    on = lambda p: p[0] in (bx0, bx1) or p[1] in (by0, by1)
     pts = simplify(pts, tol, on)
     if len(pts) < 3:
         return []
@@ -342,7 +397,7 @@ def _tile_ring(ring: list, origin: tuple, shift: int, ext: tuple, tol: float) ->
         return []
     if area < 0:
         pts.reverse()
-    return [(a[0], a[1], BORDER_FLAG if (a[0] == b[0] and a[0] in (0, ext[0])) or (a[1] == b[1] and a[1] in (0, ext[1]))
+    return [(a[0], a[1], BORDER_FLAG if (a[0] == b[0] and a[0] in (bx0, bx1)) or (a[1] == b[1] and a[1] in (by0, by1))
              else 0) for a, b in zip(pts, pts[1:] + pts[:1])]
 
 
