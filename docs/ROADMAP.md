@@ -108,7 +108,7 @@ burn as soon as the drive works:
 | 6 | One small country from OSM (`luxembourg-osm-routing`: routing; `luxembourg-osm`: also map and destination entry) | hierarchy and global writers, M6b | ready; as a country-subset disc: open |
 | 6b | A large country from OSM (`czechia-osm`: routing, map and destination entry) | parallel build | **v5 tested Dec 7**: loads, new streets on the map, short route guided; six faults, fixes on master Dec 7, fault 3 open ([HARDWARE-TESTS.md](HARDWARE-TESTS.md)); **v6 ready** (Dec 10, region 6 with Czechia from OSM, the fixes in) |
 | 6c | A whole region from OSM (`benelux-osm`: regions 1–3, every country from OSM) | general country step, M6b | **ready** (Dec 10); the form of the first app version with OSM data |
-| 6d | The Balkan countries from OSM (`test-balkans-osm`: region 6 with Albania, Bosnia, Serbia and Montenegro, North Macedonia from OSM) | new LIT blocks, romanized names | **ready** (Dec 12): checks that a moved country is found in destination entry |
+| 6d | The Balkan countries from OSM (`test-balkans-osm`: region 6 with Albania, Bosnia, Serbia and Montenegro, North Macedonia from OSM) | new LIT blocks, romanized names, divided map tiles (v2) | **ready** (Dec 12; v2 Dec 13): checks that a moved country is found in destination entry and, on v2, that clusters with more map tiles draw |
 
 ### Order of desk work
 

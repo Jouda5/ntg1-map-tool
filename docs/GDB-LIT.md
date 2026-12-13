@@ -427,6 +427,33 @@ its reader (clusters with many small tiles are what dense cities are on
 the original), but no disc of ours has changed a cluster's tile list
 before.
 
+Checked (Dec 12–13, on the build Mac):
+- **400 tiles of V19 divided on their own content** (layers 0–4, the
+  limit set to a third of each tile, 3 to 10 pieces each): squares and
+  halves, aligned, the tile covered once; every piece parses; the points
+  and the texts are the original's; area per kind and line length per
+  kind agree to the grid's rounding (worst 1.3 %, a line of 110 units);
+  33,555 edges along the new borders, all flagged; no edge inside a piece
+  newly flagged. The first run drew a line twice where it ran along a
+  cut (26 tiles, mostly borders and rivers on the overview layers):
+  fixed, such a stretch belongs to the piece above or to the right.
+- **The Balkans build again** (`test-balkans-osm-v2.iso`, Dec 13): nothing
+  left out on any layer. Tiles divided, layer 0 to 4: 216 into 800, 22
+  into 56, 5 into 17, 2 into 8, 2 into 7; the largest tile has 31,885
+  bytes, the fullest 1,398 elements. 52 clusters have a new tile list
+  (36, 11, 3, 1, 1); the fullest has 69 tiles on layer 0 (16 on V19),
+  16, 9, 10 and 7 on layers 1 to 4. Read back from the image against
+  V19: in all 52 the entries are in Z-order, the tiles cover the cluster
+  once, the data offsets rise, the header size and the counts in the
+  layer header fit, and all 1,488 tiles parse; the clusters the build did
+  not touch are the original's byte for byte. Road lines on the map of
+  the area, first image → second: layer 0 167,459 → 272,009 km (321,935
+  → 695,395 lines), layer 1 58,096 → 66,804 km, layer 2 40,704 → 51,381
+  km, layer 3 27,752 → 33,353 km, layer 4 26,323 → 32,344 km. The
+  Belgrade tile had no road line at all on the first image (over 64 KB,
+  every road gave way) and has 11,512. The map file grew by 10.6 MB; the
+  map stage takes as long as before (27 min).
+
 Open: the route reference tables (above), the side records (a rebuilt
 road has none; the original has one on most main roads),
 the `0x100000` bit on some ramps, E-road numbers (`int_ref`), one line

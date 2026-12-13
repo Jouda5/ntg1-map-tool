@@ -334,6 +334,52 @@ The checks need no drive in the Balkans; the unit is parked anywhere:
    a photo: a failure in step 2 alone means the unit does not take the
    new LIT blocks (docs/LIT.md "Not checked").
 
+### `test-balkans-osm` v2: divided map tiles (Dec 13, not burned yet)
+
+Built Dec 13 on the build Mac from branch `claude/project-thread-wcjeb8`
+at `38c3c26`: the same disc as `test-balkans-osm` (same countries, same
+destination entry: 18,437 streets added to Serbia and Montenegro) with
+**full map tiles divided into smaller tiles**
+([GDB-LIT.md](GDB-LIT.md) "Dividing a tile"). Image
+`outputs/test-balkans-osm-v2.iso` (1,624,035,328 bytes, SHA-256
+`0704f55f…4b0f3922`), read back: all 9 manifest MD5s over 1,098 members.
+What is new on it: **52 map clusters list more tiles than on the
+original** (36 on the closest layer, up to 69 tiles where V19 has 16),
+written as the original writes its dense clusters. No disc of ours has
+changed a cluster's tile list before. The first image's map had left
+most new roads out (the Belgrade tile had no road line at all); on v2
+every road is drawn. Pictures of the same view from both images:
+`outputs/balkans-belgrade-before.png`, `outputs/balkans-belgrade-v2.png`.
+
+Burn v2 instead of the first image: it also carries the new LIT blocks,
+so steps 2 to 5 above apply unchanged. If v2 fails where the map is
+concerned, the first image tells the two changes apart (it has the new
+LIT blocks and the original's tile lists). Checks for the map, the unit
+parked anywhere, the map moved by hand to each place:
+1. **Belgrade at the closest scales** (50 m to 500 m): the streets of the
+   whole city are drawn, with names. Scroll slowly across the city in
+   both directions: no empty squares, no missing strip, no street drawn
+   double or broken along a straight north-south or east-west line (the
+   new tile borders run every 1 to 10 km).
+2. **Built-up areas, parks and water across those borders:** the fill
+   runs through without an outline along a straight line.
+3. The same in **Sarajevo, Skopje, Tirana and Pristina** (the fullest
+   tiles after Belgrade).
+4. **Zoom out step by step** from the street scale to the country scale
+   over Belgrade: every step draws; main roads stay continuous (layers 1
+   to 4 have divided tiles too: 11, 3, 1 and 1 clusters).
+5. **Speed:** scrolling and zooming over Belgrade is no slower than over
+   Prague or Budapest on the same disc, and nothing hangs. A hang or a
+   restart here means the unit does not take the clusters: note the
+   place and scale, remove the disc.
+6. **A control outside the four countries:** Budapest or Bratislava look
+   as on the original.
+7. With the route of step 4 above (to a Belgrade street): is the **route
+   line drawn on the streets** at the closest scale? The map's route
+   reference tables do not fit rebuilt tiles ([GDB-LIT.md](GDB-LIT.md)
+   "Not decoded yet"); a missing or shifted line is that, not the
+   divided tiles. Note it with a photo.
+
 ## Results so far (Dec 11, 2026)
 
 - **M1b passed:** a burned, unmodified V19 loads. The burner and media chain

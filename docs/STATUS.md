@@ -56,9 +56,13 @@ are in git history (commit `94bd719` and earlier). The plan forward is in
   a map tile holds 32 KB, and where V19 had few roads its tiles are large.
   **Since Dec 12 a full map tile is divided into smaller tiles**, as
   V19's own are in dense cities ([GDB-LIT.md](GDB-LIT.md) "Dividing a
-  tile"): on the same roads nothing is left out on any layer (layer 0:
-  554,229 road pieces in, 180,675 before; 216 tiles became 800), image
-  `test-balkans-osm-v2`. Not tried on the unit either.
+  tile"): image `outputs/test-balkans-osm-v2.iso` (Dec 13, 1.62 GB, read
+  back with all manifest MD5s) leaves nothing out on any layer. Layer 0
+  holds 554,230 new road pieces (180,675 before) in 800 tiles made of
+  216; the road lines of the area on the closest layer grew from
+  167,459 km to 272,009 km, and the Belgrade tile from no road line at
+  all to 11,512. Not tried on the unit either
+  ([HARDWARE-TESTS.md](HARDWARE-TESTS.md) "`test-balkans-osm` v2").
 - **Build machine:** long builds run on a Mac Pro (Intel, 24 threads,
   48 GB) since Dec 7, with the C route search compiled and progress in
   percent (`python3 -m ntg1 progress`); the M1 Pro is for daily work. The
