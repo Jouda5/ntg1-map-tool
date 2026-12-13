@@ -387,9 +387,15 @@ the points it gives, and (with the source disc) a block with the source's
 links finds what it found there or nothing. For a block of new links it
 also plays the unit's own matching (`gdb_refs.UnitMatch`): an entry must
 name the piece between the link's own end points, and a link without an
-entry must not be matched to another line or round a ring. A Luxembourg
-subset passes with all 53 blocks as on the source; v6 fails it from the
-first table on. `python3 -m ntg1 gdb DISC.iso link-refs TILE LON LAT LON
+entry must not be matched to another line or round a ring; it must have
+no entry above layer 0. A Luxembourg subset passes with all 53 blocks as
+on the source (8 s). A whole-Europe disc with Monaco built from OSM
+passes (17 min): 10,305 blocks and 18.9 million links, 10,302 blocks as
+on the source, 3 new blocks with 17 new entries, 1,922 links matched to
+their own line and 39 over two tiles. Its kept blocks lost 475, 2,341,
+14,558, 5,794 and 18,780 entries on layers 0 to 4: links of France around
+Monaco whose entries named a rebuilt map tile (the tiles of layers 3 and
+4 are large). v6 fails the check from the first table on. `python3 -m ntg1 gdb DISC.iso link-refs TILE LON LAT LON
 LAT` prints the entries of the links between two points, with the points
 of the lines they name, for a look at one place.
 
@@ -405,6 +411,11 @@ after calculating it, so this is a candidate for the crashes of the v6
 car test (fault 1), no more than that.
 
 **Open.**
+- A kept link loses its entry on a layer where the map tile it names was
+  rebuilt (the Monaco numbers above; for a country the neighbours' links
+  on layers 2 to 4). It is then painted from the route's points. The cure
+  is the same as for the next item: entries for rebuilt tiles on every
+  layer.
 - Layers 1 to 6 of rebuilt tiles have no entries. The original has them
   for 29 % of links on layer 1; without one the unit paints the link from
   the route's points, which the car showed to work.

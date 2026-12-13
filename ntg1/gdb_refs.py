@@ -751,10 +751,16 @@ def check(disc, source=None, lines: bool = True, progress=None) -> dict:
                     if verdict in ("another line", "round the ring"):
                         problem("tile %s block %d offset %d: without an entry the unit paints %s (%08x #%d points %d to %d)" % (
                             (table.codes[tile], block, offset, verdict) + taken))
+            places = [(at, offset, old.key(source_tile, block, offset)[1] if same else None) for at, offset in keys.items()]
+            before_layers = was.table(old.key(source_tile, block, 0)[0]) if same else None
             for layer in range(layers):
-                for at, offset in keys.items():
-                    refs = content[layer].get(at)
-                    then = was.lookup(old, source_tile, block, offset, layer) if same else []
+                here = content[layer]
+                there = before_layers[layer] if before_layers else {}
+                if not here and not there:
+                    continue
+                for at, offset, old_at in places:
+                    refs = here.get(at)
+                    then = there.get(old_at) if same else None
                     if not refs:
                         if then:
                             out["entries_left_out"][layer] += 1
@@ -762,12 +768,16 @@ def check(disc, source=None, lines: bool = True, progress=None) -> dict:
                     out["entries"][layer] += 1
                     out["references"][layer] += len(refs)
                     now = [(r.key, r.element) + r.points() for r in refs]
-                    if source is not None:
-                        if now == then:
+                    if same:
+                        if then and now == [(r.key, r.element) + r.points() for r in then]:
                             out["entries_as_source"][layer] += 1
                         else:
                             problem("tile %s block %d offset %d layer %d: %s, on the source %s" % (
-                                table.codes[tile], block, offset, layer, now[:2], then[:2] if same else "another link"))
+                                table.codes[tile], block, offset, layer, now[:2],
+                                then and [(r.key, r.element) + r.points() for r in then][:2]))
+                    elif source is not None and layer:
+                        problem("tile %s block %d offset %d layer %d: an entry for a new link" % (
+                            table.codes[tile], block, offset, layer))
                     if found:
                         for key, element, first, last in now:
                             points = found.points(key, element)
