@@ -91,6 +91,54 @@ class RuleTests(unittest.TestCase):
         self.assertEqual([ae.main_road_class({"highway": h}) for h in ("motorway", "primary_link", "tertiary", "service")],
                          [0, 2, 4, None])
 
+    def test_the_network_of_a_class_can_be_driven_both_ways(self):
+        km = 1000.0
+        # motorway A between two crossings abroad ("in", "out"), one carriageway each way
+        east = {"e%d" % i: (a, b, 5 * km, 0, 1, 0) for i, (a, b) in enumerate(
+            [("in", "e1"), ("e1", "e2"), ("e2", "e3"), ("e3", "out")])}
+        west = {"w%d" % i: (a, b, 5 * km, 0, 1, 0) for i, (a, b) in enumerate(
+            [("out", "w1"), ("w1", "w2"), ("w2", "w3"), ("w3", "in")])}
+        a = dict(east, **west)
+        self.assertEqual(ae.connect_directed(a, anchors={"in", "out"}), {})
+        # motorway B ends inside the country: its two carriageways meet at both ends
+        b = {"n0": ("b0", "b1", 4 * km, 0, 1, 0), "n1": ("b1", "b2", 4 * km, 0, 1, 0),
+             "s0": ("b2", "c1", 4 * km, 0, 1, 0), "s1": ("c1", "b0", 4 * km, 0, 1, 0)}
+        # the interchange's slip roads have the class of their tags (2); a way round over a
+        # side road costs more; a closed slip road is no way
+        ramps = {"on": ("e1", "b1", 400.0, 2, 1, 1), "off": ("c1", "e2", 500.0, 2, 1, 1),
+                 "closed": ("e1", "b1", 100.0, 2, 2, 1),
+                 "side1": ("e1", "x", 300.0, 4, 0, None), "side2": ("x", "b1", 300.0, 4, 0, None)}
+        report = {}
+        got = ae.connect_directed(dict(a, **b, **ramps), anchors={"in", "out"}, report=report)
+        self.assertEqual(got, {"on": 0, "off": 0})
+        self.assertEqual(report[0], {"raised": 2, "sunk": 0, "parts_left": 0})
+        done = dict(a, **b, **ramps)
+        done.update(on=("e1", "b1", 400.0, 0, 1, 1), off=("c1", "e2", 500.0, 0, 1, 1))
+        self.assertEqual(ae.connect_directed(done, anchors={"in", "out"}), {})
+        # a piece of the carriageway that took a service road's class (the ring of Praha on v6)
+        broken = dict(a, e1=("e1", "e2", 568.0, 6, 1, 0))
+        self.assertEqual(ae.connect_directed(broken, anchors={"in", "out"}), {"e1": 0})
+        # ... a closed piece is not driven, and the two ends stay as they lead outside
+        closed = dict(a, e1=("e1", "e2", 568.0, 0, 2, 0))
+        self.assertEqual(ae.connect_directed(closed, anchors={"in", "out"}, report=report), {})
+        self.assertEqual(report[0]["parts_left"], 2)
+        # a slip road of class 0 from a class-3 road that the class-0 network does not reach:
+        # as important as the road it comes from
+        road = {"r0": ("in3", "x", 3 * km, 3, 0, 3), "r1": ("x", "y", 3 * km, 3, 0, 3)}
+        slip = {"slip": ("x", "e2", 300.0, 0, 1, 1), "exit": ("e3", "y", 300.0, 0, 1, 1)}
+        self.assertEqual(ae.connect_directed(dict(a, **road, **slip), anchors={"in", "out", "in3"}),
+                         {"slip": 3, "exit": 3})
+        # a small part that would need a long way sinks; a large one gets its way
+        far = dict(a, t0=("p", "q", 1 * km, 0, 0, 0), link=("e2", "p", 2 * km, 2, 0, 1))
+        self.assertEqual(ae.connect_directed(far, anchors={"in", "out"}), {"t0": 2})
+        far["t1"] = ("q", "r", 4 * km, 0, 0, 0)
+        self.assertEqual(ae.connect_directed(far, anchors={"in", "out"}), {"link": 0})
+        # one-way streets: a pair that leads round is fine, a dead end the wrong way sinks
+        town = {"m0": ("in", "t1", km, 3, 0, 3), "m1": ("t1", "t2", km, 3, 0, 3),
+                "o1": ("t1", "u", 200.0, 3, 1, 3), "o2": ("u", "t2", 200.0, 3, 1, 3),
+                "d": ("t2", "v", 200.0, 3, 1, 3), "res": ("v", "t1", 2 * km, 4, 0, None)}
+        self.assertEqual(ae.connect_directed(town, anchors={"in"}), {"d": 4})
+
     def test_templates_supply_class_speed_and_other_bits(self):
         rows = [(link(), {"highway": "residential"}, 0x02011086, ())] * 3 + \
                [(link(), {"highway": "residential"}, 0x020110A4, ())]

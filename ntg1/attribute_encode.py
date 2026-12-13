@@ -393,6 +393,225 @@ def connect_classes(pieces: dict, anchors=(), bridge: float = BRIDGE_M, short_ga
     return {i: c for i, c in cls.items() if c != pieces[i][3]}
 
 
+RISE_SHARE = 0.5            # a part of a class network may raise a way to the rest up to this share of its own length
+RISE_FLOOR_M = 300.0        # ... or this much, whichever is more
+RISE_MOST_M = 40000.0       # ... and never more than this
+SINK_MOST_M = 10000.0       # a longer part that cannot be joined is left as it is
+RISE_ROUNDS = 400
+
+
+def connect_directed(pieces: dict, anchors=(), levels=LEVELS, report: Optional[dict] = None, share: float = RISE_SHARE,
+                     floor: float = RISE_FLOOR_M, most: float = RISE_MOST_M, sink_most: float = SINK_MOST_M) -> dict:
+    """Routing classes that make the network of every class one piece **in the direction
+    of travel**: from any link of class <= k every other is reached over links of class
+    <= k, one-ways respected.
+
+    The disc has this (Czechia's class-0 links of level 1: one strongly connected piece),
+    and the router's level k drives only those links: a motorway whose slip roads have a
+    lower class cannot be entered or left at level 0 although ``connect_classes`` finds
+    its network in one piece (docs/LONG-ROUTES.md, the Brno route of ``czechia-osm`` v6).
+    Meant for all the tiles of a build together, their nodes joined at the border pairs.
+
+    ``pieces``: {id: (node a, node b, length, class, travel, main)}; ``travel``: 0 both
+    ways, 1 a -> b, -1 b -> a, 2 closed; ``main``: the class OSM's tags give a main road
+    (``main_road_class``), else None. ``anchors``: nodes where the network goes on
+    outside; the outside is taken as one place that every anchor leads to and from.
+
+    For k = 0..3 in turn: the core is the largest strongly connected part of the class
+    <= k links. A link outside it is stranded. Each part of stranded links (joined to each
+    other, not through the core) looks for the cheapest way from the core to one of its
+    links and back, over pieces of lower classes, which rise to k; length counts once
+    for a main road of at most one class below k, twice for other main roads, four
+    times for the rest. The way may cost up to ``share`` of the part's own length (at
+    least ``floor``, at most ``most``). That repeats until nothing more is joined. A part
+    still stranded then sinks by one class and is looked at again one level down (a road
+    is as important as the network it joins), unless it leads outside or is longer than
+    ``sink_most``.
+
+    Returns {id: new class} for the pieces that change; ``report`` gets per level the
+    pieces raised and sunk and the stranded parts left."""
+    import heapq
+    index = {}                                      # node -> number; 0 is the outside
+    anchors = set(anchors)
+    ids = list(pieces)
+    ends, length, cls, main = [], [], [], []
+    for i in ids:
+        p = pieces[i]
+        ends.append(tuple(0 if x in anchors else index.setdefault(x, len(index) + 1) for x in p[:2]))
+        length.append(float(p[2]))
+        cls.append(p[3])
+        main.append(p[5] if len(p) > 5 else None)
+    n = len(index) + 1
+    fwd, bwd = [[] for _ in range(n)], [[] for _ in range(n)]     # node -> [(next node, piece)] with / against travel
+    for p, i in enumerate(ids):
+        travel, (a, b) = pieces[i][4], ends[p]
+        if travel in (0, 1):
+            fwd[a].append((b, p))
+            bwd[b].append((a, p))
+        if travel in (0, -1):
+            fwd[b].append((a, p))
+            bwd[a].append((b, p))
+    drivable = [pieces[i][4] != 2 for i in ids]
+
+    def core_of(k) -> set:
+        """The nodes of the largest strongly connected part of the class <= k links."""
+        number, low, comp = [0] * n, [0] * n, [-1] * n
+        on, stack, count, parts = [False] * n, [], 0, 0
+        for root in range(n):
+            if number[root] or not any(cls[p] <= k for _, p in fwd[root]):
+                continue
+            count += 1
+            number[root] = low[root] = count
+            stack.append(root)
+            on[root] = True
+            work = [(root, 0)]
+            while work:
+                u, j = work[-1]
+                adj, deeper = fwd[u], False
+                while j < len(adj):
+                    v, p = adj[j]
+                    j += 1
+                    if cls[p] > k:
+                        continue
+                    if not number[v]:
+                        work[-1] = (u, j)
+                        count += 1
+                        number[v] = low[v] = count
+                        stack.append(v)
+                        on[v] = True
+                        work.append((v, 0))
+                        deeper = True
+                        break
+                    if on[v] and number[v] < low[u]:
+                        low[u] = number[v]
+                if deeper:
+                    continue
+                work.pop()
+                if work and low[u] < low[work[-1][0]]:
+                    low[work[-1][0]] = low[u]
+                if low[u] == number[u]:
+                    while True:
+                        x = stack.pop()
+                        on[x] = False
+                        comp[x] = parts
+                        if x == u:
+                            break
+                    parts += 1
+        size, first = collections.Counter(), {}
+        for p in range(len(ids)):
+            if cls[p] <= k and drivable[p]:
+                a, b = ends[p]
+                if comp[a] == comp[b] and comp[a] >= 0:
+                    size[comp[a]] += length[p]
+                    first.setdefault(comp[a], p)
+        if size:
+            best = max(size, key=lambda c: (size[c], -first[c]))
+            return {x for x in range(n) if comp[x] == best}
+        # one-way chains only: the outside if the level reaches it, else an end of its longest link
+        level = [p for p in range(len(ids)) if cls[p] <= k and drivable[p]]
+        if not level or any(0 in ends[p] for p in level):
+            return {0}
+        return {ends[max(level, key=lambda p: (length[p], -p))][0]}
+
+    def weight(p: int, k: int) -> int:
+        m = main[p]
+        return 4 if m is None else 1 if m <= k + 1 else 2
+
+    def reach(core: set, k: int, adj: list) -> tuple:
+        """(cost, came) from the core over ``adj``: class <= k pieces are free."""
+        cost, came = {x: 0.0 for x in core}, {}
+        heap = [(0.0, x) for x in sorted(core)]
+        done = set()
+        while heap:
+            d, u = heapq.heappop(heap)
+            if u in done:
+                continue
+            done.add(u)
+            for v, p in adj[u]:
+                if v in done:
+                    continue
+                nd = d + (0.0 if cls[p] <= k else length[p] * weight(p, k))
+                if nd <= most and nd < cost.get(v, float("inf")):
+                    cost[v] = nd
+                    came[v] = (p, u)
+                    heapq.heappush(heap, (nd, v))
+        return cost, came
+
+    def stranded_parts(core: set, k: int) -> list:
+        """The stranded links of level k in parts: joined at nodes outside the core."""
+        parent, at = {}, {}
+
+        def find(x):
+            while parent.setdefault(x, x) != x:
+                parent[x] = parent[parent[x]]
+                x = parent[x]
+            return x
+        for p in range(len(ids)):
+            if cls[p] <= k and drivable[p] and not (ends[p][0] in core and ends[p][1] in core):
+                find(p)
+                for x in ends[p]:
+                    if x not in core:
+                        parent[find(p)] = find(at.setdefault(x, p))
+        groups = collections.defaultdict(list)
+        for p in parent:
+            groups[find(p)].append(p)
+        return [sorted(g) for g in sorted(groups.values(), key=min)]
+
+    inf = float("inf")
+    for k in levels:
+        raised, hopeless = 0, set()
+        for _ in range(RISE_ROUNDS):
+            core = core_of(k)
+            parts = [g for g in stranded_parts(core, k) if g[0] not in hopeless]
+            if not parts:
+                break
+            (to, came_to), (back, came_back) = reach(core, k, fwd), reach(core, k, bwd)
+            changed = False
+            for g in parts:
+                best, where = inf, None
+                for p in g:
+                    a, b = ends[p]
+                    travel = pieces[ids[p]][4]
+                    if travel == 0:
+                        tails, heads = (a, b), (a, b)
+                    else:
+                        tails, heads = ((a,), (b,)) if travel == 1 else ((b,), (a,))
+                    t = min(tails, key=lambda x: to.get(x, inf))
+                    h = min(heads, key=lambda x: back.get(x, inf))
+                    c = to.get(t, inf) + back.get(h, inf)
+                    if c < best:
+                        best, where = c, (t, h)
+                way = set()                         # a piece driven there and back counts once
+                if where is not None and best < inf:
+                    for x, came in ((where[0], came_to), (where[1], came_back)):
+                        while x in came:
+                            p, x = came[x]
+                            if cls[p] > k:
+                                way.add(p)
+                    best = sum(length[p] * weight(p, k) for p in way)
+                if best > min(most, max(floor, share * sum(length[p] for p in g))):
+                    hopeless.add(g[0])
+                    continue
+                for p in way:
+                    cls[p] = k
+                raised += len(way)
+                changed = changed or bool(way)
+            if not changed:
+                break
+        core = core_of(k)
+        sunk = left = 0
+        for g in stranded_parts(core, k):
+            if any(0 in ends[p] for p in g) or sum(length[p] for p in g) > sink_most:
+                left += 1
+                continue
+            for p in g:
+                cls[p] = k + 1
+            sunk += len(g)
+        if report is not None:
+            report[k] = {"raised": raised, "sunk": sunk, "parts_left": left}
+    return {i: c for p, (i, c) in enumerate(zip(ids, cls)) if c != pieces[i][3]}
+
+
 ROUNDABOUT_TAGS = ("roundabout", "circular")
 PAIR_ROUNDABOUT = 0x100                 # pair word 0 bit 8
 
