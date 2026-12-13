@@ -79,6 +79,10 @@ then settled; (2) the Brno route avoids the D1 between Praha and Želiv;
 (3) the built-up outline is off; (4) a short route loops near its end;
 (5) the route line has gaps at some zoom steps; (6) the roundabout's route
 line still looks wrong. To be analysed, crash first.
+Faults 4, 5 and 6 are faults of the route line's drawing, with their
+causes found and fixed on master Dec 13 (M3, the route reference tables;
+[GDB-LIT.md](GDB-LIT.md), "The route line and the reference tables";
+[ROUNDABOUTS.md](ROUNDABOUTS.md), "v6 in the car"). To check on v7.
 
 **From Dec 7** long builds run on a second computer, an older Intel Mac
 Pro kept for them (the M1 Pro is needed for daily work). Done there:
@@ -408,12 +412,23 @@ path for an updated map.
       358,306 road pieces of layer 0 out. Roads give way only where a
       cluster is as full as the original's fullest or a tile is a single
       cell. Hardware test with `test-balkans-osm` v2.
-- [ ] The map's **route reference tables** (the 225 MB region after the
-      layer headers, Dec 12): records of tile key and element number that
-      the unit uses to draw the route line. Every rebuilt tile numbers its
-      elements anew, so the records of rebuilt tiles are stale. First find
-      out on the unit what that costs (a missing or misplaced route line
-      on OSM roads?), then decode and rebuild them.
+- [x] The map's **route reference tables** (the 225 MB region after the
+      layer headers): decoded Dec 13, and written for each disc
+      (`ntg1/gdb_refs.py`; [GDB-LIT.md](GDB-LIT.md), "The route line and
+      the reference tables"). The unit finds a link's entry by a numbering
+      of the disc's blocks, so the original's tables were wrong for every
+      link of a subset disc, not only on rebuilt tiles (v6 car test: gaps
+      in the route line). Links of untouched tiles keep their entries;
+      links of rebuilt tiles get the layer-0 entries the unit's own
+      matching needs (two road lines between the same two points). Desk
+      check `python3 -m ntg1 gdb DISC refs SOURCE`. Hardware test with
+      `czechia-osm` v7.
+- [ ] Route reference tables, rest: entries on layers 1 to 6 for rebuilt
+      tiles (the original has them for 29 % of links on layer 1; without
+      one the unit paints the link from the route's points); entries with
+      two references for links that cross a map tile edge where the unit's
+      own matching finds no line (20 links in the home tile of v6); what
+      the unit paints after a failed match.
 - [ ] GDB generation, rest: other areas (water, forests, parks), labels
       and POI points from the model; layers 5 and 6; side records of road
       lines (most main roads of the original have one, a rebuilt road
