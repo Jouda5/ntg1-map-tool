@@ -134,7 +134,7 @@ are in git history (commit `94bd719` and earlier). The plan forward is in
     smaller tiles (Dec 12, not tried on the unit);
   - new crossings at routing levels 2–4 between rebuilt tiles;
   - build time and memory: a Czech build peaks at 10.7 GB, the Benelux
-    destination entry at 33 GB; restarts repeat uncached work (above; destination entry, the map and level 2 of split tiles are cached since Dec 12, so a restart now recomputes only what changed);
+    destination entry at 33 GB (23.7 GB on Dec 13; the map, which grew to 31 GB and swapped, stays near 21 GB since Dec 13, [PERFORMANCE.md](PERFORMANCE.md)); restarts repeat uncached work (above; destination entry, the map and level 2 of split tiles are cached since Dec 12, so a restart now recomputes only what changed);
   - ~~ODbL attribution~~: every image from OSM carries the notice
     `OSM_LICENSE.TXT` in its root, and the app shows it (Dec 11,
     [ODBL.md](ODBL.md)); the test disc `licence-file` checks on the unit

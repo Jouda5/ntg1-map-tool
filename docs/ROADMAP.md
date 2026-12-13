@@ -732,7 +732,8 @@ not bit-exact.
         (about 28 min on every restart; cached since Dec 11, and since
         Dec 12 every stage up to the map is: destination entry, the map,
         level 2 of split tiles), destination entry reached 33 GB
-        on the 48 GB Mac Pro and swapped, and the time estimate counts
+        on the 48 GB Mac Pro and swapped (23.7 GB on Dec 13), the map grew
+        to 31 GB and swapped (stays near 21 GB since Dec 13), and the time estimate counts
         stages that come from the cache as if they ran (it showed 19 h for
         a 2 h 16 min Czech build and 28 h for a 4–5 h Benelux restart);
   - [x] Czechia measured (Dec 4, [CZECHIA.md](CZECHIA.md)): 66 tiles; two

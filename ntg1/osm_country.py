@@ -623,7 +623,7 @@ def map_and_entry(disc, report: dict, progress=None, include=roads, extracts: st
     from .gdb_country import gdb_for_tiles, report_area
     from .osm_tile import wanted
     from . import progress as P
-    area, taken = report_area(report), (wanted(include) if include is not None else None)
+    taken = wanted(include) if include is not None else None
     if key is None:
         cache = None
     mb = extract_mb(list(report["country_tiles"]), extracts)
@@ -632,8 +632,9 @@ def map_and_entry(disc, report: dict, progress=None, include=roads, extracts: st
         return cache is not None and os.path.exists(os.path.join(cache, "%s-%s.pkl" % (stage, key)))
     for stage in ("entry", "map"):
         P.plan(progress, stage, 0.0 if is_cached(stage) else mb, mb if is_cached(stage) else 0.0)
+    # the area of destination entry's own (the map makes another): not kept through the map
     (blocks, entry, left), from_cache = _stage_cached(cache, "entry-%s" % key, lambda: _entry(
-        disc, report, progress, area, taken, extracts))
+        disc, report, progress, report_area(report), taken, extracts))
     report["entry"] = entry
     if from_cache:
         for stage in ("index", "entry"):           # the index is read for destination entry only

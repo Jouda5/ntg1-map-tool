@@ -136,7 +136,16 @@ class Area:
     """The ground of the rebuilt tiles: a point belongs to it when one of the tiles'
     ``osm_tile.Sides`` (the nearest old road) says so. Away from the edge of a tile the
     answer comes from the cells around the point: old roads of the tile within a cell,
-    and none of another tile within three."""
+    and none of another tile within three.
+
+    Memory (Benelux map, Dec 12): the answers are kept per grid cell for all tiles at
+    once, not per tile and cell (a point outside the area asked every tile, 123 for
+    Benelux, and each kept its answer), and both that and the answers per point are
+    emptied when they reach ``CACHE_LIMIT`` entries: the map asks for every point of
+    every old road in five layers. The answers are the same (``inside`` of a tile has no
+    state), only asked again."""
+
+    CACHE_LIMIT = 1 << 20
 
     def __init__(self, sides: list):
         self.sides = []                     # the halves of a split tile are the tile's whole area
@@ -146,42 +155,60 @@ class Area:
             if not any(s is x for x in self.sides):
                 self.sides.append(s)
         self.cache = {}
-        self.cells = []                     # per tile: cell -> 1 own roads, 2 other roads
-        self.around = [{} for _ in self.sides]
-        for s in self.sides:
-            flags = {}
+        # per cell size of the tiles (one in practice): cell -> 4 * tile + flags (1 the
+        # tile's own roads, 2 other roads), and the answers per cell
+        self.owners, self.answers = {}, {}
+        for k, s in enumerate(self.sides):
+            owners = self.owners.setdefault(s.cell, {})
             for cell, pts in s.grid.items():
                 f = 0
                 for _, _, own in pts:
                     f |= 1 if own else 2
-                flags[cell] = f
-            self.cells.append(flags)
+                owners[cell] = owners.get(cell, ()) + (4 * k + f,)
+            self.answers.setdefault(s.cell, {})
 
-    def _around(self, k: int, cell: tuple) -> int:
-        """1: only the tile's roads near the cell, 2: only others', 0: look closely."""
-        hit = self.around[k].get(cell)
-        if hit is None:
-            flags, (cx, cy) = self.cells[k], cell
-            near = wide = 0
-            for gx in range(cx - 3, cx + 4):
-                for gy in range(cy - 3, cy + 4):
-                    f = flags.get((gx, gy), 0)
-                    wide |= f
-                    if abs(gx - cx) <= 1 and abs(gy - cy) <= 1:
-                        near |= f
-            hit = self.around[k][cell] = (wide if near and wide in (1, 2) else 0) if wide else 2
-        return hit
+    def _around(self, size: int, cell: tuple):
+        """True: a tile has only its own roads near the cell; else the tiles whose
+        ``inside`` decides (old roads of their own and others' near the cell)."""
+        owners, (cx, cy) = self.owners[size], cell
+        wide, near = {}, {}
+        for gx in range(cx - 3, cx + 4):
+            for gy in range(cy - 3, cy + 4):
+                here = owners.get((gx, gy))
+                if here:
+                    close = abs(gx - cx) <= 1 and abs(gy - cy) <= 1
+                    for v in here:
+                        k, f = v >> 2, v & 3
+                        wide[k] = wide.get(k, 0) | f
+                        if close:
+                            near[k] = near.get(k, 0) | f
+        look = []
+        for k in sorted(wide):
+            w = wide[k]
+            if near.get(k) and w in (1, 2):
+                if w == 1:
+                    return True
+            else:
+                look.append(k)
+        return tuple(look)
 
     def inside(self, p) -> bool:
         key = (int(p[0]), int(p[1]))
         hit = self.cache.get(key)
         if hit is None:
             hit = False
-            for k, s in enumerate(self.sides):
-                a = self._around(k, (key[0] // s.cell, key[1] // s.cell))
-                if a == 1 or (a == 0 and s.inside(key)):
+            for size, answers in self.answers.items():
+                cell = (key[0] // size, key[1] // size)
+                a = answers.get(cell)
+                if a is None:
+                    if len(answers) >= self.CACHE_LIMIT:
+                        answers.clear()
+                    a = answers[cell] = self._around(size, cell)
+                if a is True or any(self.sides[k].inside(key) for k in a):
                     hit = True
                     break
+            if len(self.cache) >= self.CACHE_LIMIT:
+                self.cache.clear()
             self.cache[key] = hit
         return hit
 
@@ -193,16 +220,22 @@ def segments(roads: list, shields: dict) -> list:
     ramp, extra)]; ``sign`` is +1 for one-way from a to b, -1 the other way, 0 for both
     ways; ``extra`` marks the roads only the map has (``left_out_segments``)."""
     out = []
+    names, numbers = {}, {}                 # one string and one tuple for each name and ref (memory)
     for a, b, word, pair, tags in roads:
         if a == b:
             continue
         at = decode(word, pair)
         cat = category(word, tags)
         sign = {"forward": 1, "backward": -1}.get(at.direction, 0)
-        name = display_text(tags["name"]) if tags and tags.get("name") else None
+        raw = tags.get("name") if tags else None
+        if raw not in names:
+            names[raw] = (display_text(raw) if raw else None) or None
+        ref = tags.get("ref") if tags else None
+        if ref not in numbers:
+            numbers[ref] = tuple(road_numbers(tags, shields))
         ramp = bool(at.ramp) or str((tags or {}).get("highway", "")).endswith("_link")
-        out.append((a, b, cat, (0x800 if at.tunnel else 0) | (0x1000 if at.bridge else 0), sign, name or None,
-                    tuple(road_numbers(tags, shields)), bool(at.roundabout), ramp, False))
+        out.append((a, b, cat, (0x800 if at.tunnel else 0) | (0x1000 if at.bridge else 0), sign, names[raw],
+                    numbers[ref], bool(at.roundabout), ramp, False))
     return _even_categories(out)
 
 
@@ -233,7 +266,7 @@ def left_out_segments(osm, area: Area, taken=None) -> list:
     drawn a second time."""
     from .model import native
     from .osm_tile import minor_roads
-    out = []
+    out, names = [], {}
     for tags, refs in osm.ways.values():
         kind = tags.get("highway")
         if tags.get("area") == "yes" or (taken is not None and taken(tags)):
@@ -245,7 +278,10 @@ def left_out_segments(osm, area: Area, taken=None) -> list:
         else:
             continue
         pts = [native(*osm.nodes[n]) for n in refs if n in osm.nodes]
-        name = display_text(tags["name"]) if tags.get("name") else None
+        raw = tags.get("name")
+        if raw not in names:                # one string for each name (memory)
+            names[raw] = (display_text(raw) if raw else None) or None
+        name = names[raw]
         on = lambda key: tags.get(key) not in (None, "no")
         bits = (0x800 if on("tunnel") else 0) | (0x1000 if on("bridge") else 0)
         for a, b in zip(pts, pts[1:]):
