@@ -8,12 +8,19 @@ ChatGPT/Codex agent to Claude. It replaces the old status files
 are in git history (commit `94bd719` and earlier). The plan forward is in
 [ROADMAP.md](ROADMAP.md); the format summary is in [FORMAT.md](FORMAT.md).
 
-## Where we are (updated Dec 11)
+## Where we are (updated Dec 13)
 
-- **Next step: the car test of the fixed Czech disc.** No disc has been
-  tried on the unit since Dec 7. `czechia-osm` v6 (Dec 10) carries the
-  fixes for the faults of the first car test and waits for it
-  ([HARDWARE-TESTS.md](HARDWARE-TESTS.md), "`czechia-osm` v6").
+- **Second car test (Dec 13): `czechia-osm` v6**, parked, no drive
+  ([HARDWARE-TESTS.md](HARDWARE-TESTS.md), "`czechia-osm` v6 in the
+  car"). Long routes are now calculated and drawn (home → Praha 10–12 km,
+  home → Brno), and the new street has built-up fill: the dead-slot and
+  built-up fixes work on the unit. New faults, not analysed yet: the
+  unit **crashed about six times** on the first route calculations before
+  it settled; the Brno route avoids the D1 between Praha and Želiv (D4,
+  D3 and minor roads instead); a short route loops near its end; the
+  route line has gaps at some zoom steps (D8 at 500 m); the built-up
+  outline is off; the roundabout's route line still looks wrong (guidance
+  there not tried).
 
 - **Whole countries are built from OpenStreetMap**, in all three
   databases: routing (XAC), map display (GDB) and destination entry
@@ -100,8 +107,9 @@ are in git history (commit `94bd719` and earlier). The plan forward is in
     looked at again on v6.
   A desk check of v6 (Dec 11) found every fix on the image (no dead slot,
   no stale trailer, the home roundabout flagged and one-way, the built-up
-  fill around the new houses). None of the fixes has been tried on the
-  unit yet. The integrity checks
+  fill around the new houses). On the unit (Dec 13, parked): long routes
+  and the built-up fill work; the roundabout, the position and address
+  guidance still need a drive; new faults above. The integrity checks
   and the subset discs are not tested either.
 - **The end-user app** ([APP.md](APP.md), [APP-PLAN.md](APP-PLAN.md)):
   version 1 is implemented (Dec 6, `ntg1app/`, `python3 -m ntg1app`): open

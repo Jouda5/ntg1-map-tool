@@ -68,8 +68,17 @@ route line; (3) the car's position and (5) a destination on a new street
 snap to 2017 roads; (4) new streets have no built-up area behind them.
 Faults 1, 2/6, 5 and 4 were analysed and **fixed on master the same
 evening** (M6, "Car-test fixes"); fault 3 has no cause found at the desk.
-**`czechia-osm` v6** (Dec 10) carries the fixes and is the next disc for
-the car. No disc has been tried on the unit since Dec 7.
+**`czechia-osm` v6** (Dec 10) carries the fixes.
+
+**Second car test (Dec 13, `czechia-osm` v6, parked, no drive):** long
+routes are calculated and drawn and the new street has built-up fill, so
+the fixes for faults 2/6 and 4 work on the unit. New faults
+([HARDWARE-TESTS.md](HARDWARE-TESTS.md), "`czechia-osm` v6 in the car"):
+(1) the unit crashed about six times on the first route calculations,
+then settled; (2) the Brno route avoids the D1 between Praha and Želiv;
+(3) the built-up outline is off; (4) a short route loops near its end;
+(5) the route line has gaps at some zoom steps; (6) the roundabout's route
+line still looks wrong. To be analysed, crash first.
 
 **From Dec 7** long builds run on a second computer, an older Intel Mac
 Pro kept for them (the M1 Pro is needed for daily work). Done there:
@@ -85,8 +94,8 @@ destination entry the LIT and map labels the GDB, Dec 4; guidance not yet
 reported), does the unit tolerate
 missing tiles and changed global structures (M6b discs), the software version
 and dual-layer support, and whether it accepts generated data and behaves
-sensibly on it (**accepts it**, Dec 7, `czechia-osm` v5; its faults are
-fixed on master, v6 waits for the car). These answers lower risk or choose between options; they
+sensibly on it (**accepts it**, Dec 7, `czechia-osm` v5; v6 on Dec 13
+calculates long routes, with new faults). These answers lower risk or choose between options; they
 don't block desk work. Replacing whole countries with OSM means XAC, XAH, GDB
 and LIT all have to be regenerated anyway, and we always write correct CRCs
 and MD5s whether or not the unit checks them.
@@ -106,7 +115,7 @@ burn as soon as the drive works:
 | 4b | Monaco's road tile laid out again, all references moved (`relayout-monaco`) | XAC writer, reference inventory | ready |
 | 5 | Monaco from OSM: XAC, GDB and LIT entries | LIT, attribute meanings, OSM importer | ready (`monaco-osm`: map and destination entry; `monaco-osm-routing`: also routing) |
 | 6 | One small country from OSM (`luxembourg-osm-routing`: routing; `luxembourg-osm`: also map and destination entry) | hierarchy and global writers, M6b | ready; as a country-subset disc: open |
-| 6b | A large country from OSM (`czechia-osm`: routing, map and destination entry) | parallel build | **v5 tested Dec 7**: loads, new streets on the map, short route guided; six faults, fixes on master Dec 7, fault 3 open ([HARDWARE-TESTS.md](HARDWARE-TESTS.md)); **v6 ready** (Dec 10, region 6 with Czechia from OSM, the fixes in) |
+| 6b | A large country from OSM (`czechia-osm`: routing, map and destination entry) | parallel build | **v5 tested Dec 7**: loads, new streets on the map, short route guided; six faults, fixes on master Dec 7, fault 3 open ([HARDWARE-TESTS.md](HARDWARE-TESTS.md)); **v6 tested Dec 13** (parked): long routes found and drawn, built-up fill shown; crashes on the first route calculations, D1 avoided on Praha → Brno, route-line gaps, a loop on a short route |
 | 6c | A whole region from OSM (`benelux-osm`: regions 1–3, every country from OSM) | general country step, M6b | **ready** (Dec 10); the form of the first app version with OSM data |
 | 6d | The Balkan countries from OSM (`test-balkans-osm`: region 6 with Albania, Bosnia, Serbia and Montenegro, North Macedonia from OSM) | new LIT blocks, romanized names, divided map tiles (v2) | **ready** (Dec 12; v2 Dec 13): checks that a moved country is found in destination entry and, on v2, that clusters with more map tiles draw |
 
@@ -678,8 +687,9 @@ not bit-exact.
       regions are kept in the same build (M6b).
 - [x] **Car-test fixes** (Dec 7, approved by Tomas; first car test of
       `czechia-osm` v5, [HARDWARE-TESTS.md](HARDWARE-TESTS.md)). On master
-      the same evening, on discs from `czechia-osm` v6 (Dec 10), not tried
-      in the car yet:
+      the same evening, on discs from `czechia-osm` v6 (Dec 10); tried
+      parked on Dec 13: long routes and built-up fill work, the rest
+      needs a drive:
   - [x] roundabouts keep their flag, and higher-level runs keep the
         one-way sense of their one-way pieces (`072fe6a`, `3189b87`,
         [ROUNDABOUTS.md](ROUNDABOUTS.md); `CACHE_VERSION` 5);

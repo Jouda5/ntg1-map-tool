@@ -154,6 +154,7 @@ nearest known road.
 | 2026-12-04 | `added-tile` | same burner | not recorded | not recorded | **Works.** Boots with no issue; Luxembourg viewed on the map at the closest zoom with no issue. **Not tested:** destination entry in Luxembourg, routes (tester is far from Luxembourg), POI search. The unit accepts 2,906 tiles and a tile code outside every country, at least for boot and map display. |
 | 2026-12-04 | `rename-all` | same burner | not recorded | not recorded | **Works.** Destination entry (street search) and the map label both show the new name with `EXTENSION` appended. So the unit loads edited LIT and GDB files, destination entry reads the LIT and the map label reads the GDB. **Not reported:** guidance to the renamed street and which name it announces (XAC). |
 | 2026-12-07 | `czechia-osm` v5 (`test-czechia-osm-v5.iso`) | not recorded | not recorded | not recorded | **Loads; partly works.** The first disc with generated roads, routing and destination entry tested on the unit, driven around the tester's home. The disc boots, the map shows streets that are new in OSM, and a short route (home village → a town about 4 km away) is calculated and guided. **Six faults** (below): a new roundabout is not treated as one, longer routes fail or draw no route line, the car's position and a destination on the new home street snap to roads of the 2017 data, and the new street has no built-up area behind it. |
+| 2026-12-13 | `czechia-osm` v6 (`test-czechia-osm-v6.iso`) | not recorded | not recorded | not recorded | **Loads; routes after crashes.** Parked at home, no drive (map browsing and route calculation only). The first route calculations **crashed the unit about six times** (it reloaded the DVD as if newly inserted); after that it calculated every route tried: short (about 4 km), medium (two Praha districts, 10–12 km, one of them the route v5 refused) and long (Brno). Faults 2 and 6 of v5 are gone (routes found, route line drawn); built-up fill now behind the new street. New or remaining: the roundabout's route line looks wrong, the built-up outline is off, a short route makes a loop near its end, the route line has gaps at some zoom steps, and the Brno route avoids the D1 between Praha and Želiv. Details below. |
 
 ### `czechia-osm` v5 in the car (Dec 7)
 
@@ -297,6 +298,91 @@ If v6 still fails a fault, two smaller discs from Dec 7 isolate it:
 long routes) and `test-home-osm-trailers.iso` (the original with only the
 home tile from OSM and the trailer fix: address guidance and position).
 
+### `czechia-osm` v6 in the car (Dec 13)
+
+Parked at home, **no drive**: map browsing and route calculation only, so
+guidance and the position while driving were not seen. Nine photos, again
+**upside down (south up)**; with the place names they are in the project
+files (`tests/czechia-v6-2026-12-13/`), not in the repository. Burn and
+read-back details were not recorded.
+
+**Better than v5:**
+- **Long routes are calculated** (faults 2 and 6 of v5): home → two
+  districts on the edge of Praha (10–12 km, one of them the route v5
+  refused) and home → Brno (about 200 km) were calculated, each with a
+  route line. The dead-slot fix ([LONG-ROUTES.md](LONG-ROUTES.md)) works
+  on the unit.
+- **Built-up fill behind the new street** (fault 4): the new street and its
+  houses now stand on the dark fill ([AREAS.md](AREAS.md)), but see 3.
+
+**Faults, most serious first** (no analysis yet):
+
+1. **The unit crashed while calculating a route, about six times.** The
+   disc loaded and the map showed normally. The first attempts at a short
+   route (home → a town about 4 km away) crashed navigation: the unit
+   reloaded the DVD as if it had just been inserted. After about six such
+   crashes it behaved normally and calculated every route tried, with no
+   further crash. Not seen on V19, the rename discs or v5 (v5 was the whole
+   of Europe; v6 is region 6 only, the first disc of that form in the
+   unit). Not recorded: any message, whether every crash came at the same
+   step, and whether it starts again after the ignition is off for a while
+   or the disc is ejected. Candidates to check: state the unit keeps
+   between discs (last route, last destinations, the last position's
+   tile and block) pointing into data that moved or is missing on a region
+   subset; a read of something the subset left out; a route start on a
+   new street near home ([BRICK-RISK.md](BRICK-RISK.md) lists what the
+   nav box persists).
+2. **Brno route avoids the D1** between Praha and Želiv. The only sensible
+   route is the D1 all the way. The unit instead took the D4 south out of
+   Praha, left it east towards Votice on minor roads (via Cholín) to the
+   D3, followed the D3 south to near Tábor (Chýnov), crossed east on minor
+   roads via Pacov to the D1 at Želiv, and took the D1 from there to Brno
+   (photos `D1_detour`, `D1_detour_1` to `_3`). So the D1 is usable from
+   Želiv on, but not between Praha and Želiv in the long-distance search.
+   Candidates: a break or class change of the D1 in that stretch at level
+   0 or in levels 2–4 (LONG-ROUTES.md, "Measured": class-0 motorway
+   fragments where the class changes inside a tile, the follow-up listed
+   in ROADMAP M6 "Car-test fixes"); a crossing between two Czech tiles on
+   the D1 without a slot at a higher level; wrong speed or access on D1
+   links (roadworks, `maxspeed`). Check the D1's links Praha → Želiv on
+   every level of the image.
+3. **The built-up outline is off.** The block of houses south of the new
+   street is close to a right-angled area; the drawn fill has a slanted and
+   stepped edge that does not follow it (`house_area`). Candidates: the
+   outline of OSM's `landuse=residential` there, the raster and
+   simplification of [AREAS.md](AREAS.md) ("Geometry: a raster per tile"),
+   or the difference with the original fill (variant A).
+4. **A short route makes a loop near its end** (home → the town about 4 km
+   away, photo of its end). The destination flag is on the road the
+   route arrives on, but the route leaves that road just before the flag,
+   runs up a side street along a wood and comes back down to the same road
+   next to the flag. Candidates: a link of that road between the side
+   street and the flag missing, with wrong one-way bits, or a restricted
+   class (service road or track, [ATTRIBUTES.md](ATTRIBUTES.md)), so the
+   router cannot drive it straight; or the destination snapped to a link
+   reached only from the side street.
+5. **The route line has gaps at some zoom steps.** On the D8 north of
+   Praha a piece of the route line is missing at the 500 m scale (the
+   orange motorway shows through), while the same stretch is drawn whole
+   at 200 m (`D8_gap`, `D8_close_nogap`). Likely candidate: the map's
+   route reference tables (ROADMAP M3, open item of Dec 12), which name
+   map elements by tile and element number and are stale on every rebuilt
+   tile; v6 was built before that was found. A gap would then appear on
+   the layers whose elements moved.
+6. **The roundabout's route line still looks wrong** (photo;
+   fault 1 of v5). The line comes in on one arm, is drawn round only part
+   of the ring and leaves on the next arm, then continues along a parallel
+   street. Guidance there (which way round, "take the n-th exit") was not
+   tried. The desk check of the image found the ring flagged and one-way
+   counter-clockwise; so this may be the route line's drawing (5) rather
+   than the route, or the arm that ends 16 m short of the ring
+   ([ROUNDABOUTS.md](ROUNDABOUTS.md), open item 6). A drive through it
+   decides.
+
+Not checked on v6: guidance while driving, the car's position on the new
+street (fault 3, not changed), address guidance to the new street (fault
+5), destination entry, and the rest of the `czechia-osm` checklist.
+
 ### `test-balkans-osm`: checks (Dec 12, not burned yet)
 
 Built Dec 12 on the build Mac from branch `claude/project-thread-9qwpyk`
@@ -380,7 +466,7 @@ parked anywhere, the map moved by hand to each place:
    "Not decoded yet"); a missing or shifted line is that, not the
    divided tiles. Note it with a photo.
 
-## Results so far (Dec 11, 2026)
+## Results so far (Dec 13, 2026)
 
 - **M1b passed:** a burned, unmodified V19 loads. The burner and media chain
   is good, so later failures point at the disc content, not the drive.
@@ -398,23 +484,30 @@ parked anywhere, the map moved by hand to each place:
   roundabout is not treated as one, longer routes fail or draw no route
   line, the position and a destination on a new street snap to 2017 roads,
   and the map has no built-up area behind new streets.
-- **No disc tried since Dec 7** (as of Dec 11). The fixes for the v5
-  faults are on master and in `czechia-osm` v6 (Dec 10), and the first
-  whole region from OSM (`benelux-osm`, Dec 10) is built; both passed a
-  desk check of the fixes (Dec 11) and wait for the car.
+- **`czechia-osm` v6 calculates long routes (Dec 13)**, parked, no
+  drive. The dead-slot fix works on the unit: routes of 10–12 km and to
+  Brno are found and drawn, and the new street has built-up fill. But the
+  unit **crashed about six times** on the first route calculations before
+  it settled, and v6 shows new faults: the Brno route avoids the D1
+  between Praha and Želiv, a short route loops near its end, the route
+  line has gaps at some zoom steps, the built-up outline is off, and the
+  roundabout's route line looks wrong (above). `benelux-osm` (Dec 10)
+  still waits for the car.
 - Still unknown: the unit's software version and hardware revision (section
   0), whether the member CRC and manifest MD5 are checked, which name
-  guidance announces (XAC), long routes on generated levels 2–4, and most
-  of the `czechia-osm` checklist.
+  guidance announces (XAC), guidance on any disc from OSM, the cause of
+  the crashes on v6, and most of the `czechia-osm` checklist.
 
 ## Suggested order from here
 
 All of these can be checked from the tester's home; destination entry, the map and
 route calculation do not need the real place.
 
-0. **`czechia-osm` v6** around home (the checks above): it decides
-   whether the fixes of Dec 7 work, and every later disc from OSM is built
-   the same way. Then `benelux-osm` for the region form, without GPS.
+0. **`czechia-osm` v6** around home (the checks above): first run Dec
+   13, parked (see "`czechia-osm` v6 in the car"); still to do on it: a
+   drive (guidance, the roundabout, the position on the new street,
+   address guidance) and whether the crashes come back after a power
+   cycle. Then `benelux-osm` for the region form, without GPS.
    `licence-file` before the first disc from OSM built after Dec 11 (v6
    and `benelux-osm` don't carry the notice; later ones do).
 1. ~~**`rename-all`**~~ (done Dec 4, passed; guidance was not reported). Cheap, and
