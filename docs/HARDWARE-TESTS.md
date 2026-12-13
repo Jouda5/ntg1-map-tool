@@ -366,6 +366,19 @@ read-back details were not recorded.
    class (service road or track, [ATTRIBUTES.md](ATTRIBUTES.md)), so the
    router cannot drive it straight; or the destination snapped to a link
    reached only from the side street.
+   *Cause found Dec 13: the drawing, not the route.* The route goes
+   straight along the road: on the image the 74 m link of that road
+   between the two junctions of the side street is two-way, class 3, with
+   nothing against it, and a cost search takes it. But the side street
+   leaves the road at one junction and comes back to it at the other, so
+   its map line and the road's line both hold the link's two end points.
+   At the 50 m scale the unit paints a link on the first line of the tile
+   that has both points, and minor roads come first: it painted the side
+   street ([GDB-LIT.md](GDB-LIT.md), "The route line and the reference
+   tables"). The original gives such a link a table entry that names its
+   line; v6 had none. In the home routing tile 97 links were painted on
+   another line this way. *Fixed on master Dec 13* (the entries are
+   written); needs v7 in the car.
 5. **The route line has gaps at some zoom steps.** On the D8 north of
    Praha a piece of the route line is missing at the 500 m scale (the
    orange motorway shows through), while the same stretch is drawn whole
@@ -374,6 +387,24 @@ read-back details were not recorded.
    map elements by tile and element number and are stale on every rebuilt
    tile; v6 was built before that was found. A gap would then appear on
    the layers whose elements moved.
+   *Cause found and fixed Dec 13.* The unit finds a link's entry in the
+   reference tables by a number it counts from the disc's own tile table,
+   and a disc with fewer blocks is numbered another way than the
+   original. v6 carried the original's tables unchanged, so every link
+   looked into the table of unrelated roads. Most links find nothing
+   there and are painted from the route's points; a link whose place
+   happens to be taken gets a road line elsewhere in Europe, and its own
+   stretch stays bare. On the southbound D8 one such link, 307 m long,
+   lies beside Panenské Břežany, hit on the layers of the 500 m scale
+   and not on the layer of the 200 m scale. The photo's gap is 400 to
+   500 m; the link before it (218 m) may go with it, which was not
+   traced. Two more such links lie at Zdiby (38 m and 272 m). In the home
+   routing tile 6.7 % of the links were hit on layer 1. Every subset disc
+   had this, in every country on it; the tables are now written for each
+   disc ([GDB-LIT.md](GDB-LIT.md), "The route line and the reference
+   tables"). Many of the foreign entries on v6 also name elements that
+   do not exist on its map, a candidate for the crashes (1). Needs v7 in
+   the car: no gap at 500 m.
 6. **The roundabout's route line still looks wrong** (photo;
    fault 1 of v5). The line comes in on one arm, is drawn round only part
    of the ring and leaves on the next arm, then continues along a parallel
@@ -383,6 +414,22 @@ read-back details were not recorded.
    than the route, or the arm that ends 16 m short of the ring
    ([ROUNDABOUTS.md](ROUNDABOUTS.md), open item 6). A drive through it
    decides.
+   *Analysed Dec 13* ([ROUNDABOUTS.md](ROUNDABOUTS.md), "v6 in the car").
+   The photo shows the **whole** ring blue, and the line then runs along
+   the next street and turns sharply back to the main street. The route
+   itself is right: the ring is driven the right way round on the image,
+   and the sharp turn is the road layout in OSM, which **Tomas confirmed
+   on Dec 13** (the main street now bends onto the secondary road before
+   the ring; its old straight end is a small car park). v6 fixed what v5
+   got wrong there. The whole ring was painted because the map drew it as
+   one closed line, which the unit's own matching at the 50 m scale cannot
+   handle; the original has no closed road line. The "arm that ends short
+   of the ring" is that old street end, a dead-end service road in OSM
+   that the builder drew as a main road because it inherited the old
+   road's class and name. *Both fixed on master Dec 13* (no road line
+   passes a point twice; a service road does not inherit a through
+   road's class). Needs v7 in the car: the ring blue along the route
+   only. Guidance through the ring is still not driven.
 
 Not checked on v6: guidance while driving, the car's position on the new
 street (fault 3, not changed), address guidance to the new street (fault

@@ -621,6 +621,8 @@ def is_roundabout(tags: dict) -> bool:
 
 
 CLOSED_CLASS = 6            # the disc's classes 6 and 7: restricted roads, roads being built
+MINOR_HIGHWAYS = ("service", "track")    # osm_tile.minor_roads: below the street network
+THROUGH_CLASS = 3                       # routing classes 0-3 (functional classes 1-4): the through roads
 
 
 def may_inherit(tags: dict, pair: tuple, word: Optional[int] = None) -> bool:
@@ -640,12 +642,21 @@ def may_inherit(tags: dict, pair: tuple, word: Optional[int] = None) -> bool:
     of class 6), and one such piece cuts the road out of its class network
     (docs/LONG-ROUTES.md).
 
+    Nor does a service road or a track take the word of a through road (routing class
+    0-3): the stub that is left of a road moved to a new junction, or a parking lane
+    beside a main road, would get the main road's class, road numbers and street name,
+    and the map would draw it as the main road.
+
     Such a piece is a new road and is encoded from the templates."""
     disc = bool(pair and pair[0] & PAIR_ROUNDABOUT)
     if is_roundabout(tags) != disc:
         return False
+    if word is None:
+        return True
+    if (tags or {}).get("highway") in MINOR_HIGHWAYS and word & 7 <= THROUGH_CLASS:
+        return False
     main = main_road_class(tags)
-    if word is None or main is None or str(tags.get("highway", "")).endswith("_link"):
+    if main is None or str(tags.get("highway", "")).endswith("_link"):
         return True
     cls = word & 7
     if cls >= CLOSED_CLASS and not restricted(tags):

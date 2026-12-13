@@ -312,7 +312,7 @@ def encode_tile(elements: Sequence[Element], raw_strings: Sequence[bytes], attri
             + b"".join(struct.pack(">I", a) for a in attributes))
 
 
-def build_gdb(gdb, replace: Optional[dict] = None, chunk: int = 1 << 22):
+def build_gdb(gdb, replace: Optional[dict] = None, chunk: int = 1 << 22, refs=None):
     """The whole GDB file with some tiles replaced; yields byte chunks.
 
     ``replace`` maps ``(layer, cluster index, tile key)`` to new tile bytes, or to the
@@ -326,11 +326,25 @@ def build_gdb(gdb, replace: Optional[dict] = None, chunk: int = 1 << 22):
     the original. Tiles keep the original's sharing: entries that pointed at
     the same data still do (a replaced tile gets its own copy), so with no
     replacements the file is rebuilt byte for byte.
+
+    ``refs``: ``refs(replace) -> (number of tables, directory and tables)``,
+    the route reference tables for the disc the file goes on
+    (``gdb_refs.rebuild``). They take the place of the file's own, which end where
+    the first cluster starts, and the clusters move up or down behind them.
     """
     replace = dict(replace or {})
     clusters = [(L, c) for L in gdb.layers() for c in L.clusters if not c.empty]
     start = min(c.offset for _, c in clusters)
     prefix = bytearray(gdb.read(0, start))
+    if refs is not None:
+        from . import gdb_refs
+        tables = gdb_refs.Tables(gdb.read)
+        if not tables.offset + tables.size <= tables.end <= start < tables.end + 4:
+            raise GdbError("the reference tables do not end where the clusters start")
+        count, body = refs(replace)
+        prefix = prefix[:tables.offset] + body
+        struct.pack_into(">HII", prefix, gdb_refs.HEAD_AT, count, tables.offset, gdb_refs.ENTRY * count)
+        start = len(prefix)
     layout = []              # (header offset, header bytes, [(offset, data or None)])
     offset = start
     placed: dict[int, int] = {}     # original data offset -> new offset

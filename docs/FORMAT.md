@@ -202,7 +202,7 @@ Notes: [NAME-COMPRESSION](archive/NAME-COMPRESSION.md),
 ## 8. Display data and destination-entry index
 
 Full description in [GDB-LIT.md](GDB-LIT.md) and [LIT.md](LIT.md); reader `ntg1/gdb.py`,
-CLI `python3 -m ntg1 gdb ISO [at LON LAT [LAYER] | geojson …]`.
+CLI `python3 -m ntg1 gdb ISO [at LON LAT [LAYER] | geojson … | refs [SOURCE] | link-refs TILE LON LAT LON LAT]`.
 
 - `.gdb` (map display, firmware `ISGdb`): **decoded for reading.** Header
   `DEADBEEF` with the bounding box in XAC units, 7 zoom layers (scale ranges

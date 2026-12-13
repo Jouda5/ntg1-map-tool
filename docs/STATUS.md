@@ -22,6 +22,18 @@ are in git history (commit `94bd719` and earlier). The plan forward is in
   outline is off (cause found and fixed Dec 13: the fill now takes OSM's
   own outline, [AREAS.md](AREAS.md)); the roundabout's route line still looks wrong (guidance
   there not tried).
+  The loop, the gaps and the roundabout are **faults of the route line's
+  drawing**, analysed and fixed on master Dec 13
+  ([GDB-LIT.md](GDB-LIT.md), "The route line and the reference tables"):
+  the map file's route reference tables are found by a numbering the unit
+  counts from the disc's tile table, so the original's tables answered for
+  the wrong links on every disc with other block numbers (the gaps); at
+  the 50 m scale the unit matches a link to the first map line with both
+  of its end points, which fails for a closed line (the roundabout) and
+  for a side street that leaves a road and comes back (the loop). The
+  tables are now written for each disc, with the entries the original has
+  for such links, and no road line passes a point twice. Needs v7 in the
+  car.
 
 - **Whole countries are built from OpenStreetMap**, in all three
   databases: routing (XAC), map display (GDB) and destination entry

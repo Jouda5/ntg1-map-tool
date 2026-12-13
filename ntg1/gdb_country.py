@@ -366,6 +366,39 @@ def chains(segs: list, with_direction: bool) -> list:
         if not used[i]:
             pts, sign = walk(i, s[0])
             out.append((s[2], s[3], sign if with_direction else 0, s[5], s[6], pts, s[9]))
+    # no line passes a point twice: the original map has no closed road line and none that
+    # touches itself (a roundabout is two or more open lines between its arms)
+    joins = {n for n, ends in at.items() if len(ends) > 2}
+    return [l[:5] + (pts, l[6]) for l in out for pts in open_lines(l[5], joins)]
+
+
+def open_lines(points: list, joins=()) -> list:
+    """The line as pieces none of which passes a point twice, in the same order. A loop
+    (a roundabout, a street that comes back to itself) is cut in two: at a point where
+    other roads join (``joins``), near its middle if there is a choice; a ring that is a
+    loop from end to end starts at such a point, too."""
+    out, cur, seen = [], [points[0]], {points[0]: 0}
+    for p in points[1:]:
+        if p not in seen:
+            seen[p] = len(cur)
+            cur.append(p)
+            continue
+        if p == cur[-1]:
+            continue
+        k = seen[p]
+        if k:
+            out.append(cur[:k + 1])
+        ring = cur[k:]                      # the loop, from p round to the point before p
+        if k == 0 and p == points[-1] and len(points) == len(cur) + 1:
+            first = next((i for i, q in enumerate(ring) if q in joins), 0)
+            ring = ring[first:] + ring[:first]
+        n = len(ring)
+        cut = min(range(1, n), key=lambda i: (ring[i] not in joins, abs(i - n / 2)))
+        out.append(ring[:cut + 1])
+        cur = ring[cut:] + ring[:1]
+        seen = {q: i for i, q in enumerate(cur)}
+    if len(cur) > 1:
+        out.append(cur)
     return out
 
 

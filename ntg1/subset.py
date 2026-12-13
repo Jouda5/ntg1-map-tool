@@ -424,6 +424,10 @@ def builder(disc, keep_regions=None, progress=None, gdb: bool = True, lit: bool 
     from OSM (``osm_country``). They go in with the cuts: a map tile that the cut blanks
     stays blank, and the country lists are cut from the new blocks.
 
+    The map's route reference tables are written for the new disc's block numbers
+    (``gdb_refs``) whenever those numbers, a tile's links or a map tile differ from the
+    source disc's, with or without ``gdb``; ``Subset.report["route_references"]`` counts them.
+
     ``base``: ``kept_members(disc, keep_regions)``, when ``replaced``, ``extra`` and
     ``added`` were built on that numbering (``osm_country`` builds countries on a subset
     this way, so that the block numbers of left-out regions are free for them)."""
@@ -445,15 +449,38 @@ def builder(disc, keep_regions=None, progress=None, gdb: bool = True, lit: bool 
     big = members["ED722_4.b"]
     empty_names = empty_unit_names(disc.read(big.offset, big.size))
     changed = 0
+    # the map's route reference tables are found by the disc's block numbering (gdb_refs): they
+    # are written again whenever that numbering, a tile's links or a map tile are not the source's
+    from . import gdb_refs
+    source = tile_table(disc) if (base or added) else table
+    number = {c: t for t, c in enumerate(table.codes)}
+    was = gdb_refs.numbering(source.rows, len(source.codes))
+    was = gdb_refs.Numbering(was.mode, was.tables, *({number[source.codes[t]]: v for t, v in d.items() if source.codes[t] in number}
+                                                   for d in (was.first, was.counts)))
+    now = gdb_refs.numbering(s.new_rows, len(table.codes))
+    new_references = GDB_MEMBER not in replaced and bool(
+        (was.mode, was.first, was.counts) != (now.mode, now.first, now.counts) or gdb_tiles
+        or any(n.endswith("_1.xac") for n in list(replaced) + list(added)))
+    layouts = {}                # tile -> per level-1 block: its links' places if they are the source disc's (link_layout)
+    ends = {}                   # tile -> per level-1 block: where its links run (gdb_refs.link_ends), for tiles with new links
     for i, name in enumerate(rewrite):
         if name in added:
             data, beside = added.pop(name)
-            b.add_member(name, s.rewrite(name, data, empty_names), beside)
+            data = s.rewrite(name, data, empty_names)
+            if new_references and name.endswith("_1.xac"):
+                layouts[number[name[6:10]]] = link_layout(data, None)
+                if gdb_tiles:
+                    ends[number[name[6:10]]] = gdb_refs.link_ends(view, name, data)
+            b.add_member(name, data, beside)
             changed += 1
             continue
         m = members[name]
         original = disc.read(m.offset, m.size)
         data = s.rewrite(name, replaced.pop(name, original), empty_names)
+        if new_references and name.endswith("_1.xac"):
+            layouts[number[name[6:10]]] = link_layout(data, original)
+            if gdb_tiles and None in layouts[number[name[6:10]]]:
+                ends[number[name[6:10]]] = gdb_refs.link_ends(view, name, data)
         if data != original:
             b.replace_member(name, data)
             changed += 1
@@ -472,15 +499,37 @@ def builder(disc, keep_regions=None, progress=None, gdb: bool = True, lit: bool 
         b.add_member(name, data, beside)
     demand(not ((gdb_tiles and GDB_MEMBER in replaced) or (lit_blocks and LIT_MEMBER in replaced)),
            "New GDB or LIT bytes and new tiles or blocks for it")
+    refs = None
+    if new_references:
+        def refs(replace):
+            from .gdb import GdbFile
+            source_gdb = GdbFile.from_disc(disc)
+            pairs = {}                  # between these points a link needs an entry to be painted on its own line
+            if ends:
+                for key, lines in gdb_refs.new_road_lines(source_gdb, replace):
+                    gdb_refs.shared_pairs(key, lines, pairs)
+
+            def kept(tile, block):
+                blocks = layouts.get(tile)
+                return None if not blocks or block >= len(blocks) or blocks[block] is None else list(blocks[block])
+
+            def entries(tile, block):
+                return gdb_refs.entries_of(ends[tile][block], pairs) if tile in ends and block < len(ends[tile]) else None
+            report = s.report.setdefault("route_references", {})
+            report["ambiguous_pairs"] = len(pairs)
+            report["ambiguous_pairs_without_a_line"] = sum(1 for r in pairs.values() if r is None)
+            return gdb_refs.rebuild(gdb_refs.Tables(source_gdb.read), was, now, kept, {key for _, _, key in replace},
+                                    report=report, entries=entries)
     if cut_gdb:
         from . import subset_gdb
         step = (lambda done, total, detail: progress("gdb", done, total, detail)) if progress else None
-        data, s.report["gdb"] = subset_gdb.cut(disc, s.table, s.keep, cells=cells, progress=step, tiles=gdb_tiles)
+        data, s.report["gdb"] = subset_gdb.cut(disc, s.table, s.keep, cells=cells, progress=step, tiles=gdb_tiles,
+                                               refs=refs)
         b.replace_member(GDB_MEMBER, data)
-    elif gdb_tiles:
+    elif gdb_tiles or refs:
         from .gdb import GdbFile
         from .gdb_writer import build_gdb
-        b.replace_member(GDB_MEMBER, b"".join(build_gdb(GdbFile.from_disc(disc), gdb_tiles)))
+        b.replace_member(GDB_MEMBER, b"".join(build_gdb(GdbFile.from_disc(disc), gdb_tiles, refs=refs)))
     if cut_lit or lit_blocks:
         from . import subset_lit
         from .lit import LitFile
@@ -581,6 +630,31 @@ def supported(disc) -> tuple:
     if len(set(table.region.values())) != 16:
         return False, "unsupported_disc"
     return True, ""
+
+
+def link_layout(data: bytes, original: Optional[bytes]) -> list:
+    """Per vector block of a level-1 tile member: the byte offsets of its links' forward
+    entries (``gdb_refs.forward_offsets``, as ``array('H')``) when they are those of the
+    same block of ``original`` (the member on the source disc), else None. The unit knows
+    a link by its block and this offset (the map's route reference tables are found by
+    them), so a block that passes still has the source disc's links: renumbering and
+    border slots patched in place leave it so, a tile built from other roads does not."""
+    from array import array
+    from .gdb_refs import forward_offsets
+    new = [(at, size) for name, at, size in _sections_of(data) if name == "VEKTORBLOCK"]
+    old = [(at, size) for name, at, size in _sections_of(original) if name == "VEKTORBLOCK"] if original else []
+    out = []
+    for i, (at, size) in enumerate(new):
+        if i >= len(old) or old[i][1] != size:
+            out.append(None)
+            continue
+        offsets = forward_offsets(data[at + 20:at + size])
+        was = old[i][0]
+        if data[at:at + size] != original[was:was + size] and offsets != forward_offsets(original[was + 20:was + size]):
+            out.append(None)
+        else:
+            out.append(array("H", offsets))
+    return out
 
 
 # -- checking ---------------------------------------------------------------------------------
