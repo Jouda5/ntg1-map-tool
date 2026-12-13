@@ -35,19 +35,6 @@ class RasterTests(unittest.TestCase):
         rows = ga.burn([(None, [square(0, 0, 30, 30)]), (None, [square(0, 0, 30, 30)])], 0, 0, 10, 5, 5)
         self.assertEqual(cells(rows), 9)
 
-    def test_outlines(self):
-        l_shape = [0b111, 0b001, 0b001]
-        rings = ga.outlines(l_shape)
-        self.assertEqual(len(rings), 1)
-        self.assertEqual(ring_area(rings[0]), 5)
-        self.assertEqual(len(rings[0]), 6)
-        # a hole is filled: only the outer outline
-        donut = [0b111, 0b101, 0b111]
-        rings = ga.outlines(donut)
-        self.assertEqual([ring_area(r) for r in rings], [9])
-        # cells that touch at a corner are apart
-        self.assertEqual(sorted(ring_area(r) for r in ga.outlines([0b01, 0b10])), [1, 1])
-
     def test_opening_and_growth(self):
         w = 10
         sliver = [0, 0b1111111111, 0, 0]
@@ -109,10 +96,10 @@ class TileFillTests(unittest.TestCase):
         self.assertEqual(len(fill), 1)
         pts = fill[0].points
         xs, ys = [p[0] for p in pts], [p[1] for p in pts]
-        self.assertGreaterEqual(min(xs), 288)               # overlaps the original's edge by about a cell
-        self.assertLess(min(xs), 320)
-        self.assertLessEqual(max(xs), 608)
-        self.assertEqual(max(ys), 640)                      # runs to the tile's top edge ...
+        # the land use's own outline, all of it (it overlaps the original's fill), cut at
+        # the tile's top edge ...
+        self.assertEqual(sorted(p[:2] for p in pts), [(100, 100), (100, 640), (600, 100), (600, 640)])
+        self.assertGreater(ring_area(pts), 0)               # counter-clockwise
         # ... where its edge is flagged: a point's flag is that of the edge to the next point
         edges = list(zip(pts, pts[1:] + pts[:1]))
         self.assertTrue(any(a[1] == b[1] == 640 for a, b in edges))
@@ -124,6 +111,54 @@ class TileFillTests(unittest.TestCase):
         inside = ga.LandUseIndex([((origin[0] + 10, origin[1] + 10, origin[0] + 300, origin[1] + 600),
                                    [square(origin[0] + 10, origin[1] + 10, origin[0] + 300, origin[1] + 600)])])
         self.assertEqual(ga.tile_fill(0, 0, 16, origin, bounds, self.elements(), inside), [])
+
+    def test_fill_follows_the_land_use_outline(self):
+        # car test of Dec 13: a right-angled block, turned against the grid, came out of the
+        # raster stepped and slanted (off by up to two cells); now its corners are OSM's
+        import math
+        origin = (0, 0)
+        bounds = (0, 0, 640, 640)
+        a = math.radians(17)
+        corners = [(300 + x * math.cos(a) - y * math.sin(a), 300 + x * math.sin(a) + y * math.cos(a))
+                   for x, y in ((-150, -90), (150, -90), (150, 90), (-150, 90))]
+        ring = corners + corners[:1]
+        land = ga.LandUseIndex([((min(x for x, _ in ring), min(y for _, y in ring),
+                                  max(x for x, _ in ring), max(y for _, y in ring)), [ring])])
+        fill = ga.tile_fill(0, 0, 16, origin, bounds, [background(self.EXTENT)], land)
+        self.assertEqual(len(fill), 1)
+        pts = fill[0].points
+        self.assertEqual(len(pts), 4)
+        for x, y in corners:
+            self.assertTrue(any(abs(p[0] - x) <= 0.5 and abs(p[1] - y) <= 0.5 for p in pts), (x, y, pts))
+        self.assertTrue(all(p[2] == 0 for p in pts))
+        # on layer 1 (shift 3) the same in tile units
+        fill = ga.tile_fill(1, 3, 12, origin, (0, 0, 640 * 8, 640 * 8), [background(self.EXTENT)],
+                            ga.LandUseIndex([((b[0] * 8, b[1] * 8, b[2] * 8, b[3] * 8),
+                                              [[(x * 8, y * 8) for x, y in r] for r in ls])
+                                             for b, ls in land.items]))
+        self.assertEqual(len(fill), 1)
+        self.assertEqual(len(fill[0].points), 4)
+
+    def test_fill_cut_at_the_tile_border(self):
+        bounds = (0, 0, 640, 640)
+        ring = [(500, 100), (800, 100), (800, 300), (500, 300), (500, 100)]
+        land = ga.LandUseIndex([((500, 100, 800, 300), [ring])])
+        fill = ga.tile_fill(0, 0, 16, (0, 0), bounds, [background(self.EXTENT)], land)
+        self.assertEqual(len(fill), 1)
+        pts = fill[0].points
+        self.assertEqual(sorted(p[:2] for p in pts), [(500, 100), (500, 300), (640, 100), (640, 300)])
+        for a, b in zip(pts, pts[1:] + pts[:1]):
+            self.assertEqual(a[2], ga.BORDER_FLAG if a[0] == b[0] == 640 else 0)
+
+    def test_outer_rings(self):
+        outer_a = [(0, 0), (100, 0), (100, 100)]
+        outer_b = [(0, 100), (0, 0)]
+        hole = square(40, 40, 60, 60)
+        rings = ga.outer_rings([outer_a, [(100, 100), (0, 100)], outer_b, hole])
+        self.assertEqual(len(rings), 1)
+        self.assertEqual(sorted(rings[0]), [(0, 0), (0, 100), (100, 0), (100, 100)])
+        # members that do not close are left out
+        self.assertEqual(ga.outer_rings([outer_a]), [])
 
     def test_rebuilt_tile_keeps_the_original_and_puts_the_fill_after_the_background(self):
         origin = (0, 0)

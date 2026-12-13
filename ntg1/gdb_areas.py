@@ -5,20 +5,24 @@ original's fill is NAVTEQ's of 2017, so streets built since lie outside it. Here
 fill of a map tile gets what OSM's residential land use adds to it, and nothing else
 changes: every original element stays as it is.
 
-Per map tile and layer, on a raster (bit rows, one Python int per row of cells):
+Per map tile and layer:
 
-1. OSM's residential land use (ways and multipolygon relations) and the original
-   ``0x13`` polygons of the tile are burnt in (even-odd, cell centres);
-2. what OSM adds is OSM minus the original, opened by one cell (slivers along the
-   original's edge go), then grown by one cell inside OSM's land use so that it
-   overlaps the original fill instead of leaving a hairline gap;
-3. the outlines are traced along cell edges (outer outlines only: holes are filled,
-   as in the original's coarse outlines; anything drawn on them, parks or water, is
-   drawn after the fill) and simplified (Douglas-Peucker, points on the tile's border
-   kept), so they are not stepped;
-4. each outline becomes an unnamed polygon with attribute ``0x13``, placed right after
-   the tile's background (``0x1f``) so that every other area paints over it. Points on
-   the tile border carry flag 2, as the original's do.
+1. on a raster (bit rows, one Python int per row of cells), OSM's residential land use
+   (ways and multipolygon relations) and the original ``0x13`` polygons of the tile are
+   burnt in (even-odd, cell centres); what OSM adds is OSM minus the original, opened by
+   one cell (slivers along the original's edge do not count);
+2. every outer ring of the land use that adds at least ``MIN_CELLS`` of those cells is
+   added whole, with OSM's own outline: cut to the tile, in tile units, simplified by a
+   few metres (Douglas-Peucker, points on the tile's border kept). It overlaps the
+   original fill, which is drawn in the same colour. Holes are filled, as in the
+   original's coarse outlines; anything drawn on them, parks or water, is drawn after
+   the fill. (Until Dec 13 the outline was traced along the raster's cells and
+   simplified by a cell, which left the edges up to two cells, 30 m, off and stepped:
+   v6 car test, fault 3.)
+3. each ring becomes an unnamed polygon with attribute ``0x13``, counter-clockwise,
+   placed right after the tile's background (``0x1f``) so that every other area paints
+   over it. A point's flag is that of the edge to the next point: 2 along the tile's
+   border (not outlined), as the original's are, else 0.
 """
 from __future__ import annotations
 
@@ -36,7 +40,8 @@ CELL = {0: 16, 1: 32}            # raster cell in native units (about 15 m and 3
                                  # opened away the strips a new estate adds, Dec 7)
 MAX_CELLS = 1 << 21              # larger windows take coarser cells
 MIN_CELLS = 6                    # smaller pieces are left out
-TOLERANCE = 1.0                  # outline simplification, in cells
+TOLERANCE_NATIVE = {0: 3, 1: 6}  # outline simplification, native units (about 3 and 6 m)
+TOLERANCE_MIN = 0.5              # ... and at least half a tile unit
 PAD = 3                          # window margin around the land use, in cells
 BORDER_FLAG = 2
 
@@ -157,64 +162,6 @@ def dilate(rows: list, w: int) -> list:
             for j, r in enumerate(rows)]
 
 
-def _bits(v: int):
-    while v:
-        low = v & -v
-        yield low.bit_length() - 1
-        v ^= low
-
-
-def outlines(rows: list) -> list:
-    """Outer outlines of the set cells, counter-clockwise, as corner points (column, row);
-    cells that touch only at a corner are apart. Holes are left out (filled)."""
-    h = len(rows)
-    nxt = defaultdict(list)
-    for j, r in enumerate(rows):
-        if not r:
-            continue
-        below = rows[j - 1] if j > 0 else 0
-        above = rows[j + 1] if j + 1 < h else 0
-        for i in _bits(r & ~below):
-            nxt[(i, j)].append((i + 1, j))
-        for i in _bits(r & ~above):
-            nxt[(i + 1, j + 1)].append((i, j + 1))
-        for i in _bits(r & ~(r >> 1)):
-            nxt[(i + 1, j)].append((i + 1, j + 1))
-        for i in _bits(r & ~(r << 1)):
-            nxt[(i, j + 1)].append((i, j))
-    rings = []
-    while nxt:
-        cur = next(iter(nxt))
-        ring, d = [], None
-        while cur in nxt:
-            outs = nxt[cur]
-            k = 0
-            if len(outs) > 1 and d is not None:
-                left = (-d[1], d[0])
-                k = next((n for n, e in enumerate(outs) if (e[0] - cur[0], e[1] - cur[1]) == left), 0)
-            e = outs.pop(k)
-            if not outs:
-                del nxt[cur]
-            ring.append(cur)
-            d = (e[0] - cur[0], e[1] - cur[1])
-            cur = e
-        area = sum(a[0] * b[1] - b[0] * a[1] for a, b in zip(ring, ring[1:] + ring[:1]))
-        if area > 0:
-            rings.append(_corners(ring))
-    return rings
-
-
-def _corners(ring: list) -> list:
-    """The ring without points in the middle of a straight run."""
-    n = len(ring)
-    out = []
-    for k in range(n):
-        a, b, c = ring[k - 1], ring[k], ring[(k + 1) % n]
-        if (b[0] - a[0]) * (c[1] - b[1]) - (b[1] - a[1]) * (c[0] - b[0]) != 0:
-            out.append(b)
-    return out
-
-
 def _dp(pts: list, tol: float) -> list:
     """Douglas-Peucker on an open line; both ends kept."""
     if len(pts) < 3:
@@ -294,49 +241,109 @@ def tile_fill(layer: int, shift: int, bits: int, origin: tuple, bounds: tuple, e
     old = burn(own, x0, y0, c, w, h)
     full = (1 << w) - 1
     add = [o & ~d & full for o, d in zip(osm, old)]
-    add = dilate(erode(add, w), w)
-    add = [a & o for a, o in zip(dilate(add, w), osm)]
+    add = dilate(erode(add, w), w)          # slivers along the original's edge do not count
     limit = (1 << bits) - 1
-    edge_x = (min(limit, (tx0 - origin[0]) >> shift), min(limit, (tx1 - origin[0]) >> shift))
-    edge_y = (min(limit, (ty0 - origin[1]) >> shift), min(limit, (ty1 - origin[1]) >> shift))
-
-    def local(p) -> tuple:
-        X, Y = x0 + p[0] * c, y0 + p[1] * c
-        lx = min(limit, max(0, (min(X, tx1) - origin[0]) >> shift))
-        ly = min(limit, max(0, (min(Y, ty1) - origin[1]) >> shift))
-        on = X <= tx0 or X >= tx1 or Y <= ty0 or Y >= ty1
-        return lx, ly, on
-
+    if not any(add):
+        return []
+    tol = max(TOLERANCE_MIN, TOLERANCE_NATIVE[layer] / (1 << shift))
+    ext = (min(limit, (tx1 - origin[0]) >> shift), min(limit, (ty1 - origin[1]) >> shift))
     out = []
-    for ring in outlines(add):
-        cells = sum(a[0] * b[1] - b[0] * a[1] for a, b in zip(ring, ring[1:] + ring[:1])) / 2
-        if cells < MIN_CELLS:
+    for _, lines in items:
+        for ring in outer_rings(lines):
+            # only a ring that adds to the original's fill, and then all of it (the two
+            # overlap; both are drawn before every other area): its outline is OSM's, not
+            # the raster's (Dec 13: the raster's outline was off by up to two cells)
+            got = burn([(None, [ring + ring[:1]])], x0, y0, c, w, h)
+            cells = sum(bin(g & a).count("1") for g, a in zip(got, add) if g & a)
+            if cells < MIN_CELLS:
+                if cells and stats is not None:
+                    stats["fill_specks"] = stats.get("fill_specks", 0) + 1
+                continue
+            pts = _tile_ring(ring, origin, shift, ext, tol)
+            if not pts:
+                continue
+            out.append(Element(0, FORM_POLYGON, 0xFFFF, 0, NO_NAME, BUILT_UP, pts, 0, b"",
+                               any(f for _, _, f in pts), -1))
             if stats is not None:
-                stats["fill_specks"] = stats.get("fill_specks", 0) + 1
-            continue
-        ring = simplify(ring, TOLERANCE, lambda p: local(p)[2])
-        pts = []
-        for p in ring:
-            lx, ly, on = local(p)
-            q = (lx, ly, BORDER_FLAG if on else 0)
-            if not pts or pts[-1][:2] != q[:2]:
-                pts.append(q)
-        if len(pts) > 1 and pts[0][:2] == pts[-1][:2]:
-            pts.pop()
-        if len(pts) < 3:
-            continue
-        # a point's flag is its edge's, the one to the next point: only an edge along the
-        # tile's border is not outlined
-        pts = [(a[0], a[1], BORDER_FLAG if a[2] and b[2] and (
-            (a[0] == b[0] and a[0] in edge_x) or (a[1] == b[1] and a[1] in edge_y)) else 0)
-            for a, b in zip(pts, pts[1:] + pts[:1])]
-        out.append(Element(0, FORM_POLYGON, 0xFFFF, 0, NO_NAME, BUILT_UP, pts, 0, b"",
-                           any(f for _, _, f in pts), -1))
-        if stats is not None:
-            stats["fill_polygons"] = stats.get("fill_polygons", 0) + 1
-            stats["fill_points"] = stats.get("fill_points", 0) + len(pts)
-            stats["fill_cells"] = stats.get("fill_cells", 0) + int(cells)
+                stats["fill_polygons"] = stats.get("fill_polygons", 0) + 1
+                stats["fill_points"] = stats.get("fill_points", 0) + len(pts)
+                stats["fill_cells"] = stats.get("fill_cells", 0) + cells
     return out
+
+
+def outer_rings(lines: list) -> list:
+    """The closed rings of a land-use item (open member ways joined end to end), without
+    those inside another ring of the item (holes; and islands in holes, rare, go too).
+    Points as given, the first not repeated at the end."""
+    rings, open_ = [], []
+    for line in lines:
+        if len(line) >= 4 and line[0] == line[-1]:
+            rings.append(list(line[:-1]))
+        elif len(line) >= 2:
+            open_.append(list(line))
+    while open_:
+        cur = open_.pop()
+        while cur[0] != cur[-1]:
+            for k, other in enumerate(open_):
+                if other[0] == cur[-1]:
+                    cur += other[1:]
+                elif other[-1] == cur[-1]:
+                    cur += other[-2::-1]
+                elif other[-1] == cur[0]:
+                    cur = other + cur[1:]
+                elif other[0] == cur[0]:
+                    cur = other[::-1] + cur[1:]
+                else:
+                    continue
+                del open_[k]
+                break
+            else:
+                break
+        if cur[0] == cur[-1] and len(cur) >= 4:
+            rings.append(cur[:-1])
+    if len(rings) < 2:
+        return rings
+    return [r for k, r in enumerate(rings)
+            if not any(j != k and _inside(r[0], o) for j, o in enumerate(rings))]
+
+
+def _inside(p, ring) -> bool:
+    px, py = p
+    c = False
+    for (x1, y1), (x2, y2) in zip(ring, ring[1:] + ring[:1]):
+        if (y1 > py) != (y2 > py) and px < x1 + (py - y1) * (x2 - x1) / (y2 - y1):
+            c = not c
+    return c
+
+
+def _tile_ring(ring: list, origin: tuple, shift: int, ext: tuple, tol: float) -> list:
+    """A land-use ring as a tile's polygon: in tile units, cut to the tile (0..``ext``),
+    simplified, counter-clockwise; a point's flag is that of the edge to the next point,
+    BORDER_FLAG along the tile's border (not outlined), else 0. [] if nothing is left."""
+    from .gdb_country import _clip_polygon
+    u = float(1 << shift)
+    local = [((x - origin[0]) / u, (y - origin[1]) / u, 0) for x, y in ring]
+    cut = _clip_polygon(local, (0, 0, ext[0], ext[1]))
+    if not cut:
+        return []
+    pts = []
+    for x, y, _ in cut:
+        q = (min(ext[0], max(0, round(x))), min(ext[1], max(0, round(y))))
+        if not pts or pts[-1] != q:
+            pts.append(q)
+    while len(pts) > 1 and pts[0] == pts[-1]:
+        pts.pop()
+    on = lambda p: p[0] in (0, ext[0]) or p[1] in (0, ext[1])
+    pts = simplify(pts, tol, on)
+    if len(pts) < 3:
+        return []
+    area = sum(a[0] * b[1] - b[0] * a[1] for a, b in zip(pts, pts[1:] + pts[:1]))
+    if area == 0:
+        return []
+    if area < 0:
+        pts.reverse()
+    return [(a[0], a[1], BORDER_FLAG if (a[0] == b[0] and a[0] in (0, ext[0])) or (a[1] == b[1] and a[1] in (0, ext[1]))
+             else 0) for a, b in zip(pts, pts[1:] + pts[:1])]
 
 
 def insert_at(polygons: list) -> int:
