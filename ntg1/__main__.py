@@ -38,6 +38,11 @@
   gdb ISO                        map-display DB: header and layers
   gdb ISO at LON LAT [LAYER]     cluster and tiles covering a position (layer 0 = most detailed)
   gdb ISO geojson LAYER MINLON MINLAT MAXLON MAXLAT OUT
+  gdb ISO refs [SOURCE.iso] [--no-lines]
+                                 desk check of the route reference tables against the disc's
+                                 routing blocks (and the disc it was built from)
+  gdb ISO link-refs TILE LON LAT LON LAT
+                                 the table entries of the level-1 links between two points
                                  export display elements in a rectangle as GeoJSON (never overwrites)
   lit ISO                        destination-entry index: header, schema size, block directory
   lit ISO schema                 the TTD record schema, disassembled
@@ -451,6 +456,35 @@ def _gdb(disc: Disc, rest: list[str]) -> int:
                       f"at {e.offset:#x} {e.size} B: {forms}, {len(t.strings)} strings")
                 print("  names: " + ", ".join(s for s in t.strings[:12] if s))
         return 0
+    if rest[0] == "link-refs":
+        # gdb DISC link-refs TILE LON LAT LON LAT: the table entries of the links between two points
+        from . import gdb_refs
+        lon1, lat1, lon2, lat2 = (float(v) for v in rest[2:6])
+        found = gdb_refs.link_report(disc, rest[1], (round(lon1 * 72000), round(lat1 / 0.000009)),
+                                     (round(lon2 * 72000), round(lat2 / 0.000009)))
+        for link in found:
+            print("link block %d offset %d, %s -> %s" % (link["block"], link["offset"], link["from"], link["to"]))
+            for layer, refs in enumerate(link["layers"]):
+                if not refs:
+                    print("  layer %d: no entry" % layer)
+                for key, element, first, last, points in refs:
+                    line = "not on the map" if points is None else " ".join("%.5f,%.5f" % (y * 0.000009, x / 72000) for x, y in points)
+                    print("  layer %d: tile %08x element %d points %d to %s: %s" % (
+                        layer, key, element, first, "the end" if last is None else last, line))
+        print("%d links" % len(found))
+        return 0
+    if rest[0] == "refs":
+        # the route reference tables against the disc's routing blocks (and the disc it was built from)
+        from . import gdb_refs
+        source = Disc(rest[1], require_full_integrity=False) if len(rest) > 1 and not rest[1].startswith("--") else None
+        res = gdb_refs.check(disc, source, lines="--no-lines" not in rest,
+                             progress=lambda i, n, name: print(f"  {i}/{n} {name}".ljust(40), end="\r", file=sys.stderr))
+        problems = res.pop("problems")
+        print(json.dumps(res, indent=1))
+        for line in problems:
+            print("PROBLEM:", line)
+        print("route reference tables: " + ("OK" if not problems else "%d problems (first 50 shown)" % len(problems)))
+        return 1 if problems else 0
     if rest[0] == "geojson":
         layer = int(rest[1])
         lon0, lat0, lon1, lat1 = (float(v) for v in rest[2:6])

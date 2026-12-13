@@ -206,21 +206,217 @@ skipped; Node test `viewer/tests/test_gdb_layer.mjs`);
   matches displayed roads to routing links, for example for the route
   highlight). `CIsGdbRouteAdministration`/`gdb_route_c` are the places to look.
 - The 225 MB between the last layer header (ends at 81,261) and the first
-  cluster (224,866,632): 16 % of the file, not read by `ntg1/gdb.py`. It
-  starts with 32-byte records and a structure with its own bounding box,
-  a 1,000-unit grid and an offset table. From the firmware (Dec 12): it
-  holds the **route reference tables** (`CISGdbRefTableDirectory`, parser
-  `gdb_verweise_c` `0c40b608`), records of a tile key and the number of
-  an element in that tile, which `gdb_route_c` and `CISGdbRouteMatcher`
-  use to find the road lines of a route for the route line on the map.
-  The writer keeps the region in place. **In every tile we rebuild the
-  element numbers no longer fit** (and after a tile is divided the key
-  leads to the piece at its first cell); the unit only logs that. Whether
-  the route line on rebuilt tiles suffers from it has to be seen on the
-  unit; rebuilding the tables is open work.
+  cluster (224,866,632) were not read until Dec 13: the first 95,105 bytes
+  are still not decoded (32-byte records and a structure with its own
+  bounding box, a 1,000-unit grid and an offset table); the rest are the
+  route reference tables, see "The route line and the reference tables".
 - The string-table skip values near 250: the original sometimes writes 248
   in the long form and 250 in the short one (2 of 1,139 sampled tiles);
   both decode the same.
+
+### The route line and the reference tables (Dec 13, `ntg1/gdb_refs.py`)
+
+The blue route line is not drawn from the route's own coordinates. For
+every routing link of the route the unit looks for the piece of a road
+line of the map that shows it, per map layer, and paints that. The map
+file holds tables for this lookup, the **route reference tables**
+(`CISGdbRefTableDirectory`, parser `gdb_verweise_c` `0c40b608`, finder
+`0c3f8748`): 224.7 MB on the original, 16 % of the file.
+
+**Where they are.** Header offset `0x203`: u16 number of tables, u32
+offset of the directory, u32 its size (8 bytes a table: u32 offset, u32
+size; 0, 0 = no table). On the original: 28,384 tables, directory at
+176,366, tables from 403,438 to 224,866,630, the first cluster two bytes
+later. The tables follow each other without gaps.
+
+**A table** (format version 32) starts with seven 10-byte heads, one per
+map layer 0 to 6 (u32 offset of the layer's part in the file, u32 its
+size, u16 its number of links) and a zero u32. The parts follow, each on a
+multiple of four bytes; a layer without links has a part of two bytes
+(count 0). A part: u16 number of links, then per link
+
+- a lead byte: bit 7 set = the link's offset is the previous one plus one
+  byte, else three bytes hold it; bits 5–0 = number of references (63: a
+  count byte follows; 255 there: a u16 follows);
+- its references, each a lead byte and operands. Bits 7–6, the tile key:
+  0 as in the reference before, 1 a signed byte, doubled, added to the low
+  half, 2 a signed byte shifted to bit 17 added to the high half, 3 four
+  bytes. Bits 5–3, the element number: 0–3 added to the one before, 4 two
+  bytes, 5 a signed byte added, 6 two less, 7 one less. Bits 2–0, the
+  points: 0 the whole line, 1 from the start to point u8, 2 from point u8
+  to the end, 3 two 4-bit numbers, 4 two bytes, 5 two u16 (0 = the end),
+  6 point u8 and the next, 7 point u16 and the next.
+
+So an entry says: this link is drawn as points A to B of element N of
+tile K, and a link that crosses a tile edge or runs over two lines has
+two or three references. All 28,384 tables of the original read to their
+last byte with this, and `gdb_refs.encode_table` writes them back byte for
+byte. On one Czech tile (32,756 links) every reference names a road line
+with the points it gives, and the link's ends lie on it (layer 0: 1,485 of
+1,485 within 30 map units; layer 1: 8,938 of 9,572, the rest within 100).
+Few links have an entry on layer 0 (4.5 % there), 29 % on layer 1, 11 % on
+layer 2.
+
+**Which table and which offset: the unit's own numbering.** The routing
+kernel knows a link by the number of its vector block on the disc and the
+byte offset of the link's forward entry in the framed block
+(`ntg1/geometry.py`: `recordOffset`). For the map this is translated
+(`CISGraVidTranslator`, set up at `0c2ca6e4`, translation `0c2ca950`) in
+one of three ways, chosen from the disc's own tile table when the disc is
+loaded:
+
+1. fewer than 32,768 blocks on the disc: table = the block's number,
+   offset = the byte offset;
+2. otherwise, with at most 32,766 level-1 blocks: table = the block's
+   place among the level-1 blocks of all tiles, counted in tile order,
+   offset = the byte offset;
+3. otherwise (the original: 64,729 blocks, 56,765 of them level 1): a
+   table serves two level-1 blocks. Table = place among the level-1
+   blocks / 2, offset = byte offset / 2 without its lowest bit, plus
+   16,384 for the odd block. The number of tables is (level-1 blocks
+   rounded up to even + 2) / 2 = 28,384, the count in the file's header;
+   blocks of levels 2 to 4 get the last number, whose directory entry is
+   empty.
+
+Nothing of this is stored: the unit counts it from the tile table. On 64
+blocks of four tiles of the original every table entry is a link of the
+block the third way gives (100 %).
+
+**What the unit does with the answer** (finder `0c3f8748`, conversion of a
+route `0c4016f8`): an entry found: the named piece is painted. A table
+without an entry for the link: on layers 1 and up the link is painted from
+the route's own points; on layer 0 the unit matches the link to the
+tile's road lines itself (next paragraph). No table at all (on the
+original: the blocks of levels 2 to 4): the conversion of that link ends
+with an error code; what is painted then was not traced.
+
+**The unit's own matching on layer 0** (`0c3f890c`, read Dec 13). It
+knows only the link's two end points. With both in one map tile it goes
+through the tile's road lines (polylines of categories 0 to 7) in element
+order, skips a line whose bounding box does not hold both points, and
+takes the **first line that has a point exactly equal to each end**; the
+piece between the two is painted, lower point number first. There is no
+tolerance and no look at shape, length, direction or name. While it scans
+a line, a later point equal to an end replaces the earlier one until both
+ends are found. With the ends in two tiles it looks for a line of the
+first tile that has the first end and a point on the second tile's edge,
+then for a line of the second tile with that edge point and the second
+end. No line found: an error code, as without a table.
+
+So the unit paints the wrong piece in two cases, and the original avoids
+both with table entries (measured on one Czech tile, 32,756 links):
+
+- **Two lines hold both end points.** A side street that leaves a road and
+  comes back to it shares two points with the road; in element order minor
+  roads come first, so the piece of road between the two points would be
+  painted along the side street. The original has a layer-0 entry for 253
+  of 255 such links and for 10 of 30,930 links with one line only. The
+  entry names the line on which the two points are neighbours, from the
+  first to the second (209 of 209 where there is such a line).
+- **An end is not a point of any line** (the map line was thinned): 1,129
+  links, all with an entry.
+
+A third case does not occur on the original: **a line that passes a point
+twice**. The original has no closed road line and none that touches
+itself (0 of 31,350 in that area). On a closed line of n points the link
+that ends on the closing point is matched as points 0 to n-2: the rest of
+the ring.
+
+Both happened on v6 (car test, faults 4 and 6): in the home routing tile
+97 links are matched to another line and 181 to the wrong part of a line
+that passes a point twice (26,978 lines, 217 of them closed). One of the
+97 is the short route's loop near its end; the roundabout painted all
+round is one of the 181.
+
+**The fault this explains (v6 car test, fault 5).** A disc with fewer
+blocks than the original is numbered another way, and a disc where a
+rebuilt tile has more or fewer level-1 blocks moves the numbers of every
+later tile. Up to Dec 13 the builder copied the original's tables as they
+were. On the region-6 disc v6 (8,064 blocks: the first way) every link
+therefore looked into the table of an unrelated pair of blocks somewhere
+in Europe. Most links find no entry at their offset and are painted the
+fallback way, which is why the route line was there at all. A link whose
+offset happens to exist in the foreign table gets a valid answer: a road
+line in another country, whose tile is still on the disc. That piece is
+painted there, and the link's own stretch stays bare. In the home routing
+tile of v6 this hits 2,154 of 32,199 links on layer 1 (6.7 %), 911 on
+layer 2 and 204 on layer 0. On the southbound D8 north of Praha three
+links are hit on layers 1 and 2 and none on layer 0; one of them is a
+307 m link beside Panenské Břežany, where the car test saw the gap at the
+500 m scale and a whole line at 200 m. Its foreign entry names a road line
+near 42.0° N, 25.0° E. The photo's gap is 400 to 500 m long: the link
+before it is 218 m, and a run of links painted from the route's points
+may end one link early (a route part carries one point per link); that
+part is a guess, not read in the firmware. Blocks of levels 2 to 4 also
+read foreign tables on such a disc.
+
+**The fix: the tables are written for each disc** (`gdb_refs.rebuild`,
+called from `subset.builder` through `gdb_writer.build_gdb(refs=…)`):
+
+- the directory has the number of tables the disc's numbering asks for;
+- a level-1 block whose links are where they were on the source disc
+  (same tile, same block of the tile, the same forward-entry offsets:
+  `subset.link_layout`) takes its links' entries along to its new table
+  and offsets. Renumbering and border slots patched in place leave a block
+  so;
+- an entry that names a map tile whose content is new (rebuilt from OSM,
+  blanked by a subset, divided) is left out;
+- a block of a tile rebuilt from OSM gets a table of its own. On layers 1
+  to 6 it has no entries, so its links are painted from the route's
+  points, as on v6 before but without the foreign hits. On layer 0 it has
+  an entry for every link between two points that more than one road line
+  of the new map tile holds (`gdb_refs.shared_pairs`, `link_ends`,
+  `entries_of`): the line on which the two points are neighbours, as on
+  the original. Every other link is left to the unit's own matching,
+  which is right for it;
+- the map itself gets no road line that passes a point twice
+  (`gdb_country.open_lines`; [ROUNDABOUTS.md](ROUNDABOUTS.md));
+- block numbers that are not level-1 blocks have no table, as on the
+  original.
+
+The clusters follow the new tables, so the file shrinks on a subset
+(Luxembourg alone: 320 KB of tables for 53 blocks). Tables are written
+again whenever the numbering, a level-1 tile or a map tile differs from
+the source disc's, also on a full-Europe disc with one rebuilt country.
+
+**Desk check**: `python3 -m ntg1 gdb DISC.iso refs [SOURCE.iso]` reads
+every table of a disc against its own routing blocks: the number of
+tables is the one the unit will count, every entry belongs to a link of
+its block, every reference names a road line of the disc's own map with
+the points it gives, and (with the source disc) a block with the source's
+links finds what it found there or nothing. For a block of new links it
+also plays the unit's own matching (`gdb_refs.UnitMatch`): an entry must
+name the piece between the link's own end points, and a link without an
+entry must not be matched to another line or round a ring. A Luxembourg
+subset passes with all 53 blocks as on the source; v6 fails it from the
+first table on. `python3 -m ntg1 gdb DISC.iso link-refs TILE LON LAT LON
+LAT` prints the entries of the links between two points, with the points
+of the lines they name, for a look at one place.
+
+**What the stale tables named on v6.** Over all level-1 blocks of v6, the
+foreign entries that links hit name a real line in 7,890 cases on layer 0
+and 80,651 on layer 1; but 99,176 and 505,213 name an element number in a
+blanked tile, 1,063 and 1,931 one beyond the last element of a tile with
+content, 1,661 and 20,372 an element that is an area or a point, and 3,634
+and 14,139 a point beyond the line's end (layers 2 to 4: 27,347, 11,544
+and 11,359 points beyond the end, in rebuilt Czech tiles). What the unit
+does with such an entry was not traced. The unit converts a route right
+after calculating it, so this is a candidate for the crashes of the v6
+car test (fault 1), no more than that.
+
+**Open.**
+- Layers 1 to 6 of rebuilt tiles have no entries. The original has them
+  for 29 % of links on layer 1; without one the unit paints the link from
+  the route's points, which the car showed to work.
+- Links that cross a map tile edge are matched over two tiles. On v6, 20
+  links of the home tile find no line that way (in 18 the first tile's
+  line touches the second tile at both of its ends, and the unit takes the
+  wrong one as the crossing point). The original gives such links an
+  entry with two references; the builder does not yet.
+- What is painted after the error code (no table, no line): the caller
+  waits half a second and leaves its loop (`0c42d720`); whether the line
+  stops there or the link is skipped was not traced.
+- The first 95,105 bytes of the region before the tables.
 
 ### Road polylines (attribute decoded Dec 1)
 
