@@ -757,7 +757,16 @@ def rebuild_tile(gdb, layer: int, entry, dictionary: dict, index: _Index, area: 
         """The content made to fit one tile."""
         data, count = _assemble(c, raw, dictionary, bits)
         # a tile holds no more than the original's largest: new built-up fill gives way
-        # first, the smallest pieces first
+        # first, simplified again (coarser outlines), then left out, the smallest
+        # pieces first
+        for tol in gdb_areas.COARSER:
+            if not (over(data, count) and c.fill):
+                break
+            coarse = [(e, gdb_areas.coarser(pts, max(1.0, tol / (1 << L.shift))), w) for e, pts, w in c.fill]
+            stats["fill_left_out"] += sum(1 for _, pts, _ in coarse if pts is None)
+            c.fill = [x for x in coarse if x[1] is not None]
+            stats["fill_coarser"] += 1
+            data, count = _assemble(c, raw, dictionary, bits)
         while over(data, count) and c.fill:
             c.fill.sort(key=lambda x: len(x[1]))
             n = max(len(data) - TILE_BYTES, 0) // 12 + max(count - TILE_ELEMENTS, 0) + 1

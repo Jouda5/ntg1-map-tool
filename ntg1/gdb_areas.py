@@ -43,6 +43,7 @@ MIN_CELLS = 6                    # smaller pieces are left out
 TOLERANCE_NATIVE = {0: 3, 1: 16} # outline simplification, native units (about 3 and 16 m)
 TOLERANCE_MIN = 0.5              # ... and at least half a tile unit
 PAD = 3                          # window margin around the land use, in cells
+COARSER = (8, 16, 32)            # simplified again by these (native units) before fill is left out for room
 BLOCK = 32                       # a ring goes into the tile only in blocks of this many cells where it adds
 BORDER_FLAG = 2
 
@@ -399,6 +400,20 @@ def _tile_ring(ring: list, origin: tuple, shift: int, box: tuple, tol: float) ->
         pts.reverse()
     return [(a[0], a[1], BORDER_FLAG if (a[0] == b[0] and a[0] in (bx0, bx1)) or (a[1] == b[1] and a[1] in (by0, by1))
              else 0) for a, b in zip(pts, pts[1:] + pts[:1])]
+
+
+def coarser(points: list, tol: float) -> Optional[list]:
+    """A fill polygon's points simplified again by ``tol`` (tile units), for a tile that
+    would not hold it otherwise; the ends of flagged edges (the tile's border and cuts)
+    are kept, with every kept point's flag. None if too little is left."""
+    n = len(points)
+    fixed = {points[i][:2] for i in range(n) if points[i][2]} | \
+            {points[(i + 1) % n][:2] for i in range(n) if points[i][2]}
+    flag = {p[:2]: p[2] for p in points}
+    ring = simplify([p[:2] for p in points], tol, lambda p: p in fixed)
+    if len(ring) < 3 or not sum(a[0] * b[1] - b[0] * a[1] for a, b in zip(ring, ring[1:] + ring[:1])):
+        return None
+    return [(x, y, flag[(x, y)]) for x, y in ring]
 
 
 def insert_at(polygons: list) -> int:

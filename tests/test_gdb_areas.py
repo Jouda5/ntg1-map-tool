@@ -183,6 +183,17 @@ class TileFillTests(unittest.TestCase):
             cut = (a[0] == b[0] == min(xs)) or (a[1] == b[1] == min(ys))
             self.assertEqual(a[2], ga.BORDER_FLAG if cut else 0)
 
+    def test_coarser_keeps_flagged_edges(self):
+        import math
+        # the border edge (100, 0) -> (900, 0), then an arc back over the tile
+        pts = [(100, 0, ga.BORDER_FLAG), (900, 0, 0)] + [
+            (round(500 + 400 * math.cos(math.pi * k / 30)), round(400 * math.sin(math.pi * k / 30)), 0)
+            for k in range(1, 30)]
+        out = ga.coarser(pts, 8)
+        self.assertLess(len(out), len(pts))
+        self.assertEqual(out[:2], pts[:2])                  # the flagged edge and its flag stay
+        self.assertTrue(all(p[2] == 0 for p in out[1:]))
+
     def test_outer_rings(self):
         outer_a = [(0, 0), (100, 0), (100, 100)]
         outer_b = [(0, 100), (0, 0)]
