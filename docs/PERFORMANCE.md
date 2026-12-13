@@ -182,20 +182,40 @@ SHA-256 `40eb8f0d…2145e`).
   cells of the ring only, in the same order (same results, unit test
   against the old scan); on the same tiles about 11× faster (46 of 72
   tiles in 10 min).
+- **The map's area test** (Dec 13): the map asks `gdb_country.Area.inside`
+  for every point of every old road in its five layers. `Area` kept an
+  answer for each tile and grid cell, and a point outside one tile asked
+  every tile (Benelux: 87 tiles' areas), all without a limit: on Benelux
+  the map grew from about 21 GB to 30–31 GB over 50–57 min and swapped
+  (Dec 10, 11 and again Dec 13 with the old code). It now keeps one answer
+  per cell for all tiles (from one index of the tiles' cells, the 7×7
+  cells around a point), and empties that and the answers per point at 1M
+  entries each; the answers are the same (unit test against the old
+  `Area`). The map's names and road numbers are one object each, and
+  destination entry's `Area` is not kept through the map. Benelux, Dec 13
+  (`tools/map_memory.py --compare-old`, the old map in a forked child
+  first): the map takes the main process from 20.76 GB to at most 21.40 GB
+  (old: about +9.5 GB) and runs in 32 min (old: 57 min, partly swapping);
+  no page went out to swap during it; the tiles of both are the same
+  (SHA-256 of all 4,403 tiles `d1852761…`); the image with the licence
+  notice `d9453ecc…`, the whole run 7h22m (no layout cache). Luxembourg: the same tiles
+  with both (`46bdf691…`), map 56 s, and the image from a fresh cache
+  (clips and graphs only, `--no-licence-file`) is still `de5da7c0…`.
 
 ## Next, by gain
 
-### 0. Memory of the map (Benelux, Dec 11)
+### 0. What the main process carries into entry and the map (Benelux)
 
-The map (`gdb_country.gdb_for_tiles`) is now the longest high: from 22 GB
-after entry to 31 GB over about 50 min, swapping on the Mac Pro (it did
-the same on Dec 10). Measure what it holds (the routing report's roads,
-the left-out segments, 209k land-use items, all five layers at once) and
-free what neither the map nor the disc's assembly still needs before
-it: the main process carries 16.5 GB of routing results into entry and
-the map, and it is not known yet how much of that they read. The child that reads an extract
-could also run before the earlier countries' blocks grow the main process
-(NL's 34.6 GB is the parent's 21 GB plus the child).
+The map no longer grows (Done, "The map's area test"), but the main
+process comes to destination entry and the map with about 20.7 GB
+(Benelux, Dec 13: 124 tiles, 4.66M built roads, 116,665 left-out
+segments, 209,403 land-use items), and entry takes it to 23.7 GB (NL).
+Measure what of that the map and the disc's assembly still read (the
+routing report's roads and sides, the renumbered members, destination
+entry's LIT) and free the rest before them. The child that reads an
+extract could also run before the earlier countries' blocks grow the main
+process. `tools/map_memory.py` prints the sizes (`deep`, slow on
+Benelux: use `--no-sizes` there).
 
 ### 1. Layout: cheap fixes, then in parallel (up to about 2 h on Benelux)
 
