@@ -19,7 +19,8 @@
  * pins that load the FPGA, the missing development Ethernet board, the FPGA's port to the
  * MOST transceiver with the chip behind it (sh3emu_most.c), and the FPGA's port to the DVD
  * drive with an ATAPI drive behind it that serves an image file (sh3emu_ata.c; its interrupt
- * arrives on the IRL pins). Every other device register keeps the value last written and reads back as
+ * arrives on the IRL pins at level 4, the transceiver's control message interrupt at level 9,
+ * remembered by the FPGA until acknowledged). Every other device register keeps the value last written and reads back as
  * that; all such accesses are counted and reported, which is how the next missing device
  * shows itself. No MMU, no cache. Time: one instruction is one peripheral clock
  * (36.864 MHz), so a simulated second costs about 37 million instructions.
@@ -39,8 +40,10 @@
  *   --patch 0c2296ba=e064 --patch 0c2296bc=7064 --patch 0c2296be=7064 --patch 0c2296c0=000b --patch 0c2296c2=0009
  * make the version query answer 300 (no update wanted). With both, the database manager
  * opens the map database, loads its tables, the map task opens the map file and the software
- * reports itself fully operable. It then waits for the head unit, which is not modelled:
- * nothing answers on the MOST network, so no destination and no route request arrives.
+ * reports itself fully operable. It then waits for the head unit. That side is not in this
+ * file: built as a library, the interpreter takes control messages for the software
+ * (sh3_most_receive) and hands out the ones it sends (sh3_most_sent), and navbox.py plays the
+ * head unit with them, up to a route request.
  *
  * --patch replaces one instruction word of the loaded image. The software's console falls
  * silent after 10 seconds when no logging terminal answers on the serial line; for V19
@@ -128,10 +131,12 @@ typedef struct Machine {
     uint64_t adc_at;                    /* cycle at which the running analog scan ends, 0: none */
     uint16_t adc[8];                    /* the eight analog inputs, 10 bits */
     Most most;                          /* the MOST transceiver behind its FPGA port */
+    int most_pin, most_latch;           /* its interrupt line, and the FPGA's memory of the line going active */
     uint64_t con_bytes;
     char fatal_msg[256];
     jmp_buf jb;
     void (*putc_cb)(int channel, int c);
+    void (*line_cb)(const char *line);
 } Machine;
 
 static void fatal(Machine *m, const char *fmt, ...)
@@ -269,11 +274,22 @@ static void exception(Machine *m, uint32_t offset, uint32_t spc)
 static uint32_t store_get(Machine *m, uint32_t ca, int size);
 
 /* The FPGA asks for interrupts on the IRL pins, as an encoded level. Known so far: the DVD drive's
-   interrupt line at level 4, let through by bit 5 of the FPGA's enable register at 0xB8000000. */
+   interrupt line at level 4, let through by bit 5 of the FPGA's enable register at 0xB8000000, and
+   the MOST transceiver's line at level 9, let through by bit 1. The transceiver's interrupt is
+   remembered when its line goes active, until the software writes bit 1 to 0xB8000004. */
 static int irl_level(Machine *m)
 {
+    if (m->most_latch && (store_get(m, 0xB8000000u, 2) & 0x02)) return 9;
     if (m->ata.intrq && !(m->ata.devctl & 2) && (store_get(m, 0xB8000000u, 2) & 0x20)) return 4;
     return 0;
+}
+
+static void most_line(Machine *m)
+{
+    int pin = most_int(&m->most);
+    if (pin && !m->most_pin) m->most_latch = 1;
+    m->most_pin = pin;
+    m->check_irq = 1;
 }
 
 static int irq_accept(Machine *m)
@@ -352,10 +368,12 @@ static void con_flush(Machine *m, int port, int k)
     int chan = m->con[port][k].chan;
     if (!m->con[port][k].n) return;
     m->con[port][k].text[m->con[port][k].n] = 0;
-    if (chan > 32 && chan < 127) printf("[%s/%c] %s\n", name[port], chan, m->con[port][k].text);
-    else if (chan) printf("[%s/%02x] %s\n", name[port], chan, m->con[port][k].text);
-    else printf("[%s] %s\n", name[port], m->con[port][k].text);
-    fflush(stdout);
+    char line[320];
+    if (chan > 32 && chan < 127) snprintf(line, sizeof line, "[%s/%c] %s", name[port], chan, m->con[port][k].text);
+    else if (chan) snprintf(line, sizeof line, "[%s/%02x] %s", name[port], chan, m->con[port][k].text);
+    else snprintf(line, sizeof line, "[%s] %s", name[port], m->con[port][k].text);
+    if (m->line_cb) m->line_cb(line);
+    else { puts(line); fflush(stdout); }
     m->con[port][k].n = 0;
 }
 
@@ -463,8 +481,8 @@ static uint32_t io_read(Machine *m, uint32_t a, int size)
         v = (m->adc[((m->reg_a4[0x90] & 4) ? 4 : 0) + ((ca >> 2) & 3)] >> 2) & 0xFF; break;
     case 0xA4000082u: case 0xA4000086u: case 0xA400008Au: case 0xA400008Eu:     /* lower 2 bits */
         v = (m->adc[((m->reg_a4[0x90] & 4) ? 4 : 0) + ((ca >> 2) & 3)] & 3) << 6; break;
-    case 0xB820008Cu: v = most_read(&m->most); break;               /* MOST transceiver: next byte */
-    case 0xB8000008u: v = store_get(m, ca, size) | (m->ata.intrq ? 0x24 : 0); break;    /* FPGA interrupt status */
+    case 0xB820008Cu: v = most_read(&m->most); most_line(m); break; /* MOST transceiver: next byte */
+    case 0xB8000008u: v = store_get(m, ca, size) | (m->ata.intrq ? 0x24 : 0) | (m->most_pin ? 0x02 : 0); break;  /* FPGA interrupt status */
     case 0xFFFFFE92u: v = m->tstr; break;
     case 0xFFFFFE94u: case 0xFFFFFEA0u: case 0xFFFFFEACu:
         v = m->tmu[(ca - 0xFFFFFE94u) / 12].tcor; break;
@@ -524,7 +542,8 @@ static void io_write(Machine *m, uint32_t a, int size, uint32_t v)
         if (v & 0x10) m->most.ptr = (store_get(m, 0xB8200094u, 2) << 8 | (store_get(m, 0xB8200098u, 2) & 0xFF)) & 0x3FF;
         if (v & 0x40) store_put(m, 0xB82000D8u, 2, store_get(m, 0xB82000D8u, 2) | 4);
         store_put(m, ca, size, v & ~0x10u); return;
-    case 0xB820008Cu: most_write(&m->most, (uint8_t)v); return;
+    case 0xB820008Cu: most_write(&m->most, (uint8_t)v); most_line(m); return;
+    case 0xB8000004u: if (v & 0x02) { m->most_latch = 0; m->check_irq = 1; } break;    /* FPGA interrupt acknowledge */
     case 0xB82000D8u: store_put(m, ca, size, store_get(m, ca, size) & ~v); return;      /* written ones clear */
     default: break;
     }
@@ -1066,6 +1085,22 @@ uint32_t sh3_device_read(Machine *m, uint32_t address, int size) { return io_rea
 void sh3_device_write(Machine *m, uint32_t address, int size, uint32_t value) { io_write(m, address, size, value); }
 int sh3_dvd(Machine *m, const char *path, int quiet) { m->ata.quiet = quiet; return ata_open(&m->ata, path); }
 void sh3_most_ring(Machine *m, int on) { m->most.ring = on; }
+int sh3_most_receive(Machine *m, const uint8_t *message)                                                 /* 20 bytes */
+{
+    int r = most_receive(&m->most, message);
+    most_line(m);
+    return r;
+}
+int sh3_most_sent(Machine *m, uint8_t *out) { return most_take(&m->most, out); }                        /* 21 bytes */
+uint32_t sh3_most_register(Machine *m, uint32_t reg) { return m->most.reg[reg & 0x3FF]; }
+/* The serial output as whole lines, one per console channel, as the command line prints them. */
+void sh3_console_lines(Machine *m, void (*cb)(const char *line)) { m->line_cb = cb; }
+int sh3_flash_load(Machine *m, uint32_t offset, const uint8_t *data, uint32_t length)
+{
+    if ((uint64_t)offset + length > FLASH_SIZE) return -1;
+    memcpy(m->flash + offset, data, length);
+    return 0;
+}
 
 /* ---------------------------------------------------------------- command line */
 
@@ -1092,7 +1127,8 @@ static void report(Machine *m, int stop, int io_summary)
            m->spc, m->ssr);
     for (int i = 0; i < 16; i++) printf("r%-2d %08x%s", i, m->r[i], i % 8 == 7 ? "\n" : "  ");
     printf("flash: %u words programmed, %u erases\n", m->flash_programs, m->flash_erases);
-    printf("MOST: ring %s, %llu control messages sent\n", m->most.ring ? "on" : "off", (unsigned long long)m->most.sent);
+    printf("MOST: ring %s, %llu control messages sent, %llu received\n", m->most.ring ? "on" : "off",
+           (unsigned long long)m->most.sent, (unsigned long long)m->most.received);
     printf("DMA transfers: %llu units; DVD drive: %llu commands, %llu sectors read\n", (unsigned long long)m->dma_units,
            (unsigned long long)m->ata.commands, (unsigned long long)m->ata.sectors_read);
     printf("interrupts taken: FPGA (IRL) %llu ", (unsigned long long)m->irl_taken);

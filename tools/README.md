@@ -14,7 +14,8 @@ timer unit, the analog converter, DMA, the flash chip and serial output (about 2
 instructions a second, against half a million in Python), meant to start the application
 image itself. `sh3emu_ata.c` (included by it) is the DVD drive behind the box's FPGA: an
 ATAPI drive that serves an ISO file. `sh3emu_most.c` is the MOST network transceiver
-(OS8104) as far as the software's network layer needs it. Build and run:
+(OS8104) as far as the software's network layer needs it, with its control messages in
+both directions and its interrupt. Build and run:
 `cc -O2 -o tools/sh/sh3emu tools/sh/sh3emu.c`, then
 
     tools/sh/sh3emu B00306710.XBD.decoded.bin --max 3000000000 --dvd DISC.iso \
@@ -48,17 +49,67 @@ the map file and loads its first blocks, and the software reports "fully operabl
 (V19 after 24 simulated seconds, a region-subset OSM build after 14). The network layer
 reaches "network on" and announces the box's functions to the network master. The
 original V19 image and a region-subset OSM build go through the same stages, neither
-with an error message. From there the software waits for the head unit, which is not
-modelled: nothing answers on the MOST network, so no destination and no route request
-arrives, and no difference between discs can show yet. Also missing: the GPS receiver
-(no position), and the transceiver's interrupt line. The head unit's side (network
-master, then the requests that set a destination and start a route) is the next thing
-to model.
+with an error message. From there the software waits for the head unit.
+
+`navbox.py` plays the head unit. It runs the same interpreter as a library, hands the
+software MOST control messages (they arrive through the transceiver's receive buffer and
+its interrupt, IRL level 9 behind the FPGA) and collects and decodes what the software
+sends. The software answers a node at address 0100 without any network master
+registration. Its navigation function block (52, instance 0) lists 175 functions; the
+ones used here, with parameter formats read from the V19 software:
+
+- destination entry: 251 selection criteria, 254 value list, 456 value detail. A place
+  is a "location description": a count and (criterion, type, text) elements; criterion 1
+  is the country, 2 the town, 124 the position as text in units of 360/2^32 degrees.
+  With these the software lists the disc's countries and towns and returns a town's
+  full description.
+- 260 new trip: destinations as location descriptions, and a place to start from.
+- 274 start guidance, with the route handle the new trip returned.
+
+One command asks for a route between two towns:
+
+    python3 tools/sh/navbox.py B00306710.XBD.decoded.bin --dvd DISC.iso --flash flash.bin \
+        --route CZ/BRNO CZ/PRAHA --quiet
+
+It looks both towns up through the software's destination entry, hands over the trip
+with the first town's centre as the place to start from, starts guidance, and prints the
+routes the software's guidance task reports on its console: length, number of road links
+and the software's own checksum over the links. About two minutes of computer time; the
+software reports a first route about 50 simulated seconds after the request and a
+second, with more links, about 35 seconds later (its guidance loop runs every 16
+seconds when no position updates arrive). The same request gives the same checksum
+every time.
+
+State of 13 Dec 2026, head unit side: on the original V19 disc the software calculates
+Brno to Praha as 206.0 km over 1,275 links (first report 205.9 km, 359 links) and the
+way back as 206.5 km, loads the road data between the towns on its own, names the first
+streets and works out the first manoeuvres. A region-subset OSM build (Czechia)
+calculates the same requests (207.1 km and 207.8 km) and short routes.
+
+Compared with the car test of that OSM build (docs/HARDWARE-TESTS.md, "v6 in the car"),
+asked from the town the car stood in:
+
+- The route to Brno that left the motorway shows here too: 317.7 km on the OSM build
+  against 233.0 km on V19 for the same request (the software's search log ends in
+  another mode and takes twice as long). So route choice can be compared between discs
+  at the desk, with the software's own search.
+- The resets during the first short route calculations do not show: the same short
+  route is calculated (2.06 km on both discs). Whatever resets the box in the car is
+  outside what runs here.
+
+Differences to the car that may matter: no GPS receiver (the start is a town centre
+handed over with the trip, the five patch words stand in for the receiver's version
+answer), no head unit asking for the map picture (nothing is drawn, so the map task's
+route line work is not exercised), a flash image without the car's stored destinations
+and learned data, and only one way of asking (towns, not streets or house numbers).
+The route's link list itself is on the console in the software's packed form and is
+not decoded yet, so two routes are compared by length, link count and checksum only.
 
 Tests (need a C compiler, no firmware): `cd tools/sh && python3 -m unittest test_sh3emu`;
-they compare the CPU instruction by instruction with `sh_consumer_machine.py` and drive
+they compare the CPU instruction by instruction with `sh_consumer_machine.py`, drive
 the flash chip, the DVD drive (on a made-up disc image) and the MOST transceiver
-register by register.
+register by register, including a received message and its interrupt, and check how
+`navbox.py` packs messages and location descriptions.
 
 `shdis.py` is a reading aid: `dis ADDR:COUNT` prints disassembly with
 literal-pool values, strings and call targets resolved, `funcs LO HI` lists

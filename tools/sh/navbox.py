@@ -1,0 +1,387 @@
+"""navbox.py: the navigation computer in the simulator, driven from Python.
+
+Runs the original software in sh3emu (built here as a shared library) with a disc image
+in the drive and the MOST ring lit, and plays the other side of the MOST network: control
+messages can be sent to the software, and what it sends is collected and decoded.
+
+    python3 tools/sh/navbox.py IMAGE.decoded.bin --dvd DISC.iso --flash flash.bin \\
+        [--seconds N] [--send "MS FBLOCK.INST.FKT.OP [DATA]"]... [--route FROM TO] [--quiet]
+
+IMAGE is the decoded application package of the user's own disc (python3 -m ntg1 firmware
+ISO DIR); flash.bin a flash image kept by sh3emu --flash-out (see tools/README.md). Neither
+is part of this repository. --send gives a control message to the software MS milliseconds
+after the start, all numbers in hex but MS, e.g. "30000 52.01.000.1" (function block 52,
+instance 0, function 000, operation 1 = Get).
+
+--route asks the software for a route between two towns, each given as COUNTRY/TOWN in the
+spelling of the disc's destination entry (e.g. CZ/BRNO CZ/PRAHA): the towns are looked up
+with the software's own destination entry, the trip is handed over and guidance is started,
+as a head unit does, and the routes the software then reports on its console are printed
+with length, number of road links and the software's checksum over the links. There is no
+GPS position; the first town's centre is given as the place to start from.
+
+The patch words are for the V19 software (see sh3emu.c).
+"""
+import argparse
+import ctypes
+import os
+import shutil
+import subprocess
+import sys
+import tempfile
+
+import re
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+PER_MS = 36864                       # instructions in a simulated millisecond
+V19_PATCHES = ((0x0C128C70, 0xAFC7),                    # the console keeps talking without a logging terminal
+               (0x0C2296BA, 0xE064), (0x0C2296BC, 0x7064), (0x0C2296BE, 0x7064),   # GPS software version: 300
+               (0x0C2296C0, 0x000B), (0x0C2296C2, 0x0009))
+OPS = {0: "Set", 1: "Get", 2: "SetGet", 3: "Inc", 4: "Dec", 5: "GetInterface", 6: "StartResult", 7: "Abort",
+       8: "StartAck", 9: "ErrorAck", 0xA: "ProcessingAck", 0xB: "Processing", 0xC: "Status/Result",
+       0xD: "ResultAck", 0xE: "Interface", 0xF: "Error"}
+_LINE = ctypes.CFUNCTYPE(None, ctypes.c_char_p)
+
+
+def build(directory=None):
+    """The simulator as a shared library; returns the ctypes handle."""
+    cc = os.environ.get("CC") or shutil.which("cc") or shutil.which("gcc") or shutil.which("clang")
+    if not cc:
+        raise RuntimeError("no C compiler")
+    directory = directory or tempfile.mkdtemp(prefix="navbox-")
+    out = os.path.join(directory, "libsh3emu.so")
+    subprocess.check_call([cc, "-O2", "-shared", "-fPIC", "-DSH3EMU_LIB", "-o", out, os.path.join(HERE, "sh3emu.c")])
+    lib = ctypes.CDLL(out)
+    lib.sh3_new.restype = ctypes.c_void_p
+    for name, args, res in (
+            ("sh3_free", [ctypes.c_void_p], None),
+            ("sh3_load", [ctypes.c_void_p, ctypes.c_uint32, ctypes.c_char_p, ctypes.c_uint32], ctypes.c_int),
+            ("sh3_read", [ctypes.c_void_p, ctypes.c_uint32, ctypes.c_char_p, ctypes.c_uint32], ctypes.c_int),
+            ("sh3_get", [ctypes.c_void_p, ctypes.c_int], ctypes.c_uint32),
+            ("sh3_set", [ctypes.c_void_p, ctypes.c_int, ctypes.c_uint32], None),
+            ("sh3_run", [ctypes.c_void_p, ctypes.c_uint64], ctypes.c_int),
+            ("sh3_message", [ctypes.c_void_p], ctypes.c_char_p),
+            ("sh3_cycles", [ctypes.c_void_p], ctypes.c_uint64),
+            ("sh3_dvd", [ctypes.c_void_p, ctypes.c_char_p, ctypes.c_int], ctypes.c_int),
+            ("sh3_most_ring", [ctypes.c_void_p, ctypes.c_int], None),
+            ("sh3_most_receive", [ctypes.c_void_p, ctypes.c_char_p], ctypes.c_int),
+            ("sh3_most_sent", [ctypes.c_void_p, ctypes.c_char_p], ctypes.c_int),
+            ("sh3_most_register", [ctypes.c_void_p, ctypes.c_uint32], ctypes.c_uint32),
+            ("sh3_console_lines", [ctypes.c_void_p, _LINE], None),
+            ("sh3_flash_load", [ctypes.c_void_p, ctypes.c_uint32, ctypes.c_char_p, ctypes.c_uint32], ctypes.c_int)):
+        getattr(lib, name).argtypes, getattr(lib, name).restype = args, res
+    return lib
+
+
+class Message:
+    """A MOST control message: who, which function of which function block, and up to 12 data bytes."""
+
+    def __init__(self, address, fblock, inst, fkt, op, data=b"", tel_id=0, kind=0):
+        self.address, self.fblock, self.inst, self.fkt, self.op = address, fblock, inst, fkt, op
+        self.data, self.tel_id, self.kind = bytes(data), tel_id, kind
+
+    @classmethod
+    def decode(cls, address, kind, body):
+        """body: the 17 data bytes of the chip's buffer."""
+        length = body[4] & 15
+        return cls(address, body[0], body[1], body[2] << 4 | body[3] >> 4, body[3] & 15, body[5:5 + min(length, 12)],
+                   body[4] >> 4, kind)
+
+    def body(self):
+        if len(self.data) > 12:
+            raise ValueError("more than 12 data bytes need a segmented transfer")
+        head = bytes([self.fblock, self.inst, self.fkt >> 4, (self.fkt & 15) << 4 | self.op,
+                      self.tel_id << 4 | len(self.data)])
+        return (head + self.data).ljust(17, b"\0")
+
+    def segments(self):
+        """The message as the telegrams that carry it: one, or first / middle / last with a counter byte."""
+        if len(self.data) <= 12:
+            return [self]
+        parts = [self.data[i:i + 11] for i in range(0, len(self.data), 11)]
+        if len(parts) > 256:
+            raise ValueError("too long for a segmented transfer")
+        return [Message(self.address, self.fblock, self.inst, self.fkt, self.op, bytes([n]) + part,
+                        1 if n == 0 else 3 if n == len(parts) - 1 else 2, self.kind) for n, part in enumerate(parts)]
+
+    def key(self):
+        return self.address, self.fblock, self.inst, self.fkt, self.op
+
+    def __str__(self):
+        return "%04x %02x.%02x.%03x.%x %-13s %s%s" % (
+            self.address, self.fblock, self.inst, self.fkt, self.op, OPS[self.op], self.data.hex(" "),
+            "  (segment kind %d)" % self.tel_id if self.tel_id else "")
+
+
+def function_ids(data):
+    """The functions a block reports under function 000: 12-bit numbers at which 'present' turns on, off, on..."""
+    nibbles = data.hex()
+    marks = [int(nibbles[i:i + 3], 16) for i in range(0, len(nibbles) - 2, 3)]
+    while len(marks) > 1 and marks[-1] == 0:
+        marks.pop()
+    out, present, at = [], True, 0
+    for mark in marks + [0x1000]:
+        if present:
+            out.extend(range(at, mark))
+        present, at = not present, mark
+    return out
+
+
+def location(*pairs):
+    """A location description as the destination entry functions take it: (criterion, text) pairs."""
+    out = len(pairs).to_bytes(4, "big")
+    for criterion, value in pairs:
+        if isinstance(value, str):
+            value = value.encode("latin-1")
+        out += criterion.to_bytes(2, "big") + b"\x01\x01" + value + b"\0"
+    return out
+
+
+def read_location(data, at=0):
+    """The (criterion, bytes) pairs of a location description in a message, and where it ends."""
+    count = int.from_bytes(data[at:at + 4], "big")
+    at += 4
+    pairs = []
+    for _ in range(count):
+        criterion, kind = int.from_bytes(data[at:at + 2], "big"), data[at + 2]
+        if kind != 1:
+            raise ValueError("location element of type %d" % kind)
+        end = data.index(0, at + 4)
+        pairs.append((criterion, data[at + 4:end]))
+        at = end + 1
+    return pairs, at
+
+
+_WAY = re.compile(r"KDV WI \d+ wid=(\d+) .*?ws=(\w+) .*?i\.len=(\d+) .*?i\.tw=(\d+)")
+_WAY_END = re.compile(r"KDV WE twids=(\d+) sum=([0-9a-f]+)")
+
+
+def routes_in(lines):
+    """The routes in console lines of the guidance task ("KDV WI ..." opens one, "KDV WE ..." closes it):
+    dicts with id, state, metres, links and the software's checksum over the links."""
+    found, current = [], None
+    for text in lines:
+        m = _WAY.search(text)
+        if m:
+            current = dict(id=int(m.group(1)), state=m.group(2), metres=int(m.group(3)), links=int(m.group(4)))
+            continue
+        m = _WAY_END.search(text)
+        if m and current is not None and int(m.group(1)) == current["links"]:
+            current["checksum"] = m.group(2)
+            found.append(current)
+            current = None
+    return found
+
+
+class NavBox:
+    """The simulated box. run(ms) lets the software work; lines and sent collect what it says."""
+
+    def __init__(self, image, dvd=None, flash=None, ring=True, patches=V19_PATCHES, echo=None, lib=None):
+        self.lib = lib or build()
+        self.m = self.lib.sh3_new()
+        data = open(image, "rb").read()
+        if data[:4] != b"\xe5VK0":
+            raise ValueError("%s: not a decoded package" % image)
+        load, entry = int.from_bytes(data[8:12], "big"), int.from_bytes(data[12:16], "big")
+        if self.lib.sh3_load(self.m, load, data, len(data)):
+            raise ValueError("cannot load at %08x" % load)
+        self.lib.sh3_set(self.m, 16, entry)
+        for address, word in patches:
+            self.lib.sh3_load(self.m, address, word.to_bytes(2, "big"), 2)
+        if flash:
+            content = open(flash, "rb").read()
+            self.lib.sh3_flash_load(self.m, 0, content, len(content))
+        if dvd and self.lib.sh3_dvd(self.m, dvd.encode(), 1):
+            raise OSError("cannot open " + dvd)
+        self.lib.sh3_most_ring(self.m, 1 if ring else 0)
+        self.lines, self.sent, self.echo, self.stopped = [], [], echo, None
+        self.messages, self._parts = [], {}             # whole messages, segmented ones put together
+        self._cb = _LINE(self._line)
+        self.lib.sh3_console_lines(self.m, self._cb)
+
+    def close(self):
+        if self.m:
+            self.lib.sh3_free(self.m)
+            self.m = None
+
+    def _line(self, text):
+        text = text.decode("latin-1")
+        self.lines.append((self.ms, text))
+        if self.echo:
+            self.echo("%9.3f %s" % (self.ms / 1000, text))
+
+    @property
+    def ms(self):
+        return self.lib.sh3_cycles(self.m) / PER_MS
+
+    def run(self, ms, until=None, step=1.0):
+        """Run for ms simulated milliseconds, or until the text `until` appears on the console
+        or until(message) is true for a sent message. Returns what matched, or None."""
+        end = self.ms + ms
+        seen = len(self.lines)
+        while self.ms < end and self.stopped is None:
+            stop = self.lib.sh3_run(self.m, int(min(step, end - self.ms) * PER_MS) + 1)
+            if stop != 1:                                       # not the instruction limit
+                self.stopped = (self.lib.sh3_message(self.m) or b"").decode("latin-1") or "stop %d" % stop
+            raw = ctypes.create_string_buffer(21)
+            hit = None
+            while self.lib.sh3_most_sent(self.m, raw):
+                message = Message.decode(raw.raw[2] << 8 | raw.raw[3], raw.raw[1], raw.raw[4:21])
+                self.sent.append((self.ms, message))
+                if self.echo:
+                    self.echo("%9.3f [most] box -> %s" % (self.ms / 1000, message))
+                whole = self._whole(message)
+                if whole is None:
+                    continue
+                self.messages.append((self.ms, whole))
+                if self.echo and whole is not message:
+                    self.echo("%9.3f [most] box => %s" % (self.ms / 1000, whole))
+                self.on_message(whole)
+                if callable(until) and until(whole):
+                    hit = whole
+            if isinstance(until, str):
+                for _, text in self.lines[seen:]:
+                    if until in text:
+                        hit = text
+                seen = len(self.lines)
+            if hit is not None:
+                return hit
+        return None
+
+    def _whole(self, message):
+        if message.tel_id == 0:
+            return message
+        key = message.key()
+        if message.tel_id == 1:
+            self._parts[key] = b""
+        if key not in self._parts or not message.data:
+            return None
+        self._parts[key] += message.data[1:]
+        if message.tel_id != 3:
+            return None
+        return Message(message.address, message.fblock, message.inst, message.fkt, message.op, self._parts.pop(key))
+
+    def on_message(self, message):
+        """Called for every whole message the software sends; a head unit model answers here."""
+
+    def send(self, fblock, inst, fkt, op, data=b"", source=0x0100, tel_id=0, kind=0):
+        """Give the software a control message from the node `source`."""
+        message = Message(source, fblock, inst, fkt, op, data, tel_id, kind)
+        for part in message.segments():
+            raw = bytes([kind, source >> 8, source & 255]) + part.body()
+            if self.lib.sh3_most_receive(self.m, raw):
+                raise OverflowError("the receive queue is full")
+        if self.echo:
+            self.echo("%9.3f [most] box <- %s" % (self.ms / 1000, message))
+        return message
+
+    def call(self, fkt, data=b"", fblock=0x52, inst=0, timeout=8000):
+        """Start a method (StartResult) and run until its result arrives. Returns the result message,
+        or the error message when no result follows, or None."""
+        first = len(self.messages)
+        self.send(fblock, inst, fkt, 2, data)
+        end, error = self.ms + timeout, None
+        while self.ms < end and self.stopped is None:
+            self.run(10)
+            for _, m in self.messages[first:]:
+                if m.fblock == fblock and m.fkt == fkt and m.op == 0xC:
+                    return m
+                if m.fblock == fblock and m.fkt == fkt and m.op == 0xF and error is None:
+                    error, end = m, min(end, self.ms + 1500)
+        return error
+
+    # The navigation function block (52.00) as the head unit uses it. Formats read from the V19 software.
+
+    def describe(self, country, town):
+        """The software's full description of a town, from its destination entry (ValueDetailGet):
+        (criterion, bytes) pairs, among them 124 = the position as text."""
+        r = self.call(0x456, location((1, country), (2, town)))
+        if r is None or r.op != 0xC:
+            raise LookupError("no description for %s/%s: %s" % (country, town, r))
+        return read_location(r.data, 5)[0]
+
+    def new_trip(self, destination, start):
+        """Hand over a trip with one destination (NewTrip). `start` is where the route begins, since
+        the simulated box has no position of its own. Returns the route handle."""
+        data = (1).to_bytes(4, "big") + location(*destination) + b"\0" + (0).to_bytes(4, "big")
+        r = self.call(0x260, data + b"\0" + location(*start), timeout=20000)
+        if r is None or r.op != 0xC:
+            raise RuntimeError("the trip was not taken: %s" % r)
+        return int.from_bytes(r.data[:2], "big")
+
+    def start_guidance(self, handle):
+        """RG_StartGuidance: the software starts to calculate the route."""
+        r = self.call(0x274, handle.to_bytes(2, "big"), timeout=20000)
+        if r is None or r.op != 0xC:
+            raise RuntimeError("guidance was not started: %s" % r)
+
+    def routes(self, since=0):
+        """The routes the guidance task has reported on the console from line number `since` on."""
+        return routes_in(text for _, text in self.lines[since:])
+
+    def node_address(self):
+        return self.lib.sh3_most_register(self.m, 0x8A) << 8 | self.lib.sh3_most_register(self.m, 0x8B)
+
+
+def main(argv=None):
+    ap = argparse.ArgumentParser(description=__doc__.split("\n")[0])
+    ap.add_argument("image")
+    ap.add_argument("--dvd")
+    ap.add_argument("--flash")
+    ap.add_argument("--seconds", type=float, help="simulated seconds to run (default 40); with --route: after the request (default 120)")
+    ap.add_argument("--send", action="append", default=[], metavar='"MS FB.INST.FKT.OP [DATA]"')
+    ap.add_argument("--route", nargs=2, metavar=("FROM", "TO"), help="two towns as COUNTRY/TOWN, e.g. CZ/BRNO CZ/PRAHA")
+    ap.add_argument("--quiet", action="store_true", help="print only the MOST messages (with --route: only the result)")
+    args = ap.parse_args(argv)
+    plan = []
+    for item in args.send:
+        parts = item.split()
+        fb, inst, fkt, op = (int(x, 16) for x in parts[1].split("."))
+        plan.append((float(parts[0]), fb, inst, fkt, op, bytes.fromhex("".join(parts[2:]))))
+    plan.sort()
+
+    def echo(text):
+        if not args.quiet or ("[most]" in text and not args.route):
+            print(text, flush=True)
+    box = NavBox(args.image, args.dvd, args.flash, echo=echo)
+    if args.route:
+        return ask_route(box, args.route[0], args.route[1], args.seconds or 120.0)
+    for at, fb, inst, fkt, op, data in plan:
+        box.run(at - box.ms)
+        box.send(fb, inst, fkt, op, data)
+    box.run((args.seconds or 40.0) * 1000 - box.ms)
+    print("stopped at %.3f s%s; node address %04x; %d messages from the box" % (
+        box.ms / 1000, ": " + box.stopped if box.stopped else "", box.node_address(), len(box.sent)))
+    return 0
+
+
+def ask_route(box, start, destination, seconds):
+    """--route: look both towns up, hand the trip over, start guidance and print the routes reported."""
+    if box.run(120000, until="FULLY_OPERABLE") is None:
+        print("the software did not become operable: %s" % (box.stopped or "still starting after 120 s"))
+        return 1
+    box.run(1500)
+    places = []
+    for name in (start, destination):
+        country, _, town = name.partition("/")
+        places.append(box.describe(country, town))
+        print("%s: position %s" % (name, dict(places[-1]).get(124, b"?").decode("latin-1")), flush=True)
+    since = len(box.lines)
+    box.start_guidance(box.new_trip(places[1], places[0]))
+    asked, shown = box.ms, 0
+    while box.ms < asked + seconds * 1000 and box.stopped is None:
+        box.run(1000)
+        found = box.routes(since)
+        for r in found[shown:]:
+            print("%6.1f s after the request: route %d %s, %.1f km, %d links, checksum %s" % (
+                (box.ms - asked) / 1000, r["id"], r["state"], r["metres"] / 1000, r["links"], r["checksum"]), flush=True)
+        shown = len(found)
+    if box.stopped:
+        print("the software stopped: %s" % box.stopped)
+    if not shown:
+        print("no route was reported within %g simulated seconds" % seconds)
+    return 0 if shown and not box.stopped else 1
+
+
+if __name__ == "__main__":
+    sys.exit(main())

@@ -14,6 +14,7 @@ import subprocess
 import tempfile
 import unittest
 
+import navbox
 from sh_consumer_machine import Machine
 
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -51,6 +52,8 @@ def library():
         lib.sh3_device_write.argtypes = [ctypes.c_void_p, ctypes.c_uint32, ctypes.c_int, ctypes.c_uint32]
         lib.sh3_dvd.argtypes = [ctypes.c_void_p, ctypes.c_char_p, ctypes.c_int]
         lib.sh3_most_ring.argtypes = [ctypes.c_void_p, ctypes.c_int]
+        lib.sh3_most_receive.argtypes = [ctypes.c_void_p, ctypes.c_char_p]
+        lib.sh3_most_sent.argtypes = [ctypes.c_void_p, ctypes.c_char_p]
         _LIB = lib
     return _LIB
 
@@ -441,6 +444,8 @@ class Devices(unittest.TestCase):
 MOST = 0xB8200080
 M_DATA, M_HIGH, M_LOW, M_CONTROL = 0x0C, 0x14, 0x18, 0x24
 XSR, MSGC, MSGS, NPR, CM2, MPR, SBC, XCMB, XTS = 0x81, 0x85, 0x86, 0x87, 0x8E, 0x90, 0x96, 0xC0, 0xD5
+IE, RCMB = 0x88, 0xA0
+I_ENA, I_ACK, I_SRC = 0xB8000000, 0xB8000004, 0xB8000008     # the FPGA's interrupt registers; bit 1: MOST control
 
 
 class Transceiver(unittest.TestCase):
@@ -506,6 +511,102 @@ class Transceiver(unittest.TestCase):
         self.assertEqual(self.get(XTS), 0x10)
         self.put(MSGC, 0x02)                                        # the software acknowledges
         self.assertEqual(self.get(MSGS) & 0x02, 0)
+
+    def test_sent_messages_can_be_taken(self):
+        out = ctypes.create_string_buffer(21)
+        self.assertEqual(self.lib.sh3_most_sent(self.m, out), 0)
+        self.lib.sh3_most_ring(self.m, 1)
+        for first in (0x11, 0x22):
+            self.put(XCMB, 0, 0, 0x01, 0x00, first, 2, 3)
+            self.put(MSGC, 0x80)
+        self.assertEqual(self.lib.sh3_most_sent(self.m, out), 1)
+        self.assertEqual(out.raw[:7], bytes([0, 0, 0x01, 0x00, 0x11, 2, 3]))        # oldest first
+        self.assertEqual(self.lib.sh3_most_sent(self.m, out), 1)
+        self.assertEqual(out.raw[4], 0x22)
+        self.assertEqual(self.lib.sh3_most_sent(self.m, out), 0)
+
+    def test_received_messages_wait_for_the_buffer(self):
+        one, two = bytes(range(1, 21)), bytes(range(101, 121))
+        self.put(IE, 0x01)                                          # interrupt on a received message
+        self.assertEqual(self.lib.sh3_most_receive(self.m, one), 0)
+        self.assertEqual(self.get(MSGS) & 0x01, 0)                  # no ring: nothing arrives
+        self.lib.sh3_most_ring(self.m, 1)
+        self.assertEqual(self.lib.sh3_most_receive(self.m, two), 0)
+        self.assertEqual(self.get(MSGS) & 0x01, 0x01)
+        self.assertEqual(bytes(self.get(RCMB, 20)), one)
+        self.assertEqual(self.lib.sh3_device_read(self.m, I_SRC, 2) & 0x02, 0x02)   # the chip's line, as the FPGA shows it
+        self.put(MSGC, 0x01)                                        # the software takes the message ...
+        self.assertEqual(self.get(MSGS) & 0x01, 0)
+        self.assertEqual(self.lib.sh3_device_read(self.m, I_SRC, 2) & 0x02, 0)
+        self.assertEqual(bytes(self.get(RCMB, 20)), one)            # ... and the buffer keeps it
+        self.put(MSGC, 0x40)                                        # until the buffer is given back
+        self.assertEqual(self.get(MSGS) & 0x01, 0x01)
+        self.assertEqual(bytes(self.get(RCMB, 20)), two)
+
+    def test_a_received_message_interrupts_once_at_level_9(self):
+        vbr, counter = 0x0C003000, 0x0C004000
+        main = Asm(BASE)
+        main.lit(0, vbr).w(0x402E)                          # ldc r0,vbr
+        main.lit(0, 0x40000000).w(0x400E)                   # ldc r0,sr: interrupts open
+        main.w(0x7101, 0xAFFD, 0x0009)                      # add #1,r1 ; bra ; nop
+        handler = Asm(vbr + 0x600)
+        handler.lit(0, counter).w(0x6102, 0x7101, 0x2012)   # counter += 1
+        handler.lit(2, 0xFFFFFFD8).w(0x6222, 0x1021)        # INTEVT -> counter+4
+        handler.lit(2, I_ACK).w(0xE102, 0x2211)             # the FPGA forgets the edge
+        handler.w(0x002B, 0x0009)                           # rte ; nop
+        cpu = self.cpu
+        cpu.load(BASE, main.code())
+        cpu.load(vbr + 0x600, handler.code())
+        cpu.set(PC, BASE)
+        self.lib.sh3_most_ring(self.m, 1)
+        self.put(IE, 0x01)
+        self.lib.sh3_most_receive(self.m, bytes(20))
+        self.assertEqual(cpu.run(1000), LIMIT, cpu.message())
+        self.assertEqual(cpu.word(counter), 0)              # not let through by the FPGA
+        self.lib.sh3_device_write(self.m, I_ENA, 2, 0x02)
+        self.assertEqual(cpu.run(1000), LIMIT, cpu.message())
+        self.assertEqual(cpu.word(counter), 1)              # the line stays active, the edge counts once
+        self.assertEqual(cpu.word(counter + 4), 0x2C0)      # IRL level 9
+        self.lib.sh3_most_receive(self.m, bytes(20))
+        self.put(MSGC, 0x01)
+        self.assertEqual(cpu.run(1000), LIMIT, cpu.message())
+        self.assertEqual(cpu.word(counter), 1)
+        self.put(MSGC, 0x40)                                # buffer free: the second message, a new edge
+        self.assertEqual(cpu.run(1000), LIMIT, cpu.message())
+        self.assertEqual(cpu.word(counter), 2)
+
+
+class HeadUnit(unittest.TestCase):
+    """navbox.py's side of the MOST network: how messages and their contents are packed. No firmware needed."""
+
+    def test_a_long_message_travels_in_segments(self):
+        data = bytes(range(100, 130))
+        parts = navbox.Message(0x0100, 0x52, 0, 0x260, 2, data).segments()
+        self.assertEqual([p.tel_id for p in parts], [1, 2, 3])              # first, middle, last
+        self.assertEqual([p.data[0] for p in parts], [0, 1, 2])             # the counter byte
+        back = [navbox.Message.decode(0x0100, 0, p.body()) for p in parts]
+        self.assertEqual(b"".join(p.data[1:] for p in back), data)
+        self.assertEqual((back[0].fblock, back[0].inst, back[0].fkt, back[0].op), (0x52, 0, 0x260, 2))
+        short = navbox.Message(0x0100, 0x01, 1, 0x000, 1, b"\x01\x02")
+        self.assertEqual(short.segments(), [short])
+        self.assertEqual(short.body(), bytes([0x01, 0x01, 0x00, 0x01, 0x02, 0x01, 0x02]).ljust(17, b"\0"))
+
+    def test_function_lists(self):
+        # present from 0 up to 002, absent up to 100, present up to 102, absent from there
+        self.assertEqual(navbox.function_ids(bytes.fromhex("002100102000")), [0, 1, 0x100, 0x101])
+
+    def test_location_descriptions(self):
+        packed = navbox.location((1, "CZ"), (2, "PRAHA"))
+        self.assertEqual(packed, bytes.fromhex("00000002" "0001" "0101" "435a00" "0002" "0101" "505241484100"))
+        self.assertEqual(navbox.read_location(b"\xee" + packed + b"\xee", 1), ([(1, b"CZ"), (2, b"PRAHA")], 1 + len(packed)))
+        self.assertEqual(navbox.location(), bytes(4))
+
+    def test_routes_are_read_from_the_guidance_trace(self):
+        lines = ["[irda/3] ~KDV WI 4 wid=11 fid=3 ws=OK vf=0x0 i.len=12345 i.eta=1 i.etari=2 i.tw=7",
+                 "[irda/3] ~KDV WP abc", "[irda/3] ~KDV WE twids=7 sum=0badcafe",
+                 "[irda/3] ~KDV WI 4 wid=14 fid=3 ws=OK vf=0x0 i.len=12400 i.eta=1 i.etari=2 i.tw=30",
+                 "[irda/3] ~KDV WE twids=29 sum=00000000"]                  # does not close the second one
+        self.assertEqual(navbox.routes_in(lines), [dict(id=11, state="OK", metres=12345, links=7, checksum="0badcafe")])
 
 
 if __name__ == "__main__":
