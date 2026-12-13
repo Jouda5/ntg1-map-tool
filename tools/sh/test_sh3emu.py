@@ -1,0 +1,296 @@
+"""Tests of sh3emu.c: instruction by instruction against sh_consumer_machine.py (written
+separately from the same manual), and the privileged parts (interrupts, exceptions, register
+banks, SLEEP, the timer, serial output) on small hand-assembled programs.
+
+    cd tools/sh && python3 -m unittest test_sh3emu
+
+Needs a C compiler (cc, or $CC); skipped without one. No firmware is involved.
+"""
+import ctypes
+import os
+import random
+import shutil
+import subprocess
+import tempfile
+import unittest
+
+from sh_consumer_machine import Machine
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+BASE = 0x0C002000
+SCRATCH = 0x0C100000
+_LIB = None
+_DIR = None
+
+
+def library():
+    global _LIB, _DIR
+    if _LIB is None:
+        cc = os.environ.get("CC") or shutil.which("cc") or shutil.which("gcc") or shutil.which("clang")
+        if not cc:
+            raise unittest.SkipTest("no C compiler")
+        _DIR = tempfile.mkdtemp(prefix="sh3emu-")
+        out = os.path.join(_DIR, "libsh3emu.so")
+        subprocess.check_call([cc, "-O1", "-shared", "-fPIC", "-DSH3EMU_LIB", "-o", out, os.path.join(HERE, "sh3emu.c")])
+        lib = ctypes.CDLL(out)
+        lib.sh3_new.restype = ctypes.c_void_p
+        lib.sh3_free.argtypes = [ctypes.c_void_p]
+        lib.sh3_load.argtypes = [ctypes.c_void_p, ctypes.c_uint32, ctypes.c_char_p, ctypes.c_uint32]
+        lib.sh3_read.argtypes = [ctypes.c_void_p, ctypes.c_uint32, ctypes.c_char_p, ctypes.c_uint32]
+        lib.sh3_get.argtypes = [ctypes.c_void_p, ctypes.c_int]
+        lib.sh3_get.restype = ctypes.c_uint32
+        lib.sh3_set.argtypes = [ctypes.c_void_p, ctypes.c_int, ctypes.c_uint32]
+        lib.sh3_run.argtypes = [ctypes.c_void_p, ctypes.c_uint64]
+        lib.sh3_message.argtypes = [ctypes.c_void_p]
+        lib.sh3_message.restype = ctypes.c_char_p
+        lib.sh3_interrupts.argtypes = [ctypes.c_void_p, ctypes.c_int]
+        lib.sh3_interrupts.restype = ctypes.c_uint64
+        lib.sh3_console.argtypes = [ctypes.c_void_p, ctypes.c_void_p]
+        _LIB = lib
+    return _LIB
+
+
+def tearDownModule():
+    if _DIR:
+        shutil.rmtree(_DIR, ignore_errors=True)
+
+
+PC, PR, SR, GBR, VBR, MACH, MACL, SSR, SPC = 16, 17, 18, 19, 20, 21, 22, 23, 24
+LIMIT, BREAK, FATAL, DEADLOCK = 1, 2, 3, 4
+
+
+class Cpu:
+    def __init__(self):
+        self.lib = library()
+        self.m = self.lib.sh3_new()
+
+    def __del__(self):
+        self.lib.sh3_free(self.m)
+
+    def load(self, address, data):
+        assert self.lib.sh3_load(self.m, address, bytes(data), len(data)) == 0
+
+    def read(self, address, length):
+        buf = ctypes.create_string_buffer(length)
+        assert self.lib.sh3_read(self.m, address, buf, length) == 0
+        return buf.raw
+
+    def word(self, address):
+        return int.from_bytes(self.read(address, 4), "big")
+
+    def get(self, reg):
+        return self.lib.sh3_get(self.m, reg)
+
+    def set(self, reg, value):
+        self.lib.sh3_set(self.m, reg, value & 0xFFFFFFFF)
+
+    def run(self, steps):
+        return self.lib.sh3_run(self.m, steps)
+
+    def message(self):
+        return self.lib.sh3_message(self.m).decode()
+
+
+class Asm:
+    """Just enough of an assembler: 16-bit words, literals collected into a pool at the end."""
+
+    def __init__(self, base):
+        self.base, self.words, self.literals = base, [], []
+
+    def w(self, *words):
+        self.words.extend(words)
+        return self
+
+    def lit(self, reg, value):                      # mov.l @(disp,PC),Rreg
+        self.literals.append((len(self.words), value))
+        self.words.append(0xD000 | reg << 8)
+        return self
+
+    def here(self):
+        return self.base + 2 * len(self.words)
+
+    def code(self):
+        words = list(self.words)
+        if len(words) % 2:
+            words.append(0x0009)
+        pool = self.base + 2 * len(words)
+        out = b""
+        for k, (at, value) in enumerate(self.literals):
+            pc = self.base + 2 * at
+            disp = (pool + 4 * k - ((pc & ~3) + 4)) // 4
+            assert 0 <= disp < 256
+            words[at] |= disp
+            out += value.to_bytes(4, "big")
+        return b"".join(x.to_bytes(2, "big") for x in words) + out
+
+
+class Differential(unittest.TestCase):
+    """One instruction at a time on random state, compared with the Python interpreter."""
+
+    def test_random_instructions(self):
+        rng = random.Random(1213)
+        compared = {}
+        scratch_len = 0x400
+        for trial in range(60000):
+            op = rng.randrange(0xF000)
+            image = op.to_bytes(2, "big") + b"\x00\x09" * 3 + rng.randbytes(8)
+            scratch = rng.randbytes(scratch_len)
+            regs = []
+            for _ in range(16):
+                kind = rng.randrange(6)
+                if kind == 0:
+                    regs.append(rng.getrandbits(32))
+                elif kind == 1:
+                    regs.append(rng.randrange(0, 64))
+                elif kind == 2:
+                    regs.append((-rng.randrange(1, 40)) & 0xFFFFFFFF)
+                else:
+                    regs.append(SCRATCH + 0x100 + 4 * rng.randrange(0, 0x80) + (rng.randrange(4) if kind == 5 else 0))
+            flags = [rng.randrange(2) for _ in range(3)]
+            pr, mach, macl = rng.getrandbits(32) & ~1, rng.getrandbits(32), rng.getrandbits(32)
+
+            ref = Machine(image, BASE, [(0, len(image))])
+            ref.memory.map(SCRATCH, scratch_len)
+            for i, b in enumerate(scratch):
+                ref.memory.regions[0][1][i] = b
+            ref.r[:] = regs
+            ref.t, ref.q, ref.m = flags
+            ref.pr, ref.mach, ref.macl = pr, mach, macl
+            try:
+                next_pc = ref.instruction(BASE)
+            except (ValueError, KeyError, IndexError, RecursionError):
+                continue
+            cpu = Cpu()
+            cpu.load(BASE, image)
+            cpu.load(SCRATCH, scratch)
+            for i, v in enumerate(regs):
+                cpu.set(i, v)
+            cpu.set(SR, 0x700000F0 | flags[2] << 9 | flags[1] << 8 | flags[0])
+            cpu.set(PR, pr), cpu.set(MACH, mach), cpu.set(MACL, macl)
+            cpu.set(PC, BASE)
+            stop = cpu.run(1)
+            self.assertEqual(stop, LIMIT, "op %04x: %s" % (op, cpu.message()))
+            sr = cpu.get(SR)
+            got = ([cpu.get(i) for i in range(16)], sr & 1, sr >> 8 & 1, sr >> 9 & 1, cpu.get(PR), cpu.get(MACH),
+                   cpu.get(MACL), cpu.get(PC), cpu.read(SCRATCH, scratch_len))
+            want = ([v & 0xFFFFFFFF for v in ref.r], ref.t, ref.q, ref.m, ref.pr & 0xFFFFFFFF, ref.mach, ref.macl,
+                    next_pc & 0xFFFFFFFF, bytes(ref.memory.regions[0][1]))
+            self.assertEqual(got, want, "op %04x regs %s flags %s" % (op, ["%08x" % v for v in regs], flags))
+            key = (op >> 12, op & 15)
+            compared[key] = compared.get(key, 0) + 1
+        self.assertGreater(sum(compared.values()), 25000)
+        self.assertGreater(len(compared), 100)
+
+
+class System(unittest.TestCase):
+    def test_timer_interrupt_banks_and_rte(self):
+        vbr, counter = 0x0C003000, 0x0C004000
+        main = Asm(BASE)
+        main.lit(0, vbr).w(0x402E)                          # ldc r0,vbr
+        main.lit(1, 0xFFFFFEE2).lit(2, 0xF000).w(0x2121)    # IPRA: TMU0 at level 15
+        main.lit(1, 0xFFFFFE94).w(0xE264, 0x2122, 0x1121)   # TCOR0 = TCNT0 = 100
+        main.w(0xE020, 0x8114)                              # TCR0 = UNIE, clock/4
+        main.w(0x6313, 0x73FE, 0xE001, 0x2300)              # TSTR = 1
+        main.w(0xE677)                                      # mov #0x77,r6 (bank 1)
+        main.lit(0, 0x40000000).w(0x400E)                   # ldc r0,sr: bank 0, interrupts open
+        loop = main.here()
+        main.w(0x7101, 0xAFFD, 0x0009)                      # add #1,r1 ; bra loop ; nop
+        handler = Asm(vbr + 0x600)
+        handler.lit(0, counter).w(0x6102, 0x7101, 0x2012)   # counter += 1
+        handler.lit(2, 0xFFFFFFD8).w(0x6222, 0x1021)        # INTEVT -> counter+4
+        handler.lit(2, 0xFFFFFE9C).w(0xE120, 0x2211)        # TCR0 = UNIE (clears UNF)
+        handler.w(0x002B, 0x0009)                           # rte ; nop
+        cpu = Cpu()
+        cpu.load(BASE, main.code())
+        cpu.load(vbr + 0x600, handler.code())
+        cpu.set(PC, BASE)
+        self.assertEqual(cpu.run(100000), LIMIT, cpu.message())
+        ticks = cpu.word(counter)
+        # one underflow every (100 + 1) * 4 * 4 CPU cycles
+        self.assertTrue(55 <= ticks <= 65, ticks)
+        self.assertEqual(cpu.word(counter + 4), 0x400)
+        self.assertEqual(cpu.lib.sh3_interrupts(cpu.m, 0), ticks)
+        self.assertEqual(cpu.get(SR) & 0x700000F0, 0x40000000)
+        self.assertGreater(cpu.get(1), 20000)               # the loop's r1, untouched by the handler's r1
+        self.assertEqual(cpu.get(32 + 6), 0x77)             # bank 1's r6
+        self.assertTrue(loop <= cpu.get(PC) < loop + 6)
+
+    def test_trapa(self):
+        vbr = 0x0C003000
+        main = Asm(BASE)
+        main.lit(0, vbr).w(0x402E, 0xC305, 0xE155, 0xAFFE, 0x0009)   # trapa #5 ; mov #0x55,r1 ; bra . ; nop
+        handler = Asm(vbr + 0x100)
+        handler.lit(0, 0xFFFFFFD0).w(0x6402, 0x5501, 0x002B, 0x0009)  # r4 = TRA, r5 = EXPEVT ; rte
+        cpu = Cpu()
+        cpu.load(BASE, main.code())
+        cpu.load(vbr + 0x100, handler.code())
+        cpu.set(PC, BASE)
+        self.assertEqual(cpu.run(50), LIMIT, cpu.message())
+        self.assertEqual((cpu.get(4), cpu.get(5), cpu.get(1)), (5 << 2, 0x160, 0x55))
+
+    def test_delay_slots(self):
+        # jsr @r1 with the slot changing r1; rts with the slot restoring pr
+        main = Asm(BASE)
+        main.lit(1, BASE + 0x40).w(0x410B, 0xE100, 0xE233, 0xAFFE, 0x0009)   # jsr @r1 ; mov #0,r1 ; mov #0x33,r2 ; bra .
+        sub = Asm(BASE + 0x40)
+        sub.w(0x4F22, 0xE344, 0x000B, 0x4F26)               # sts.l pr,@-r15 ; mov #0x44,r3 ; rts ; lds.l @r15+,pr
+        cpu = Cpu()
+        cpu.load(BASE, main.code())
+        cpu.load(BASE + 0x40, sub.code())
+        cpu.set(15, 0x0C010000)
+        cpu.set(PC, BASE)
+        self.assertEqual(cpu.run(20), LIMIT, cpu.message())
+        self.assertEqual((cpu.get(1), cpu.get(2), cpu.get(3), cpu.get(15)), (0, 0x33, 0x44, 0x0C010000))
+
+    def test_bt_s_uses_t_before_the_slot(self):
+        main = Asm(BASE)
+        main.w(0x0018, 0x8D02, 0x0008, 0xE111, 0x0009, 0xE222, 0xAFFE, 0x0009)   # sett ; bt/s +2 ; clrt ; ...
+        cpu = Cpu()
+        cpu.load(BASE, main.code())
+        cpu.set(PC, BASE)
+        self.assertEqual(cpu.run(10), LIMIT, cpu.message())
+        self.assertEqual((cpu.get(1), cpu.get(2), cpu.get(SR) & 1), (0, 0x22, 0))
+
+    def test_sleep_without_a_timer_is_reported(self):
+        cpu = Cpu()
+        cpu.load(BASE, bytes.fromhex("001b0009"))
+        cpu.set(PC, BASE)
+        self.assertEqual(cpu.run(10), DEADLOCK)
+
+    def test_serial_output(self):
+        out = []
+        callback = ctypes.CFUNCTYPE(None, ctypes.c_int, ctypes.c_int)(lambda channel, c: out.append((channel, c)))
+        main = Asm(BASE)
+        main.lit(1, 0xA4000156).lit(2, 0xFFFFFE86)
+        main.w(0xE048, 0x2100, 0xE069, 0x2200, 0xAFFE, 0x0009)   # 'H' to the SCIF, 'i' to the SCI
+        cpu = Cpu()
+        cpu.lib.sh3_console(cpu.m, callback)
+        cpu.load(BASE, main.code())
+        cpu.set(PC, BASE)
+        self.assertEqual(cpu.run(10), LIMIT, cpu.message())
+        self.assertEqual(out, [(2, ord("H")), (0, ord("i"))])
+
+    def test_mac_l_and_division(self):
+        # 64-bit accumulate, then 32/16 unsigned division by repeated div1
+        data = 0x0C005000
+        main = Asm(BASE)
+        main.lit(1, data).lit(2, data + 4).w(0x0028, 0x021F, 0xAFFE, 0x0009)   # clrmac ; mac.l @r1+,@r2+
+        cpu = Cpu()
+        cpu.load(BASE, main.code())
+        cpu.load(data, (0xFFFFFFFD).to_bytes(4, "big") + (7).to_bytes(4, "big"))
+        cpu.set(PC, BASE)
+        self.assertEqual(cpu.run(10), LIMIT, cpu.message())
+        self.assertEqual((cpu.get(MACH), cpu.get(MACL)), (0xFFFFFFFF, (-21) & 0xFFFFFFFF))
+        # r1 (dividend 32 bit) / r0 (divisor 16 bit): shll16 r0 ; div0u ; 16 x div1 r0,r1 ; rotcl r1 ; extu.w r1,r1
+        div = Asm(BASE)
+        div.w(0x4028, 0x0019, *([0x3104] * 16), 0x4124, 0x611D, 0xAFFE, 0x0009)
+        cpu = Cpu()
+        cpu.load(BASE, div.code())
+        cpu.set(0, 357), cpu.set(1, 1000000)
+        cpu.set(PC, BASE)
+        self.assertEqual(cpu.run(30), LIMIT, cpu.message())
+        self.assertEqual(cpu.get(1), 1000000 // 357)
+
+
+if __name__ == "__main__":
+    unittest.main()

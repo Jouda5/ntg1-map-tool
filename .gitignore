@@ -5,6 +5,8 @@
 # Python
 __pycache__/
 ntg1/_route_search-*
+tools/sh/sh3emu
+tools/sh/libsh3emu*
 *.pyc
 .venv/
 *.egg-info/
