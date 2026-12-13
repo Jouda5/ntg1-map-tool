@@ -143,7 +143,8 @@ def new_tile_input(disc, member_name: str, osm, sides, templates: Optional[ae.Te
     # a piece of a new roundabout on a plain old road (or the reverse) is not that road
     tags_of = {lid: tags for lid, a, b, tags, wid in graph.links}
     matched = {lid: m for lid, m in matched.items()
-               if ae.may_inherit(tags_of[lid], tuple(m[0].attributeDecoding["pairWords"] or ()))}
+               if ae.may_inherit(tags_of[lid], tuple(m[0].attributeDecoding["pairWords"] or ()),
+                                 m[0].attributeDecoding["expandedDictionaryWord"])}
     old_edges = {e.recordOffset: e for e in old.edges}
     edges_at = collections.defaultdict(list)
     for e in old.edges:
@@ -203,6 +204,10 @@ def new_tile_input(disc, member_name: str, osm, sides, templates: Optional[ae.Te
         _with_class(links, info, templates, lid, cls, why)
     for lid, cls in ae.even_classes(pieces).items():
         with_class(lid, cls, "evened")
+    # a slip road is not less important than both roads it joins (attribute_encode.ramp_classes)
+    slip = lambda lid: bool(links[lid].word & 0x400) or str((info[lid]["tags"] or {}).get("highway", "")).endswith("_link")
+    for lid, cls in ae.ramp_classes({lid: (l.a, l.b, l.word & 7, slip(lid)) for lid, l in links.items()}).items():
+        with_class(lid, cls, "ramp")
     # ... and the network of every class in one piece, as on the disc (attribute_encode.connect_classes)
     length = lambda l: math.hypot(graph.nodes[l.a][0] - graph.nodes[l.b][0], graph.nodes[l.a][1] - graph.nodes[l.b][1])
     joined = ae.connect_classes({lid: (l.a, l.b, length(l), l.word & 7, bool(info[lid]["old"]) or info[lid]["tags"] is None,
@@ -225,6 +230,7 @@ def new_tile_input(disc, member_name: str, osm, sides, templates: Optional[ae.Te
               "higher": sum(1 for n, key in graph.border.items() if key in loose and (border[n][3] or border[n][4] & 0x7FFF)),
               "ends_at_edge": len(graph.free_cuts) - len(graph.new_border), "ways_added": graph.ways_added,
               "classes_evened": sum(1 for i in info.values() if "evened" in i),
+              "classes_ramp": sum(1 for i in info.values() if "ramp" in i),
               "classes_joined": sum(1 for i in info.values() if "joined" in i)}
     return NewTile(tile, info, dict(graph.border), {n: graph.free_cuts[n] for n in graph.new_border}, joined,
                    templates=templates)
@@ -2270,8 +2276,11 @@ def build_group(disc, tiles: list, osm, include=None, simplify_m: Optional[float
         classes = _JOB["classes"] = group_classes(views, pairs, report["classes_driven"])
         del views
         if progress:
-            progress("classes over the group: %d links in %d tiles changed" % (
-                report["classes_driven"]["links"], report["classes_driven"]["tiles"]))
+            progress("classes over the group: %d of %d main-road links in %d tiles changed (%s)" % (
+                report["classes_driven"]["links"], report["classes_driven"]["main_road_links"],
+                report["classes_driven"]["tiles"], "; ".join(
+                    "class %d: %d raised, %d sunk, %d parts left" % (k, v["raised"], v["sunk"], v["parts_left"])
+                    for k, v in sorted(report["classes_driven"]["levels"].items()))))
         if cache is None:
             for t in tiles:
                 apply_classes(inputs[t], classes.get(t, {}))

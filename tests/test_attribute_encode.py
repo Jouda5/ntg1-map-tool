@@ -165,6 +165,34 @@ class RuleTests(unittest.TestCase):
         self.assertTrue(ae.may_inherit(road, ()))
         self.assertTrue(ae.may_inherit(None, ()))                   # a connector
 
+    def test_a_main_road_never_inherits_a_closed_or_far_lower_link(self):
+        mw, word = {"highway": "motorway"}, 0x6103242E                      # class 6: the ring of Praha on v6
+        self.assertFalse(ae.may_inherit(mw, (), word))
+        self.assertTrue(ae.may_inherit(mw, (), word & ~7))
+        self.assertTrue(ae.may_inherit(mw, (), (word & ~7) | 1))
+        self.assertFalse(ae.may_inherit(mw, (), (word & ~7) | 2))
+        self.assertFalse(ae.may_inherit({"highway": "primary"}, (), 4))
+        self.assertTrue(ae.may_inherit({"highway": "primary"}, (), 3))
+        self.assertFalse(ae.may_inherit({"highway": "tertiary"}, (), 6))
+        self.assertTrue(ae.may_inherit({"highway": "tertiary", "access": "private"}, (), 6))
+        self.assertTrue(ae.may_inherit({"highway": "secondary"}, (), 5))
+        for tags in ({"highway": "motorway_link"}, {"highway": "residential"}, {"highway": "service"}, None):
+            self.assertTrue(ae.may_inherit(tags, (), 6))                     # slip roads and streets: as the disc has them
+
+    def test_a_slip_road_is_not_below_both_its_roads(self):
+        # motorway 1-2-3 (class 0), motorway 10-11 (class 0), a road 20-21 (class 3)
+        roads = {"m1": (1, 2, 0, False), "m2": (2, 3, 0, False), "n": (10, 11, 0, False), "r": (20, 21, 3, False)}
+        # 2 -> 5 -> 10 between the motorways; at 5 a branch to the road (5 -> 20); 3 -> 21 exit of class 4
+        slips = {"a": (2, 5, 2, True), "b": (5, 10, 2, True), "c": (5, 20, 2, True), "x": (3, 21, 4, True)}
+        got = ae.ramp_classes(dict(roads, **slips))
+        self.assertEqual(got, {"a": 0, "b": 0, "x": 3})                     # c: between class 0 and class 3, stays 2
+        # a slip road more important than its roads is left (connect_directed sinks it if it is stranded)
+        self.assertEqual(ae.ramp_classes(dict(roads, x=(3, 21, 1, True))), {})
+        # a dead end gives no class; off and on at one road node are two chains, not one through it
+        self.assertEqual(ae.ramp_classes(dict(roads, d=(2, 30, 4, True))), {})
+        both = dict(roads, off=(2, 20, 4, True), on=(20, 3, 4, True))
+        self.assertEqual(ae.ramp_classes(both), {"off": 3, "on": 3})
+
     def test_a_ring_piece_on_an_old_road_is_matched_but_not_inherited(self):
         """The case of the Dec 7 car test (docs/ROUNDABOUTS.md): a ring whose centre lies
         off the old straight road has pieces parallel to it within 10 m."""

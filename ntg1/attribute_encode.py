@@ -620,15 +620,85 @@ def is_roundabout(tags: dict) -> bool:
     return (tags or {}).get("junction") in ROUNDABOUT_TAGS
 
 
-def may_inherit(tags: dict, pair: tuple) -> bool:
+CLOSED_CLASS = 6            # the disc's classes 6 and 7: restricted roads, roads being built
+
+
+def may_inherit(tags: dict, pair: tuple, word: Optional[int] = None) -> bool:
     """Whether an OSM piece lying on a disc link (``match_segments``) may take that link's
-    word and pair words (``inherit``): not when one of them is a roundabout and the other
-    is not. A new roundabout over a plain 2017 junction lies partly on the old road, and
-    its pieces there would lose the roundabout flag (and take the old road's road-number
-    list); a roundabout rebuilt as a plain junction would keep it. Such a piece is a new
-    road and is encoded from the templates (docs/ROUNDABOUTS.md)."""
+    word and pair words (``inherit``).
+
+    Not when one of them is a roundabout and the other is not. A new roundabout over a
+    plain 2017 junction lies partly on the old road, and its pieces there would lose the
+    roundabout flag (and take the old road's road-number list); a roundabout rebuilt as
+    a plain junction would keep it (docs/ROUNDABOUTS.md).
+
+    Not when OSM has a main road (motorway to tertiary, slip roads apart) and the disc
+    link (``word``) is far below it: a restricted link (class 6 or 7) under a road OSM
+    does not restrict, or a link two or more classes below a motorway, trunk or primary
+    road. Those are 2017's roads under construction, closed carriageways and side roads
+    that today's road lies on (Czechia: 667 pieces, 93 km, most of them motorway pieces
+    of class 6), and one such piece cuts the road out of its class network
+    (docs/LONG-ROUTES.md).
+
+    Such a piece is a new road and is encoded from the templates."""
     disc = bool(pair and pair[0] & PAIR_ROUNDABOUT)
-    return is_roundabout(tags) == disc
+    if is_roundabout(tags) != disc:
+        return False
+    main = main_road_class(tags)
+    if word is None or main is None or str(tags.get("highway", "")).endswith("_link"):
+        return True
+    cls = word & 7
+    if cls >= CLOSED_CLASS and not restricted(tags):
+        return False
+    return not (main <= 2 and cls >= main + 2)
+
+
+def ramp_classes(pieces: dict) -> dict:
+    """The routing class of slip roads that are less important than both roads they join.
+
+    ``pieces``: {id: (node a, node b, class, slip road)}. On the disc a slip road between
+    two roads of class k has class k, and between roads of two classes it is never below
+    the less important one (Czechia: 300 of 304 chains between equal ends; of the
+    templates' slip roads on ``czechia-osm`` v6 only 36 % kept that). A slip road below
+    both its roads cannot be driven at the level those roads meet at: the junction is
+    there, and the router's level does not see it.
+
+    A chain of slip roads runs from road to road (nodes with other links); each of its
+    links takes the less important of the best road class at either side, when that is
+    more important than its own. Returns {id: new class}."""
+    at = collections.defaultdict(list)
+    for i, (a, b, cls, ramp) in pieces.items():
+        at[a].append(i)
+        at[b].append(i)
+    road = {}                                       # node -> the most important road class at it
+    for n, ids in at.items():
+        classes = [pieces[i][2] for i in ids if not pieces[i][3]]
+        if classes:
+            road[n] = min(classes)
+
+    def best(start, without):
+        """The most important road reached from ``start`` over slip roads, not ``without``."""
+        found, seen, stack = None, {start}, [start]
+        while stack:
+            n = stack.pop()
+            if n in road:                           # the chain ends at a road
+                found = road[n] if found is None else min(found, road[n])
+                continue
+            for j in at[n]:
+                if j != without and pieces[j][3]:
+                    for m in pieces[j][:2]:
+                        if m not in seen:
+                            seen.add(m)
+                            stack.append(m)
+        return found
+    out = {}
+    for i, (a, b, cls, ramp) in pieces.items():
+        if not ramp:
+            continue
+        sides = (best(a, i), best(b, i))
+        if None not in sides and max(sides) < cls:
+            out[i] = max(sides)
+    return out
 
 
 def inherit(word: int, pair: tuple, link, tags: dict) -> int:
