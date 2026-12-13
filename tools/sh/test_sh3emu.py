@@ -46,6 +46,10 @@ def library():
         lib.sh3_interrupts.argtypes = [ctypes.c_void_p, ctypes.c_int]
         lib.sh3_interrupts.restype = ctypes.c_uint64
         lib.sh3_console.argtypes = [ctypes.c_void_p, ctypes.c_void_p]
+        lib.sh3_device_read.argtypes = [ctypes.c_void_p, ctypes.c_uint32, ctypes.c_int]
+        lib.sh3_device_read.restype = ctypes.c_uint32
+        lib.sh3_device_write.argtypes = [ctypes.c_void_p, ctypes.c_uint32, ctypes.c_int, ctypes.c_uint32]
+        lib.sh3_dvd.argtypes = [ctypes.c_void_p, ctypes.c_char_p, ctypes.c_int]
         _LIB = lib
     return _LIB
 
@@ -315,6 +319,122 @@ class System(unittest.TestCase):
         cpu.set(PC, BASE)
         self.assertEqual(cpu.run(30), LIMIT, cpu.message())
         self.assertEqual(cpu.get(1), 1000000 // 357)
+
+
+FLASH = 0xA0000000
+DVD = 0xB8300000
+FLAGS, DATA, ERROR, COUNT, LOW, HIGH, COMMAND, WORDS = 0x90, 0xC0, 0xC4, 0xC8, 0xD0, 0xD4, 0xDC, 0x80
+
+
+class Devices(unittest.TestCase):
+    """The flash chip and the DVD drive behind the FPGA, register by register as the software uses them."""
+
+    def setUp(self):
+        self.cpu = Cpu()
+        self.lib, self.m = self.cpu.lib, self.cpu.m
+
+    def rd(self, address):
+        return self.lib.sh3_device_read(self.m, address, 2)
+
+    def wr(self, address, value):
+        self.lib.sh3_device_write(self.m, address, 2, value)
+
+    def unlock(self, command):
+        self.wr(FLASH + 0xAAAA, 0xAA), self.wr(FLASH + 0x5554, 0x55), self.wr(FLASH + 0xAAAA, command)
+
+    def test_flash_program_and_erase(self):
+        at = FLASH + 0x10000
+        self.assertEqual(self.rd(at), 0xFFFF)
+        self.wr(at, 0x1234)                                 # without the command sequence: nothing
+        self.assertEqual(self.rd(at), 0xFFFF)
+        self.unlock(0xA0), self.wr(at, 0x1234)
+        self.unlock(0xA0), self.wr(at + 0x10000, 0x5678)
+        self.assertEqual(self.rd(at), 0x1234)
+        self.unlock(0xA0), self.wr(at, 0xFF00)              # programming only clears bits
+        self.assertEqual(self.rd(at), 0x1200)
+        self.unlock(0x80), self.wr(FLASH + 0xAAAA, 0xAA), self.wr(FLASH + 0x5554, 0x55), self.wr(at + 0x400, 0x30)
+        self.assertEqual(self.rd(at), 0xFFFF)               # that sector is erased
+        self.assertEqual(self.rd(at + 0x10000), 0x5678)     # the next one is not
+
+    def disc(self, sectors=40):
+        path = os.path.join(_DIR, "disc.iso")
+        self.image = b"".join(bytes((n * 7 + i * 3 + (i >> 8)) & 0xFF for i in range(2048)) for n in range(sectors))
+        with open(path, "wb") as f:
+            f.write(self.image)
+        self.assertEqual(self.lib.sh3_dvd(self.m, path.encode(), 1), 0)
+
+    def packet(self, *command, limit=0xFFFE):
+        self.wr(DVD + LOW, limit & 0xFF), self.wr(DVD + HIGH, limit >> 8)
+        self.wr(DVD + COMMAND, 0xA0)
+        packet = bytes(command) + bytes(12 - len(command))
+        for i in range(0, 12, 2):
+            self.wr(DVD + DATA, packet[i] << 8 | packet[i + 1])
+        return self.rd(DVD + COMMAND)                       # status; bit 15 says the value is there
+
+    def fetch(self, words):
+        """What the software does for each block: the count, one read to start the FPGA, then the words."""
+        self.assertEqual(self.rd(DVD + FLAGS) & 1, 0)       # nothing waits before the count is set
+        self.wr(DVD + WORDS, words)
+        self.assertEqual(self.rd(DVD + DATA), 0)
+        out = b""
+        for _ in range(words):
+            self.assertEqual(self.rd(DVD + FLAGS) & 1, 1)
+            out += self.rd(DVD + DATA).to_bytes(2, "big")
+        return out
+
+    def test_drive_identifies_itself(self):
+        self.assertEqual((self.rd(DVD + LOW), self.rd(DVD + HIGH)), (0x8014, 0x80EB))     # ATAPI signature
+        self.wr(DVD + COMMAND, 0xA1)
+        self.assertEqual(self.rd(DVD + COMMAND) & 0x80C9, 0x8048)                      # ready, data waits, no error
+        data = self.fetch(256)
+        model = bytes(data[54 + (i ^ 1)] for i in range(40)).decode().strip()
+        self.assertEqual(model, "FJ-TEN DVD-ROM DV-01")
+        self.assertEqual(self.rd(DVD + COMMAND) & 0x80C9, 0x8040)                      # all taken: no more data
+
+    def test_drive_without_disc_and_disc_change(self):
+        self.assertEqual(self.packet(0x00) & 0x8001, 0x8001)                           # TEST UNIT READY fails
+        self.packet(0x03, 0, 0, 0, 18)
+        sense = self.fetch(9)
+        self.assertEqual((sense[2] & 15, sense[12]), (2, 0x3A))                        # not ready, no medium
+        self.disc()
+        self.assertEqual(self.packet(0x00) & 0x8001, 0x8001)                           # once: the disc was changed
+        self.assertEqual(self.rd(DVD + ERROR) >> 4 & 15, 6)
+        self.assertEqual(self.packet(0x00) & 0x8001, 0x8000)
+        self.packet(0x25)                                                              # READ CAPACITY
+        capacity = self.fetch(4)
+        self.assertEqual((int.from_bytes(capacity[:4], "big"), int.from_bytes(capacity[4:], "big")), (39, 2048))
+
+    def test_drive_reads_sectors_in_blocks(self):
+        self.disc()
+        self.packet(0x00)
+        status = self.packet(0x28, 0, 0, 0, 0, 3, 0, 0, 5, limit=4096)                 # READ(10): 5 sectors from 3
+        self.assertEqual(status & 0x80C9, 0x8048)
+        out = b""
+        for expect in (4096, 4096, 2048):                                              # whole sectors, at most the limit
+            self.assertEqual((self.rd(DVD + LOW) & 0xFF) | (self.rd(DVD + HIGH) & 0xFF) << 8, expect)
+            self.assertEqual(self.rd(DVD + COUNT) & 3, 2)                              # data, to the host
+            out += self.fetch(expect // 2)
+        self.assertEqual(out, self.image[3 * 2048:8 * 2048])                           # in the disc's byte order
+        self.assertEqual(self.rd(DVD + COMMAND) & 0x80C9, 0x8040)
+        self.assertEqual(self.packet(0x28, 0, 0, 0, 0, 39, 0, 0, 2) & 0x8001, 0x8001)  # past the end of the disc
+
+    def test_dma_collects_a_block(self):
+        self.disc()
+        self.packet(0x00)
+        self.packet(0x28, 0, 0, 0, 0, 9, 0, 0, 1)
+        io = lambda address, value: self.lib.sh3_device_write(self.m, address, 4, value)
+        io(0xA4000030, DVD + DATA), io(0xA4000034, SCRATCH), io(0xA4000038, 1024)       # channel 1: from, to, words
+        self.lib.sh3_device_write(self.m, 0xA4000060, 2, 0x0301)                       # DMA on
+        io(0xA400003C, 0x4009)                                                          # words, count the target up, go
+        self.cpu.load(BASE, Asm(BASE).w(0xAFFE, 0x0009).code())                         # the CPU idles in a loop
+        self.cpu.set(PC, BASE)
+        self.assertEqual(self.cpu.run(10), LIMIT, self.cpu.message())
+        self.assertEqual(self.cpu.read(SCRATCH, 4), bytes(4))                           # the FPGA has not been asked yet
+        self.wr(DVD + WORDS, 1024)
+        self.assertEqual(self.rd(DVD + DATA), 0)
+        self.assertEqual(self.cpu.run(10), LIMIT, self.cpu.message())
+        self.assertEqual(self.cpu.read(SCRATCH, 2048), self.image[9 * 2048:10 * 2048])
+        self.assertEqual(self.lib.sh3_device_read(self.m, 0xA400003C, 4) & 2, 2)        # transfer end
 
 
 if __name__ == "__main__":

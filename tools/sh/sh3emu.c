@@ -2,8 +2,9 @@
  * navigation software, written from the Renesas manuals.
  *
  *   cc -O2 -o sh3emu tools/sh/sh3emu.c
- *   ./sh3emu IMAGE.decoded.bin [--max N] [--bp ADDR] [--reg rN=VALUE] [--io ADDR=VALUE]
- *            [--adc INPUT=VALUE] [--tap ADDR] [--pclk N] [-v]
+ *   ./sh3emu IMAGE.decoded.bin [--max N] [--dvd DISC.iso] [--flash ADDR=FILE] [--flash-out FILE]
+ *            [--patch ADDR=WORD] [--bp ADDR] [--reg rN=VALUE] [--io ADDR=VALUE] [--adc INPUT=VALUE]
+ *            [--tap ADDR] [--trace LO-HI] [--dump ADDR:LENGTH] [--dvd-quiet] [--pclk N] [-v]
  *
  *   cc -O2 -shared -fPIC -DSH3EMU_LIB -o libsh3emu.so tools/sh/sh3emu.c     (for ctypes, see test_sh3emu.py)
  *
@@ -11,19 +12,30 @@
  * never part of this repository: it is read from the user's own disc at run time.
  *
  * What is modelled: the CPU with privileged state (SR, register banks, SSR/SPC, VBR,
- * exceptions, interrupts, SLEEP), 64 MB of RAM in area 3, a flash array in area 0, the
- * timer unit, the interrupt controller's priorities, the analog converter, and the
- * transmit side of the three serial ports (their text goes to stdout, one line per channel
- * of the software's console multiplexer). Of the board: the pins that load the FPGA, the
- * missing development Ethernet board, and the FPGA's port to the MOST transceiver as plain
- * register memory. Every other device register keeps the value last written and reads back
- * as that; all such accesses are counted and reported, which is how the next missing
- * device shows itself. No MMU, no cache. Time: one instruction is one peripheral clock
+ * exceptions, interrupts, SLEEP), 64 MB of RAM in area 3, the flash chip in area 0 with its
+ * program and erase commands, the timer unit, the interrupt controller's priorities, the
+ * analog converter, DMA, and the transmit side of the three serial ports (their text goes
+ * to stdout, one line per channel of the software's console multiplexer). Of the board: the
+ * pins that load the FPGA, the missing development Ethernet board, the FPGA's port to the
+ * MOST transceiver as plain register memory, and the FPGA's port to the DVD drive with an
+ * ATAPI drive behind it that serves an image file (sh3emu_ata.c; its interrupt arrives on
+ * the IRL pins). Every other device register keeps the value last written and reads back as
+ * that; all such accesses are counted and reported, which is how the next missing device
+ * shows itself. No MMU, no cache. Time: one instruction is one peripheral clock
  * (36.864 MHz), so a simulated second costs about 37 million instructions.
  *
- * With this the V19 image starts VxWorks and the whole navigation application; its tasks
- * reach their main loops and wait for the DVD drive, whose controller (FPGA at 0xB8300000)
- * is the next device to model.
+ * With this the V19 image starts VxWorks and the whole navigation application. With --dvd
+ * its own driver finds the drive, the disc is mounted and its files are opened. What comes
+ * next depends on the flash: the software compares the packages on the disc with the ones
+ * in the flash and installs what differs, as on a real update. --flash puts a file there
+ * before the start (the application package as it is on the disc belongs at A0030000),
+ * --flash-out keeps the 4 MB for the next run. Not modelled yet: the GPS receiver and the
+ * MOST transceiver. About 20 seconds after the start the software shuts itself down in good
+ * order; the missing MOST network is the likely reason (not traced).
+ *
+ * --patch replaces one instruction word of the loaded image. The software's console falls
+ * silent after 10 seconds when no logging terminal answers on the serial line; for V19
+ * --patch 0c128c70=afc7 skips that check, so that the trace goes on.
  */
 #include <setjmp.h>
 #include <stdarg.h>
@@ -31,6 +43,8 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+
+#include "sh3emu_ata.c"
 
 #define RAM_SIZE   0x04000000u          /* area 3: 0x0C000000..0x0FFFFFFF */
 #define FLASH_SIZE 0x01000000u          /* area 0, mirrored */
@@ -79,10 +93,12 @@ typedef struct Machine {
     uint32_t sr;                        /* MD, RB, BL, IMASK */
     uint32_t t, s, q, m;
     uint8_t *ram, *flash;
+    int flash_state;                    /* position in the flash chip's command sequence */
+    uint32_t flash_programs, flash_erases;
     uint64_t cycles, next_event, idle_cycles, limit;
     int sleeping, check_irq;
     uint32_t pending;                   /* bit per IRQ source */
-    uint64_t irq_taken[IRQ_COUNT], exceptions;
+    uint64_t irq_taken[IRQ_COUNT], irl_taken, exceptions, dma_units;
     /* devices */
     uint8_t reg_ff[0x400];              /* 0xFFFFFC00..0xFFFFFFFF */
     uint8_t reg_a4[0x1000];             /* 0xA4000000..0xA4000FFF */
@@ -95,6 +111,8 @@ typedef struct Machine {
     uint32_t ring_from[BRANCH_RING], ring_to[BRANCH_RING]; unsigned ring_pos;
     uint8_t *bpmap; int bp_count; int bp_skip;
     uint32_t ov_addr[OVERRIDE_MAX], ov_val[OVERRIDE_MAX]; int ov_n;
+    uint32_t trace_lo, trace_hi;        /* device accesses in this range are printed one by one */
+    Ata ata;                            /* the DVD drive behind the FPGA at 0xB8300000 */
     struct { uint8_t chan, n; char text[250]; } con[3][CON_CHANNELS];
     uint8_t con_cur[3], con_esc[3];
     uint64_t adc_at;                    /* cycle at which the running analog scan ends, 0: none */
@@ -198,6 +216,8 @@ static void store_put(Machine *m, uint32_t ca, int size, uint32_t v)
 static void io_log(Machine *m, uint32_t ca, int size, int write, uint32_t value)
 {
     unsigned h = ((ca * 2654435761u) >> 19) ^ (unsigned)(write * 4096 + size);
+    if (ca >= m->trace_lo && ca < m->trace_hi)
+        printf("[io] %s%d %08x %s %x  pc %08x\n", write ? "w" : "r", size * 8, ca, write ? "<-" : "->", value, m->pc);
     for (unsigned i = 0; i < IOLOG_MAX; i++) {
         IoLog *e = &m->iolog[(h + i) % IOLOG_MAX];
         if (!e->count) {
@@ -237,20 +257,33 @@ static void exception(Machine *m, uint32_t offset, uint32_t spc)
     m->exceptions++;
 }
 
+static uint32_t store_get(Machine *m, uint32_t ca, int size);
+
+/* The FPGA asks for interrupts on the IRL pins, as an encoded level. Known so far: the DVD drive's
+   interrupt line at level 4, let through by bit 5 of the FPGA's enable register at 0xB8000000. */
+static int irl_level(Machine *m)
+{
+    if (m->ata.intrq && !(m->ata.devctl & 2) && (store_get(m, 0xB8000000u, 2) & 0x20)) return 4;
+    return 0;
+}
+
 static int irq_accept(Machine *m)
 {
-    if (!m->pending || (m->sr & SR_BL)) return 0;
+    int irl = irl_level(m);
+    if ((!m->pending && !irl) || (m->sr & SR_BL)) return 0;
     int best = -1, best_level = (int)((m->sr & SR_IMASK) >> 4);
     for (int i = 0; i < IRQ_COUNT; i++)
         if (m->pending >> i & 1) {
             int level = irq_level(m, i);
             if (level > best_level) { best = i; best_level = level; }
         }
+    if (irl > best_level) { best = IRQ_COUNT; best_level = irl; }
     if (best < 0) return 0;
-    uint32_t evt = IRQS[best].legacy ? IRQS[best].evt2 : 0x200u + (uint32_t)(15 - best_level) * 0x20u;
-    be_put(m->reg_ff + 0x3D8, 4, evt);              /* INTEVT */
-    be_put(m->reg_a4 + 0x000, 4, IRQS[best].evt2);  /* INTEVT2 */
-    m->irq_taken[best]++;
+    uint32_t level_code = 0x200u + (uint32_t)(15 - best_level) * 0x20u;
+    uint32_t evt2 = best == IRQ_COUNT ? level_code : IRQS[best].evt2;
+    be_put(m->reg_ff + 0x3D8, 4, best < IRQ_COUNT && IRQS[best].legacy ? evt2 : level_code);    /* INTEVT */
+    be_put(m->reg_a4 + 0x000, 4, evt2);             /* INTEVT2 */
+    if (best == IRQ_COUNT) m->irl_taken++; else m->irq_taken[best]++;
     m->sleeping = 0;
     exception(m, 0x600, m->pc);
     return 1;
@@ -349,12 +382,52 @@ static void serial_irqs(Machine *m)
 
 /* ---- dispatch */
 
+/* The flash chip, as far as the software uses it (AMD style command set on a 16-bit bus):
+ * AA 55 A0 + one data word programs (bits can only go from 1 to 0); AA 55 80 AA 55 30
+ * erases the sector written to, AA 55 80 AA 55 10 the whole chip.  Everything completes
+ * at once, so the status polling that follows reads the final data.  Sectors are taken
+ * as 64 KB, 8 KB in the first 64 KB (the chip type is not known). */
+static void flash_write(Machine *m, uint32_t ca, uint32_t v)
+{
+    uint32_t off = ca & (FLASH_SIZE - 1) & ~1u, key = off & 0xFFFEu, b = v & 0xFFu;
+    switch (m->flash_state) {
+    case 0: m->flash_state = (key == 0xAAAAu && b == 0xAA) ? 1 : 0; return;
+    case 1: m->flash_state = (key == 0x5554u && b == 0x55) ? 2 : 0; return;
+    case 2:
+        m->flash_state = key != 0xAAAAu ? 0 : b == 0xA0 ? 3 : b == 0x80 ? 4 : 0;
+        return;
+    case 3:
+        m->flash[off] &= (uint8_t)(v >> 8); m->flash[off + 1] &= (uint8_t)v;
+        m->flash_programs++; m->flash_state = 0;
+        return;
+    case 4: m->flash_state = (key == 0xAAAAu && b == 0xAA) ? 5 : 0; return;
+    case 5: m->flash_state = (key == 0x5554u && b == 0x55) ? 6 : 0; return;
+    default:
+        if (b == 0x30) {
+            uint32_t size = off < 0x10000u ? 0x2000u : 0x10000u;
+            memset(m->flash + (off & ~(size - 1)), 0xFF, size);
+            m->flash_erases++;
+        } else if (b == 0x10 && key == 0xAAAAu) {
+            memset(m->flash, 0xFF, FLASH_SIZE);
+            m->flash_erases++;
+        }
+        m->flash_state = 0;
+        return;
+    }
+}
+
 static uint32_t io_read(Machine *m, uint32_t a, int size)
 {
     uint32_t ca = a >= 0xE0000000u ? a : (0xA0000000u | (a & 0x1FFFFFFFu));
     uint32_t v;
-    if (ca < 0xA4000000u)                           /* area 0: flash */
+    if (ca < 0xA4000000u) {                         /* area 0: flash */
+        if (ca >= m->trace_lo && ca < m->trace_hi) {   /* one line per run of consecutive reads */
+            static uint32_t next;
+            if (ca != next) printf("[flash] read from %08x (%d bytes at a time)  pc %08x\n", ca, size, m->pc);
+            next = ca + (uint32_t)size;
+        }
         return be_get(m->flash + ((ca & (FLASH_SIZE - 1)) & ~(uint32_t)(size - 1)), size);
+    }
     if (ca >= 0xF0000000u && ca < 0xF2000000u) return 0;        /* cache address and data arrays */
     if (ca >= 0xB0000000u && ca < 0xB4000000u) {    /* area 4: the development Ethernet board, not fitted */
         v = 0xFFFFFFFFu >> (32 - 8 * size);
@@ -363,6 +436,11 @@ static uint32_t io_read(Machine *m, uint32_t a, int size)
     }
     for (int i = 0; i < m->ov_n; i++)
         if (m->ov_addr[i] == ca) { io_log(m, ca, size, 0, m->ov_val[i]); return m->ov_val[i]; }
+    if (ca >= 0xB8300000u && ca < 0xB8300100u && ata_read(&m->ata, ca - 0xB8300000u, &v)) {
+        io_log(m, ca, size, 0, v);
+        m->check_irq = 1;
+        return v;
+    }
     switch (ca) {
     case 0xFFFFFE88u: v = 0x84; break;              /* SCSSR: TDRE, TEND */
     case 0xA4000148u: case 0xA4000158u: v = 0x0060; break;   /* SCSSR1/2: TEND, TDFE */
@@ -377,6 +455,7 @@ static uint32_t io_read(Machine *m, uint32_t a, int size)
     case 0xA4000082u: case 0xA4000086u: case 0xA400008Au: case 0xA400008Eu:     /* lower 2 bits */
         v = (m->adc[((m->reg_a4[0x90] & 4) ? 4 : 0) + ((ca >> 2) & 3)] & 3) << 6; break;
     case 0xB820008Cu: v = m->most_reg[m->most_ptr++ & 0x3FF]; break;            /* MOST transceiver: next byte */
+    case 0xB8000008u: v = store_get(m, ca, size) | (m->ata.intrq ? 0x24 : 0); break;    /* FPGA interrupt status */
     case 0xFFFFFE92u: v = m->tstr; break;
     case 0xFFFFFE94u: case 0xFFFFFEA0u: case 0xFFFFFEACu:
         v = m->tmu[(ca - 0xFFFFFE94u) / 12].tcor; break;
@@ -397,7 +476,11 @@ static void io_write(Machine *m, uint32_t a, int size, uint32_t v)
     uint32_t ca = a >= 0xE0000000u ? a : (0xA0000000u | (a & 0x1FFFFFFFu));
     if (ca >= 0xF0000000u && ca < 0xF2000000u) return;          /* cache address and data arrays */
     io_log(m, ca, size, 1, v);
-    if (ca < 0xA4000000u) return;                   /* flash commands: not modelled yet */
+    if (ca < 0xA4000000u) { flash_write(m, ca, v); return; }
+    if (ca >= 0xB8300000u && ca < 0xB8300100u) {
+        m->check_irq = 1;
+        if (ata_write(&m->ata, ca - 0xB8300000u, v)) return;
+    }
     switch (ca) {
     case 0xFFFFFE86u: con_put(m, 0, (int)(v & 255)); return;
     case 0xA4000146u: con_put(m, 1, (int)(v & 255)); return;
@@ -417,6 +500,9 @@ static void io_write(Machine *m, uint32_t a, int size, uint32_t v)
         m->tmu[ch].base = m->cycles;
         tmu_update(m); return;
     }
+    case 0xA400002Cu: case 0xA400003Cu: case 0xA400004Cu: case 0xA400005Cu:     /* DMA CHCR: TE (bit 1) can only be cleared */
+        store_put(m, ca, size, (v & ~2u) | (store_get(m, ca, size) & v & 2));
+        m->check_irq = 1; return;
     case 0xA4000090u:                               /* ADCSR: ADF (bit 7) can only be cleared, ADST (bit 5) starts a scan */
         m->reg_a4[0x90] = (uint8_t)((v & 0x7F) | (m->reg_a4[0x90] & v & 0x80));
         if (!(v & 0x20)) m->adc_at = 0;
@@ -436,7 +522,8 @@ static void io_write(Machine *m, uint32_t a, int size, uint32_t v)
     store_put(m, ca, size, v);
     switch (ca) {
     case 0xFFFFFE84u: case 0xA4000144u: case 0xA4000154u: serial_irqs(m); break;
-    case 0xFFFFFEE2u: case 0xFFFFFEE4u: case 0xA4000016u: case 0xA4000018u: case 0xA400001Au:
+    case 0xFFFFFEE2u: case 0xFFFFFEE4u: case 0xA4000016u: case 0xA4000018u: case 0xA400001Au: case 0xB8000000u:
+    case 0xA4000060u:
         m->check_irq = 1; break;
     default: break;
     }
@@ -718,7 +805,11 @@ static inline void exec(Machine *m, uint32_t pc, uint32_t op, const int slot)
         case 0x2B: DELAYED(r[n]);                                          /* JMP */
         case 0x0E: if (slot) ILLEGAL(); set_sr(m, r[n]); return;
         case 0x1E: m->gbr = r[n]; return;
-        case 0x2E: m->vbr = r[n]; return;
+        case 0x2E:
+#ifndef SH3EMU_LIB                                  /* the software moves its vectors once at the start and once to restart */
+            if (m->vbr != r[n]) printf("[cpu] vbr %08x -> %08x  pc %08x  after %llu instructions\n", m->vbr, r[n], m->pc, (unsigned long long)(m->cycles - m->idle_cycles));
+#endif
+            m->vbr = r[n]; return;
         case 0x3E: m->ssr = r[n]; return;
         case 0x4E: m->spc = r[n]; return;
         default: break;
@@ -820,6 +911,38 @@ static void exec_slot(Machine *m, uint32_t pc)
     exec(m, pc, fetch(m, pc), 1);
 }
 
+/* ---------------------------------------------------------------- DMA controller */
+
+/* Four channels at 0xA4000020, 16 bytes each (SAR, DAR, DMATCR, CHCR), and DMAOR at 0xA4000060. A transfer
+   runs at once and as far as its source has data: the software reads the DVD drive with channel 1, from the
+   FPGA's data register into memory, on the FPGA's request. */
+static void dmac_run(Machine *m)
+{
+    if ((be_get(m->reg_a4 + 0x60, 2) & 7) != 1) return;         /* DMAOR: DME set, no NMIF, no AE */
+    for (int ch = 0; ch < 4; ch++) {
+        uint8_t *r = m->reg_a4 + 0x20 + 0x10 * ch;
+        uint32_t chcr = be_get(r + 12, 4);
+        if ((chcr & 3) == 1) {                                  /* DE set, TE clear */
+            uint32_t sar = be_get(r, 4), dar = be_get(r + 4, 4), count = be_get(r + 8, 4) & 0xFFFFFF;
+            int size = ((chcr >> 3) & 3) == 0 ? 1 : ((chcr >> 3) & 3) == 1 ? 2 : 4;
+            int sm = (chcr >> 12) & 3, dm = (chcr >> 14) & 3;
+            int from_dvd = (sar & 0x1FFFFFFFu) == 0x183000C0u;
+            if (!count) count = 0x1000000;
+            while (count && (!from_dvd || ata_data_waits(&m->ata))) {
+                uint32_t v = size == 1 ? rd8(m, sar) : size == 2 ? rd16(m, sar) : rd32(m, sar);
+                if (size == 1) wr8(m, dar, v); else if (size == 2) wr16(m, dar, v); else wr32(m, dar, v);
+                if (sm == 1) sar += (uint32_t)size; else if (sm == 2) sar -= (uint32_t)size;
+                if (dm == 1) dar += (uint32_t)size; else if (dm == 2) dar -= (uint32_t)size;
+                count--;
+                m->dma_units++;
+            }
+            be_put(r, 4, sar); be_put(r + 4, 4, dar); be_put(r + 8, 4, count);
+            if (!count) { chcr |= 2; be_put(r + 12, 4, chcr); }         /* TE */
+        }
+        irq_set(m, IRQ_DMAC0 + ch, (chcr & 6) == 6);            /* TE and IE */
+    }
+}
+
 /* ---------------------------------------------------------------- run */
 
 int sh3_run(Machine *m, uint64_t max_instructions)
@@ -831,6 +954,7 @@ int sh3_run(Machine *m, uint64_t max_instructions)
         if (m->cycles >= m->next_event) tmu_update(m);
         if (m->check_irq) {
             m->check_irq = 0;
+            dmac_run(m);
             irq_accept(m);
         }
         if (m->sleeping) {
@@ -864,6 +988,10 @@ Machine *sh3_new(void)
     m->next_event = UINT64_MAX;
     m->cycles_per_pclk = 1;             /* the software's microsecond delay gives up when an instruction takes much less */
     for (int i = 0; i < 8; i++) m->adc[i] = 0x200;
+    ata_init(&m->ata);
+#ifdef SH3EMU_LIB
+    m->ata.quiet = 1;
+#endif
     for (int ch = 0; ch < 3; ch++) { m->tmu[ch].tcor = m->tmu[ch].tcnt = 0xFFFFFFFFu; }
     return m;
 }
@@ -922,6 +1050,11 @@ void sh3_console(Machine *m, void (*cb)(int channel, int c)) { m->putc_cb = cb; 
 uint64_t sh3_interrupts(Machine *m, int source) { return source >= 0 && source < IRQ_COUNT ? m->irq_taken[source] : 0; }
 uint64_t sh3_cycles(Machine *m) { return m->cycles - m->idle_cycles; }
 
+/* For tests of the device models without a program: one register access as the CPU would make it. */
+uint32_t sh3_device_read(Machine *m, uint32_t address, int size) { return io_read(m, address, size); }
+void sh3_device_write(Machine *m, uint32_t address, int size, uint32_t value) { io_write(m, address, size, value); }
+int sh3_dvd(Machine *m, const char *path, int quiet) { m->ata.quiet = quiet; return ata_open(&m->ata, path); }
+
 /* ---------------------------------------------------------------- command line */
 
 #ifndef SH3EMU_LIB
@@ -946,7 +1079,10 @@ static void report(Machine *m, int stop, int io_summary)
     printf("pc %08x pr %08x sr %08x vbr %08x gbr %08x spc %08x ssr %08x\n", m->pc, m->pr, get_sr(m), m->vbr, m->gbr,
            m->spc, m->ssr);
     for (int i = 0; i < 16; i++) printf("r%-2d %08x%s", i, m->r[i], i % 8 == 7 ? "\n" : "  ");
-    printf("interrupts taken:");
+    printf("flash: %u words programmed, %u erases\n", m->flash_programs, m->flash_erases);
+    printf("DMA transfers: %llu units; DVD drive: %llu commands, %llu sectors read\n", (unsigned long long)m->dma_units,
+           (unsigned long long)m->ata.commands, (unsigned long long)m->ata.sectors_read);
+    printf("interrupts taken: FPGA (IRL) %llu ", (unsigned long long)m->irl_taken);
     for (int i = 0; i < IRQ_COUNT; i++) if (m->irq_taken[i]) printf(" %s %llu", IRQS[i].name, (unsigned long long)m->irq_taken[i]);
     printf("\ntimers: TSTR %02x", m->tstr);
     for (int ch = 0; ch < 3; ch++) printf("  ch%d TCOR %08x TCNT %08x TCR %04x", ch, m->tmu[ch].tcor, m->tmu[ch].tcnt, m->tmu[ch].tcr);
@@ -972,8 +1108,9 @@ int main(int argc, char **argv)
 {
     const char *path = NULL;
     uint64_t max = 200000000ull;
-    int io_summary = 1, tap_n = 0;
-    uint32_t taps[8];
+    const char *flash_out = NULL;
+    int io_summary = 1, tap_n = 0, dump_n = 0, patch_n = 0;
+    uint32_t taps[8], dump_at[8], dump_len[8], patch_at[16], patch_word[16];
     Machine *m = sh3_new();
     if (!m) { fprintf(stderr, "out of memory\n"); return 2; }
     for (int i = 1; i < argc; i++) {
@@ -988,7 +1125,28 @@ int main(int argc, char **argv)
                 m->ov_addr[m->ov_n] = address; m->ov_val[m->ov_n++] = value;
             }
         } else if (!strcmp(argv[i], "--pclk") && i + 1 < argc) m->cycles_per_pclk = (uint32_t)strtoul(argv[++i], NULL, 0);
-        else if (!strcmp(argv[i], "--adc") && i + 1 < argc) {
+        else if (!strcmp(argv[i], "--dvd") && i + 1 < argc) {
+            if (ata_open(&m->ata, argv[++i])) { perror(argv[i]); return 2; }
+        } else if (!strcmp(argv[i], "--dvd-quiet")) m->ata.quiet = 1;
+        else if (!strcmp(argv[i], "--trace") && i + 1 < argc) {
+            unsigned lo, hi;
+            if (sscanf(argv[++i], "%x-%x", &lo, &hi) == 2) { m->trace_lo = lo; m->trace_hi = hi; }
+        } else if (!strcmp(argv[i], "--dump") && i + 1 < argc && dump_n < 8) {
+            unsigned at, len;
+            if (sscanf(argv[++i], "%x:%x", &at, &len) == 2) { dump_at[dump_n] = at; dump_len[dump_n++] = len; }
+        } else if (!strcmp(argv[i], "--flash") && i + 1 < argc) {   /* ADDRESS=FILE: put a file into the flash */
+            unsigned at; char *eq = strchr(argv[++i], '=');
+            FILE *ff = eq ? fopen(eq + 1, "rb") : NULL;
+            if (!ff || sscanf(argv[i], "%x", &at) != 1) { fprintf(stderr, "--flash ADDRESS=FILE: cannot read %s\n", argv[i]); return 2; }
+            at &= FLASH_SIZE - 1;
+            size_t got = fread(m->flash + at, 1, FLASH_SIZE - at, ff);
+            fclose(ff);
+            printf("flash %08x: %zu bytes from %s\n", 0xA0000000u + at, got, eq + 1);
+        } else if (!strcmp(argv[i], "--flash-out") && i + 1 < argc) flash_out = argv[++i];
+        else if (!strcmp(argv[i], "--patch") && i + 1 < argc && patch_n < 16) {
+            unsigned at, word;
+            if (sscanf(argv[++i], "%x=%x", &at, &word) == 2) { patch_at[patch_n] = at; patch_word[patch_n++] = word; }
+        } else if (!strcmp(argv[i], "--adc") && i + 1 < argc) {
             int input; unsigned value;
             if (sscanf(argv[++i], "%d=%x", &input, &value) == 2 && input >= 0 && input < 8) m->adc[input] = (uint16_t)(value & 0x3FF);
         } else if (!strcmp(argv[i], "--tap") && i + 1 < argc && tap_n < 8) {
@@ -1001,7 +1159,9 @@ int main(int argc, char **argv)
         else { fprintf(stderr, "unknown option %s\n", argv[i]); return 2; }
     }
     if (!path) {
-        fprintf(stderr, "usage: sh3emu IMAGE.decoded.bin [--max N] [--bp ADDR] [--reg rN=HEX] [--io ADDR=HEX] [--adc INPUT=HEX] [--tap ADDR] [--pclk N] [-v]\n");
+        fprintf(stderr, "usage: sh3emu IMAGE.decoded.bin [--max N] [--dvd DISC.iso] [--flash ADDR=FILE] [--flash-out FILE] [--patch ADDR=WORD]\n"
+                        "              [--bp ADDR] [--reg rN=HEX] [--io ADDR=HEX] [--adc INPUT=HEX] [--tap ADDR]\n"
+                        "              [--trace LO-HI] [--dump ADDR:LENGTH] [--dvd-quiet] [--pclk N] [-v]\n");
         return 2;
     }
     FILE *f = fopen(path, "rb");
@@ -1021,6 +1181,10 @@ int main(int argc, char **argv)
     free(image);
     m->pc = entry;
     printf("loaded %ld bytes at %08x, entry %08x\n", size, load, entry);
+    for (int i = 0; i < patch_n; i++) {             /* replace one instruction word of the loaded image */
+        printf("patch %08x: %04x -> %04x\n", patch_at[i], rd16(m, patch_at[i]), patch_word[i] & 0xFFFF);
+        wr16(m, patch_at[i], patch_word[i] & 0xFFFF);
+    }
     int stop;
     uint64_t end = max;
     for (;;) {
@@ -1043,6 +1207,17 @@ int main(int argc, char **argv)
         if (!tapped || sh3_cycles(m) >= end) break;
     }
     report(m, stop, io_summary);
+    if (flash_out) {                                /* the first 4 MB: all the box has */
+        FILE *ff = fopen(flash_out, "wb");
+        if (!ff || fwrite(m->flash, 1, 0x400000, ff) != 0x400000) perror(flash_out);
+        if (ff) fclose(ff);
+    }
+    for (int i = 0; i < dump_n; i++)                /* memory at the stop, 16 bytes a line */
+        for (uint32_t k = 0; k < dump_len[i]; k++) {
+            if (k % 16 == 0) printf("%s%08x ", k ? "\n" : "", dump_at[i] + k);
+            printf(" %02x", rd8(m, dump_at[i] + k));
+            if (k + 1 == dump_len[i]) printf("\n");
+        }
     return stop == STOP_LIMIT ? 0 : 1;
 }
 
