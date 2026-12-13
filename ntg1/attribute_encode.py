@@ -401,15 +401,26 @@ def is_roundabout(tags: dict) -> bool:
     return (tags or {}).get("junction") in ROUNDABOUT_TAGS
 
 
-def may_inherit(tags: dict, pair: tuple) -> bool:
+MINOR_HIGHWAYS = ("service", "track")    # osm_tile.minor_roads: below the street network
+THROUGH_CLASS = 3                       # routing classes 0-3 (functional classes 1-4): the through roads
+
+
+def may_inherit(tags: dict, pair: tuple, word: Optional[int] = None) -> bool:
     """Whether an OSM piece lying on a disc link (``match_segments``) may take that link's
     word and pair words (``inherit``): not when one of them is a roundabout and the other
     is not. A new roundabout over a plain 2017 junction lies partly on the old road, and
     its pieces there would lose the roundabout flag (and take the old road's road-number
     list); a roundabout rebuilt as a plain junction would keep it. Such a piece is a new
-    road and is encoded from the templates (docs/ROUNDABOUTS.md)."""
+    road and is encoded from the templates (docs/ROUNDABOUTS.md).
+
+    Nor does a service road or a track take the word of a through road (``word``: the
+    disc link's, routing class 0-3): the stub that is left of a road moved to a new
+    junction, or a parking lane beside a main road, would get the main road's class,
+    road numbers and street name, and the map would draw it as the main road."""
     disc = bool(pair and pair[0] & PAIR_ROUNDABOUT)
-    return is_roundabout(tags) == disc
+    if is_roundabout(tags) != disc:
+        return False
+    return not (word is not None and (tags or {}).get("highway") in MINOR_HIGHWAYS and word & 7 <= THROUGH_CLASS)
 
 
 def inherit(word: int, pair: tuple, link, tags: dict) -> int:

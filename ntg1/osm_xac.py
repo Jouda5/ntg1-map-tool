@@ -142,7 +142,8 @@ def new_tile_input(disc, member_name: str, osm, sides, templates: Optional[ae.Te
     # a piece of a new roundabout on a plain old road (or the reverse) is not that road
     tags_of = {lid: tags for lid, a, b, tags, wid in graph.links}
     matched = {lid: m for lid, m in matched.items()
-               if ae.may_inherit(tags_of[lid], tuple(m[0].attributeDecoding["pairWords"] or ()))}
+               if ae.may_inherit(tags_of[lid], tuple(m[0].attributeDecoding["pairWords"] or ()),
+                                 m[0].attributeDecoding["expandedDictionaryWord"])}
     old_edges = {e.recordOffset: e for e in old.edges}
     edges_at = collections.defaultdict(list)
     for e in old.edges:
@@ -1494,7 +1495,7 @@ def set_border_slots(member: bytes, changes: dict) -> bytes:
 
 
 CLIP_MARGIN = 0.1           # degrees around a tile's old roads: its part of the extract
-CACHE_VERSION = 5           # bump when what the per-tile phases of build_group compute changes
+CACHE_VERSION = 6           # bump when what the per-tile phases of build_group compute changes
 LAYOUT_VERSION = 4          # bump when build() changes (the layouts kept in the cache); 3: Cyrillic names (latin.py), 4: V19 punctuation only
 _JOB = {}                   # what build_group's worker processes read (inherited by fork)
 
