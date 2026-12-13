@@ -332,6 +332,70 @@ read-back details were not recorded.
    subset; a read of something the subset left out; a route start on a
    new street near home ([BRICK-RISK.md](BRICK-RISK.md) lists what the
    nav box persists).
+
+   **More from the tester (Dec 13).** The disc in the unit before v6 was
+   v5. Each crash came a few seconds after the calculation started (the
+   position with the arrow towards the destination was shown and "the
+   route is being calculated" spoken). After the reload the unit still
+   had the destination, calculated again by itself and crashed again,
+   until the calculation was cancelled by hand. Other near destinations:
+   the same, a few more times. Then a **longer** route was started: it
+   was calculated, and from then on every route worked, the short ones
+   that had crashed too. One ignition off and on later: still fine. The
+   disc was not ejected and the car did not move.
+
+   **Analysis (Dec 13, firmware and image; no defect found in the map
+   data, cause not proven).**
+   - *The data around the route is sound.* In the home tile and its seven
+     neighbours, levels 1 and 2: every routing record names a real link
+     end, no chain loops, the level-2 paths expand to their links, the
+     slots emptied by the dead-slot fix have the original's form, every
+     size is within V19's largest. Every link within 100 m of the start
+     reaches the destination town and four other near towns with one-ways
+     and forbidden turns respected (on v6, v5 and V19 alike). v6 is
+     `subset-east` plus the rebuilt Czech tiles: every other tile of
+     region 6 is equal up to block numbers, and the tables of `ED722.xah`
+     that name tiles are the original's.
+   - *Most likely: the region-only disc.* `L4 LOAD TABLE` tells the unit
+     which regions' level-3/4 containers a route needs
+     ([SUBSETS.md](SUBSETS.md), "`L4 LOAD TABLE`"). For a route inside
+     Czechia it names regions 4, 6 and 14 (Austria, eastern Europe,
+     Germany), and v6 has only region 6. For level 4 the firmware has a
+     fallback for a missing region container: it loads `ED722_4.b` (every
+     tile's level-4 unit in one file) and marks all regions loaded. V19
+     and v5 hold every region, so v6 was the first disc on which this
+     unit took that path, on every route calculation until one got
+     through; the marks live in memory that survives a warm restart and
+     are cleared when the database is opened. v6's `ED722_4.b` is valid
+     (795 KB, its 487 region-6 units equal `ED722_6_4.b`). Why a longer
+     route got through where short ones did not is not explained: the
+     home, Praha and Brno tiles all use the same list. **Fixed in the
+     builder (Dec 13):** a subset's lists name only the regions on the
+     disc (Czechia–Czechia `[6]`), so the unit loads `ED722_6_4.b` as on
+     any original disc and never takes the fallback.
+   - *Less likely: data held over from v5.* The routing task keeps its
+     loaded data in memory that survives warm restarts, validated by two
+     magic numbers and a size, not by the disc; the disc's identity text
+     comes from the software archive, which is the same on V19, v5 and
+     v6. But the block numbers around home had already moved between V19
+     and v5 (home tile level 1: 4801–4817, 4843–4860, on v6 1254–1271),
+     and v5 did not crash after V19. v6 is also the first disc with
+     another set of tiles than the one before, so the first on which the
+     firmware's database-change message went out; what its receivers do
+     was not traced.
+   - *Ruled out as the "six, then fine" mechanism:* the start counters
+     the tasks keep across warm restarts (they only count failed
+     start-ups and clear memory after 11); assertions and the stack check
+     (log only).
+
+   **To tell the causes apart on the unit:** (a) eject v6, insert it
+   again and calculate the short route at once: if it crashes again until
+   a longer route has run, the fault repeats with every newly opened
+   database, as the fallback would; (b) the same on a v6 image whose only
+   change is the rewritten table: no crash from the first route confirms
+   the cause; (c) if (b) still crashes, `subset-east` (original data,
+   region 6 only, old table) separates the rebuilt Czech data from the
+   subset form.
 2. **Brno route avoids the D1** between Praha and Želiv. The only sensible
    route is the D1 all the way. The unit instead took the D4 south out of
    Praha, left it east towards Votice on minor roads (via Cholín) to the
