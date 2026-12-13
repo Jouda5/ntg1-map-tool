@@ -79,6 +79,10 @@ then settled; (2) the Brno route avoids the D1 between Praha and Želiv;
 (3) the built-up outline is off; (4) a short route loops near its end;
 (5) the route line has gaps at some zoom steps; (6) the roundabout's route
 line still looks wrong. To be analysed, crash first.
+(1) analysed Dec 13: no defect in the map data; likely the region-only
+form (`L4 LOAD TABLE` named regions the disc lacks; rewritten for
+subsets, to be confirmed on the unit), with the stale route reference
+tables as a second candidate.
 Faults 4, 5 and 6 are faults of the route line's drawing, with their
 causes found and fixed on master Dec 13 (M3, the route reference tables;
 [GDB-LIT.md](GDB-LIT.md), "The route line and the reference tables";

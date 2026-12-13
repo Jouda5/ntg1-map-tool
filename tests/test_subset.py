@@ -4,6 +4,7 @@ from __future__ import annotations
 import unittest
 
 from struct import unpack_from
+from typing import Optional
 
 from tests import support
 from tests.support import require_iso
@@ -148,6 +149,94 @@ class RuleTests(unittest.TestCase):
             ss.renumbering(table, {0}, {(1, 1): [7]})                    # a tile that is left out
 
 
+def _l4_section(keys, lists, pad: int = 0, lists_at: Optional[int] = None) -> bytes:
+    """A hand-made framed ``L4 LOAD TABLE`` section (no bytes from a disc)."""
+    from struct import pack
+    n = len(keys)
+    lists_at = lists_at or (ss.L4_KEYS_AT + 2 * n + 3) // 4 * 4
+    head = pack(">HHIII", 1, 0, n, ss.L4_KEYS_AT, lists_at) + pack(">%dH" % n, *keys)
+    head += bytes(lists_at - 20 - len(head))
+    body = b"".join(pack(">%dH" % (len(l) + 1), *l, 0xFFFF) for l in lists) + bytes(pad)
+    payload = head + body
+    return b"L4 LOAD TABLE   " + pack(">I", len(payload)) + payload
+
+
+class L4LoadTableTests(unittest.TestCase):
+    """``L4 LOAD TABLE`` on a synthetic section: 3 keys, 6 lists in firmware order
+    (0,0) (1,1) (1,0) (2,2) (2,1) (2,0)."""
+    KEYS = [86, 1, 103]
+    LISTS = [[4, 6, 14], [14], [6, 14], [6], [], [2, 6, 15]]
+
+    def test_pair_order(self):
+        self.assertEqual([ss.l4_list_index(i, j) for i in range(3) for j in range(i, -1, -1)], list(range(6)))
+        self.assertEqual(ss.l4_list_index(0, 2), ss.l4_list_index(2, 0))
+        self.assertEqual(ss.l4_list_index(48, 0), 1224)
+
+    def test_round_trip(self):
+        sec = _l4_section(self.KEYS, self.LISTS)
+        self.assertEqual(sec[20:36], bytes.fromhex("0001 0000 00000003 00000024 0000002c".replace(" ", "")))
+        self.assertEqual(ss.l4_load_table(sec), (self.KEYS, self.LISTS))
+        self.assertEqual(ss.compact_l4_load_table(sec, range(16)), sec)
+        self.assertEqual(ss.compact_l4_load_table(sec, {2, 4, 6, 14, 15}), sec)     # every region named
+
+    def test_filtering(self):
+        sec = _l4_section(self.KEYS, self.LISTS)
+        new = ss.compact_l4_load_table(sec, {6})
+        self.assertEqual(len(new), len(sec))
+        self.assertEqual(new[:44], sec[:44])                                       # frame, header, keys
+        self.assertEqual(ss.l4_load_table(new), (self.KEYS, [[6], [], [6], [6], [], [6]]))
+        self.assertEqual(new[44:64], bytes.fromhex("0006ffff ffff 0006ffff 0006ffff ffff 0006ffff".replace(" ", "")))
+        self.assertEqual(new[64:], bytes(len(sec) - 64))                           # the rest zeros
+        self.assertEqual(ss.compact_l4_load_table(new, {6}), new)                  # again: no change
+        order = ss.compact_l4_load_table(_l4_section([1], [[14, 2, 6]]), {6, 14})
+        self.assertEqual(ss.l4_load_table(order)[1], [[14, 6]])                    # order kept
+
+    def test_empty_lists(self):
+        sec = _l4_section(self.KEYS, self.LISTS)
+        new = ss.compact_l4_load_table(sec, set())
+        self.assertEqual(ss.l4_load_table(new)[1], [[]] * 6)
+        self.assertEqual(new[44:56], b"\xff" * 12)
+        self.assertEqual(new[56:], bytes(len(sec) - 56))
+        self.assertEqual(len(new), len(sec))
+
+    def test_absent_region_count(self):
+        sec = _l4_section(self.KEYS, self.LISTS)
+        self.assertEqual(ss.l4_absent_region_lists(sec, range(16)), 0)
+        self.assertEqual(ss.l4_absent_region_lists(sec, {6}), 4)
+        self.assertEqual(ss.l4_absent_region_lists(sec, {6, 14}), 2)
+        self.assertEqual(ss.l4_absent_region_lists(sec, set()), 5)
+        self.assertEqual(ss.l4_absent_region_lists(ss.compact_l4_load_table(sec, {6}), {6}), 0)
+
+    def test_malformed_input_is_refused(self):
+        from struct import pack_into
+        from ntg1.core import InvalidError
+        good = _l4_section(self.KEYS, self.LISTS)
+
+        def changed(at, fmt, value):
+            b = bytearray(good)
+            pack_into(fmt, b, at, value)
+            return bytes(b)
+        bad = {
+            "name": b"L4 LOAD TABLX   " + good[16:],
+            "frame size": changed(16, ">I", len(good) - 18),
+            "header": changed(20, ">H", 2),
+            "count": changed(24, ">I", 4),                      # 10 lists wanted, 6 there
+            "keys offset": changed(28, ">I", 38),
+            "lists offset": changed(32, ">I", 40),              # inside the keys
+            "region": changed(44, ">H", 16),
+            "terminator": good[:-2],                            # the last list runs off the end
+            "trailing data": _l4_section(self.KEYS, self.LISTS + [[6]]),
+            "padding": changed(42, ">H", 7),
+        }
+        for what, sec in bad.items():
+            with self.subTest(what):
+                with self.assertRaises(InvalidError):
+                    ss.compact_l4_load_table(sec, {6})
+        with self.assertRaises(InvalidError):
+            ss.compact_l4_load_table(good, {6}, count=49)        # the discs have 49 keys
+        self.assertEqual(len(ss.compact_l4_load_table(_l4_section(self.KEYS, self.LISTS, pad=8), {6})), len(good) + 8)
+
+
 class DiscTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
@@ -167,6 +256,20 @@ class DiscTests(unittest.TestCase):
         self.assertEqual(len(r), 16)
         self.assertEqual(dict(r[3]["countries"]), {"LU": 3})
         self.assertEqual(dict(r[0]["countries"]), {"FR": 502, "MO": 1, "AN": 1})
+
+    def test_l4_load_table(self):
+        """Compacting the disc's table for one region, read back with the counts."""
+        raw = self.raw("ED722.xah")
+        name, at, size = next(x for x in ss._sections_of(raw) if x[0] == ss.L4_TABLE)
+        sec = raw[at:at + size]
+        keys, lists = ss.l4_load_table(sec, ss.L4_KEYS)
+        self.assertEqual(len(lists), 1225)
+        self.assertEqual(ss.compact_l4_load_table(sec, range(16)), sec)
+        new = ss.compact_l4_load_table(sec, {6})
+        self.assertEqual(len(new), len(sec))
+        self.assertEqual(ss.l4_load_table(new)[1], [[r for r in l if r == 6] for l in lists])
+        self.assertGreater(ss.l4_absent_region_lists(sec, {6}), 0)
+        self.assertEqual(ss.l4_absent_region_lists(new, {6}), 0)
 
     def test_everything_kept_changes_nothing(self):
         s = ss.Subset(set(range(16)), self.table)
@@ -218,6 +321,11 @@ class DiscTests(unittest.TestCase):
         self.assertEqual(res["blocks"], 63)
         self.assertGreater(res["slots"], 1000)          # every slot inside Luxembourg resolves
         self.assertGreater(res["empty slots"], 2000)    # slots into Belgium, France, Germany cut
+        # L4 LOAD TABLE names only region 3 (the view still lists the other regions' members,
+        # so the regions on the disc are given)
+        self.assertEqual(ss.check(view, [], table, regions={3})["l4_absent_region_lists"], 0)
+        self.assertGreater(ss.check(self.disc, [], self.table, regions={3})["l4_absent_region_lists"], 0)
+        self.assertEqual(ss.check(self.disc, [], self.table)["l4_absent_region_lists"], 0)
 
 
 if __name__ == "__main__":

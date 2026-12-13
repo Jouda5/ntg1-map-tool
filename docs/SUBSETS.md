@@ -116,9 +116,11 @@ What a subset disc changes:
 - Blanks the detailed map tiles of left-out areas in the GDB and cuts the
   left-out countries from destination entry's country lists (both below;
   `--keep-gdb`, `--keep-lit` skip them).
+- Rewrites `L4 LOAD TABLE` so that its lists name only the kept regions
+  (below).
 - Unchanged: `.ort`/`.plz`, and the XAH tables that name tiles by number
-  (`NACHBARN`, FE/L3 groups, `FE_MIX_INFO`, `VIA-LISTE`, `L4 LOAD TABLE`,
-  base `XAC-STRUKTUR`).
+  (`NACHBARN`, FE/L3 groups, `FE_MIX_INFO`, `VIA-LISTE`, base
+  `XAC-STRUKTUR`).
 - Software and GPS archives are carried unchanged (brick-risk rule).
 
 The same pass places the extra blocks of tiles that grew
@@ -133,6 +135,45 @@ its row, every border slot inside Luxembourg resolving to the same position,
 and the slots into Belgium, France and Germany empty (`tests/test_subset.py`,
 `subset.check`). Whether the unit accepts removed tiles that are still named
 in `NACHBARN` and the groups is for the `subset-west` disc below.
+
+### `L4 LOAD TABLE` (Dec 13)
+
+The section of `ED722.xah` that says which regions' level-3/4 data a route
+needs. Read from the firmware (V19 application image: key index `0c3136a8`,
+pair lookup `0c31371c`, callers in the level 2/3/4 loader of the routing
+task) and the disc. Offsets from the start of the framed section, big-endian:
+
+| At | Size | Value |
+|---|---|---|
+| 0 | 16 | name `L4 LOAD TABLE` |
+| 16 | u32 | payload size (9,932 on the discs, section 9,952) |
+| 20 | u16, u16 | 1, 0 |
+| 24 | u32 | N, the number of keys (49) |
+| 28 | u32 | offset of the keys (36) |
+| 32 | u32 | offset of the lists (136) |
+| 36 | N × u16 | the keys: the country keys of the `LD` records of `FE GRUPPEN` |
+| 136 | | N × (N+1) / 2 = 1,225 lists of region numbers (0–15), each ended by `FFFF`; zeros after the last |
+
+The lists are stored for i = 0 … N−1, j = i, i−1, … 0, and the unit reads
+list(max, min) for a pair of key indices: position i(i+1)/2 + (i − j). A
+tile's key comes from its country group. The unit only asks whether a region
+is in a list: for a route it loads a region's level-3/4 containers if the
+region is in list(start, start), list(destination, destination) or
+list(start, destination). An empty list (290 of 1,225 on V19) is native.
+Examples on V19: Czechia–Czechia `[4, 6, 14]` (Austria, Eastern Europe,
+Germany), Slovakia–Slovakia `[4, 6]`, Germany–Germany `[0 … 7]`.
+
+On a subset those lists name regions whose `ED722_n_3.b/.v` and
+`ED722_n_4.b/.v` are not on the disc (923 of 1,225 lists on
+`test-subset-east` and `test-czechia-osm-v6`, which keep only region 6).
+The builder therefore keeps in each list only the kept regions, in their
+order; the lists are written again from offset 136 and the rest of the
+section is zeros, so the section keeps its size (`compact_l4_load_table`).
+With every region kept the bytes are the original's. `subset.check` counts
+the lists that still name a region not on the disc
+(`l4_absent_region_lists`, 0 on a disc from the builder). Whether the
+missing containers are what made the v6 unit restart is open
+(HARDWARE-TESTS.md).
 
 ### Map display (GDB), `ntg1/subset_gdb.py`
 

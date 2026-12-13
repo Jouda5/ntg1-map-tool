@@ -16,7 +16,11 @@ are in git history (commit `94bd719` and earlier). The plan forward is in
   home → Brno), and the new street has built-up fill: the dead-slot and
   built-up fixes work on the unit. New faults, not analysed yet: the
   unit **crashed about six times** on the first route calculations before
-  it settled; the Brno route avoids the D1 between Praha and Želiv (D4,
+  it settled (analysed Dec 13, cause likely but not proven: a route inside
+  Czechia asks for regions 4 and 14, which a region-6 disc lacks, and the
+  unit then takes a fallback no other disc had made it take; a subset's
+  `L4 LOAD TABLE` now names only its own regions,
+  [SUBSETS.md](SUBSETS.md)); the Brno route avoids the D1 between Praha and Želiv (D4,
   D3 and minor roads instead); a short route loops near its end; the
   route line has gaps at some zoom steps (D8 at 500 m); the built-up
   outline is off (cause found and fixed Dec 13: the fill now takes OSM's
