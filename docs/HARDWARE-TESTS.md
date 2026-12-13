@@ -383,6 +383,21 @@ read-back details were not recorded.
      another set of tiles than the one before, so the first on which the
      firmware's database-change message went out; what its receivers do
      was not traced.
+   - *Also possible: the map's route reference tables* (found by the
+     route-line analysis, fault 5; measured on the image, not traced in
+     the firmware). The unit looks a routing link up in those tables by a
+     number it computes from the disc's tile table: plain block number
+     and byte offset on a disc with fewer than 32,768 blocks, level-1
+     block ordinal ÷ 2 and halved offset on V19. v6 has about 8,000
+     blocks and V19's tables, so on v6, and on no disc before it, links
+     hit foreign entries: element numbers in emptied map tiles or beyond
+     a tile's content, polygons, point indexes beyond a line's end
+     (about 146,000 such hits in the Czech routing tiles alone). The
+     unit uses an entry when it turns a calculated route into the route
+     line, right after the calculation, so an out-of-range read there
+     could be the reset "while calculating". It does not explain either
+     why the crashes stopped. Tables rewritten per disc are that
+     analysis's fix.
    - *Ruled out as the "six, then fine" mechanism:* the start counters
      the tasks keep across warm restarts (they only count failed
      start-ups and clear memory after 11); assertions and the stack check
@@ -393,8 +408,9 @@ read-back details were not recorded.
    a longer route has run, the fault repeats with every newly opened
    database, as the fallback would; (b) the same on a v6 image whose only
    change is the rewritten table: no crash from the first route confirms
-   the cause; (c) if (b) still crashes, `subset-east` (original data,
-   region 6 only, old table) separates the rebuilt Czech data from the
+   the cause; (c) if (b) still crashes, the route reference tables are
+   next (a disc with them rewritten), and `subset-east` (original data,
+   region 6 only, old tables) separates the rebuilt Czech data from the
    subset form.
 2. **Brno route avoids the D1** between Praha and Želiv. The only sensible
    route is the D1 all the way. The unit instead took the D4 south out of
