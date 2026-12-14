@@ -447,7 +447,7 @@ def cut(path: str, boxes: dict, files: dict, ways: Callable, relations: Optional
         address: Optional[Callable] = None, candidate: Optional[Callable] = None,
         addresses_file: Optional[str] = None, left_out_file: Optional[str] = None,
         workers: int = 1, progress: Optional[Callable] = None, cell: float = CELL,
-        tmp: Optional[str] = None) -> dict:
+        tmp: Optional[str] = None, part_workers: Optional[int] = None) -> dict:
     """Write ``files[key]``, the part of the extract ``path`` around ``boxes[key]`` (lon
     min, lat min, lon max, lat max), for every key: ``compact(part, point)`` of the
     parts ``osm_pbf.split(read_osm(path, ways, relations, node_tags), boxes,
@@ -457,8 +457,10 @@ def cut(path: str, boxes: dict, files: dict, ways: Callable, relations: Optional
     place goes to ``addresses_file``; ``candidate(tags)``: the ways that go to
     ``left_out_file`` with their nodes' places (``records`` reads both). ``progress``:
     called with the fraction done. ``tmp``: a directory for the work files (default: one
-    made beside the first part, removed at the end). Returns counts and the seconds of
-    each phase."""
+    made beside the first part, removed at the end). ``part_workers``: the processes
+    that put the parts together at the end (default ``workers``); each holds a whole
+    part, about 1 GB for a dense tile, where the others hold a run of blocks. Returns
+    counts and the seconds of each phase."""
     keys = list(boxes)
     grid = collections.defaultdict(list)
     for i, key in enumerate(keys):
@@ -585,9 +587,12 @@ def cut(path: str, boxes: dict, files: dict, ways: Callable, relations: Optional
                     for t, ref, _ in ms:
                         if t == "node" and memo[ref]:
                             more_nodes.setdefault(i, {})[ref] = memo[ref][:2]
+        for name in ("firsts", "ids", "lons", "lats", "outer"):        # the node table is not needed any more
+            _JOB.pop(name)
+        del firsts, ids_of, lons_of, lats_of, outer, memo
         _JOB.update(relations_of=relations_of, more_nodes=more_nodes)
         done = 0
-        for i, n_w, n_n in _each(_finish, list(range(len(keys))), workers):
+        for i, n_w, n_n in _each(_finish, list(range(len(keys))), workers if part_workers is None else part_workers):
             done += 1
             said(0.9, 0.1, done, len(keys))
         for name in (addresses_file, left_out_file):

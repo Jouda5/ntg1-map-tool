@@ -278,7 +278,8 @@ def cut_extract(disc, tiles: list, source: str, where: str, workers: Optional[in
         stats = osm_cut.cut(source, boxes, files, ways=_road_or_address,
                             relations=_restriction, node_tags=_address, point=_address_only, address=_address,
                             candidate=_map_only, addresses_file=os.path.join(where, ADDRESSES_FILE),
-                            left_out_file=os.path.join(where, LEFT_OUT_FILE), workers=workers, progress=progress)
+                            left_out_file=os.path.join(where, LEFT_OUT_FILE), workers=workers, progress=progress,
+                            part_workers=min(workers, WORKERS))
     except osm_cut.Unsupported:
         write_clips(disc, tiles, road_extract(source), where)
         return files
