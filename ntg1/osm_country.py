@@ -323,27 +323,46 @@ def road_extract(path: str, workers: Optional[int] = None):
 def land_use_extract(path: str, workers: Optional[int] = None) -> list:
     """The residential land use of an OSM extract for the map's built-up areas
     (``gdb_areas.land_use`` items): multipolygon relations first, then their member ways
-    with the tagged ways. Kept pickled beside a large extract, like ``road_extract``."""
+    with the tagged ways. Kept pickled beside a large extract, like ``road_extract``; a
+    large extract is read in a process of its own where it can fork, so that the ways and
+    their nodes (several GB for a big country) never enter the main process, which holds
+    the build's roads for the map meanwhile."""
+    import multiprocessing
     import pickle
-    from . import gdb_areas
-    from .osm_pbf import read_osm
     path = os.path.expanduser(path)
     kept = path + ".landuse.pkl"
     large = os.path.getsize(path) > 200 << 20
     if large and os.path.exists(kept) and os.path.getmtime(kept) > os.path.getmtime(path):
         with open(kept, "rb") as f:
             return pickle.load(f)
+    if not large:
+        return _land_use(path, workers)
+
+    def work():
+        with open(kept + ".new", "wb") as f:
+            pickle.dump(_land_use(path, workers), f, protocol=pickle.HIGHEST_PROTOCOL)
+        os.replace(kept + ".new", kept)
+    if "fork" in multiprocessing.get_all_start_methods():
+        child = multiprocessing.get_context("fork").Process(target=work)
+        child.start()
+        child.join()
+        if child.exitcode != 0:
+            raise RuntimeError("reading the land use of %s failed" % path)
+    else:
+        work()
+    with open(kept, "rb") as f:
+        return pickle.load(f)
+
+
+def _land_use(path: str, workers: Optional[int] = None) -> list:
+    from . import gdb_areas
+    from .osm_pbf import read_osm
     workers = WORKERS if workers is None else workers
     rel = read_osm(path, relations=gdb_areas.wanted_relation, workers=workers)
     members = {m for _, ms in rel.relations.values() for t, m, _ in ms if t == "way"}
     osm = read_osm(path, ways=gdb_areas.wanted, way_ids=members, workers=workers)
     osm.relations = rel.relations
-    items = gdb_areas.land_use(osm)
-    if large:
-        with open(kept + ".new", "wb") as f:
-            pickle.dump(items, f, protocol=pickle.HIGHEST_PROTOCOL)
-        os.replace(kept + ".new", kept)
-    return items
+    return gdb_areas.land_use(osm)
 
 
 def _merge(parts: list):
