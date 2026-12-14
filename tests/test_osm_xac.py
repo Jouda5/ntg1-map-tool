@@ -326,6 +326,25 @@ class RuleTests(unittest.TestCase):
         self.assertEqual(ox._with_marks(list(plain), marked), plain[:8] + [1])
         self.assertEqual(ox._with_marks(list(plain), plain), plain)
 
+    def test_an_old_border_node_whose_road_changed(self):
+        # The disc's slots at an old border node were chosen for the road of 2017. Where
+        # the road there is still the disc's, they stand; where it is a road built since
+        # (no disc link under it) or a rule gave it another class, the levels are chosen
+        # again (build_group joins such a pair at levels 3 and 4)
+        from types import SimpleNamespace as NS
+        from ntg1 import osm_xac as ox
+        link = lambda a, b: NS(a=a, b=b)
+        tags = {"highway": "primary"}
+        nt = NS(tile=NS(links={0: link(0, 9), 1: link(1, 9), 2: link(2, 9), 3: link(3, 9), 4: link(4, 9), 5: link(5, 9)}),
+                link_info={0: dict(tags=tags, old=(40, True), names=[]),                 # the disc's link
+                           1: dict(tags=tags, old=None, names=[]),                       # built since
+                           2: dict(tags=tags, old=(48, True), names=[], driven=0),       # raised over the group
+                           3: dict(tags=None, old=(56, True), names=[]),                 # connector: a disc word
+                           4: dict(tags=tags, old=None, names=[], like=0),               # like its way's disc piece
+                           5: dict(tags=tags, old=(64, False), names=[], ramp=1)},       # a slip road's class
+                old_of_border={0: 100, 1: 108, 2: 116, 3: 124, 4: 132, 5: 140})
+        self.assertEqual(ox._changed_at(nt), {1, 2, 5})
+
     def test_classes_over_a_group_of_tiles(self):
         # A motorway (class 0, one-way west -> east) crosses from tile A into tile B at an
         # old border node pair; in B a piece of it took a service road's class. A second

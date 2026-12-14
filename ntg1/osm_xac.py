@@ -2095,7 +2095,8 @@ def _input_job(t):
     if _JOB["cache"] is None:
         return make()
     level2 = _cached(_input_name(t, cuts.new_border, cuts.moved), make)
-    return _GroupTile(nt.tile, level2 if level2 is not None else set(nt.tile.links)), level2, _link_at(nt)
+    return (_GroupTile(nt.tile, level2 if level2 is not None else set(nt.tile.links)), level2, _link_at(nt),
+            _changed_at(nt))
 
 
 def _link_at(nt) -> dict:
@@ -2106,6 +2107,21 @@ def _link_at(nt) -> dict:
             if n in nt.tile.border:
                 ends_of[n].append(i)
     return {n: tuple(v) for n, v in ends_of.items()}
+
+
+def _changed_at(nt) -> set:
+    """The old border nodes whose road is not the disc's road of 2017 any more: a link
+    there has no disc link under it (a road built since, or one too far from the disc's
+    link to take its attributes: ``attribute_encode.may_inherit``), or a rule has given
+    it another class (``ramp_classes``, ``connect_classes``, ``group_classes``). The
+    disc's slots at such a node were chosen for another road."""
+    out = set()
+    for i, l in nt.tile.links.items():
+        info = nt.link_info[i]
+        as_on_disc = info["tags"] is None or info["old"] or "like" in info
+        if not as_on_disc or any(why in info for why in ("ramp", "joined", "driven")):
+            out.update(n for n in (l.a, l.b) if n in nt.old_of_border)
+    return out
 
 
 def _has_slot(tail, level: int) -> bool:
@@ -2331,7 +2347,7 @@ def build_group(disc, tiles: list, osm, include=None, simplify_m: Optional[float
         _JOB.update(sides=sides, graphs=graphs)
         # each tile's input (kept in the cache when there is one: what the search over the
         # group needs of it is its _GroupTile), its level-2 links, its new border nodes' links
-        inputs, group, level2, link_at = {}, {}, {}, {}
+        inputs, group, level2, link_at, changed = {}, {}, {}, {}, {}
 
         def input_done(t, result):
             l2 = result if cache is None else result[1]
@@ -2369,9 +2385,9 @@ def build_group(disc, tiles: list, osm, include=None, simplify_m: Optional[float
         for t, result in zip(tiles, _run(_input_job, tiles, workers, weight, size=size, report=progress, done=input_done)):
             if cache is None:
                 level2[t] = result
-                group[t], link_at[t] = inputs[t].tile, _link_at(inputs[t])
+                group[t], link_at[t], changed[t] = inputs[t].tile, _link_at(inputs[t]), _changed_at(inputs[t])
             else:
-                group[t], level2[t], link_at[t] = result
+                group[t], level2[t], link_at[t], changed[t] = result
         _JOB.pop("inputs", None)
         P.finish(progress, "input")
         new_border = {t: set(graphs[t].new_border) for t in tiles}
@@ -2386,15 +2402,22 @@ def build_group(disc, tiles: list, osm, include=None, simplify_m: Optional[float
         joins = [v for v in every if whole.get(v[0][0]) is not None and whole.get(v[0][0]) == whole.get(v[1][0])]
         inner = set(joins)
         apart = [tn for v in every if v not in inner for tn in v]
-        # ... and the old pairs between two tiles of the build. Their slots are the disc's,
-        # for the road of 2017: where today's road is in a level the pair lacks (a motorway
-        # opened since, a road the classes have raised), the pair gains that level
+        # ... and the old pairs between two tiles of the build whose road has changed
+        # (``_changed_at``). An old pair's slots are the disc's, chosen for the road of
+        # 2017: where today's road is another (a motorway opened since, a road the classes
+        # have raised), the pair is one place at levels 3 and 4 like a new pair and gains
+        # the levels its road is chosen for. The other old pairs stay as the disc has them:
+        # one place at the levels they have a slot for, and no way through above. (With
+        # every old pair one place the search leaves out a third of the disc's own level 3,
+        # main roads between towns among it: docs/LONG-ROUTES.md.)
         places = collections.defaultdict(list)
         for t in tiles:
             for n in group[t].border:
                 if n not in new_border[t]:
                     places[group[t].nodes[n]].append((t, n))
-        old_pairs = [tuple(v) for v in places.values() if len(v) == 2 and v[0][0] != v[1][0]]
+        old_pairs = [tuple(v) for v in places.values() if len(v) == 2 and v[0][0] != v[1][0]
+                     and any(n in changed[t] for t, n in v)]
+        report["old_border_pairs_changed"] = len(old_pairs)
         key_of.update(((t, n), ("old", n)) for v in old_pairs for t, n in v)
         del places
         marks = []                                      # (tile, node, level), for the inputs as built
@@ -2450,7 +2473,7 @@ def build_group(disc, tiles: list, osm, include=None, simplify_m: Optional[float
                      include_key, sorted((t, sorted(a.items())) for t, a in agreed.items())]
             if classes:
                 stamp.append(["classes"] + sorted((t, sorted(c.items(), key=repr)) for t, c in classes.items()))
-            stamp.append("every pair between two tiles is one place at levels 3 and 4")
+            stamp.append("new pairs and old pairs whose road changed are one place at levels 3 and 4")
             if len(parts) > 1:
                 stamp.append(["by region"] + parts)     # one region: the key of the builds before
             if cache is not None:
