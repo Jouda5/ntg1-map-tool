@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "ntg1"
-version = "0.1.0"
+version = "0.2.0"
 description = "Reader and (experimental) writer for Mercedes-Benz COMAND APS NTG1 navigation DVDs"
 requires-python = ">=3.10"
 dependencies = []

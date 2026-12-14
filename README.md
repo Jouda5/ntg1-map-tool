@@ -128,7 +128,9 @@ Viewer: `pip install -e '.[viewer]'`, then `python3 viewer/app.py` → http://12
 End-user app (needs numpy): `python3 -m ntg1app` opens the NTG1 Disc Builder in the
 browser: choose the disc image, the regions to keep, where to save, and it builds and
 checks the new image ([ntg1app/README.md](ntg1app/README.md)). As an experiment it can
-rebuild every country of the chosen regions from OpenStreetMap ([docs/APP.md](docs/APP.md) §12).
+rebuild chosen countries from OpenStreetMap ([docs/APP.md](docs/APP.md) §12).
+**Testers:** [docs/TESTERS.md](docs/TESTERS.md) covers the image of your DVD, the app,
+burning, the checks in the car and how to report.
 
 ## Notes
 

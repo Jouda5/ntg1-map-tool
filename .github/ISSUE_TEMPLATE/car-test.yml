@@ -1,0 +1,92 @@
+name: Car test report
+description: A disc made with the NTG1 Disc Builder, tried in the car (good or bad).
+title: "Car test: <countries>, <what happened>"
+labels: ["car-test"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thank you for testing. The steps are in [docs/TESTERS.md](https://github.com/Jouda5/ntg1-map-tool/blob/master/docs/TESTERS.md).
+        **This issue is public:** describe places by a town, road or public landmark, not your home address, and remove the GPS position from photos before uploading.
+  - type: input
+    id: app
+    attributes:
+      label: App version
+      description: In the app's About panel, or the release you downloaded (or the git commit if you run from source).
+      placeholder: "0.2.0"
+    validations:
+      required: true
+  - type: input
+    id: countries
+    attributes:
+      label: Countries rebuilt from OpenStreetMap, and regions kept
+      placeholder: "CZ from OSM; region 6 (Eastern Europe) kept with the original map"
+    validations:
+      required: true
+  - type: input
+    id: sha
+    attributes:
+      label: SHA-256 of the image
+      description: Shown on the Done screen under Advanced, and in the saved report.
+    validations:
+      required: true
+  - type: input
+    id: media
+    attributes:
+      label: Disc, burner and speed
+      placeholder: "Verbatim DVD-R, single layer, 4x, verified after burning: yes"
+    validations:
+      required: true
+  - type: input
+    id: unit
+    attributes:
+      label: Car and unit
+      description: Model and year; the navigation software version if you know it (service menu).
+      placeholder: "E-Class W211, 2005"
+  - type: input
+    id: before
+    attributes:
+      label: Disc in the unit before this one
+      placeholder: "the original Europe 2017/2018 DVD"
+  - type: dropdown
+    id: loading
+    attributes:
+      label: Loading
+      description: After inserting the disc.
+      options:
+        - '"Loading navigation data" screen, then the map'
+        - No loading screen, "can't read DVD"
+        - Something else (describe below)
+    validations:
+      required: true
+  - type: dropdown
+    id: first-route
+    attributes:
+      label: First route after inserting the disc
+      options:
+        - Long (over 100 km), no reset
+        - Long (over 100 km), reset
+        - Short (under 10 km), no reset
+        - Short (under 10 km), reset
+        - No route tried
+    validations:
+      required: true
+  - type: textarea
+    id: works
+    attributes:
+      label: What worked
+      description: Map at the scales tried, destination entry (new streets, house numbers), routes (short, medium, long, across a border), guidance, position.
+    validations:
+      required: true
+  - type: textarea
+    id: faults
+    attributes:
+      label: What didn't work
+      description: |
+        For each fault: where (town, road, junction), the map scale, what you did just before, what you saw, and whether it happens again.
+        For a reset: did only the disc reload, or did the whole head unit restart (beeps, black screen)?
+  - type: textarea
+    id: photos
+    attributes:
+      label: Photos and the saved report
+      description: Drag files here. Remove the GPS position from phone photos first.

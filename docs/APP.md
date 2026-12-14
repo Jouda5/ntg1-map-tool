@@ -651,6 +651,10 @@ codes, never display text. Minimum set:
   notarisation need paid developer accounts; decide later.
 - Developers and Linux users can always run `python3 -m ntg1app`.
 - The packages contain no map data.
+- Releases (Dec 14): a tag `app-v<version>` builds the six packages and makes a
+  draft pre-release; steps in [packaging/README.md](../packaging/README.md). The
+  guide for testers is [TESTERS.md](TESTERS.md), the issue forms are in
+  `.github/ISSUE_TEMPLATE/`.
 
 ## 11. Optional content: what a user may leave out (planned, not in version 1)
 

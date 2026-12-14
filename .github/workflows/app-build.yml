@@ -1,5 +1,8 @@
 # Builds the NTG1 Disc Builder for six targets with PyInstaller (it cannot cross-compile,
-# so each target builds on its own runner). Runs on tags app-v* and by hand.
+# so each target builds on its own runner). Runs only on demand: by hand (the packages
+# come as artifacts of the run) or on a tag app-v<version>, which also makes a DRAFT
+# release with the six packages; publishing it is a click in GitHub's Releases page.
+# The tag must match ntg1app/__init__.py's __version__.
 # Runner labels checked Dec 2026 against GitHub's list of standard hosted runners.
 name: app-build
 
@@ -29,6 +32,12 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: "3.12"
+      - name: Tag matches the app version
+        if: startsWith(github.ref, 'refs/tags/app-v')
+        shell: bash
+        run: |
+          V=$(python -c "import ntg1app; print(ntg1app.__version__)")
+          test "${GITHUB_REF_NAME}" = "app-v$V" || { echo "tag ${GITHUB_REF_NAME} but ntg1app.__version__ is $V"; exit 1; }
       - name: Install
         run: python -m pip install --upgrade pip pyinstaller numpy setuptools
       - name: Compiled route search (optional; without it the app searches in Python, slower)
@@ -74,3 +83,27 @@ jobs:
           path: |
             dist/*.zip
             dist/*.tar.gz
+
+  release:
+    # only for a tag, and only once all six packages are built
+    if: startsWith(github.ref, 'refs/tags/app-v')
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          path: packages
+          merge-multiple: true
+      - name: Draft release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          ls -l packages
+          (cd packages && sha256sum * > SHA256SUMS.txt)
+          gh release create "${GITHUB_REF_NAME}" packages/* \
+            --draft --prerelease --verify-tag \
+            --title "NTG1 Disc Builder ${GITHUB_REF_NAME#app-v} (test release)" \
+            --notes-file packaging/RELEASE-NOTES.md
