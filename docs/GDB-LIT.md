@@ -395,9 +395,27 @@ on the source, 3 new blocks with 17 new entries, 1,922 links matched to
 their own line and 39 over two tiles. Its kept blocks lost 475, 2,341,
 14,558, 5,794 and 18,780 entries on layers 0 to 4: links of France around
 Monaco whose entries named a rebuilt map tile (the tiles of layers 3 and
-4 are large). v6 fails the check from the first table on. `python3 -m ntg1 gdb DISC.iso link-refs TILE LON LAT LON
-LAT` prints the entries of the links between two points, with the points
-of the lines they name, for a look at one place.
+4 are large). v6 fails the check from the first table on.
+
+`czechia-osm` v7 (Dec 14, region 6 with Czechia from OSM) passes (about
+an hour, most of it the 66 Czech tiles): mode 1, 8,064 tables, 6,789
+blocks and 11,673,964 links; 5,342 blocks as on the source with all
+their entries; 1,447 new blocks with 14,426 entries on layer 0 and none
+above; 2,478,472 new links matched to their own line, 34,072 over two
+tiles, none to another line, round a ring or to no line. Its kept blocks
+lost 14,783, 217,673, 123,227, 64,845 and 111,391 entries on layers 0 to
+4 (map tiles blanked by the subset or rebuilt). Every reference a link
+finds names a road line of the image with the points it gives: 292,564,
+2,998,694, 1,324,993, 591,591, 544,496, 400,902 and 307,778 on layers 0
+to 6.
+
+`python3 -m ntg1 gdb DISC.iso link-refs TILE LON LAT LON LAT` prints the
+entries of the links between two points, with the points of the lines
+they name, for a look at one place. `TILE` is the routing tile's code
+(`CZ0E`, from the member `ED722_CZ0E_1.xac`), not a map tile key. Element
+numbers belong to one image: the same road is another element after any
+change to the tile's lines (a line cut open, a road of another class, an
+area more or less before it).
 
 **What the stale tables named on v6.** Over all level-1 blocks of v6, the
 foreign entries that links hit name a real line in 7,890 cases on layer 0

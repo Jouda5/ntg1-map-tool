@@ -556,6 +556,62 @@ crossings; home → Brno goes over the D1 from Praha in every search and
 in the original software run in an emulator (235 km; v6 there: the car's
 detour, 318 km); `gdb … refs` OK.
 
+Desk checks of faults 4, 5 and 6 on the image (Dec 14;
+[GDB-LIT.md](GDB-LIT.md), "The route line and the reference tables"). All
+pass; v6 fails every one of them. They rest on a model of the unit's
+matching read from the firmware, not on the unit itself.
+- *Every table of the disc* (`python3 -m ntg1 gdb IMAGE refs SOURCE`):
+  OK. 8,064 tables, the number the unit will count; 6,789 level-1 blocks
+  with 11.67 million links. The 5,342 blocks of untouched tiles find what
+  they found on the original. The 1,447 new blocks have 14,426 entries on
+  layer 0 and none above. Of the new links without an entry, 2,478,472
+  are matched to their own line by the unit's rule and none to another
+  line or round a ring; 34,072 (1.4 %) cross a map tile edge and are not
+  judged by the check.
+- *Every entry a link finds names a real road line* with points that
+  exist: 292,564 on layer 0 and 2,998,694 on layer 1. On v6, 104,471 and
+  539,724 named an element of a blanked tile, an element that is no line
+  or a point beyond the line's end; v7 has none.
+- *Fault 5:* the 307 m link of the D8 beside Panenské Břežany and the two
+  links at Zdiby that found foreign entries on layers 1 and 2 of v6 have
+  no entry on any layer; on layer 0 the unit's rule gives each its own
+  line.
+- *Fault 4:* the road's link between the two junctions of the side street
+  has a layer-0 entry that names the through road (a category 3 line),
+  points 3 to 4, which are the link's two ends. The side street (category
+  4, earlier in the tile) holds the same two points as its first and last
+  and is what v6 painted.
+- *Fault 6:* all seven links of the home ring are matched to their own
+  piece. The ring is two open lines of 5 and 4 points (v6: one closed line
+  of 8 points; one link matched round the rest of the ring). The old
+  street end is a class 6 link without a name or road numbers, drawn as a
+  category 6 line (v6: class 3 with the main street's name, category 3).
+- *The home routing tile:* 32,199 links, 31,552 matched to their own line,
+  462 over a tile edge, 184 with an entry, none to another line or round a
+  ring (v6: 97 and 181). Entries per layer 184, 0, 0, 0, 0, 0, 0 (v6: 204,
+  2,154, 911, 350, 350, 340, 281, all of them foreign).
+- *The cost:* links of untouched tiles lost 14,783, 217,673, 123,227,
+  64,845 and 111,391 entries on layers 0 to 4, those that named a blanked
+  or rebuilt map tile. Such a link is painted from the route's points, as
+  every Czech link is above layer 0.
+
+In the car, for faults 4, 5 and 6 (parked is enough, as on Dec 13):
+1. **Home → Praha, the D8 at the 500 m scale:** the route line runs
+   through beside Panenské Břežany and at Zdiby, with no piece missing.
+   Step through the other scales over the same stretch (50 m to 5 km) and
+   along the rest of the route: no gap, and no piece of blue line on a
+   road the route does not use.
+2. **The home roundabout at 50 m and 100 m:** only the part of the ring
+   the route drives is blue. The old street end is a thin minor road
+   without the main street's name.
+3. **Home → the town about 4 km away:** the route line stays on the road
+   up to the flag; no loop over the side street.
+4. **The first route calculations after the disc loads:** no restart
+   (fault 1; the foreign table entries were a candidate for it).
+5. If a gap shows anywhere: a photo with the scale, and the same place
+   one scale closer and one wider. A gap where the route crosses a map
+   tile edge at 50 m is the known open item (links over two tiles).
+
 In the car, for fault 2: **home → Brno should be offered over the D1
 from Praha.** Also worth a look: a route north past Hradec Králové. The
 new D11 there crosses a tile edge at a new place, and the original
