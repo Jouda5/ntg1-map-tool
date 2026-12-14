@@ -911,7 +911,7 @@ def build(disc, tile: str, osm, sides, include=None, report: Optional[dict] = No
         nt, chosen = prepared
         records = {r.recordOffset: r for r in old.records}
         for n, key in nt.old_of_border.items():
-            nt.tile.border[n] = _old_tail(records[key])
+            nt.tile.border[n] = _with_marks(_old_tail(records[key]), nt.tile.border[n])
     old1 = _sections_of(disc, m1)
     old_vec = [d for n, d in old1 if n == "VEKTORBLOCK"]
     number = unpack_from(">H", old1[0][1], 76)[0]
@@ -1609,7 +1609,7 @@ def set_border_slots(member: bytes, changes: dict) -> bytes:
 
 CLIP_MARGIN = 0.1           # degrees around a tile's old roads: its part of the extract
 CACHE_VERSION = 8           # bump when what the per-tile phases of build_group compute changes; 8: templates not learned from links far below a main road
-LAYOUT_VERSION = 5          # bump when build() changes (the layouts kept in the cache); 3: Cyrillic names (latin.py), 4: V19 punctuation only, 5: old border pairs can gain a level
+LAYOUT_VERSION = 6          # bump when build() changes (the layouts kept in the cache); 3: Cyrillic names (latin.py), 4: V19 punctuation only, 5: old border pairs can gain a level, 6: their marks survive the second read of the slots
 _JOB = {}                   # what build_group's worker processes read (inherited by fork)
 
 
@@ -2117,6 +2117,18 @@ def _placeholder(tail, level: int) -> bool:
     """Whether the tail's slot at ``level`` is ``build_group``'s mark: no block, offset 1
     (a slot's offset is even)."""
     return tail[2 * level - 1] == 0 and tail[2 * level] & 0x7FFF == 1
+
+
+def _with_marks(tail: list, marked: list) -> list:
+    """``tail`` (an old border node's slots as the disc has them now, after the neighbours
+    laid out before) with ``build_group``'s marks of ``marked`` (the same node's tail as
+    the search left it): the levels the node gains stay marked when its slots are read
+    again."""
+    if len(tail) == 9 and len(marked) == 9:
+        for level in (2, 3, 4):
+            if _placeholder(marked, level) and not _has_slot(tail, level):
+                tail[2 * level] |= 1
+    return tail
 
 
 def _graph_counts(graph) -> tuple:

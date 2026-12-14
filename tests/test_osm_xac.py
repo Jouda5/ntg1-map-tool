@@ -311,6 +311,21 @@ class RuleTests(unittest.TestCase):
         self.assertEqual(ox.group_selection({"A": a}, tables, 2, {"A": {0, 1, 2}}, [pair], [("A", 9), ("B", 9)]),
                          {"A": {0, 1, 2}})
 
+    def test_an_old_border_node_keeps_the_levels_it_gains_when_its_slots_are_read_again(self):
+        # build() reads an old border node's slots again (the neighbours laid out before
+        # have moved): build_group's marks for the levels the node gains must stay, or the
+        # node has no tail at those levels and the road is cut there (D11 at Hradec, Dec 14)
+        from ntg1 import osm_xac as ox
+        marked = [0, 7, 0x8010, 7, 0x8020, 0, 0x8001, 0, 1]         # slots 12--, marked at 3 and 4
+        again = ox._with_marks([0, 9, 0x8040, 9, 0x8060, 0, 0x8000, 0, 0], marked)
+        self.assertEqual(again, [0, 9, 0x8040, 9, 0x8060, 0, 0x8001, 0, 1])
+        self.assertTrue(ox._placeholder(again, 3) and ox._placeholder(again, 4))
+        self.assertFalse(ox._placeholder(again, 2))
+        # a level the node has is left as the disc has it, and a tail without marks too
+        plain = [0, 9, 0x8040, 9, 0x8060, 9, 0x8080, 0, 0]
+        self.assertEqual(ox._with_marks(list(plain), marked), plain[:8] + [1])
+        self.assertEqual(ox._with_marks(list(plain), plain), plain)
+
     def test_classes_over_a_group_of_tiles(self):
         # A motorway (class 0, one-way west -> east) crosses from tile A into tile B at an
         # old border node pair; in B a piece of it took a service road's class. A second
