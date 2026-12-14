@@ -3,10 +3,25 @@
 # Output: dist/NTG1 Disc Builder/ (Windows, Linux) or dist/NTG1 Disc Builder.app (macOS).
 import glob
 import os
+import re
 import sys
 
 ROOT = os.path.abspath(os.path.join(SPECPATH, os.pardir))
 NAME = "NTG1 Disc Builder"
+
+
+def _version():
+    with open(os.path.join(ROOT, "ntg1app", "__init__.py")) as f:
+        return re.search(r'__version__ = "([^"]+)"', f.read()).group(1)
+
+
+def _modules(package):
+    """Every module of a package: some are only imported by name at run time (the OSM
+    build hashes the code of its stages, osm_country.STAGE_MODULES)."""
+    return [package + "." + os.path.splitext(os.path.basename(p))[0]
+            for p in sorted(glob.glob(os.path.join(ROOT, package, "*.py")))
+            if not os.path.basename(p).startswith("__")]
+
 
 a = Analysis(
     [os.path.join(ROOT, "packaging", "launch.py")],
@@ -14,11 +29,7 @@ a = Analysis(
     # the compiled route search, when `python -m ntg1 build-native` made it (ntg1/native.py)
     binaries=[(p, "ntg1") for p in glob.glob(os.path.join(ROOT, "ntg1", "_route_search-*"))],
     datas=[(os.path.join(ROOT, "ntg1app", "web"), os.path.join("ntg1app", "web"))],
-    hiddenimports=["ntg1app.server", "ntg1app.service", "ntg1app.pipeline", "ntg1app.analysis",
-                   "ntg1.subset", "ntg1.subset_gdb", "ntg1.subset_lit", "ntg1.gdb", "ntg1.gdb_writer",
-                   "ntg1.lit", "ntg1.lit_writer", "ntg1.lit_records", "ntg1.lit_build", "ntg1.lit_country",
-                   "ntg1.rasterinfos", "ntg1.xac_vector", "ntg1.xac_relayout", "ntg1.build", "ntg1.fldb",
-                   "ntg1.fldb_crc", "ntg1.iso", "ntg1.native", "ntg1.higher_levels"],
+    hiddenimports=_modules("ntg1app") + _modules("ntg1"),
     excludes=["tkinter", "unittest", "pydoc", "numpy.tests", "matplotlib", "flask", "IPython", "pytest"],
     noarchive=False,
 )
@@ -37,6 +48,6 @@ if sys.platform == "darwin":
         coll,
         name=NAME + ".app",
         bundle_identifier="io.github.ntg1.discbuilder",
-        info_plist={"CFBundleShortVersionString": "0.1.0", "NSHighResolutionCapable": True,
+        info_plist={"CFBundleShortVersionString": _version(), "NSHighResolutionCapable": True,
                     "LSMinimumSystemVersion": "11.0"},
     )

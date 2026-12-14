@@ -582,10 +582,20 @@ def stage_key(replaced: dict, added: dict, report: dict, extracts: str, *more) -
             st = os.stat(f) if os.path.exists(f) else None
             h.update(repr((code, path, st and (st.st_size, int(st.st_mtime)))).encode())
     for name in STAGE_MODULES:
-        with open(importlib.import_module("ntg1." + name).__file__, "rb") as f:
-            h.update(f.read())
+        h.update(_module_code(importlib.import_module("ntg1." + name)))
     h.update(repr(more).encode())
     return h.hexdigest()[:20]
+
+
+def _module_code(module) -> bytes:
+    """The source of ``module``; in the packaged app, where the modules are archived and
+    their ``__file__`` does not exist, its compiled code (fixed for one app version)."""
+    import marshal
+    try:
+        with open(module.__file__, "rb") as f:
+            return f.read()
+    except (OSError, TypeError):
+        return marshal.dumps(module.__loader__.get_code(module.__name__))
 
 
 def _stage_cached(cache: Optional[str], name: str, make):
