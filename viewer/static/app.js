@@ -1127,6 +1127,7 @@ function drawMap() {
     }
   }
   drawRoute(ctx, view);
+  drawPlans(ctx, view);
   updateOverlays(view, visible);
   updateLinkInfo(cache, visible, hoverEdge, hit);
   updatePoiTooltip(hoverPoi, view);
@@ -1171,6 +1172,241 @@ function drawRoute(ctx, view) {
   }
 }
 
+// ---------- route planner (viewer/planner.py, /api/planner) ----------
+// Routes the original navigation software calculates in the simulator, asked for here between
+// two towns or two points picked on the map, optionally on a second disc for comparison.
+const PLAN_COLORS = ["#1f6fff", "#e8590c", "#2b8a3e", "#9c36b5", "#c92a2a", "#0b7285", "#5c940d", "#d6336c"];
+const COMPARE_BAND = "rgba(242,183,5,0.8)";
+const planner = { plans: [], boxes: [], details: new Map(), hidden: new Set(), selected: null, pick: null, timer: null };
+
+function planColor(id) { return PLAN_COLORS[(id - 1) % PLAN_COLORS.length]; }
+function formatPoint(lon, lat) { return `${lat.toFixed(5)}, ${lon.toFixed(5)}`; }
+function kmText(m) { return m == null ? "?" : (m / 1000).toFixed(1) + " km"; }
+
+// A point as navbox.place() reads it: "lat, lon" or "50.08 N 14.43 E"; null for a town.
+function parsePoint(text) {
+  const m = /^\s*([-+]?\d+(?:\.\d+)?)\s*([NSEW]?)\s*[,;\s]\s*([-+]?\d+(?:\.\d+)?)\s*([NSEW]?)\s*$/i.exec(text || "");
+  if (!m) return null;
+  const sign = side => (/^[SW]$/i.test(side) ? -1 : 1);
+  const a = parseFloat(m[1]) * sign(m[2]), b = parseFloat(m[3]) * sign(m[4]);
+  const swap = /^[EW]$/i.test(m[2]) || /^[NS]$/i.test(m[4]);
+  const lat = swap ? b : a, lon = swap ? a : b;
+  return Math.abs(lat) <= 90 && Math.abs(lon) <= 180 ? { lon, lat } : null;
+}
+
+function resultText(r) {
+  switch (r.state) {
+    case "waiting": return "waiting for the software to start";
+    case "calculating": return `calculating, ${r.seconds || 0} s` + (r.found ? ` (first answer ${kmText(r.found.metres)})` : "");
+    case "done": return `${kmText(r.metres)}, ${r.links} links`;
+    case "failed": return "failed: " + (r.error || "?");
+    default: return r.state || "?";
+  }
+}
+
+async function askRoute() {
+  const start = $("plan-start").value.trim(), destination = $("plan-dest").value.trim();
+  const compare = $("plan-compare").value.trim();
+  try { localStorage.setItem("planCompare", compare); } catch (e) { /* private mode */ }
+  if (!start || !destination) { $("plan-note").textContent = "Give a start and a destination: CZ/TOWN, or pick a point on the map."; return; }
+  $("plan-note").textContent = "Asking…";
+  try {
+    const r = await fetchJSON("/api/planner/route", { method: "POST", headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ start, destination, compare }) });
+    planner.selected = r.id;
+    $("plan-note").textContent = "";
+  } catch (e) {
+    $("plan-note").textContent = e.message;
+    return;
+  }
+  await pollPlanner();
+}
+
+function planKey(plan) { return plan.results.map(r => r.state).join(","); }
+
+async function pollPlanner() {
+  clearTimeout(planner.timer);
+  let s;
+  try { s = await fetchJSON("/api/planner"); } catch (e) { $("plan-note").textContent = "Planner: " + e.message; return; }
+  planner.plans = s.plans; planner.boxes = s.boxes;
+  for (const plan of s.plans) {
+    const have = planner.details.get(plan.id);
+    if (plan.results.some(r => r.state === "done") && (!have || have.key !== planKey(plan))) {
+      try {
+        const d = await fetchJSON(`/api/planner/route/${plan.id}`);
+        d.key = planKey(plan);
+        planner.details.set(plan.id, d);
+        if (planner.selected === plan.id) fitPlan(plan.id);
+      } catch (e) { plan.note = e.message; }
+    }
+  }
+  renderPlans();
+  drawMap();
+  const busy = s.boxes.some(b => b.state === "starting") ||
+    s.plans.some(p => p.results.some(r => r.state !== "done" && r.state !== "failed"));
+  if (busy) planner.timer = setTimeout(pollPlanner, 2000);
+}
+
+function renderPlans() {
+  const list = $("plan-list");
+  list.innerHTML = "";
+  const starting = planner.boxes.filter(b => b.state !== "ready");
+  for (const b of starting) {
+    const div = document.createElement("div");
+    div.className = "hint";
+    div.textContent = `${b.name}: ${b.message}`;
+    list.appendChild(div);
+  }
+  for (const plan of planner.plans) {
+    const row = document.createElement("div");
+    row.className = "plan-row" + (plan.id === planner.selected ? " selected" : "");
+    const show = document.createElement("input");
+    show.type = "checkbox"; show.checked = !planner.hidden.has(plan.id); show.title = "Show on the map";
+    show.onchange = () => { if (show.checked) planner.hidden.delete(plan.id); else planner.hidden.add(plan.id); drawMap(); };
+    const swatch = document.createElement("span");
+    swatch.className = "plan-swatch"; swatch.style.background = planColor(plan.id);
+    const label = document.createElement("span");
+    label.className = "plan-label";
+    label.textContent = `${plan.start} → ${plan.destination}: ` +
+      plan.results.map((r, i) => (plan.results.length > 1 ? `${r.name} ` : "") + resultText(r)).join(" · ");
+    label.title = "Show this route's roads and zoom to it";
+    label.onclick = () => { planner.selected = plan.id; fitPlan(plan.id); renderPlans(); drawMap(); };
+    const again = document.createElement("button");
+    again.textContent = "↺"; again.title = "Put this route's places back into the fields";
+    again.onclick = () => { $("plan-start").value = plan.start; $("plan-dest").value = plan.destination; drawMap(); };
+    const drop = document.createElement("button");
+    drop.textContent = "✕"; drop.title = "Remove from the list";
+    drop.onclick = async () => {
+      await fetchJSON(`/api/planner/route/${plan.id}/forget`, { method: "POST" }).catch(() => null);
+      planner.details.delete(plan.id);
+      if (planner.selected === plan.id) planner.selected = null;
+      pollPlanner();
+    };
+    row.append(show, swatch, label, again, drop);
+    list.appendChild(row);
+  }
+  renderPlanRoads();
+}
+
+function renderPlanRoads() {
+  const box = $("plan-roads");
+  box.innerHTML = "";
+  const d = planner.details.get(planner.selected);
+  if (!d) return;
+  const title = document.createElement("div");
+  title.className = "plan-roads-title";
+  title.textContent = `${d.start} → ${d.destination}`;
+  box.appendChild(title);
+  d.results.forEach((r, i) => {
+    const part = document.createElement("div");
+    part.className = "plan-roads-disc";
+    const head = document.createElement("div");
+    const how = i === 0 ? "the coloured line" : "the yellow band";
+    if (!r.roads) { head.textContent = `${r.name}: ${resultText(r)}`; part.appendChild(head); box.appendChild(part); return; }
+    const problem = r.resolved !== r.links || !r.chain ? ` · ${r.resolved} of ${r.links} links found${r.chain ? "" : ", NOT one chain"}` : "";
+    head.textContent = `${r.name} (${how}): ${kmText(r.softwareMetres)} by the software, ${kmText(r.metresAlong)} along the links, ` +
+      `${r.links} links, ${r.seconds} s${problem}`;
+    part.appendChild(head);
+    if (r.apart && r.apart.length) {
+      const ap = document.createElement("div");
+      ap.className = "plan-apart";
+      ap.textContent = "Away from the other disc's route: " + r.apart.map(a =>
+        `km ${(a.from / 1000).toFixed(1)}–${(a.to / 1000).toFixed(1)} (${kmText(a.metres)}): ${a.roads.slice(0, 6).join(", ")}`).join("; ");
+      part.appendChild(ap);
+    } else if (r.apart) {
+      const ap = document.createElement("div");
+      ap.className = "plan-apart";
+      ap.textContent = "Runs with the other disc's route all the way (never more than 250 m apart for 1 km).";
+      part.appendChild(ap);
+    }
+    const table = document.createElement("table");
+    table.className = "plan-roads-table";
+    for (const road of r.roads) {
+      const tr = document.createElement("tr");
+      for (const text of [(road.at / 1000).toFixed(1), kmText(road.metres), road.name]) {
+        const td = document.createElement("td"); td.textContent = text; tr.appendChild(td);
+      }
+      table.appendChild(tr);
+    }
+    part.appendChild(table);
+    box.appendChild(part);
+  });
+}
+
+// Zoom and pan so that the whole route fits the map.
+function fitPlan(id) {
+  const d = planner.details.get(id);
+  const cache = mapCache[state.itemId];
+  if (!d || !cache || !cache.main || !cache.main.points.length) return;
+  const pts = [];
+  for (const r of d.results) for (const piece of r.pieces || []) for (const p of piece) pts.push(p);
+  if (!pts.length) return;
+  const rect = $("map-canvas-wrap").getBoundingClientRect();
+  const size = { w: rect.width || 800, h: rect.height || 600 };
+  const view = computeViewport(cache.main, size);
+  const world = pts.map(p => (view.geographic ? ed722World(p[0], p[1]) : { x: p[0], y: p[1] }));
+  const xs = world.map(w => w.x), ys = world.map(w => w.y);
+  const lo = { x: Math.min(...xs), y: Math.min(...ys) }, hi = { x: Math.max(...xs), y: Math.max(...ys) };
+  const base = view.scale / mapState.zoom;
+  const want = Math.min((size.w - 80) / Math.max(1e-9, hi.x - lo.x), (size.h - 80) / Math.max(1e-9, hi.y - lo.y));
+  mapState.zoom = Math.min(32, Math.max(0.002, want / base));
+  const scale = base * mapState.zoom, mid = { x: (lo.x + hi.x) / 2, y: (lo.y + hi.y) / 2 };
+  mapState.pan = { x: -(mid.x - view.center.x) * scale, y: (mid.y - view.center.y) * scale };
+}
+
+function drawMarker(ctx, q, color, letter) {
+  ctx.fillStyle = color; ctx.strokeStyle = "#fff"; ctx.lineWidth = 2;
+  ctx.beginPath(); ctx.arc(q.x, q.y, 8, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
+  ctx.fillStyle = "#fff"; ctx.font = "bold 10px sans-serif"; ctx.textAlign = "center"; ctx.textBaseline = "middle";
+  ctx.fillText(letter, q.x, q.y + 0.5);
+  ctx.textAlign = "start"; ctx.textBaseline = "alphabetic";
+}
+
+function drawPlans(ctx, view) {
+  ctx.lineCap = "round"; ctx.lineJoin = "round";
+  const line = (pieces, color, width, dash) => {
+    ctx.strokeStyle = color; ctx.lineWidth = width; ctx.setLineDash(dash || []);
+    ctx.beginPath();
+    for (const piece of pieces) piece.forEach((p, i) => { const q = view.project({ x: p[0], y: p[1] }); if (i) ctx.lineTo(q.x, q.y); else ctx.moveTo(q.x, q.y); });
+    ctx.stroke(); ctx.setLineDash([]);
+  };
+  const shown = planner.plans.filter(p => !planner.hidden.has(p.id) && planner.details.has(p.id));
+  shown.sort((a, b) => (a.id === planner.selected) - (b.id === planner.selected));     // the selected one on top
+  for (const plan of shown) {
+    const d = planner.details.get(plan.id), wide = plan.id === planner.selected ? 1.5 : 1;
+    if (d.results[1] && d.results[1].pieces) line(d.results[1].pieces, COMPARE_BAND, 12 * wide);
+    if (d.results[0] && d.results[0].pieces) {
+      line(d.results[0].pieces, "rgba(255,255,255,0.9)", 6 * wide);
+      line(d.results[0].pieces, planColor(plan.id), 3.5 * wide);
+    }
+    const at = (d.results[0] && d.results[0].positions) || [];
+    if (at[0]) drawMarker(ctx, view.project({ x: at[0][0], y: at[0][1] }), "#2b8a3e", "A");
+    if (at[1]) drawMarker(ctx, view.project({ x: at[1][0], y: at[1][1] }), "#c92a2a", "B");
+  }
+  // The places in the fields, before a route is asked for.
+  for (const [id, color, letter] of [["plan-start", "rgba(43,138,62,0.75)", "A"], ["plan-dest", "rgba(201,42,42,0.75)", "B"]]) {
+    const pt = parsePoint($(id).value);
+    if (pt && view.geographic) drawMarker(ctx, view.project({ x: pt.lon * 72000, y: pt.lat / 0.000009 }), color, letter);
+  }
+}
+
+// The next click on the map sets the start or the destination.
+function startPick(which) {
+  planner.pick = planner.pick === which ? null : which;
+  $("plan-note").textContent = planner.pick ? `Click the map to set the ${which === "start" ? "start" : "destination"} (on a road).` : "";
+  $("map-canvas").classList.toggle("picking", !!planner.pick);
+}
+
+function pickAt(view, p) {
+  if (!view.geographic) { $("plan-note").textContent = "This tile has no geographic coordinates."; return; }
+  const n = view.nativeFromScreen(p.x, p.y), g = ed722Geographic(n.x, n.y);
+  $(planner.pick === "start" ? "plan-start" : "plan-dest").value = formatPoint(g.lon, g.lat);
+  planner.pick = null;
+  $("plan-note").textContent = "";
+  $("map-canvas").classList.remove("picking");
+  drawMap();
+}
+
 function updateOverlays(view, visible) {
   const hoverPanel = $("map-hover-panel");
   if (!view) { hoverPanel.textContent = ""; $("map-zoom-panel").textContent = ""; $("map-attribution").hidden = true; return; }
@@ -1198,7 +1434,7 @@ function updateOverlays(view, visible) {
       hoverPanel.appendChild(d);
     }
   }
-  $("map-zoom-panel").textContent = `Drag to pan · scroll to zoom · click a hovered neighbor to open · ${mapState.zoom.toFixed(1)}×`;
+  $("map-zoom-panel").textContent = `Drag to pan · scroll to zoom · click a hovered neighbor to open · ${mapState.zoom < 1 ? mapState.zoom.toPrecision(2) : mapState.zoom.toFixed(1)}×`;
   $("map-attribution").hidden = !(showOSM && view.geographic);
 }
 
@@ -1231,7 +1467,7 @@ function wireMapCanvas() {
     const cursor = { x: e.clientX - rect.left, y: e.clientY - rect.top };
     mapState.pointer = cursor;
     const oldZoom = mapState.zoom;
-    const newZoom = Math.min(32, Math.max(0.05, oldZoom * Math.exp(-e.deltaY * 0.0025)));
+    const newZoom = Math.min(32, Math.max(0.002, oldZoom * Math.exp(-e.deltaY * 0.0025)));
     if (newZoom !== oldZoom) {
       const center = { x: rect.width / 2, y: rect.height / 2 };
       const factor = newZoom / oldZoom;
@@ -1279,6 +1515,7 @@ function wireMapCanvas() {
         const cache = mapCache[state.itemId];
         if (cache && cache.main && cache.main.points.length) {
           const view = computeViewport(cache.main, { w: rect.width, h: rect.height });
+          if (planner.pick) { pickAt(view, p); return; }
           const visible = buildVisibleLayers(cache);
           const nodeHit = nearestNode(visible, view, p);
           if (nodeHit) {
@@ -1340,7 +1577,7 @@ function init() {
   };
   $("search-input").oninput = debounce(() => { state.search = $("search-input").value; loadItems(); }, 200);
 
-  $("zoom-out").onclick = () => { mapState.zoom = Math.max(0.05, mapState.zoom / 1.5); drawMap(); };
+  $("zoom-out").onclick = () => { mapState.zoom = Math.max(0.002, mapState.zoom / 1.5); drawMap(); };
   $("zoom-in").onclick = () => { mapState.zoom = Math.min(32, mapState.zoom * 1.5); drawMap(); };
   $("zoom-fit").onclick = () => { mapState.zoom = 1; mapState.pan = { x: 0, y: 0 }; drawMap(); };
   $("chk-cross").onchange = () => drawMap();
@@ -1352,6 +1589,16 @@ function init() {
   $("chk-global-pois").onchange = () => drawMap();
   $("chk-gdb").onchange = () => { drawMap(); };
   $("btn-route").onclick = () => { loadRoute(); };
+  $("plan-go").onclick = () => { askRoute(); };
+  $("plan-pick-start").onclick = () => startPick("start");
+  $("plan-pick-dest").onclick = () => startPick("destination");
+  $("plan-swap").onclick = () => { const a = $("plan-start").value; $("plan-start").value = $("plan-dest").value; $("plan-dest").value = a; drawMap(); };
+  for (const id of ["plan-start", "plan-dest"]) {
+    $(id).onkeydown = e => { if (e.key === "Enter") askRoute(); };
+    $(id).oninput = () => drawMap();
+  }
+  try { $("plan-compare").value = localStorage.getItem("planCompare") || ""; } catch (e) { /* private mode */ }
+  pollPlanner();
   $("gdb-layer").onchange = () => { drawMap(); };
   $("chk-osm").onchange = () => {
     showOSM = $("chk-osm").checked;

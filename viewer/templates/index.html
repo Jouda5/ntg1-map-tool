@@ -99,6 +99,18 @@
             <span style="color:#e664dc">&#8213;&#8213;</span> local link refs (click a link, exp.)
           </span>
         </div>
+        <div class="map-toolbar planner-row" title="Routes calculated by the original navigation software of the disc, run in the simulator (tools/sh/navbox.py). A place is a town as COUNTRY/TOWN in the disc's spelling, or a point (latitude, longitude) picked on a road on the map. The first route on a disc starts the software (about half a minute); each route then takes about a minute and a half.">
+          <strong>Route planner</strong>
+          <input id="plan-start" size="22" placeholder="start: CZ/BRNO or lat, lon">
+          <button id="plan-pick-start" title="Click the map to set the start">&#9678; pick</button>
+          <button id="plan-swap" title="Swap start and destination">&#8644;</button>
+          <input id="plan-dest" size="22" placeholder="destination: CZ/PRAHA or lat, lon">
+          <button id="plan-pick-dest" title="Click the map to set the destination">&#9678; pick</button>
+          <input id="plan-compare" size="28" placeholder="also on disc (optional .iso path)" title="The same route is also calculated on this disc, e.g. the original V19 disc, and drawn as a yellow band under the open disc's route.">
+          <button id="plan-go">Calculate</button>
+          <span id="plan-note" class="hint"></span>
+        </div>
+        <div id="plan-list"></div>
         <div id="neighbor-note-wrap" class="hint" hidden>
           <details><summary>Neighbor coverage</summary><pre id="neighbor-note"></pre></details>
         </div>
@@ -121,6 +133,7 @@
             <a href="https://www.openstreetmap.org/fixthemap" target="_blank" rel="noopener">Report a map issue</a>
           </div>
         </div>
+        <div id="plan-roads"></div>
         <div id="link-info" class="link-info">Click a line to see its name ID(s); hover to preview.</div>
         <div id="map-stats" class="hint"></div>
         <div id="map-stats2"></div>

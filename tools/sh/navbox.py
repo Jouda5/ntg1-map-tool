@@ -23,17 +23,28 @@ also writes the routes with their road links as JSON, for `python3 -m ntg1 route
 FILE` (the route's roads by name, a line to draw, a comparison with another disc's route)
 and for the viewer.
 
+--serve DIR starts the box once and then calculates routes for requests read from standard
+input, one JSON line each ({"id": ..., "start": PLACE, "destination": PLACE}, a PLACE being
+{"town": [COUNTRY, TOWN]} or {"lon": .., "lat": ..}), each in a forked copy of the started
+box, so a route takes about a minute and a half instead of two; the state of each request is
+kept in DIR/ID.json (see serve()). The viewer's route planner runs it. Without --flash,
+--package FILE puts the application package as it is on the disc into the empty flash and
+the software installs itself, as it does in the car.
+
 The patch words are for the V19 software (see sh3emu.c).
 """
 import argparse
 import ctypes
+import json
 import os
+import re
+import select
 import shutil
+import signal
 import subprocess
 import sys
 import tempfile
-
-import re
+import unicodedata
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 PER_MS = 36864                       # instructions in a simulated millisecond
@@ -142,6 +153,42 @@ def location(*pairs):
     return out
 
 
+def position(lon, lat):
+    """A location element for a point (criterion 124): longitude and latitude in units of 360/2^32 degrees.
+    The software takes a point alone as a destination or as the place to start from; it starts on the
+    nearest road."""
+    return 124, "%d %d" % (round(lon * 2 ** 32 / 360), round(lat * 2 ** 32 / 360))
+
+
+def lonlat(text):
+    """Longitude and latitude of a position element's text."""
+    x, y = (int(v) for v in (text.decode("latin-1") if isinstance(text, bytes) else text).split())
+    return x * 360 / 2 ** 32, y * 360 / 2 ** 32
+
+
+_NUMBER = r"([-+]?\d+(?:\.\d+)?)\s*([NSEW]?)"
+_POINT = re.compile(r"^\s*" + _NUMBER + r"\s*[,;\s]\s*" + _NUMBER + r"\s*$", re.I)
+
+
+def place(text):
+    """A place as a person types it: COUNTRY/TOWN in the disc's spelling (CZ/BRNO), or a point as
+    "latitude, longitude" in degrees ("50.0810, 14.4300" or "50.0810 N 14.4300 E"). Returns
+    {"town": [COUNTRY, TOWN]} or {"lon": .., "lat": ..}."""
+    text = (text or "").strip()
+    m = _POINT.match(text)
+    if m:
+        (a, sa), (b, sb) = ((float(m.group(i)) * (-1 if m.group(i + 1).upper() in ("S", "W") else 1),
+                             m.group(i + 1).upper()) for i in (1, 3))
+        lat, lon = (b, a) if sa in ("E", "W") or sb in ("N", "S") else (a, b)
+        if not (-90 <= lat <= 90 and -180 <= lon <= 180):
+            raise ValueError("not a point on the earth: " + text)
+        return {"lon": lon, "lat": lat}
+    country, slash, town = text.partition("/")
+    if not slash or not country.strip() or not town.strip():
+        raise ValueError("give a town as COUNTRY/TOWN (e.g. CZ/BRNO) or a point as latitude, longitude: " + repr(text))
+    return {"town": [country.strip().upper(), town.strip().upper()]}
+
+
 def read_location(data, at=0):
     """The (criterion, bytes) pairs of a location description in a message, and where it ends."""
     count = int.from_bytes(data[at:at + 4], "big")
@@ -181,7 +228,7 @@ def routes_in(lines):
 class NavBox:
     """The simulated box. run(ms) lets the software work; lines and sent collect what it says."""
 
-    def __init__(self, image, dvd=None, flash=None, ring=True, patches=V19_PATCHES, echo=None, lib=None):
+    def __init__(self, image, dvd=None, flash=None, ring=True, patches=V19_PATCHES, echo=None, lib=None, package=None):
         self.lib = lib or build()
         self.m = self.lib.sh3_new()
         data = open(image, "rb").read()
@@ -196,6 +243,10 @@ class NavBox:
         if flash:
             content = open(flash, "rb").read()
             self.lib.sh3_flash_load(self.m, 0, content, len(content))
+        elif package:                       # the package as on the disc; the software installs the rest itself
+            content = open(package, "rb").read()
+            if self.lib.sh3_flash_load(self.m, 0x30000, content, len(content)):
+                raise ValueError("%s does not fit into the flash" % package)
         if dvd and self.lib.sh3_dvd(self.m, dvd.encode(), 1):
             raise OSError("cannot open " + dvd)
         self.lib.sh3_most_ring(self.m, 1 if ring else 0)
@@ -355,6 +406,53 @@ class NavBox:
         """The routes the guidance task has reported on the console from line number `since` on."""
         return routes_in(text for _, text in self.lines[since:])
 
+    def place(self, where):
+        """The location description of a place as place() gives it: a town as the destination entry
+        describes it, or a point alone."""
+        if "town" in where:
+            country, town = where["town"]
+            plain = unicodedata.normalize("NFKD", town).encode("ascii", "ignore").decode()
+            for name in dict.fromkeys((town, plain)):   # Czech names are on the disc without accents
+                try:
+                    found = self.describe(country, name)
+                except (LookupError, UnicodeEncodeError):
+                    continue
+                if 124 in dict(found):                  # an unknown town is described without a position
+                    return found
+            raise LookupError("the disc has no town %s/%s" % (country, town))
+        return [position(where["lon"], where["lat"])]
+
+    def route(self, start, destination, seconds=110.0, settle=45.0, progress=None):
+        """Hand over a trip from `start` to `destination` (location descriptions), start guidance and
+        collect the routes the software reports (see watch_ways): it reports a first route after about
+        50 simulated seconds and the finished one, all of it on the detailed level, about 35 s later;
+        short routes may stay with the first. Stops at the second good route, `settle` seconds after
+        the first, or after `seconds`. progress(seconds, ways) is called every few seconds.
+        Returns the ways."""
+        if V19_WAY_REPORT not in self.breaks:
+            self.watch_ways()
+        first = len(self.ways)
+        handle = self.new_trip(destination, start)
+        if handle == 0:                     # seen when it finds no road near a point given as the start
+            raise RuntimeError("the software did not take the trip: no road found near the start or the destination")
+        self.start_guidance(handle)
+        asked, told = self.ms, -1
+        while self.stopped is None:
+            ways = self.ways[first:]
+            good = [w for w in ways if w["state"] == 1 and w["links"]]
+            now = (self.ms - asked) / 1000
+            if len(good) >= 2 or (good and now - (good[0]["ms"] - asked) / 1000 >= settle) or now >= seconds:
+                break
+            if progress and int(now / 5) != told:
+                told = int(now / 5)
+                progress(now, ways)
+            self.run(500, step=50)
+        if self.stopped:
+            raise RuntimeError("the software stopped: " + self.stopped)
+        for w in self.ways[first:]:
+            w["seconds"] = round((w["ms"] - asked) / 1000, 1)
+        return self.ways[first:]
+
     def node_address(self):
         return self.lib.sh3_most_register(self.m, 0x8A) << 8 | self.lib.sh3_most_register(self.m, 0x8B)
 
@@ -369,6 +467,9 @@ def main(argv=None):
     ap.add_argument("--route", nargs=2, metavar=("FROM", "TO"), help="two towns as COUNTRY/TOWN, e.g. CZ/BRNO CZ/PRAHA")
     ap.add_argument("--links", metavar="FILE", help="with --route: write the routes with their road links as JSON")
     ap.add_argument("--quiet", action="store_true", help="print only the MOST messages (with --route: only the result)")
+    ap.add_argument("--package", help="without --flash: the application package as on the disc, put into the empty flash")
+    ap.add_argument("--serve", metavar="DIR", help="calculate routes for requests on stdin (see serve())")
+    ap.add_argument("--jobs", type=int, default=4, help="with --serve: routes calculated at the same time")
     args = ap.parse_args(argv)
     plan = []
     for item in args.send:
@@ -380,7 +481,9 @@ def main(argv=None):
     def echo(text):
         if not args.quiet or ("[most]" in text and not args.route):
             print(text, flush=True)
-    box = NavBox(args.image, args.dvd, args.flash, echo=echo)
+    box = NavBox(args.image, args.dvd, args.flash, echo=None if args.serve else echo, package=args.package)
+    if args.serve:
+        return serve(box, args.serve, args.jobs)
     if args.route:
         return ask_route(box, args.route[0], args.route[1], args.seconds or 120.0, args.links)
     for at, fb, inst, fkt, op, data in plan:
@@ -431,6 +534,92 @@ def ask_route(box, start, destination, seconds, links=None):
                                        seconds=round((w["ms"] - asked) / 1000, 1), links=w["links"]) for w in box.ways]}, f)
         print("%d routes with their links written to %s" % (len(box.ways), links))
     return 0 if shown and not box.stopped else 1
+
+
+def _write(directory, name, state):
+    """DIR/NAME.json, replaced whole so that a reader never sees half of it."""
+    path = os.path.join(directory, name + ".json")
+    with open(path + ".tmp", "w") as f:
+        json.dump(state, f)
+    os.replace(path + ".tmp", path)
+
+
+def _calculate(box, request, directory):
+    """One request of serve(), in its own copy of the box."""
+    name, state = str(request["id"]), dict(id=request["id"], state="calculating", seconds=0, routes=[])
+    places = [box.place(request["start"]), box.place(request["destination"])]
+    state["positions"] = [lonlat(dict(p).get(124, b"0 0")) for p in places]
+    _write(directory, name, state)
+
+    def progress(seconds, ways):
+        state.update(seconds=round(seconds), routes=[dict(id=w["id"], state=w["state"], metres=w["metres"],
+                                                          links=len(w["links"])) for w in ways])
+        _write(directory, name, state)
+    ways = box.route(places[0], places[1], progress=progress)
+    good = [w for w in ways if w["state"] == 1 and w["links"]]
+    state.update(state="done" if good else "failed", seconds=ways[-1]["seconds"] if ways else None,
+                 routes=[dict(id=w["id"], state=w["state"], metres=w["metres"], seconds=w["seconds"], links=w["links"])
+                         for w in ways])
+    if not good:
+        state["error"] = "the software reported no route"
+    _write(directory, name, state)
+
+
+def serve(box, directory, jobs=4, stdin=None, stdout=None):
+    """--serve: start the box, say {"ready": seconds} (or {"failed": why}) on stdout, then take one
+    request per line on stdin and calculate it in a forked copy of the started box, up to `jobs`
+    at a time. DIR/ID.json holds the request's state: "calculating" with the simulated seconds so
+    far, "done" with the routes and their links, or "failed" with an error. Ends when stdin closes."""
+    stdin, stdout = stdin or sys.stdin, stdout or sys.stdout
+    box.watch_ways()
+    if box.run(120000, until="FULLY_OPERABLE", step=20) is None:
+        print(json.dumps({"failed": box.stopped or "the software did not become operable in 120 s"}), file=stdout, flush=True)
+        return 1
+    box.run(1500, step=20)
+    box.echo = None
+    print(json.dumps({"ready": round(box.ms / 1000, 1)}), file=stdout, flush=True)
+    os.makedirs(directory, exist_ok=True)
+    running, pending, fd = {}, b"", stdin.fileno()
+    while True:
+        while running:
+            pid, _ = os.waitpid(-1, os.WNOHANG)
+            if not pid:
+                break
+            running.pop(pid, None)
+        if b"\n" not in pending:
+            if not select.select([fd], [], [], 0.5)[0]:
+                continue
+            chunk = os.read(fd, 65536)
+            if not chunk:
+                break
+            pending += chunk
+            continue
+        line, pending = pending.split(b"\n", 1)
+        if not line.strip():
+            continue
+        request = json.loads(line)
+        while len(running) >= jobs:
+            running.pop(os.waitpid(-1, 0)[0], None)
+        pid = os.fork()
+        if pid == 0:
+            code = 0
+            try:
+                _calculate(box, request, directory)
+            except BaseException as e:
+                code = 1
+                try:
+                    _write(directory, str(request.get("id")), dict(id=request.get("id"), state="failed", error=str(e) or type(e).__name__))
+                except OSError:
+                    pass
+            finally:
+                os._exit(code)
+        running[pid] = request.get("id")
+    for pid in running:
+        try:
+            os.kill(pid, signal.SIGTERM)
+        except OSError:
+            pass
+    return 0
 
 
 if __name__ == "__main__":

@@ -134,6 +134,38 @@ def resolve(disc, numbers: Iterable[int]) -> list:
     return [r.link(n) for n in numbers]
 
 
+_PART_RESOLVERS: dict = {}               # in a worker process: disc path -> Resolver, kept between calls
+
+
+def _resolve_part(path: str, numbers: list) -> list:
+    r = _PART_RESOLVERS.get(path)
+    if r is None:
+        from .core import Disc
+        disc = Disc(path, require_full_integrity=False)
+        disc.verifiedMD5Count = len(disc.expectedMD5)            # decoders only
+        r = _PART_RESOLVERS[path] = Resolver(disc)
+    return [r.link(n) for n in numbers]
+
+
+def resolve_parallel(path: str, numbers: list, pool) -> list:
+    """resolve() for the disc at ``path``, each tile's links found in a process of ``pool`` (a
+    concurrent.futures executor): decoding a tile takes seconds and a long route passes a dozen."""
+    from .core import Disc
+    disc = Disc(path, require_full_integrity=False)
+    disc.verifiedMD5Count = len(disc.expectedMD5)
+    where = Resolver(disc)
+    groups: dict = {}
+    for i, n in enumerate(numbers):
+        w = where.locate(n)
+        groups.setdefault(w[0] if w else None, []).append(i)
+    out = [None] * len(numbers)
+    jobs = [(pool.submit(_resolve_part, path, [numbers[i] for i in places]), places) for places in groups.values()]
+    for job, places in jobs:
+        for i, link in zip(places, job.result()):
+            out[i] = link
+    return out
+
+
 def summary(links: list) -> dict:
     """How much of a list of link numbers was found, and whether it is one chain: links,
     resolved, joined (links that start where the one before ends), metres, tiles in order."""

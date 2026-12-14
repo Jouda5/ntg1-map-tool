@@ -122,6 +122,20 @@ than 250 m apart for at least 1 km, with coordinates and street names: link numb
 two discs cannot be compared, lines on the ground can. The viewer draws a route file
 over the map of the disc it was calculated on ("Show route", viewer/README.md).
 
+Routes from the viewer. `navbox.py IMAGE --dvd DISC.iso --package PACKAGE --serve DIR`
+starts the box once and then calculates a route for every request line on its standard
+input (`{"id": 1, "start": {"town": ["CZ", "BRNO"]}, "destination": {"lon": 14.43,
+"lat": 50.081}}`) in a forked copy of the started box, four at a time; DIR/1.json holds
+the request's state and, once done, the routes with their links. `--package` is the
+application package as it is on the disc (`B00306710.XBD`), put into an empty flash: the
+software installs its second package itself while it starts, as in the car, and then
+gives the same routes as with a kept flash image (a 233 km V19 route: same length, same
+checksum). A point alone (criterion 124) is taken as a start or a destination: the software
+starts on the nearest road and refuses the trip (route handle 0) when it finds none; a
+town the disc does not have comes back without a position. The drive model reads the ISO
+with `pread`, so the forked copies do not disturb each other's reads. The viewer's route
+planner runs all this (viewer/README.md, "Route planner").
+
 Tests (need a C compiler, no firmware): `cd tools/sh && python3 -m unittest test_sh3emu`;
 they compare the CPU instruction by instruction with `sh_consumer_machine.py`, drive
 the flash chip, the DVD drive (on a made-up disc image) and the MOST transceiver

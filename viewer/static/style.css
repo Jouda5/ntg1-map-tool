@@ -149,3 +149,21 @@ button:disabled { opacity: .5; cursor: default; }
   padding: 10px 16px; border-top: 1px solid var(--border); background: var(--panel);
   font-size: 13px; color: var(--text);
 }
+
+/* route planner */
+.planner-row input { min-width: 0; }
+#plan-list { display: flex; flex-direction: column; gap: 3px; margin-bottom: 8px; }
+.plan-row { display: flex; align-items: center; gap: 8px; font-size: 13px; padding: 2px 6px; border-radius: 6px; }
+.plan-row.selected { background: rgba(70, 200, 224, 0.12); }
+.plan-swatch { width: 22px; height: 6px; border-radius: 3px; flex: none; }
+.plan-label { cursor: pointer; flex: 1; }
+.plan-label:hover { text-decoration: underline; }
+.plan-row button { padding: 0 6px; }
+#map-canvas.picking { cursor: crosshair; }
+#plan-roads { margin: 8px 0; font-size: 13px; }
+.plan-roads-title { font-weight: 600; margin-bottom: 4px; }
+.plan-roads-disc { margin-bottom: 10px; }
+.plan-apart { color: #f2b705; margin: 4px 0; }
+.plan-roads-table { border-collapse: collapse; margin-top: 4px; }
+.plan-roads-table td { padding: 1px 10px 1px 0; font-variant-numeric: tabular-nums; }
+.plan-roads-table td:nth-child(-n+2) { text-align: right; color: #9fb3bd; }
