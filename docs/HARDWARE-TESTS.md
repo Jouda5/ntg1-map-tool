@@ -745,7 +745,8 @@ long route first.
 ### `czechia-osm` v8: new roads cross tile edges at every level (Dec 14, not burned yet)
 
 Built Dec 14 on the build Mac from branch `claude/project-thread-ad0515`
-at `f108422` (master `817961a` plus the crossings, on master since):
+at `e611bc9` (master `5d8a2e1` plus the crossings, on master since; the
+hashes are those after the history rewrite of Dec 14):
 Czechia from OSM, region 6 kept. Image `outputs/test-czechia-osm-v8.iso`
 (1,355,667,456 bytes, SHA-256 `c70064f1…5a0c5291`), read back: all 9
 manifest MD5s over 1,044 members. It is v7 with two things added:
