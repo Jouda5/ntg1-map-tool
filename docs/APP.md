@@ -524,13 +524,20 @@ value 1 = detailed map kept, 2 = will be blank. Results are cached per
 - `"source": "original" | "osm"` in `POST /api/build` (default
   `original`); with `osm` the build is §12's, `gdb` and `lit` are forced on
   and `deep_check` off, and it is refused with `osm_extracts_missing` until
-  every extract is there, `osm_unavailable` on Windows.
-- `POST /api/osm/plan` `{"regions": [...]}` → `{"available", "regions",
-  "countries", "tiles", "extracts": [{"name", "path", "url", "file",
-  "present", "bytes"}], "missing", "folder", "tested", "minutes_rough",
-  "memory_wanted_bytes"}` (§12.2).
-- `POST /api/osm/download` `{"regions": [...]}` → starts job `download`
-  (phase `download`, bytes of the current file) for the missing extracts.
+  every extract is there, `osm_no_countries` when every country is kept
+  original, `osm_unavailable` on Windows. `"keep_original": ["HU", …]`
+  (only with `osm`): countries of the regions that keep the disc's data
+  (§12.5).
+- `POST /api/osm/plan` `{"regions": [...], "keep_original": [...]}` →
+  `{"available", "regions", "countries" (rebuilt), "region_countries":
+  [{"code", "tiles", "osm", "tried"}], "keep_original", "tiles", "extracts":
+  [{"name", "path", "url", "file", "present", "bytes"}], "missing",
+  "folder", "tested", "untried", "work_bytes", "work_free_bytes",
+  "minutes_rough", "seconds_estimate", "estimate_measured",
+  "memory_wanted_bytes"}` (§12.2, §12.5).
+- `POST /api/osm/download` `{"regions": [...], "keep_original": [...]}` →
+  starts job `download` (phase `download`, bytes of the current file) for
+  the missing extracts of the rebuilt countries.
 - `POST /api/ping`, `POST /api/bye`, `POST /api/quit` (§4.4; `{"force":
   true}` quits during a job).
 - `POST /api/cache/clear` → deletes the analysis files of the cache folder
@@ -597,6 +604,7 @@ codes, never display text. Minimum set:
 | `osm_tile_too_large` | A map tile has more roads than the builder can fit yet (`<what>`). Choose other regions or the original map. |
 | `osm_memory` | The build ran out of memory. Close other programs, or choose a smaller region. |
 | `osm_failed` | The OpenStreetMap build failed (`<what>`). |
+| `osm_no_countries` | Choose at least one country to rebuild from OpenStreetMap. |
 | `download_failed` | The download of `<name>` failed. Check the internet connection and try again. |
 
 ## 9. Later, in this order (not in version 1)
@@ -901,7 +909,10 @@ App: `ntg1app/osm.py`, `ntg1app/downloads.py`,
   A country whose destination entry outgrows its blocks is not
   handled yet either (COUNTRIES.md "Open").
 - macOS and Linux only: the backend forks its worker processes.
-- The discs have not run on a head unit yet.
+- On the head unit (Dec 2026): Czechia from OSM with the rest of region 6
+  original (`osm-countries … CZ --regions 6`, v5–v7b) loads, draws the map
+  and guides routes (HARDWARE-TESTS.md); the app builds the same since
+  §12.5. Discs of other countries have not been in a car.
 
 ### 12.2 In the flow
 
@@ -953,3 +964,29 @@ other into `<cache>/osm/<name>.download`. Each is checked against the MD5
 file Geofabrik publishes beside it and renamed into place only then; cancel
 or an error leaves nothing. Proxies come from the environment only. This is
 the app's only network access; the rest of the app stays offline (§2).
+
+### 12.5 Countries inside a region (Dec 14)
+
+The car-tested OSM discs (`czechia-osm` v5–v7) rebuild one country and keep
+the rest of its region with the disc's own data (`osm-countries … CZ …
+--regions 6`); region 6 alone has 15 countries and 487 tiles, far too much
+to rebuild for one tester. So the app now offers the same:
+
+- With *OpenStreetMap*, the panel lists every country of the chosen
+  regions with a checkbox (ticked: rebuilt from OSM; unticked: "original
+  map"), its tile count and "built before" / "not tried yet"
+  (`osm.TRIED_COUNTRIES`: LU, BE, NL, MO, CZ and the Balkan countries AB,
+  BA, CS, MK). All are ticked by default, so whole regions work as before.
+- The UI keeps the unticked codes in `options.keep_original` and sends
+  those of the chosen regions as `keep_original` to `/api/osm/plan`,
+  `/api/osm/download` and `/api/build`. Only the rebuilt countries'
+  extracts are needed and downloaded.
+- The build runs `osm_country.build(disc, codes, keep_regions)` (the
+  `osm-countries` path) when some countries are kept, else `build_regions`
+  as before; the Done screen's command is `osm-countries ISO CODES OUT
+  --regions R`. The build cache is `<cache>/build/<codes>`, the CLI's.
+- The panel warns when the cache folder's disk has less free space than
+  the build's work folder will roughly take (16× the extracts: Czechia
+  0.95 GB → 6–14 GB, Benelux 2.2 GB → 32 GB).
+- Save as: default name from the rebuilt countries only
+  (`NTG1-CZ-OSM-<date>.iso`).

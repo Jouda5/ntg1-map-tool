@@ -1,11 +1,12 @@
 // The UI state and pure helpers (no DOM; tested in Node).
 import { STEPS } from "./steps.js";
 
-// source: "original" (the disc's 2017 map data) or "osm" (every country of the chosen
-// regions rebuilt from OpenStreetMap)
+// source: "original" (the disc's 2017 map data) or "osm" (the countries of the chosen
+// regions rebuilt from OpenStreetMap, except those in keep_original, which keep the disc's
+// own data)
 export const DEFAULT_OPTIONS = {
   gdb: true, lit: true, keep_trailing: true, coverage: false, verify: true, deep_check: false,
-  source: "original",
+  source: "original", keep_original: [],
 };
 
 // 16 region colours (distinct hues of similar weight, readable on light and dark).
@@ -57,12 +58,15 @@ export function selectedCountries(selection, regions) {
 }
 
 // Country codes for the file name: kept countries, largest region first and within a
-// region by tile count.
-export function nameCodes(selection, regions) {
+// region by tile count. With `only` (an OSM build of some countries) just those.
+export function nameCodes(selection, regions, only) {
   const s = new Set(selection);
-  return regions.filter((r) => s.has(r.id))
+  const codes = regions.filter((r) => s.has(r.id))
     .sort((a, b) => b.tiles - a.tiles || a.id - b.id)
     .flatMap((r) => r.countries);
+  if (!only) return codes;
+  const o = new Set(only);
+  return codes.filter((c) => o.has(c));
 }
 
 // A region's title: its countries by tile count (largest first; the backend sends them
@@ -177,9 +181,30 @@ export function isOsm(options) {
   return options.source === "osm";
 }
 
-export function buildRequest(selection, options, output) {
+// The countries of the selection that keep the original data (keep_original, without
+// countries of regions no longer chosen).
+export function keptOriginal(selection, options, regions) {
+  const here = new Set(selectedCountries(selection, regions));
+  return (options.keep_original || []).filter((c) => here.has(c)).sort();
+}
+
+// The OpenStreetMap plan request.
+export function osmPlanRequest(selection, options, regions) {
+  return { regions: [...selection].sort((a, b) => a - b), keep_original: keptOriginal(selection, options, regions) };
+}
+
+// keep_original with country `code` switched between OpenStreetMap and the original data.
+export function toggleOriginal(keep, code) {
+  const s = new Set(keep || []);
+  if (s.has(code)) s.delete(code); else s.add(code);
+  return [...s].sort();
+}
+
+export function buildRequest(selection, options, output, regions) {
   const osm = isOsm(options);
+  const extra = osm && regions ? { keep_original: keptOriginal(selection, options, regions) } : {};
   return {
+    ...extra,
     regions: [...selection].sort((a, b) => a - b),
     output_dir: output.dir, output_name: output.name,
     source: osm ? "osm" : "original",
@@ -191,9 +216,11 @@ export function buildRequest(selection, options, output) {
 
 // Whether the OSM build can start: a plan for this selection with every extract present
 // and no download running.
-export function osmReady(plan, selection, job) {
+export function osmReady(plan, selection, job, keep) {
   if (!plan || !plan.available) return false;
   if (job && job.kind === "download" && job.state === "running") return false;
+  if (!plan.countries || !plan.countries.length) return false;
+  if (keep && !sameSelection(plan.keep_original || [], keep)) return false;
   return sameSelection(plan.regions, selection) && plan.missing === 0;
 }
 
