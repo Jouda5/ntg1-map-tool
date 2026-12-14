@@ -763,7 +763,8 @@ manifest MD5s over 1,044 members. It is v7 with two things added:
 Level 1 (the roads, their classes and directions) is v7's link for link,
 and so are the map and destination entry. Desk checks: 0 dead slots; the
 D11 from Praha has every tile edge at all four levels, the D1 has no
-hole at any level. The original software in the emulator, 12 requests:
+hole at any level; `gdb … refs` OK (8,074 route reference tables, 6,796
+with content). The original software in the emulator, 12 requests:
 home → Brno as on v7 (235 km over the D1); Praha → a town north of
 Hradec Králové 139.6 km on the D11 (v7: 146.6 km through the city);
 Praha → Trutnov on the D11 to its end; Brno → Ostrava all on the D1 over
