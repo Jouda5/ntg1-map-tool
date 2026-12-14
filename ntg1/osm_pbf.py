@@ -521,3 +521,46 @@ def clip(osm: OsmData, box: tuple) -> OsmData:
     out.nodes = {n: osm.nodes[n] for n in need if n in osm.nodes}
     out.node_tags = {n: t for n, t in osm.node_tags.items() if n in inside}
     return out
+
+
+# -- a tile's part of an extract, kept in a file ---------------------------------------------------
+
+# what a part of ``osm_cut.cut`` weighs against one of ``split`` pickled as it is (the unit
+# the build's memory and time estimates were measured in): its pickle is about this much
+# smaller, the address buildings' outlines being left out (Luxembourg, Dec 14)
+PART_WEIGHT = 2.0
+
+
+def save_part(path: str, osm: OsmData) -> None:
+    """``osm`` pickled and compressed into ``path`` (gzip, level 1: about 2.2 times
+    smaller in a few seconds), the same bytes for the same content."""
+    import gzip
+    import pickle
+    with open(path + ".new", "wb") as f:
+        with gzip.GzipFile(filename="", mode="wb", compresslevel=1, fileobj=f, mtime=0) as z:
+            pickle.dump(osm, z, protocol=pickle.HIGHEST_PROTOCOL)
+    os.replace(path + ".new", path)
+
+
+def load_part(path: str) -> OsmData:
+    """A part written by ``save_part``, or one pickled as it is (the parts of builds
+    before Dec 14, and of ``osm_xac.write_clips``)."""
+    import gzip
+    import pickle
+    with open(path, "rb") as f:
+        if f.read(2) == b"\x1f\x8b":
+            f.seek(0)
+            with gzip.GzipFile(fileobj=f, mode="rb") as z:
+                return pickle.load(z)
+        f.seek(0)
+        return pickle.load(f)
+
+
+def part_size(path: str) -> float:
+    """The size of a part in the bytes of a pickled ``split`` part, whatever its form:
+    what the estimates of a build's time and memory count in."""
+    with open(path, "rb") as f:
+        if f.read(2) != b"\x1f\x8b":
+            return float(os.path.getsize(path))
+        f.seek(-4, os.SEEK_END)
+        return PART_WEIGHT * struct.unpack("<I", f.read(4))[0]

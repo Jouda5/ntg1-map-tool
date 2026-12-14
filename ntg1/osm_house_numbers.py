@@ -77,14 +77,20 @@ def place_points(osm) -> list:
             if "addr:street" not in tags and tags.get("addr:place") for n in house_numbers(tags)]
 
 
-def _addresses(osm) -> list:
+def _raw_addresses(osm) -> list:
+    """[((lon, lat), tags)] of the nodes and ways with a house number, a way at the centre
+    of its nodes."""
     raw = [(osm.nodes[n], t) for n, t in osm.node_tags.items() if n in osm.nodes and "addr:housenumber" in t]
     for tags, refs in osm.ways.values():
         if "addr:housenumber" in tags:
             pts = [osm.nodes[n] for n in refs if n in osm.nodes]
             if pts:
                 raw.append(((sum(p[0] for p in pts) / len(pts), sum(p[1] for p in pts) / len(pts)), tags))
-    return [(native(lon, lat), tags) for (lon, lat), tags in raw]
+    return raw
+
+
+def _addresses(osm) -> list:
+    return [(native(lon, lat), tags) for (lon, lat), tags in _raw_addresses(osm)]
 
 
 def _scale(lat_native: float) -> float:
