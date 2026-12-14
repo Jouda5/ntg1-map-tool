@@ -1679,9 +1679,8 @@ def _osm_of(t):
     clips = _JOB["clips"]
     if clips is None:
         return _JOB["osm"]
-    import pickle
-    with open(clips[t], "rb") as f:
-        return pickle.load(f)
+    from .osm_pbf import load_part
+    return load_part(clips[t])
 
 
 def _stamp(*parts) -> str:
@@ -2287,7 +2286,8 @@ def build_group(disc, tiles: list, osm, include=None, simplify_m: Optional[float
     weight = {t: next(m.size for m in disc.members if m.name == t + "_1.xac") for t in tiles}.get
     # what a tile's job needs in memory grows with its part of the extracts (Dec 7: 3 to
     # 12.6 GB for the Netherlands' parts of 0.1 to 0.34 GB, pickled)
-    size = {t: os.path.getsize(clips[t]) for t in tiles}.get if clips else weight
+    from .osm_pbf import part_size
+    size = {t: part_size(clips[t]) for t in tiles}.get if clips else weight
     try:
         # the old border nodes that two of the tiles share: each tile is told its own
         at = collections.defaultdict(set)
@@ -2570,9 +2570,8 @@ def build_group(disc, tiles: list, osm, include=None, simplify_m: Optional[float
         def _lay_out(t, rep, h):
             tile_osm = osm
             if osm_of:
-                import pickle
-                with open(osm_of[t], "rb") as f:
-                    tile_osm = pickle.load(f)
+                from .osm_pbf import load_part
+                tile_osm = load_part(osm_of[t])
             new = build(overlay(disc, out) if out else disc, t, tile_osm, sides[t], include, rep, simplify_m, spare,
                         prepared=(input_of(t), chosen[t]),
                         half={"region": regions[t], "takes_over": h.get("takes_over")} if h else None)

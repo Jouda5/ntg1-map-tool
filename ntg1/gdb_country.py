@@ -264,10 +264,26 @@ def left_out_segments(osm, area: Area, taken=None) -> list:
     (``osm_tile.minor_roads``), which the original map has as roads. ``taken``: the test
     for the ways the routing tiles were built with (their ``include``); those are not
     drawn a second time."""
+    return left_out_of(((tags, [osm.nodes[n] for n in refs if n in osm.nodes]) for tags, refs in osm.ways.values()
+                        if map_only(tags, taken)), area, taken)
+
+
+def map_only(tags: dict, taken=None) -> bool:
+    """Whether the way is one the map draws and the routing tiles (``taken``) leave out
+    (``left_out_segments``)."""
+    from .osm_tile import minor_roads
+    if tags.get("area") == "yes" or (taken is not None and taken(tags)):
+        return False
+    return tags.get("highway") == "pedestrian" or minor_roads(tags)
+
+
+def left_out_of(ways, area: Area, taken=None) -> list:
+    """``left_out_segments`` for ``ways``: (tags, [(lon, lat) of the way's nodes]) of an
+    extract's ways in its order (those not ``map_only`` are passed over)."""
     from .model import native
     from .osm_tile import minor_roads
     out, names = [], {}
-    for tags, refs in osm.ways.values():
+    for tags, places in ways:
         kind = tags.get("highway")
         if tags.get("area") == "yes" or (taken is not None and taken(tags)):
             continue
@@ -277,7 +293,7 @@ def left_out_segments(osm, area: Area, taken=None) -> list:
             cat = 6
         else:
             continue
-        pts = [native(*osm.nodes[n]) for n in refs if n in osm.nodes]
+        pts = [native(*xy) for xy in places]
         raw = tags.get("name")
         if raw not in names:                # one string for each name (memory)
             names[raw] = (display_text(raw) if raw else None) or None

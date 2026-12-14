@@ -238,12 +238,12 @@ def _clip_size(clips, root=None):
     clips: the weight is used."""
     if not clips:
         return None
-    import os
+    from .osm_pbf import part_size
     root = root or {}
 
     def size(parent):
         tile = "ED722_" + root.get(parent, parent)
-        return os.path.getsize(clips[tile]) if tile in clips else None
+        return part_size(clips[tile]) if tile in clips else None
     return size
 
 
@@ -295,9 +295,8 @@ def _find_line(parent: str) -> tuple:
         options["simplify_m"] = _LINES["simplify_m"]
     source = _LINES["osm"]
     if source is None:
-        import pickle
-        with open(_LINES["clips"][ptile], "rb") as f:
-            source = pickle.load(f)
+        from .osm_pbf import load_part
+        source = load_part(_LINES["clips"][ptile])
     graph = osm_tile.tile_graph_from_osm(source, sides, border, inward=inward, **options)
     return sides, choose_line(graph, raster.box[:2])
 
@@ -359,8 +358,9 @@ def split_tiles(disc, pairs: list, osm, include=None, simplify_m: Optional[float
                   pieces=pieces)
     from . import progress as P
     if cache and clips and osm is None:              # the lines the build cache has
-        first = {p: os.path.getsize(clips["ED722_" + p]) / 1e6 for (p, _), d in zip(pairs, depth) if d == 0}
-        P.plan_units(progress, "split", dict(first, **{"%s/%d" % (p, i): os.path.getsize(clips["ED722_" + root[p]]) / 1e6
+        from .osm_pbf import part_size
+        first = {p: part_size(clips["ED722_" + p]) / 1e6 for (p, _), d in zip(pairs, depth) if d == 0}
+        P.plan_units(progress, "split", dict(first, **{"%s/%d" % (p, i): part_size(clips["ED722_" + root[p]]) / 1e6
                                                          for i, ((p, _), d) in enumerate(zip(pairs, depth)) if d}),
                      workers=workers, cached=[p for p in first if os.path.exists(os.path.join(
                          cache, "ED722_%s-line-%s.pkl" % (p, _line_key(p))))])

@@ -14,9 +14,10 @@ downloaded here.
 
 What the step does for the countries, together (``build``):
 
-1. each extract is read once (``road_extract``: roads, addresses, turn
-   restrictions) and cut into the parts of the tiles (``osm_xac.write_clips``), in a
-   process of its own; a country with several extracts gets the parts joined;
+1. each extract is cut into the parts of the tiles (``cut_extract``: roads, addresses,
+   turn restrictions; as a stream, ``osm_cut``, so that a large country's extract never
+   has to fit in memory), in a process of its own; a country with several extracts gets
+   the parts joined;
 2. the routing tiles of all the countries are built as one group
    (``osm_xac.build_group``), in ``workers`` processes, with the work of each tile kept
    in ``cache``; neighbouring countries thus get roads across their border;
@@ -206,10 +207,88 @@ def region_codes(disc, regions, table=None) -> list:
 
 # -- the extracts ------------------------------------------------------------------------------
 
+# what a build reads of an extract: the ways with a ``highway`` tag or a house number, the
+# nodes with a house number, the turn restrictions
+def _road_or_address(tags: dict) -> bool:
+    return "highway" in tags or "addr:housenumber" in tags
+
+
+def _restriction(tags: dict) -> bool:
+    return tags.get("type") == "restriction"
+
+
+def _address(tags: dict) -> bool:
+    return "addr:housenumber" in tags
+
+
+def _address_only(tags: dict) -> bool:
+    """A way taken for its house number alone (a building): its part is one point."""
+    return "highway" not in tags
+
+
+def _map_only(tags: dict) -> bool:
+    """A way the map draws and the tiles built with ``roads`` leave out."""
+    from .gdb_country import map_only
+    return map_only(tags, roads)
+
+
+# beside an extract's parts: the address points and the map-only ways of the whole
+# extract (``osm_cut.records``), and what the cut counted
+ADDRESSES_FILE, LEFT_OUT_FILE, CUT_FILE = "addresses.spool", "left-out.spool", "cut.json"
+
+
+def reader_workers(memory: Optional[int] = None, cores: Optional[int] = None) -> int:
+    """Processes that decode an extract for ``cut_extract``: they are small (a run of
+    blocks each), so more of them fit than build workers; the node table and the main
+    process are left 6 GB."""
+    memory = physical_memory() if memory is None else memory
+    cores = (os.cpu_count() or 1) if cores is None else cores
+    if not memory:
+        return 1
+    return int(max(1, min(cores - 1, (memory - (6 << 30)) // (3 << 28), MAX_WORKERS)))
+
+
+def cut_extract(disc, tiles: list, source: str, where: str, workers: Optional[int] = None, progress=None) -> dict:
+    """{tile: file}: each tile's part of the extract ``source`` (``osm_xac.tile_box``, with
+    the ways joined to its ways) written into ``where``, with the extract's address
+    points and map-only ways beside them (``ADDRESSES_FILE``, ``LEFT_OUT_FILE``), cut as
+    a stream (``osm_cut.cut``). An extract that cannot be (``osm_cut.Unsupported``) is
+    read whole as before (``road_extract``, ``osm_xac.write_clips``), without the two
+    files. ``progress``: called with the fraction done."""
+    import json
+    import shutil
+    from . import osm_cut
+    from .osm_xac import tile_box, write_clips
+    os.makedirs(where, exist_ok=True)
+    for name in os.listdir(where):
+        if name.startswith(".cut-"):                # the work files of a cut that was stopped
+            shutil.rmtree(os.path.join(where, name), ignore_errors=True)
+        elif name in (ADDRESSES_FILE, LEFT_OUT_FILE, CUT_FILE):
+            os.remove(os.path.join(where, name))
+    files = {t: os.path.join(where, "%s.osm.pkl" % t) for t in tiles}
+    try:
+        if os.environ.get("NTG1_STREAM_CUT") == "0":        # the old way, to compare with
+            raise osm_cut.Unsupported("NTG1_STREAM_CUT=0")
+        stats = osm_cut.cut(source, {t: tile_box(disc, t) for t in tiles}, files, ways=_road_or_address,
+                            relations=_restriction, node_tags=_address, point=_address_only, address=_address,
+                            candidate=_map_only, addresses_file=os.path.join(where, ADDRESSES_FILE),
+                            left_out_file=os.path.join(where, LEFT_OUT_FILE),
+                            workers=reader_workers() if workers is None else workers, progress=progress)
+    except osm_cut.Unsupported:
+        write_clips(disc, tiles, road_extract(source), where)
+        return files
+    with open(os.path.join(where, CUT_FILE + ".new"), "w") as f:
+        json.dump(dict(stats, source=os.path.basename(source), size=os.path.getsize(source)), f, indent=1)
+    os.replace(os.path.join(where, CUT_FILE + ".new"), os.path.join(where, CUT_FILE))
+    return files
+
+
 def road_extract(path: str, workers: Optional[int] = None):
-    """Roads, addresses and turn restrictions of an OSM extract. A large extract is read
-    once (minutes, its blocks decoded in ``workers`` processes, default ``WORKERS``) and
-    kept pickled beside it (half a minute to load)."""
+    """Roads, addresses and turn restrictions of an OSM extract, whole in memory (a
+    build cuts it with ``cut_extract`` instead; this is the reference, and the way for an
+    extract that cannot be cut as a stream). A large extract is read once (minutes, its
+    blocks decoded in ``workers`` processes, default ``WORKERS``) and kept pickled beside
+    it (half a minute to load)."""
     import pickle
     from .osm_pbf import read_osm
     path = os.path.expanduser(path)
@@ -218,9 +297,8 @@ def road_extract(path: str, workers: Optional[int] = None):
     if large and os.path.exists(kept) and os.path.getmtime(kept) > os.path.getmtime(path):
         with open(kept, "rb") as f:
             return pickle.load(f)
-    osm = read_osm(path, ways=lambda t: "highway" in t or "addr:housenumber" in t,
-                   relations=lambda t: t.get("type") == "restriction",
-                   node_tags=lambda t: "addr:housenumber" in t, workers=WORKERS if workers is None else workers)
+    osm = read_osm(path, ways=_road_or_address, relations=_restriction, node_tags=_address,
+                   workers=WORKERS if workers is None else workers)
     if large:
         with open(kept + ".new", "wb") as f:
             pickle.dump(osm, f, protocol=pickle.HIGHEST_PROTOCOL)
@@ -266,14 +344,13 @@ def _merge(parts: list):
 
 
 def clips(disc, codes, directory: str, extracts: str = EXTRACT_DIR, progress=None, tiles: Optional[dict] = None) -> dict:
-    """{tile: file} of each tile's part of its country's extracts (``osm_xac.write_clips``)
-    in ``directory``. Each extract is read in a process of its own (a process that has
-    held a whole extract keeps its memory); parts already cut from the same extract are
-    used again. ``tiles``: {code: tile names} (default ``country_tiles``)."""
+    """{tile: file} of each tile's part of its country's extracts (``cut_extract``) in
+    ``directory``. Each extract is cut in a process of its own (its memory goes back);
+    parts already cut from the same extract are used again. ``tiles``: {code: tile
+    names} (default ``country_tiles``)."""
     import multiprocessing
-    import pickle
     from . import progress as P
-    from .osm_xac import write_clips
+    from .osm_pbf import load_part, save_part
     tiles = tiles or {c: country_tiles(disc, c) for c in codes}
     users = {}                                      # extract -> tiles
     for c in codes:
@@ -297,17 +374,14 @@ def clips(disc, codes, directory: str, extracts: str = EXTRACT_DIR, progress=Non
         if path in todo:
             P.advance(progress, "cut", 0, "cutting %s into %d tiles' parts" % (os.path.basename(source), len(ts)))
             if "fork" not in multiprocessing.get_all_start_methods():   # Windows: in this process
-                write_clips(disc, ts, road_extract(source), where)
+                cut_extract(disc, ts, source, where, workers=1,
+                            progress=lambda f, at=at: P.update(progress, "cut", at + f * todo[path], whole))
             else:
                 ctx = multiprocessing.get_context("fork")
-                share = ctx.Value("d", 0.0)         # the child's fraction: reading 85 %, the parts 15 %
+                share = ctx.Value("d", 0.0)         # the child's fraction
 
                 def work(source=source, ts=ts, where=where, share=share):
-                    from . import osm_pbf
-                    osm_pbf.READ_PROGRESS = lambda f: setattr(share, "value", 0.85 * f)
-                    osm = road_extract(source)
-                    share.value = 0.85
-                    write_clips(disc, ts, osm, where)
+                    cut_extract(disc, ts, source, where, progress=lambda f: setattr(share, "value", f))
                 child = ctx.Process(target=work)
                 child.start()
                 while True:
@@ -330,13 +404,7 @@ def clips(disc, codes, directory: str, extracts: str = EXTRACT_DIR, progress=Non
                 continue
             out[t] = os.path.join(directory, "%s.osm.pkl" % t)
             if not all(os.path.exists(out[t]) and os.path.getmtime(out[t]) > os.path.getmtime(cut[p][t]) for p in paths):
-                parts = []
-                for p in paths:
-                    with open(cut[p][t], "rb") as f:
-                        parts.append(pickle.load(f))
-                with open(out[t] + ".new", "wb") as f:
-                    pickle.dump(_merge(parts), f, protocol=pickle.HIGHEST_PROTOCOL)
-                os.replace(out[t] + ".new", out[t])
+                save_part(out[t], _merge([load_part(cut[p][t]) for p in paths]))
     return out
 
 
@@ -345,8 +413,9 @@ def clips(disc, codes, directory: str, extracts: str = EXTRACT_DIR, progress=Non
 ROUTING_STAGES = ("roads", "split", "input", "level2", "level3", "level4", "layout")
 
 
-# MB of a tile's part of the extracts per MB of its share of the extract file, before the
-# parts are cut (Czechia 3.5, Benelux 6.3, Luxembourg 3.1; Dec 10)
+# MB of a tile's part of the extracts (``osm_pbf.part_size``: as ``split`` gives it,
+# pickled) per MB of its share of the extract file, before the parts are cut (Czechia 3.5,
+# Benelux 6.3, Luxembourg 3.1; Dec 10)
 PART_PER_EXTRACT = 4.0
 
 
@@ -354,6 +423,7 @@ def part_sizes(codes, tiles: dict, directory: Optional[str] = None, extracts: st
     """{tile: MB} of the tiles' parts of the extracts (``clips``): the files in
     ``directory`` where they are cut already, else the country's extracts shared out
     evenly over its tiles (``PART_PER_EXTRACT``). For the progress estimate."""
+    from .osm_pbf import part_size
     out = {}
     for c in codes:
         paths = country(c).extracts
@@ -361,7 +431,7 @@ def part_sizes(codes, tiles: dict, directory: Optional[str] = None, extracts: st
         for t in tiles[c]:
             found = [os.path.join(directory, p.rsplit("/", 1)[-1], "%s.osm.pkl" % t) for p in paths] if directory else []
             if found and all(os.path.exists(f) for f in found):
-                out[t] = sum(os.path.getsize(f) for f in found) / 1e6
+                out[t] = sum(part_size(f) for f in found) / 1e6
             else:
                 out[t] = PART_PER_EXTRACT * whole / max(1, len(tiles[c]))
     return out
@@ -441,7 +511,8 @@ def build_routing(disc, codes, report: dict, progress=None, workers: int = WORKE
     tiles = {c: country_tiles(disc, c, table) for c in codes}
     files = clips(disc, codes, os.path.join(cache, "clips"), extracts, progress, tiles)
     every = [t for c in codes for t in tiles[c]]
-    sizes = {t: os.path.getsize(files[t]) / 1e6 for t in every}        # the parts as cut
+    from .osm_pbf import part_size
+    sizes = {t: part_size(files[t]) / 1e6 for t in every}              # the parts as cut
     splits, codes_left = list(splits), new_codes(table, [n for _, n in splits])
     options = dict(include=include, simplify_m=simplify_m, progress=progress, workers=workers, cache=cache,
                    clips=files, max_links=MAX_LINKS)
@@ -499,12 +570,31 @@ def _with_references(incoming: dict, lit, changed) -> dict:
     return out
 
 
-def _country_entry_input(code: str, new_paths, area, taken, extracts: str) -> tuple:
+def _country_entry_input(code: str, new_paths, area, taken, extracts: str, cut: Optional[str] = None) -> tuple:
     """((addresses, places), left-out segments) of the country's extracts: what
     destination entry and the map take of them (``lit_update.entry_points``,
-    ``gdb_country.left_out_segments`` of the extracts in ``new_paths``)."""
-    from .gdb_country import left_out_segments
-    from .lit_update import entry_points
+    ``gdb_country.left_out_segments`` of the extracts in ``new_paths``). ``cut``: the
+    directory of the build's parts (``clips``); the address points and map-only ways
+    written there with them are read where every extract of the country has them
+    (``cut_extract``), and the extracts are not read again."""
+    from .gdb_country import left_out_of, left_out_segments
+    from .lit_update import entry_points, entry_points_of
+    from .osm_cut import records
+    paths = country(code).extracts
+    beside = {p: _beside_parts(p, cut, extracts) for p in paths} if taken is roads else {}
+    if beside and all(beside.values()):
+        left = []
+        for path in paths:
+            if path in new_paths:
+                left += left_out_of(((tags, places) for _, tags, places in records(beside[path][1])), area, taken)
+        if len(paths) == 1:
+            return entry_points_of((xy, tags) for _, _, xy, tags in records(beside[paths[0]][0])), left
+        found = {}                                  # as ``_merge``: an object's first place, its last form
+        for path in paths:
+            for kind, ident, xy, tags in records(beside[path][0]):
+                found[(kind, ident)] = (xy, tags)
+        return entry_points_of([v for (kind, _), v in found.items() if kind == 0]
+                               + [v for (kind, _), v in found.items() if kind == 1]), left
     parts, left = [], []
     for path in country(code).extracts:
         osm = road_extract(extract_file(path, extracts))
@@ -516,7 +606,21 @@ def _country_entry_input(code: str, new_paths, area, taken, extracts: str) -> tu
     return entry_points(osm), left
 
 
-def country_entry_input(code: str, new_paths, area, taken, extracts: str = EXTRACT_DIR) -> tuple:
+def _beside_parts(path: str, cut: Optional[str], extracts: str):
+    """(addresses file, map-only ways file) of the extract ``path`` in the parts'
+    directory ``cut``, None unless both were written by a finished cut of the extract as
+    it is now."""
+    if not cut:
+        return None
+    where, source = os.path.join(cut, path.rsplit("/", 1)[-1]), extract_file(path, extracts)
+    names = [os.path.join(where, n) for n in (ADDRESSES_FILE, LEFT_OUT_FILE, CUT_FILE)]
+    if all(os.path.exists(n) and os.path.getmtime(n) > os.path.getmtime(source) for n in names):
+        return names[0], names[1]
+    return None
+
+
+def country_entry_input(code: str, new_paths, area, taken, extracts: str = EXTRACT_DIR,
+                        cut: Optional[str] = None) -> tuple:
     """``_country_entry_input`` in a process of its own where it can fork: a whole
     country's roads and addresses (the Netherlands' about 1.7 GB pickled) never enter the
     main process, which holds destination entry's LIT and index meanwhile (Benelux: 33 GB
@@ -526,12 +630,12 @@ def country_entry_input(code: str, new_paths, area, taken, extracts: str = EXTRA
     import pickle
     import tempfile
     if "fork" not in multiprocessing.get_all_start_methods():
-        return _country_entry_input(code, new_paths, area, taken, extracts)
+        return _country_entry_input(code, new_paths, area, taken, extracts, cut)
     with tempfile.TemporaryDirectory(prefix="ntg1-entry-") as tmp:
         out = os.path.join(tmp, "entry.pkl")
 
         def work():
-            result = _country_entry_input(code, new_paths, area, taken, extracts)
+            result = _country_entry_input(code, new_paths, area, taken, extracts, cut)
             with open(out, "wb") as f:
                 pickle.dump(result, f, protocol=pickle.HIGHEST_PROTOCOL)
         gc.collect()
@@ -552,7 +656,7 @@ def country_entry_input(code: str, new_paths, area, taken, extracts: str = EXTRA
 # any of them makes their cached results stale (stage_key)
 STAGE_MODULES = ("osm_country", "lit", "lit_update", "lit_move", "lit_country", "lit_writer", "lit_records",
                  "lit_build", "lit_street", "gdb", "gdb_country", "gdb_areas", "gdb_writer", "gdb_generate",
-                 "latin", "street_names", "osm_house_numbers", "model_osm", "osm_pbf", "osm_tile")
+                 "latin", "street_names", "osm_house_numbers", "model_osm", "osm_pbf", "osm_cut", "osm_tile")
 
 
 def stage_key(replaced: dict, added: dict, report: dict, extracts: str, *more) -> str:
@@ -617,7 +721,8 @@ def _stage_cached(cache: Optional[str], name: str, make):
 
 
 def map_and_entry(disc, report: dict, progress=None, include=roads, extracts: str = EXTRACT_DIR,
-                  built_up: bool = True, cache: Optional[str] = None, key: Optional[str] = None) -> tuple:
+                  built_up: bool = True, cache: Optional[str] = None, key: Optional[str] = None,
+                  cut: Optional[str] = None) -> tuple:
     """({map tile: bytes} for ``gdb_writer.build_gdb``, {LIT block: bytes}) with the roads
     of a ``build_routing`` report: the map's road layers 0-4 of all the countries' area
     (with the roads the tiles leave out and the map draws, from each extract once; with
@@ -628,7 +733,8 @@ def map_and_entry(disc, report: dict, progress=None, include=roads, extracts: st
     ``cache``, ``key``: the build cache and ``stage_key`` of the routing result; each of
     the two stages is kept there (``entry-KEY``, ``map-KEY``), so a restart after a
     crash in the map or the assembly does not repeat destination entry (Balkans, Dec 12:
-    27 min) or the map (27 min)."""
+    27 min) or the map (27 min). ``cut``: the directory of the build's parts, for
+    ``country_entry_input``."""
     from .gdb import GdbFile
     from .gdb_country import gdb_for_tiles, report_area
     from .osm_tile import wanted
@@ -644,7 +750,7 @@ def map_and_entry(disc, report: dict, progress=None, include=roads, extracts: st
         P.plan(progress, stage, 0.0 if is_cached(stage) else mb, mb if is_cached(stage) else 0.0)
     # the area of destination entry's own (the map makes another): not kept through the map
     (blocks, entry, left), from_cache = _stage_cached(cache, "entry-%s" % key, lambda: _entry(
-        disc, report, progress, report_area(report), taken, extracts))
+        disc, report, progress, report_area(report), taken, extracts, cut))
     report["entry"] = entry
     if from_cache:
         for stage in ("index", "entry"):           # the index is read for destination entry only
@@ -676,7 +782,7 @@ def map_and_entry(disc, report: dict, progress=None, include=roads, extracts: st
     return tiles, blocks
 
 
-def _entry(disc, report: dict, progress, area, taken, extracts: str) -> tuple:
+def _entry(disc, report: dict, progress, area, taken, extracts: str, cut: Optional[str] = None) -> tuple:
     """Destination entry of ``map_and_entry``: (LIT blocks, {code: counts}, the road
     segments the tiles leave out and the map draws)."""
     from .lit import LitFile
@@ -699,7 +805,7 @@ def _entry(disc, report: dict, progress, area, taken, extracts: str) -> tuple:
     P.start(progress, "entry", len(report["country_tiles"]))
     for code, tiles in report["country_tiles"].items():
         new_paths = [p for p in country(code).extracts if p not in done]
-        points, segments = country_entry_input(code, new_paths, area, taken, extracts)
+        points, segments = country_entry_input(code, new_paths, area, taken, extracts, cut)
         left += segments
         done.update(new_paths)
         del segments
@@ -755,7 +861,8 @@ def build(disc, codes, keep_regions=None, report: Optional[dict] = None, progres
     cache = os.path.expanduser(cache or os.path.join(BUILD_DIR, "-".join(codes)))
     key = stage_key(replaced, added, report, extracts, sorted(keep_regions or ()), getattr(disc, "path", None))
     report["stage_key"] = key
-    tiles, blocks = map_and_entry(view, report, progress, extracts=extracts, cache=cache, key=key)
+    tiles, blocks = map_and_entry(view, report, progress, extracts=extracts, cache=cache, key=key,
+                                  cut=os.path.join(cache, "clips"))
     P.start(progress, "assemble", None, "assembling the disc")
     # the subset builder's phases: the routing members, the map, destination entry
     share = {"xac": (0.0, 0.5), "gdb": (0.5, 0.45), "lit": (0.95, 0.05)}

@@ -1379,8 +1379,25 @@ def _lit_for_tiles(lit, country: str, report: dict, osm, incoming: dict, points,
 def entry_points(osm) -> tuple:
     """(addresses, places) of an extract, what ``lit_for_tiles`` reads of it: the address
     points with a street, and the addresses with a place and no street."""
-    from .osm_house_numbers import address_points, place_points
-    return address_points(osm, places=False), place_points(osm)
+    from .osm_house_numbers import _raw_addresses
+    return entry_points_of(_raw_addresses(osm))
+
+
+def entry_points_of(raw) -> tuple:
+    """``entry_points`` from the extract's addresses themselves: ((lon, lat), tags) of
+    each node and way with a house number, nodes first (``osm_house_numbers._raw_addresses``,
+    or the file ``osm_cut.cut`` writes of them)."""
+    from .model import native
+    from .osm_house_numbers import house_numbers
+    addresses, places = [], []
+    for (lon, lat), tags in raw:
+        point = native(lon, lat)
+        street = tags.get("addr:street")
+        if street:
+            addresses += [(point, street, n) for n in house_numbers(tags)]
+        elif "addr:street" not in tags and tags.get("addr:place"):
+            places += [(point, tags["addr:place"], n) for n in house_numbers(tags)]
+    return addresses, places
 
 
 # -- checking a result ----------------------------------------------------------------------
