@@ -1227,10 +1227,9 @@ def build(disc, tile: str, osm, sides, include=None, report: Optional[dict] = No
     back = _read_back_at(payloads, dictionary, offs)
     address_of = {lid: offs[bi] + 2 * w for lid, (bi, w) in link_of.items()}
     lay2 = {}
-    def new_tails(level):               # new border nodes that exist at a level
-        at = 2 * level - 1
-        return {n: nt.tile.border[n] for n in nt.new_border
-                if nt.tile.border[n][at] or nt.tile.border[n][at + 1] & 0x7FFF}
+    def new_tails(level):               # border nodes that exist at a level by build_group's mark
+        return {n: tail for n, tail in nt.tile.border.items() if len(tail) == 9 and (
+            _has_slot(tail, level) if n in nt.new_border else _placeholder(tail, level))}
     tails2 = new_tails(2)
     level2 = level2_tile(nt.tile, runs, graph, tables, (g2, raw2), dictionary,
                          headers=[v[20:76] for v in old_vec2],
@@ -1274,6 +1273,12 @@ def build(disc, tile: str, osm, sides, include=None, report: Optional[dict] = No
     # level only where it is marked as one (the halves of a split tile); elsewhere the road's
     # end may be a plain node of the level, and the long-distance levels keep the old crossings
     border_at = {key: {1: node_of[n], 2: addr2.get(("N", n)) if n in tails2 else None} for n, key in nt.new_border.items()}
+    # ... and the old border nodes, for those that gain a level (their pair's slots are
+    # written like a new pair's then): at a level where the node has a tail
+    old_at = {n: {1: node_of[n]} for n in nt.old_of_border if n in node_of}
+    for n, at in old_at.items():
+        if not empty2 and isinstance(addr2.get(("N", n)), tuple) and nodes2[n].tail:
+            at[2] = addr2[("N", n)]
     remap1 = {("N", (old_vo.index(old.points[old.points.index(p)].sectionOffset), (key - p.sectionOffset) // 2)):
               node_of[n] for n, key in nt.old_of_border.items()
               for p in [next(q for q in old.points if q.recordOffset == key)]}
@@ -1301,6 +1306,9 @@ def build(disc, tile: str, osm, sides, include=None, report: Optional[dict] = No
         (pay,), laddr, lnodes, _ = built
         for n, key in nt.new_border.items():
             border_at[key][level] = laddr.get(("N", n)) if n in tails else None
+        for n, at in old_at.items():
+            if isinstance(laddr.get(("N", n)), tuple) and lnodes[n].tail:
+                at[level] = laddr[("N", n)]
         unit["new"] = _frame("VEKTORBLOCK", pay)
         unit["refs"] = encode_references(lruns, laddr, back, offs, address_of, *lists)
         unit["box"] = unpack_from(">4i", pay, 4)
@@ -1363,6 +1371,7 @@ def build(disc, tile: str, osm, sides, include=None, report: Optional[dict] = No
     # where the new border nodes are at each level, and each level's blocks (build_group
     # fills their slots when both tiles are laid out)
     report["new_border"] = {key: {lv: v for lv, v in at.items() if isinstance(v, tuple)} for key, at in border_at.items()}
+    report["new_border"].update((("old", n), at) for n, at in old_at.items())
     report["level_ids"] = {1: new_ids1, 2: new_ids2}
     report["level_ids"].update({lv: [u["id"]] for lv, u in units.items()})
     report["unit_containers"] = {lv: u["b"] for lv, u in units.items()}
@@ -1600,7 +1609,7 @@ def set_border_slots(member: bytes, changes: dict) -> bytes:
 
 CLIP_MARGIN = 0.1           # degrees around a tile's old roads: its part of the extract
 CACHE_VERSION = 8           # bump when what the per-tile phases of build_group compute changes; 8: templates not learned from links far below a main road
-LAYOUT_VERSION = 4          # bump when build() changes (the layouts kept in the cache); 3: Cyrillic names (latin.py), 4: V19 punctuation only
+LAYOUT_VERSION = 5          # bump when build() changes (the layouts kept in the cache); 3: Cyrillic names (latin.py), 4: V19 punctuation only, 5: old border pairs can gain a level
 _JOB = {}                   # what build_group's worker processes read (inherited by fork)
 
 
@@ -2090,12 +2099,24 @@ def _input_job(t):
 
 
 def _link_at(nt) -> dict:
-    """A new border node's one link."""
-    ends_of = {}
+    """{border node: its links}, for the tile's new and old border nodes."""
+    ends_of = collections.defaultdict(list)
     for i, l in nt.tile.links.items():
-        ends_of.setdefault(l.a, i)
-        ends_of.setdefault(l.b, i)
-    return {n: ends_of[n] for n in nt.new_border}
+        for n in (l.a, l.b):
+            if n in nt.tile.border:
+                ends_of[n].append(i)
+    return {n: tuple(v) for n, v in ends_of.items()}
+
+
+def _has_slot(tail, level: int) -> bool:
+    """Whether a border node's tail has a slot (or ``build_group``'s placeholder) at ``level``."""
+    return bool(tail[2 * level - 1] or tail[2 * level] & 0x7FFF)
+
+
+def _placeholder(tail, level: int) -> bool:
+    """Whether the tail's slot at ``level`` is ``build_group``'s mark: no block, offset 1
+    (a slot's offset is even)."""
+    return tail[2 * level - 1] == 0 and tail[2 * level] & 0x7FFF == 1
 
 
 def _graph_counts(graph) -> tuple:
@@ -2353,16 +2374,28 @@ def build_group(disc, tiles: list, osm, include=None, simplify_m: Optional[float
         joins = [v for v in every if whole.get(v[0][0]) is not None and whole.get(v[0][0]) == whole.get(v[1][0])]
         inner = set(joins)
         apart = [tn for v in every if v not in inner for tn in v]
+        # ... and the old pairs between two tiles of the build. Their slots are the disc's,
+        # for the road of 2017: where today's road is in a level the pair lacks (a motorway
+        # opened since, a road the classes have raised), the pair gains that level
+        places = collections.defaultdict(list)
+        for t in tiles:
+            for n in group[t].border:
+                if n not in new_border[t]:
+                    places[group[t].nodes[n]].append((t, n))
+        old_pairs = [tuple(v) for v in places.values() if len(v) == 2 and v[0][0] != v[1][0]]
+        key_of.update(((t, n), ("old", n)) for v in old_pairs for t, n in v)
+        del places
         marks = []                                      # (tile, node, level), for the inputs as built
 
         def mark(level, chosen_links):
-            """New pairs whose road is in the level's network on both sides become border
-            nodes of it."""
-            for (ta, na), (tb, nb) in every:
-                if link_at[ta][na] in chosen_links[ta] and link_at[tb][nb] in chosen_links[tb]:
+            """Pairs whose road is in the level's network on both sides become border nodes
+            of it (where they are not yet)."""
+            for (ta, na), (tb, nb) in every + old_pairs:
+                if all(any(i in chosen_links[t] for i in link_at[t].get(n, ())) for t, n in ((ta, na), (tb, nb))):
                     for t, n in ((ta, na), (tb, nb)):
-                        group[t].border[n][2 * level] |= 1          # a placeholder until both are laid out
-                        marks.append((t, n, level))
+                        if not _has_slot(group[t].border[n], level):
+                            group[t].border[n][2 * level] |= 1      # a placeholder until both are laid out
+                            marks.append((t, n, level))
         chosen = {t: {} for t in tiles}
         saved, hl.WORKERS = hl.WORKERS, max(workers, 1)     # the searches over the group
         saved_hook = hl.PROGRESS
@@ -2392,7 +2425,7 @@ def build_group(disc, tiles: list, osm, include=None, simplify_m: Optional[float
                         chosen_level = {}
                         for part in parts:
                             chosen_level.update(group_selection({t: group[t] for t in part}, tables, level,
-                                                                {t: within[t] for t in part}, every))
+                                                                {t: within[t] for t in part}, every + old_pairs))
                         within = chosen_level
                     finally:
                         hl.PROGRESS = saved_hook
@@ -2405,7 +2438,7 @@ def build_group(disc, tiles: list, osm, include=None, simplify_m: Optional[float
                      include_key, sorted((t, sorted(a.items())) for t, a in agreed.items())]
             if classes:
                 stamp.append(["classes"] + sorted((t, sorted(c.items(), key=repr)) for t, c in classes.items()))
-            stamp.append("new pairs joined at every level")
+            stamp.append("every pair between two tiles is one place at levels 3 and 4")
             if len(parts) > 1:
                 stamp.append(["by region"] + parts)     # one region: the key of the builds before
             if cache is not None:
@@ -2515,7 +2548,11 @@ def build_group(disc, tiles: list, osm, include=None, simplify_m: Optional[float
         shutil.rmtree(scratch, ignore_errors=True)
     # the new border nodes name each other, at every level both have
     changes = collections.defaultdict(dict)         # (tile, level) -> {(block ordinal, word): slots}
-    for (ta, na), (tb, nb) in pairs:
+    gained = {(t, n) for t, n, _ in marks}
+    gained = [v for v in old_pairs if v[0] in gained or v[1] in gained]     # old pairs with a new level
+    report["old_border_pairs_gained"] = dict(collections.Counter(
+        level for t, n, level in set(marks) if key_of.get((t, n), (None,))[0] == "old"))
+    for (ta, na), (tb, nb) in pairs + gained:
         a, b = report[ta]["new_border"][key_of[(ta, na)]], report[tb]["new_border"][key_of[(tb, nb)]]
         levels = [lv for lv in (1, 2, 3, 4) if lv in a and lv in b]
         for t, mine, theirs, other in ((ta, a, b, tb), (tb, b, a, ta)):
