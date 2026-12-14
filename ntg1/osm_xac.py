@@ -2434,7 +2434,7 @@ def build_group(disc, tiles: list, osm, include=None, simplify_m: Optional[float
                     P.finish(progress, key, "level %d over the group: %s links"
                              % (level, {t[6:]: len(v) for t, v in within.items()}))
                 return levels
-            stamp = [[(t, _JOB["stamps"][t]) for t in tiles], sorted(map(sorted, pairs)),
+            stamp = [[(t, _JOB.get("stamps", {}).get(t)) for t in tiles], sorted(map(sorted, pairs)),
                      include_key, sorted((t, sorted(a.items())) for t, a in agreed.items())]
             if classes:
                 stamp.append(["classes"] + sorted((t, sorted(c.items(), key=repr)) for t, c in classes.items()))
