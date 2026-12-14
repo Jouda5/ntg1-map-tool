@@ -20,4 +20,6 @@ of the packages. The packages hold no map data; the app reads it from your disc.
   more than 100 GB of working space.
 - Use only your own disc, and don't share the images: they contain its content. Map
   data from OpenStreetMap is © OpenStreetMap contributors, ODbL 1.0; every image
-  carries the notice as `OSM_LICENSE.TXT`.
+  carries the notice as `OSM_LICENSE.TXT`. See the
+  [legal notes](https://github.com/Jouda5/ntg1-map-tool/blob/master/docs/LEGAL.md).
+  The app is free software under the GPL-3.0-or-later.
