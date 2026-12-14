@@ -128,7 +128,9 @@ Viewer: `pip install -e '.[viewer]'`, then `python3 viewer/app.py` → http://12
 End-user app (needs numpy): `python3 -m ntg1app` opens the NTG1 Disc Builder in the
 browser: choose the disc image, the regions to keep, where to save, and it builds and
 checks the new image ([ntg1app/README.md](ntg1app/README.md)). As an experiment it can
-rebuild every country of the chosen regions from OpenStreetMap ([docs/APP.md](docs/APP.md) §12).
+rebuild chosen countries from OpenStreetMap ([docs/APP.md](docs/APP.md) §12).
+**Testers:** [docs/TESTERS.md](docs/TESTERS.md) covers the image of your DVD, the app,
+burning, the checks in the car and how to report.
 
 ## Notes
 
@@ -140,6 +142,22 @@ rebuild every country of the chosen regions from OpenStreetMap ([docs/APP.md](do
   the decompressed SuperH images (`python3 -m ntg1 firmware …`).
 - Map data: NAVTEQ content on the source discs is proprietary. Never commit
   extracted members. Use OpenStreetMap (ODbL) for new content.
-- History up to the hand-over is in git; commit `94bd719` snapshots the
-  previous agent's final state, including the removed `work/` research tree
-  and Swift app.
+- Legal: work only from your own original disc and never share built images;
+  see [docs/LEGAL.md](docs/LEGAL.md) and [LICENSE](LICENSE).
+- History up to the hand-over is in git, including the removed Swift app. The
+  previous agent's `work/` research tree was taken out of the history on
+  Dec 14 before the repository went public, because it held data decoded
+  from the disc ([docs/LEGAL.md](docs/LEGAL.md)).
+
+## Licence
+
+Copyright (C) 2026 the NTG1 Map Tool contributors.
+
+This program is free software: you can redistribute it and/or modify it under
+the terms of the GNU General Public License as published by the Free Software
+Foundation, either version 3 of the License, or (at your option) any later
+version. It is distributed WITHOUT ANY WARRANTY; see [LICENSE](LICENSE).
+
+The licence covers this project's own code and documentation only. It grants
+nothing for the original disc's map data or software, which you need from
+your own disc and must not share ([docs/LEGAL.md](docs/LEGAL.md)).

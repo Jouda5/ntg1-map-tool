@@ -38,6 +38,20 @@ class StageCacheTests(unittest.TestCase):
             self.assertNotEqual(key, oc.stage_key({"ED722_LU00_1.xac": b"abc"}, {}, _report(roads), extracts,
                                                   [3], "x.iso"))
 
+    def test_the_key_works_without_source_files(self):
+        """In the packaged app the modules are archived: their __file__ does not exist,
+        so the key hashes their compiled code."""
+        import types
+        from ntg1 import latin
+        fake = types.ModuleType("ntg1.latin")
+        fake.__file__ = os.path.join(tempfile.gettempdir(), "no-such-dir", "latin.pyc")
+        fake.__loader__ = latin.__loader__
+        code = oc._module_code(fake)
+        self.assertTrue(code)
+        self.assertEqual(code, oc._module_code(fake))
+        with open(latin.__file__, "rb") as f:
+            self.assertEqual(oc._module_code(latin), f.read())
+
     def test_a_stage_is_made_once(self):
         calls = []
 

@@ -1,0 +1,42 @@
+name: Build problem
+description: The NTG1 Disc Builder stopped, failed or did something unexpected.
+title: "Build: <countries>, <what failed>"
+labels: ["build-problem"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        The log file of each build is in the `logs` folder of the app's cache (`~/.cache/ntg1/logs/` unless you set `NTG1_CACHE_DIR`). Please attach it.
+  - type: input
+    id: app
+    attributes:
+      label: App version
+      placeholder: "0.2.0"
+    validations:
+      required: true
+  - type: input
+    id: system
+    attributes:
+      label: Computer
+      description: Operating system, processor, memory, free disk space on the cache's drive.
+      placeholder: "macOS 15.2, Apple M1, 16 GB, 80 GB free"
+    validations:
+      required: true
+  - type: input
+    id: countries
+    attributes:
+      label: Countries rebuilt from OpenStreetMap, and regions kept
+    validations:
+      required: true
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened
+      description: The step and phase, the message the app showed, how long it had run.
+    validations:
+      required: true
+  - type: textarea
+    id: log
+    attributes:
+      label: Log file
+      description: Attach the build's log file (drag it here).

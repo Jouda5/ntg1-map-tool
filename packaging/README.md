@@ -6,6 +6,26 @@ cannot cross-compile, so every target is built on its own operating system and C
 `.github/workflows/app-build.yml` does this for six targets (macOS arm64 and x64,
 Windows x64 and ARM64, Linux x64 and ARM64) on tags `app-v*` or by hand.
 
+## Making a release
+
+Actions run only on demand, never on a plain push.
+
+1. Set the version in `ntg1app/__init__.py` (and `pyproject.toml`); the spec reads
+   it for the macOS bundle. Update [RELEASE-NOTES.md](RELEASE-NOTES.md).
+2. Optional trial: run the workflow by hand (Actions → app-build → Run workflow);
+   the six packages are the run's artifacts.
+3. Tag the commit `app-v<version>` (for example `app-v0.2.0`) and push the tag. The
+   workflow checks that the tag matches the version, builds the six packages, and
+   makes a **draft** pre-release with them, `SHA256SUMS.txt` and the release notes.
+4. Check the draft on the Releases page, then publish it.
+
+Every module of `ntg1` and `ntg1app` goes into the package (the spec lists them):
+the OpenStreetMap build hashes the code of its stages by module name, and the
+packaged app has no source files, so it hashes their compiled code
+(`osm_country._module_code`). Worker processes use `fork` on macOS and Linux;
+`launch.py` calls `multiprocessing.freeze_support()` for any that start the program
+again.
+
 ## Building by hand
 
 From the repository root, with Python 3.12 (3.8 or newer works for running from

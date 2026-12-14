@@ -202,7 +202,7 @@ allowed as a targeted conformance check, not as subsystem emulation.
 
 ## M0 — Groundwork
 
-- [x] Commit all uncommitted work (`94bd719`).
+- [x] Commit all uncommitted work (the Dec 1 snapshot commit).
 - [x] Assessment, roadmap and format overview; obsolete process and status
       docs removed; technical notes moved to `docs/archive/`.
 - [x] **Remove the Swift app** (`explorer/`, Swift probes, `outputs/*.app`).
@@ -216,7 +216,8 @@ allowed as a targeted conformance check, not as subsystem emulation.
       → `legacy/repacker/`, the SH interpreter → `tools/sh/`, and the tests
       that exercise `ntg1` directly → `tests/`. Everything else (about 2,700
       versioned run/verify/freeze/audit scripts, evidence JSON, studies) was
-      removed; it is in history at `94bd719`.
+      removed, and on Dec 14 taken out of git history as well (it held data
+      decoded from the disc).
 - [x] **Tests on cached fixtures.** `tests/support.py` extracts members from
       the ISO once into `tests/fixtures/` (git-ignored, because NAVTEQ data must
       not be committed). The suite runs in about 2 s.
