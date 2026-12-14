@@ -55,7 +55,9 @@ export function osmPanel(plan, pending, error, job, names, memory, actions) {
   }
   return h("div", { class: "osm-panel" },
     h("h2", { class: "small-heading" }, t("osm.panelHeading")),
-    h("p", { class: "small" }, t("osm.countriesHint")),
+    h("p", { class: "small" }, t("osm.countriesHint"), " ",
+      h("button", { type: "button", class: "link small", onclick: () => actions.setCountries(true) }, t("regions.all")), " · ",
+      h("button", { type: "button", class: "link small", onclick: () => actions.setCountries(false) }, t("regions.none"))),
     countryRows(plan, names, actions.toggleCountry),
     h("p", { class: "small" }, t("osm.files", { ready, n: plan.extracts.length })),
     h("ul", { class: "extracts small" }, items),

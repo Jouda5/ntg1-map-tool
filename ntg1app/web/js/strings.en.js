@@ -34,7 +34,7 @@ export default {
     needIso: "an image file (.iso) of your original NTG1 Europe DVD",
     needSpace: "about 5 GB of free disk space and 8 GB of memory",
     warningHeading: "Experimental",
-    warning: "Discs made with this tool have not yet been tested in a car. The navigation software on the disc is copied unchanged from your original.",
+    warning: "Only a few discs made this way have run in a car so far (Czechia from OpenStreetMap). Burn and try them at your own risk, and keep your original DVD. The navigation software on the disc is copied unchanged from your original.",
     help: "How do I make an image of my DVD?",
     choose: "Choose my disc",
   },

@@ -5,7 +5,7 @@ import { bytes, number } from "../format.js";
 import { createRegionMap } from "../components/regionmap.js";
 import { meter } from "../components/meter.js";
 import { sourceChoice, osmPanel } from "../components/osmpanel.js";
-import { REGION_COLOURS, estimateRequest, isOsm, keptOriginal, osmPlanRequest, osmReady, regionTitle, selectAll, toggleOriginal, toggleRegion } from "../state.js";
+import { REGION_COLOURS, estimateRequest, isOsm, keptOriginal, osmPlanRequest, osmReady, regionTitle, selectAll, selectedCountries, toggleOriginal, toggleRegion } from "../state.js";
 
 const DEBOUNCE = 400;
 
@@ -147,7 +147,9 @@ export function mount(root, ctx) {
     if (!isOsm(state.options)) { replace(osmBox); return; }
     replace(osmBox, osmPanel(osm.pending ? null : osm.plan, osm.pending, osm.error, state.job, names,
       state.server.app.memory_bytes, { download, cancel: cancelDownload, reveal, errorText: ctx.errorText,
-        toggleCountry: (code) => setOption("keep_original", toggleOriginal(ctx.store.get().options.keep_original, code)) }));
+        toggleCountry: (code) => setOption("keep_original", toggleOriginal(ctx.store.get().options.keep_original, code)),
+        // every country of the chosen regions rebuilt (true) or kept original (false)
+        setCountries: (rebuild) => setOption("keep_original", rebuild ? [] : selectedCountries(ctx.store.get().selection, analysis.regions).sort()) }));
   }
 
   function updateContinue(state) {
