@@ -280,6 +280,37 @@ class RuleTests(unittest.TestCase):
         runs = ox.level_selection(a, tables, 3, {0, 1, 2}, group["A"])[1]
         self.assertEqual([[i for i, _ in run] for run in runs], [[0, 1]])       # one link from node 0 to node 2
 
+    def test_a_new_border_pair_carries_the_levels_its_road_is_chosen_for(self):
+        # A new road (a motorway opened since 2017) crosses from A to B where the disc has
+        # no border node: a new pair 9 / 9', with a slot at level 1 only. The old crossing
+        # (2) is on a longer way round. A: outer node 0 - 1, then 1 - 9 (new) and 1 - 2
+        # (old, long); B: 9' - 5 and 2' - 5 (long), 5 - 6 (outer).
+        from types import SimpleNamespace as NS
+        from ntg1 import osm_xac as ox
+        tail = [0, 1, 0x8002, 1, 0x8002, 1, 0x8002, 0, 0]          # slots at levels 1 to 3
+        link = lambda a, b: NS(a=a, b=b, word=3, pair=())
+        a = NS(nodes={0: (0, 0), 1: (1000, 0), 2: (2000, 3000), 9: (2000, 0)},
+               links={0: link(0, 1), 1: link(1, 2), 2: link(1, 9)},
+               border={0: tail, 2: tail, 9: list(ox.NEW_BORDER_TAIL)}, forbidden=set())
+        b = NS(nodes={2: (2000, 3000), 9: (2000, 0), 5: (3000, 0), 6: (4000, 0)},
+               links={0: link(2, 5), 1: link(5, 6), 2: link(9, 5)},
+               border={2: tail, 6: tail, 9: list(ox.NEW_BORDER_TAIL)}, forbidden=set())
+        tables = NS(primaryValues=[1.0] * 512, auxiliaryValues=[0.0] * 8)
+        # level 2, per tile: without the new node only the old crossing's road is a through
+        # route; with it the new road is one too
+        self.assertEqual(ox.level_selection(a, tables, 2)[0], {0, 1})
+        self.assertEqual(ox.level_selection(a, tables, 2, also={9})[0], {0, 1, 2})
+        self.assertEqual(ox.level_selection(a, tables, 2, also={9, 77})[0], {0, 1, 2})     # 77: no node of the tile
+        # level 3, over both tiles: the pair is one place, the route takes the new road
+        within = {"A": {0, 1, 2}, "B": {0, 1, 2}}
+        pair = (("A", 9), ("B", 9))
+        self.assertEqual(ox.group_selection({"A": a, "B": b}, tables, 3, within), {"A": {0, 1}, "B": {0, 1}})
+        self.assertEqual(ox.group_selection({"A": a, "B": b}, tables, 3, within, [pair]), {"A": {0, 2}, "B": {1, 2}})
+        # a pair that leads to a tile outside the search is an outer border node on request
+        self.assertEqual(ox.group_selection({"A": a}, tables, 2, {"A": {0, 1, 2}}, [pair]), {"A": {0, 1}})
+        self.assertEqual(ox.group_selection({"A": a}, tables, 2, {"A": {0, 1, 2}}, [pair], [("A", 9), ("B", 9)]),
+                         {"A": {0, 1, 2}})
+
     def test_classes_over_a_group_of_tiles(self):
         # A motorway (class 0, one-way west -> east) crosses from tile A into tile B at an
         # old border node pair; in B a piece of it took a service road's class. A second

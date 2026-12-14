@@ -353,17 +353,19 @@ def level2_border(tile) -> set:
 
 
 def level_selection(tile, tables, level: int = 2, within: Optional[set] = None,
-                    transit: Optional[set] = None) -> tuple:
+                    transit: Optional[set] = None, also=()) -> tuple:
     """(transit links, runs, kept nodes, graph) of the new tile's network at ``level``:
     the through routes between the border nodes of that level. Level 4 leaves out the
     alternatives for route options (docs/XAC-ROUTING.md). ``within``: the links of the
     level below; the search runs on those, so the levels stay nested. ``transit``: the
-    links when they were chosen over a group of tiles (``group_selection``)."""
+    links when they were chosen over a group of tiles (``group_selection``). ``also``:
+    nodes that count as border nodes of the level without a slot for it yet (the new
+    border nodes: their slots follow from what is chosen here)."""
     from . import higher_levels as hl
     graph = xac_tile.routing_graph(tile)
     if within is not None:
         graph = hl.restricted(graph, within)
-    graph.border = level_border(tile, level)
+    graph.border = level_border(tile, level) | {n for n in also if n in tile.border}
     if transit is None:
         transit = hl.transit_links(graph, tables, hl.ALL_LEVELS, (hl.is_tunnel,) if level < 4 else ())
     runs = hl.merged_links(graph, transit)
@@ -375,7 +377,7 @@ def level2_selection(tile, tables) -> tuple:
     return level_selection(tile, tables, 2)
 
 
-def group_selection(tiles: dict, tables, level: int, within: dict, joins=()) -> dict:
+def group_selection(tiles: dict, tables, level: int, within: dict, joins=(), also=()) -> dict:
     """{tile: transit links} at level 3 or 4 for tiles built together (``tiles``: name ->
     TileInput, ``within``: name -> the links of the level below). The disc chooses these
     levels over a group of tiles, a country or several (docs/XAC-ROUTING.md): the tiles are
@@ -383,8 +385,11 @@ def group_selection(tiles: dict, tables, level: int, within: dict, joins=()) -> 
     between two of the group's outer border nodes of the level uses it. With the whole
     group given this is the disc's rule; with a part of it the search still sees more than
     one tile at a time. ``joins``: pairs ((tile, node), (tile, node)) that are one place
-    whatever their slots say: the new border nodes between the halves of a split tile,
-    which is searched as the whole it was."""
+    whatever their slots say: the new border nodes between two tiles of the group (a
+    road that crosses where the disc has no border node; at level 2 only between the
+    halves of a split tile, which is searched as the whole it was). ``also``: (tile,
+    node) that are outer border nodes of the level without a slot for it (at level 2 a
+    half's new border nodes towards other tiles)."""
     from math import cos, radians
     from . import higher_levels as hl
     from .local_records import GLink, Graph
@@ -413,6 +418,7 @@ def group_selection(tiles: dict, tables, level: int, within: dict, joins=()) -> 
     graph = Graph(links, xy)
     graph.border = {tn for group in at.values() if len(group) == 1 for tn in group
                     if tn in graph.at and tn not in inner}
+    graph.border |= {tn for tn in map(tuple, also) if tn[0] in tiles and tn in graph.at and tn not in inner}
     used = hl.transit_links(graph, tables, hl.ALL_LEVELS, (hl.is_tunnel,) if level < 4 else ())
     out = {t: set() for t in tiles}
     for t, i in used:
@@ -1993,6 +1999,8 @@ def _base_name(t, new_border, moved=None, classes=None) -> str:
         parts.append(("agreed", sorted(agreed.items())))
     if classes:
         parts.append(("classes", sorted(classes.items(), key=repr)))
+    if classes is not None:
+        parts.append("new border nodes at level 2")     # the rule of _input_job
     return "%s-%s-%s-%s" % (t, _JOB["stamps"][t], _stamp(*parts), "input" if classes is not None else "base")
 
 
@@ -2072,7 +2080,9 @@ def _input_job(t):
         nt = apply_classes(_load(_base_name(t, cuts.new_border, cuts.moved)), _JOB["classes"].get(t, {}))
 
     def make():
-        return None if t in _JOB["whole"] else level_selection(nt.tile, _JOB["tables"], 2)[0]
+        # a new border node is a border node of level 2 as nearly every one of the disc's
+        # is: its road is a way into the tile like any other (docs/LONG-ROUTES.md)
+        return None if t in _JOB["whole"] else level_selection(nt.tile, _JOB["tables"], 2, also=nt.new_border)[0]
     if _JOB["cache"] is None:
         return make()
     level2 = _cached(_input_name(t, cuts.new_border, cuts.moved), make)
@@ -2106,12 +2116,14 @@ def _search_hook(progress, key: str):
 
 
 def _split_level2(group: dict, tables, tiles: list, whole: dict, joins, progress=None,
-                  cache: Optional[str] = None, names: Optional[dict] = None) -> dict:
+                  cache: Optional[str] = None, names: Optional[dict] = None, also=()) -> dict:
     """{tile: level-2 links} of the pieces of the split tiles (``whole``: piece -> its
     parent): each parent's pieces are searched as the one tile they were
     (``group_selection`` over them, joined at ``joins``). With a ``cache``, each parent's
     result is kept there, named by its pieces' inputs (``names``: piece -> the cache name
-    of its input, ``_input_name``) and their joins, so a restart does not search again."""
+    of its input, ``_input_name``) and their joins, so a restart does not search again.
+    ``also``: the new border nodes (tile, node), border nodes of the level where they lead
+    to a tile outside the parent."""
     from . import higher_levels as hl
     parts = {}
     for t in tiles:
@@ -2121,7 +2133,9 @@ def _split_level2(group: dict, tables, tiles: list, whole: dict, joins, progress
     def name(parent):
         part = parts[parent]
         own = sorted(map(sorted, (j for j in joins if j[0][0] in part and j[1][0] in part)))
-        return "%s-%s-level2" % (str(parent).replace("/", "_"), _stamp(CACHE_VERSION, [(t, names[t]) for t in part], own))
+        out = sorted(tn for tn in map(tuple, also) if tn[0] in part)
+        return "%s-%s-level2" % (str(parent).replace("/", "_"), _stamp(
+            CACHE_VERSION, [(t, names[t]) for t in part], own, *([out] if out else [])))
     kept = set()
     if cache is not None:                               # the stage's scale: the splits (pieces - 1)
         kept = {p for p in parts if os.path.exists(os.path.join(cache, name(p) + ".pkl"))}
@@ -2135,6 +2149,8 @@ def _split_level2(group: dict, tables, tiles: list, whole: dict, joins, progress
             part = {t: group[t] for t in parts[parent]}
 
             def search(part=part):
+                if also:
+                    return group_selection(part, tables, 2, {t: set(x.links) for t, x in part.items()}, joins, also)
                 return group_selection(part, tables, 2, {t: set(x.links) for t, x in part.items()}, joins)
             within.update(search() if cache is None else _cached(name(parent), search, cache))
     finally:
@@ -2330,12 +2346,19 @@ def build_group(disc, tiles: list, osm, include=None, simplify_m: Optional[float
         key_of = {(t, n): graphs[t].free_cuts[n] for v in pairs for t, n in v}
         del graphs
         _JOB.pop("graphs")
-        joins = [tuple(v) for v in pairs if whole.get(v[0][0]) is not None and whole.get(v[0][0]) == whole.get(v[1][0])]
+        # the new border node pairs: one place at levels 3 and 4 wherever both tiles are
+        # searched together; at level 2 only between the halves of a split tile, the other
+        # pairs' nodes are border nodes of their tiles there
+        every = [tuple(map(tuple, v)) for v in pairs]
+        joins = [v for v in every if whole.get(v[0][0]) is not None and whole.get(v[0][0]) == whole.get(v[1][0])]
+        inner = set(joins)
+        apart = [tn for v in every if v not in inner for tn in v]
         marks = []                                      # (tile, node, level), for the inputs as built
 
         def mark(level, chosen_links):
-            """Joined pairs whose road is in the level's network become border nodes of it."""
-            for (ta, na), (tb, nb) in joins:
+            """New pairs whose road is in the level's network on both sides become border
+            nodes of it."""
+            for (ta, na), (tb, nb) in every:
                 if link_at[ta][na] in chosen_links[ta] and link_at[tb][nb] in chosen_links[tb]:
                     for t, n in ((ta, na), (tb, nb)):
                         group[t].border[n][2 * level] |= 1          # a placeholder until both are laid out
@@ -2347,7 +2370,7 @@ def build_group(disc, tiles: list, osm, include=None, simplify_m: Optional[float
             within = {}
             if whole:
                 within = _split_level2(group, tables, tiles, whole, joins, progress, cache=cache, names=None if cache is None else {
-                    t: _input_name(t, new_border[t], moved[t]) for t in whole})
+                    t: _input_name(t, new_border[t], moved[t]) for t in whole}, also=apart)
             for t in tiles:
                 if t not in within:
                     within[t] = level2[t]
@@ -2369,7 +2392,7 @@ def build_group(disc, tiles: list, osm, include=None, simplify_m: Optional[float
                         chosen_level = {}
                         for part in parts:
                             chosen_level.update(group_selection({t: group[t] for t in part}, tables, level,
-                                                                {t: within[t] for t in part}, joins))
+                                                                {t: within[t] for t in part}, every))
                         within = chosen_level
                     finally:
                         hl.PROGRESS = saved_hook
@@ -2382,6 +2405,7 @@ def build_group(disc, tiles: list, osm, include=None, simplify_m: Optional[float
                      include_key, sorted((t, sorted(a.items())) for t, a in agreed.items())]
             if classes:
                 stamp.append(["classes"] + sorted((t, sorted(c.items(), key=repr)) for t, c in classes.items()))
+            stamp.append("new pairs joined at every level")
             if len(parts) > 1:
                 stamp.append(["by region"] + parts)     # one region: the key of the builds before
             if cache is not None:
