@@ -181,7 +181,8 @@ parked; they are kept out of the repository because they show the home area.
    ([ATTRIBUTES.md](ATTRIBUTES.md): pair word 0 bit 8, direction) are not
    set from the OSM `junction=roundabout` way, or the route search ignores
    them. Photo: route line across the ring at the junction of the main road
-   (the street name in the status bar is in the private notes). Analysis: [ROUNDABOUTS.md](ROUNDABOUTS.md)
+   (the street name in the status bar is in the private notes). Analysis:
+   [ROUNDABOUTS.md](ROUNDABOUTS.md)
    (checked on the image: the ring's links are all one-way the right way
    round, but five of seven lost the roundabout flag, and the route drove
    two of those against their one-way bits; one arm is also cut off).
