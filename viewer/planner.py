@@ -154,7 +154,10 @@ class Planner:
         box = self.box(disc, path)
         if box.state != "ready":
             return {"state": box.state, "message": box.message}
-        found = box.answer({"id": f"q{next(self._questions)}", "ask": ask, "entry": pairs, "limit": limit})
+        for _ in range(2):              # "ask again": it was waiting behind a question the software did not answer
+            found = box.answer({"id": f"q{next(self._questions)}", "ask": ask, "entry": pairs, "limit": limit})
+            if found.get("error") != "ask again":
+                break
         if found.get("state") != "done":
             raise LookupError(found.get("error") or "no answer")
         return {"state": "ready", "answer": found["answer"]}

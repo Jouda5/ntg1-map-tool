@@ -57,6 +57,8 @@ class FakeBox:
         names = _children(pairs) or {}
         names = sorted(names) if isinstance(names, (dict, list)) else []
         typed = pairs[-1][1].decode("latin-1") if pairs else ""
+        if typed == "STUCK":                # as when the software does not answer in time
+            raise LookupError("the destination entry gave no answer (%03x): None" % fkt)
         if fkt == 0x251:                   # what can follow
             follow = {0: [1, 0x4FF], 1: [6, 2, 0x4FF, 0x500], 2: [0x10, 0x4FF, 0x500, 3], 3: [4, 5]}.get(len(pairs), [])
             return len(follow).to_bytes(4, "big") + b"".join(c.to_bytes(2, "big") + b"\x01\x00" for c in follow)

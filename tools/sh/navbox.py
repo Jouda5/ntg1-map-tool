@@ -475,7 +475,7 @@ class NavBox:
             return self.names(pairs, max(1, min(int(limit), LIST_MOST)))
         if ask == "detail":
             found = self.detail(pairs)
-            out = {"pairs": [[c, v.decode("latin-1")] for c, v in found if c not in (121, 124)], "place": None}
+            out = {"pairs": [[c, v.decode("latin-1")] for c, v in found if c not in (121, 124, 382)], "place": None}
             if 124 in dict(found):
                 lon, lat = lonlat(dict(found)[124])
                 out["place"] = {"lon": lon, "lat": lat}
@@ -702,13 +702,30 @@ def _calculate(box, request, directory):
     _write(directory, name, state)
 
 
-def _answer(box, request, directory):
-    """A destination entry question of serve(), in its own copy of the box."""
-    answer = box.entry(request["ask"], request.get("entry") or [], request.get("limit", LIST_MOST))
-    _write(directory, str(request["id"]), dict(id=request["id"], state="done", answer=answer))
-
-
-ASKS_AT_ONCE = 8
+def _desk(box, directory, fd):
+    """The copy of the box that answers the destination entry's questions of serve(), one after the
+    other as they come through the pipe `fd`, so that what it has read from the disc stays at hand
+    (0.1 to 0.8 s a question instead of up to 2 s in a fresh copy). It ends after a question it
+    could not answer; serve() then starts a fresh copy."""
+    pending = b""
+    while True:
+        chunk = os.read(fd, 65536)
+        if not chunk:
+            return
+        pending += chunk
+        while b"\n" in pending:
+            line, pending = pending.split(b"\n", 1)
+            request = json.loads(line)
+            try:
+                answer = box.entry(request["ask"], request.get("entry") or [], request.get("limit", LIST_MOST))
+            except Exception as e:
+                _write(directory, str(request.get("id")), dict(id=request.get("id"), state="failed", error=str(e) or type(e).__name__))
+                if not isinstance(e, ValueError):     # no answer in time: start afresh, the waiting ones too
+                    for line in pending.split(b"\n")[:-1]:
+                        _write(directory, str(json.loads(line).get("id")), dict(state="failed", error="ask again"))
+                    return
+                continue
+            _write(directory, str(request["id"]), dict(id=request["id"], state="done", answer=answer))
 
 
 def serve(box, directory, jobs=4, stdin=None, stdout=None):
@@ -717,8 +734,8 @@ def serve(box, directory, jobs=4, stdin=None, stdout=None):
     at a time. DIR/ID.json holds the request's state: "calculating" with the simulated seconds so
     far, "done" with the routes and their links, or "failed" with an error. Ends when stdin closes.
     A request {"id": .., "ask": QUESTION, "entry": [[criterion, text], ...], "limit": N} is a
-    question of the destination entry (see NavBox.entry), answered in a copy of its own within a
-    second or so ("done" with "answer"), whatever routes are being calculated."""
+    question of the destination entry (see NavBox.entry), answered by a copy kept for questions
+    (see _desk) within a second or so ("done" with "answer"), whatever routes are being calculated."""
     stdin, stdout = stdin or sys.stdin, stdout or sys.stdout
     box.watch_ways()
     if box.run(120000, until="FULLY_OPERABLE", step=20) is None:
@@ -728,32 +745,51 @@ def serve(box, directory, jobs=4, stdin=None, stdout=None):
     box.echo = None
     print(json.dumps({"ready": round(box.ms / 1000, 1)}), file=stdout, flush=True)
     os.makedirs(directory, exist_ok=True)
-    running, waiting, pending, fd = {}, {"ask": [], "route": []}, b"", stdin.fileno()
+    running, waiting, pending, fd = {}, [], b"", stdin.fileno()
+    desk = None                         # (pid, the pipe to it) of the copy answering questions
 
-    def start(kind, request):
+    def fork(work):
         pid = os.fork()
         if pid == 0:
             code = 0
             try:
-                (_answer if kind == "ask" else _calculate)(box, request, directory)
-            except BaseException as e:
+                work()
+            except BaseException:
                 code = 1
-                try:
-                    _write(directory, str(request.get("id")), dict(id=request.get("id"), state="failed", error=str(e) or type(e).__name__))
-                except OSError:
-                    pass
             finally:
                 os._exit(code)
-        running[pid] = kind
+        return pid
+
+    def calculate(request):
+        try:
+            _calculate(box, request, directory)
+        except BaseException as e:
+            _write(directory, str(request.get("id")), dict(id=request.get("id"), state="failed", error=str(e) or type(e).__name__))
+            raise
+
+    def question(line):
+        nonlocal desk
+        if desk is None or desk[0] not in running:
+            if desk is not None:
+                os.close(desk[1])
+            r, w = os.pipe()
+            pid = fork(lambda: (os.close(w), _desk(box, directory, r)))
+            os.close(r)
+            running[pid], desk = "desk", (pid, w)
+        try:
+            os.write(desk[1], line + b"\n")
+        except BrokenPipeError:
+            running.pop(desk[0], None)
+            question(line)
     while True:
         while running:
             pid, _ = os.waitpid(-1, os.WNOHANG)
             if not pid:
                 break
             running.pop(pid, None)
-        for kind, most in (("ask", ASKS_AT_ONCE), ("route", jobs)):    # questions never wait behind routes
-            while waiting[kind] and sum(1 for k in running.values() if k == kind) < most:
-                start(kind, waiting[kind].pop(0))
+        while waiting and sum(1 for k in running.values() if k == "route") < jobs:
+            request = waiting.pop(0)
+            running[fork(lambda: calculate(request))] = "route"
         if b"\n" not in pending:
             if not select.select([fd], [], [], 0.05 if running else 0.5)[0]:
                 continue
@@ -765,13 +801,19 @@ def serve(box, directory, jobs=4, stdin=None, stdout=None):
         line, pending = pending.split(b"\n", 1)
         if line.strip():
             request = json.loads(line)
-            waiting["ask" if "ask" in request else "route"].append(request)
+            if "ask" in request:
+                question(json.dumps(request).encode())
+            else:
+                waiting.append(request)
+    if desk is not None:
+        os.close(desk[1])
     for pid in running:
         try:
             os.kill(pid, signal.SIGTERM)
         except OSError:
             pass
     return 0
+
 
 if __name__ == "__main__":
     sys.exit(main())

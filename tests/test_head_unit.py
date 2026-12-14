@@ -94,6 +94,8 @@ class Serve(unittest.TestCase):
         requests += [{"id": "q1", "ask": "spell", "entry": [[1, "CZ"], [2, "PR"]]},
                      {"id": "q2", "ask": "detail", "entry": [[1, "CZ"], [2, "NOWHERE"]]},
                      {"id": "q3", "ask": "nonsense", "entry": []},
+                     {"id": "q4", "ask": "spell", "entry": [[1, "CZ"], [2, "STUCK"]]},
+                     {"id": "q5", "ask": "spell", "entry": [[1, "CZ"], [2, "BRN"]]},
                      {"id": 4, "start": {"entry": [[1, "CZ"], [2, "BRNO"], [3, "HLAVNI"]]},
                       "destination": {"entry": [[1, "CZ"], [2, "PRAHA"], [3, "DLOUHA"], [5, "7"]]}}]
         proc.stdin.write("".join(json.dumps(q) + "\n" for q in requests).encode())
@@ -109,6 +111,14 @@ class Serve(unittest.TestCase):
         self.assertEqual(wait_for(lambda: state("q1"))["answer"], {"unique": "PRAHA", "letters": "", "whole": True})
         self.assertEqual(wait_for(lambda: state("q2"))["answer"], {"pairs": [], "place": None})
         self.assertEqual(wait_for(lambda: state("q3"))["state"], "failed")
+        self.assertIn("no answer", wait_for(lambda: state("q4"))["error"])
+        q5 = wait_for(lambda: state("q5"))                  # answered, by a fresh copy or, if queued, "ask again"
+        self.assertIn(q5["state"], ("done", "failed"))
+        if q5["state"] == "failed":
+            self.assertEqual(q5["error"], "ask again")
+        proc.stdin.write(b'{"id": "q6", "ask": "spell", "entry": [[1, "CZ"], [2, "BRN"]]}\n')
+        proc.stdin.flush()
+        self.assertEqual(wait_for(lambda: state("q6"))["answer"], {"unique": "BRN", "letters": "IO", "whole": False})
         four = wait_for(lambda: state("4"))
         self.assertEqual(four["state"], "done")
         self.assertEqual(four["described"], [[[1, "CZECH REPUBLIC"], [2, "BRNO"], [3, "HLAVNI"]],
