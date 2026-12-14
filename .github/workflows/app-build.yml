@@ -43,8 +43,8 @@ jobs:
       - name: Compiled route search (optional; without it the app searches in Python, slower)
         continue-on-error: true
         run: python -m ntg1 build-native
-      - name: Unit tests (tests that need the disc image skip themselves)
-        run: python -m unittest tests.test_app_jobs tests.test_app_server tests.test_app_pipeline
+      - name: Unit tests, all of them (tests that need the disc image skip themselves)
+        run: python -m unittest discover -s tests -t .
       - name: Build
         run: pyinstaller --noconfirm packaging/ntg1app.spec
       - name: Smoke test
