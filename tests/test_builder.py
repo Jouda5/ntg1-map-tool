@@ -135,6 +135,7 @@ class Builder(unittest.TestCase):
     def test_manifest_changes_only_the_edited_archive(self):
         from ntg1.build import DiscBuilder
         b = DiscBuilder(support.disc())
+        b.keep_database_stamp = True
         data = support.member_bytes("ED722_VA01_1.xac") + bytes(100)
         b.replace_member("ED722_VA01_1.xac", data)
         item = b._manifest_item()
@@ -153,6 +154,7 @@ class Builder(unittest.TestCase):
 
         def built_time(data):
             b = DiscBuilder(support.disc())
+            b.keep_database_stamp = True     # its own test; stamping reads the 226 MB GDB
             b.replace_member("ED722_VA01_1.xac", data)
             b.manifest()
             head = next(b.archive(name).stream())
@@ -176,6 +178,41 @@ class Builder(unittest.TestCase):
         head = next(b.archive(name).stream())
         self.assertEqual(struct.unpack_from("<I", head, 8)[0], parse_archive(name).timestamp)
 
+    def test_changed_map_gets_a_new_database_stamp(self):
+        """The unit keeps what it loaded from a disc while the database stamp (XACDB header,
+        copied into the GDB) stays the same: a changed map must carry a new one."""
+        from ntg1.build import DiscBuilder, read_database_stamp
+        source = read_database_stamp(support.member_bytes("ED722.xah"))
+        b = DiscBuilder(support.disc())
+        b.replace_member("ED722_VA01_1.xac", support.member_bytes("ED722_VA01_1.xac") + bytes(100))
+        b.contents()
+        self.assertEqual(b.changed, {"kN172EUx13_2.db_XAC", "kN172EUx13_0.db_XAC", "kN172EUx13G32a.DB_GDB"})
+        stamp = read_database_stamp(b._member_data("ED722.xah"))
+        self.assertGreater(stamp, source)
+        gdb = b._member_data("ED722_15_v32a.gdb")[:4096]
+        self.assertIn(stamp.encode() + b"\0\0ED722\0", gdb)
+        self.assertNotIn(source.encode(), gdb)
+
+    def test_database_stamp_follows_the_map(self):
+        from ntg1.build import DiscBuilder
+        def key(extra):
+            b = DiscBuilder(support.disc())
+            b.replace_member("ED722_VA01_1.xac", support.member_bytes("ED722_VA01_1.xac") + extra)
+            return b._map_key(True), b._map_key(False)
+        grown, source = key(bytes(100))
+        self.assertNotEqual(grown, source)
+        self.assertEqual(key(bytes(100))[0], grown)          # same map, same stamp
+        self.assertNotEqual(key(bytes(200))[0], grown)       # other map, other stamp
+        self.assertEqual(key(b"")[0], source)                # members as on the source: kept
+
+    def test_keep_database_stamp(self):
+        from ntg1.build import DiscBuilder
+        b = DiscBuilder(support.disc())
+        b.keep_database_stamp = True
+        b.replace_member("ED722_VA01_1.xac", support.member_bytes("ED722_VA01_1.xac") + bytes(100))
+        b.contents()
+        self.assertEqual(b.changed, {"kN172EUx13_2.db_XAC"})
+
     @unittest.skipUnless(SLOW, "set NTG1_SLOW=1 for full-image checks")
     def test_builder_reproduces_legacy_rename_image(self):
         from ntg1.build import DiscBuilder, stream_sha256
@@ -185,9 +222,39 @@ class Builder(unittest.TestCase):
         m = next(x for x in ren.members if x.name == "ED722_VA01_1.xac")
         b = DiscBuilder(support.disc())
         b.keep_archive_ids = True        # the legacy image kept the original archive times
+        b.keep_database_stamp = True     # and V19's database stamp
         b.replace_member(m.name, ren.read(m.offset, m.size))
         digest, n = stream_sha256(b.stream()[1])
         self.assertEqual(digest, "30d5831a8968ac6dad2f3d890d06c5bd6bd311eb709f3e4376ce0f610769d34c")
+
+
+class DatabaseStamp(unittest.TestCase):
+    """Without a disc: the stamp's format and where it is written."""
+    XAH = b"XACDB HEADER    " + bytes(8) + b" " * 16 + b"20171202204257\0\0ED722\0\0\0" + bytes(64)
+
+    def test_stamp_is_later_and_valid(self):
+        from ntg1.build import database_stamp
+        for key in (bytes(32), b"\xff" * 32, bytes(range(32))):
+            s = database_stamp("20171202204257", key)
+            self.assertEqual(len(s), 14)
+            self.assertGreater(s, "20171202204257")
+            self.assertLess(s, "20180701000000")
+        self.assertEqual(database_stamp("20171202204257", bytes(32)), "20171202204258")
+        self.assertEqual(database_stamp("20171231235959", bytes(32)), "20180101000000")
+
+    def test_written_to_header_and_gdb(self):
+        from ntg1.build import write_database_stamp, read_database_stamp
+        xah = bytearray(self.XAH)
+        gdb = bytearray(bytes(239) + b"20171202204257\0\0ED722\0" + bytes(100))
+        write_database_stamp(xah, gdb, "20180101120000")
+        self.assertEqual(read_database_stamp(bytes(xah)), "20180101120000")
+        self.assertEqual(gdb[239:253], b"20180101120000")
+        self.assertEqual(len(xah), len(self.XAH))
+
+    def test_gdb_without_its_copy_is_refused(self):
+        from ntg1.build import write_database_stamp
+        with self.assertRaises(ValueError):
+            write_database_stamp(bytearray(self.XAH), bytearray(1000), "20180101120000")
 
 
 if __name__ == "__main__":

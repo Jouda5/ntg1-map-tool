@@ -156,6 +156,7 @@ nearest known road.
 | 2026-12-07 | `czechia-osm` v5 (`test-czechia-osm-v5.iso`) | not recorded | not recorded | not recorded | **Loads; partly works.** The first disc with generated roads, routing and destination entry tested on the unit, driven around the tester's home. The disc boots, the map shows streets that are new in OSM, and a short route (home village → a town about 4 km away) is calculated and guided. **Six faults** (below): a new roundabout is not treated as one, longer routes fail or draw no route line, the car's position and a destination on the new home street snap to roads of the 2017 data, and the new street has no built-up area behind it. |
 | 2026-12-13 | `czechia-osm` v6 (`test-czechia-osm-v6.iso`) | not recorded | not recorded | not recorded | **Loads; routes after crashes.** Parked at home, no drive (map browsing and route calculation only). The first route calculations **crashed the unit about six times** (it reloaded the DVD as if newly inserted); after that it calculated every route tried: short (about 4 km), medium (two Praha districts, 10–12 km, one of them the route v5 refused) and long (Brno). Faults 2 and 6 of v5 are gone (routes found, route line drawn); built-up fill now behind the new street. New or remaining: the roundabout's route line looks wrong, the built-up outline is off, a short route makes a loop near its end, the route line has gaps at some zoom steps, and the Brno route avoids the D1 between Praha and Želiv. Details below. |
 | 2026-12-14 | `czechia-osm` v7 (`test-czechia-osm-v7.iso`) | not recorded | burn verified | not recorded | **Not read.** Inserted after v6: no "loading navigation data" screen, the map of the old home area (v6's) for about a second, then "can't read DVD"; the same after reinserting and after disconnecting the battery for 20 s. v6 reinserted loads normally. Cause: v7's archives carried the same IDs (FLDB creation times) and member counts as v6, so the unit kept v6's table of members and read v7 at v6's offsets. Fixed in the builder; `test-czechia-osm-v7b.iso` is v7 with new IDs (below). |
+| 2026-12-14 | `czechia-osm` v7b (`test-czechia-osm-v7b.iso`) | not recorded | not recorded | not recorded | **Loads; first short routes reset the whole head unit, then works.** Inserted after v6: the "loading navigation data" screen, then the new home area (the archive-ID fix works). The first short route from home (destination picked on the map): guidance screen zoomed far out, "route is being calculated", then "can't read DVD", two beeps and a reboot of the whole head unit, then the disc reloaded; three times. After a long route (Brno) every route worked, and every v6 fault checked was gone. Cause: the unit kept v6's loaded map tiles because both discs carry the same database stamp (below). `test-czechia-osm-v7e.iso` is v7b with a new stamp. |
 
 ### `czechia-osm` v5 in the car (Dec 7)
 
@@ -385,6 +386,11 @@ read-back details were not recorded.
      another set of tiles than the one before, so the first on which the
      firmware's database-change message went out; what its receivers do
      was not traced.
+     **Update Dec 14:** found in the simulator that the database manager
+     keeps its loaded tiles across a disc change as long as the database
+     stamp is the same, and every disc carried V19's stamp (v7e section
+     below). This is now the most likely cause; why V19 → v5 did not
+     crash is not known.
    - *Also possible: the map's route reference tables* (found by the
      route-line analysis, fault 5; measured on the image, not traced in
      the firmware). The unit looks a routing link up in those tables by a
@@ -645,6 +651,52 @@ counts, which so far always made the unit load a disc), then v7. If v7
 then loads with the "loading" screen and works, the stale table was the
 whole fault. If V19 itself shows no "loading" screen, eject it at once:
 the match rule is then the ID alone.
+
+**Result (Dec 14).** Loaded with the "loading" screen and showed the new
+home area. The first short route from home reset the whole head unit
+(two beeps, a boot as from the ignition key, then the disc reloaded),
+three times; after a route to Brno every route worked and all v6 faults
+checked were fixed. See the next section.
+
+### `czechia-osm` v7e: a new database stamp (Dec 14)
+
+**Why the first routes after a disc change crashed.** In the simulator
+(original software, eject and insert added to the drive model) a disc
+change does not make the routing side reread the map: the database
+manager keeps the tiles it has loaded, and the header of the database,
+in memory that survives a disc change and a restart (17 MB). After v6
+was swapped for v7b the next short route came out with v6's link
+numbers (the home tile starts one block earlier on v7b) and with no read
+from the disc at all; the same happened for v5 → v6 and v6 → V19.
+The firmware compares the 16-byte database stamp of `ED722.xah`
+([FORMAT.md](FORMAT.md), "Database stamp") before it reuses such data,
+and every disc we built carried V19's stamp. So in the car the first
+routes after inserting v7b ran on v6's home tile against v7b's tables,
+which is the likely source of the resets. A long route loads many tiles
+and pushes the old ones out of memory, which fits "after Brno every
+route works". That last step could not be shown in the simulator: after
+a disc change the box waits for the head unit's answer to its update
+request, which the simulator does not give. The v6 first-route crashes
+(Dec 13, after v5) fit the same cause.
+
+`test-czechia-osm-v7e.iso` is v7b with only the stamp changed, in
+`ED722.xah` and in the GDB's copy (`20171202204257` → `20180101120000`),
+manifest MD5s updated. 1,355,419,648 bytes, SHA-256
+`b26af597…f6d61254`, all 9 manifest MD5s read back; the simulator boots
+it and calculates the short home route. Every build from the builder
+since this fix gets its own stamp.
+
+In the car:
+1. Insert v6 (or v7b) and let it load; one short route there if possible,
+   so that tiles of the old disc are in memory.
+2. Insert v7e. Expected: the "loading" screen, the new home area.
+3. **At once a short route from home** (the one that reset the unit on
+   v7b). Expected: calculated and guided, no reset.
+4. If it still resets: eject, insert v7b, route to Brno first (the known
+   way round), and report; the cause is then elsewhere.
+
+Until v7e is confirmed: after inserting any new test disc, calculate a
+long route first.
 
 ### `test-balkans-osm`: checks (Dec 12, not burned yet)
 

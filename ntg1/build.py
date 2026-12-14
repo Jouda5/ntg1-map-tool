@@ -11,8 +11,10 @@ modified. ``DiscBuilder`` refuses to touch them.
 """
 from __future__ import annotations
 
+import datetime
 import hashlib
 import os
+import re
 import struct
 from typing import Iterator, Optional
 
@@ -39,6 +41,11 @@ class DiscBuilder:
         self.keep_archive_ids = False
         self.stamp_reference: Optional[Disc] = None
         self._stamped: set[str] = set()
+        # The database stamp (``database_stamp``): the unit keeps the data it loaded from a
+        # disc (tiles, tile table) across disc changes and restarts while this stamp is the
+        # same, so a disc whose map members differ from the source's gets a new one.
+        self.keep_database_stamp = False
+        self._database_stamped = False
 
     # -- edits -------------------------------------------------------------
     def archive(self, container_name: str) -> fldb.Archive:
@@ -61,6 +68,7 @@ class DiscBuilder:
         self.changed.add(container)
         self._md5_cache.pop(container, None)
         self._stamped.discard(container)
+        self._database_stamped = False
 
     def add_member(self, member_name: str, data: bytes, beside: str) -> None:
         """A new member in the archive that holds ``beside``."""
@@ -71,6 +79,7 @@ class DiscBuilder:
         self.changed.add(container)
         self._md5_cache.pop(container, None)
         self._stamped.discard(container)
+        self._database_stamped = False
 
     def remove_member(self, member_name: str) -> None:
         container = self.container_of(member_name)
@@ -80,6 +89,7 @@ class DiscBuilder:
         self.changed.add(container)
         self._md5_cache.pop(container, None)
         self._stamped.discard(container)
+        self._database_stamped = False
 
     def add_root_file(self, name: str, data: bytes) -> None:
         """A new file in the disc's root, its data after every other file (the OSM licence
@@ -92,6 +102,52 @@ class DiscBuilder:
         self.root_files[name] = data
 
     # -- output ------------------------------------------------------------
+    def _map_key(self, disc_state: bool) -> bytes:
+        """SHA-256 over every map archive's member records (name, size, CRC), as built
+        (``disc_state`` False: as on the source). Archive IDs and member offsets are left out."""
+        h = hashlib.sha256()
+        for c in sorted(self.source.containers, key=lambda c: c.name):
+            if c.name.startswith(PROTECTED_ARCHIVES) or c.size < fldb.TABLE_OFFSET:
+                continue
+            head = self.source.read(c.offset, fldb.TABLE_OFFSET)
+            if head[20:24] != b"FLDB":
+                continue
+            if disc_state and c.name in self.archives:
+                directory = self.archive(c.name).directory()
+            else:
+                count = struct.unpack_from("<I", head, 12)[0]
+                directory = self.source.read(c.offset + fldb.TABLE_OFFSET, count * fldb.RECORD_SIZE)
+            h.update(c.name.encode("latin1") + b"\0")
+            for i in range(0, len(directory), fldb.RECORD_SIZE):
+                h.update(directory[i + 4:i + fldb.RECORD_SIZE])      # size, name, CRC
+        return h.digest()
+
+    def _member_data(self, name: str) -> bytes:
+        a = self.archive(self.container_of(name))
+        m = next(m for m in a.members if m.name == name)
+        return m.read(0, m.size)
+
+    def _stamp_database(self) -> None:
+        """A new database stamp in the XACDB header and the GDB's copy of it when the map
+        members differ from the source's (see ``database_stamp``)."""
+        if self._database_stamped or self.keep_database_stamp or not self.changed:
+            return
+        xah = next((m.name for m in self.source.members if m.name.lower().endswith(".xah")), None)
+        gdb = next((m.name for m in self.source.members if m.name.lower().endswith(".gdb")), None)
+        if xah is None or gdb is None:
+            self._database_stamped = True
+            return
+        new_key = self._map_key(True)
+        if new_key != self._map_key(False):
+            x = bytearray(self._member_data(xah))
+            g = bytearray(self._member_data(gdb))
+            source_xah = self.source.read(next(m for m in self.source.members if m.name == xah).offset, 0x40)
+            stamp = database_stamp(read_database_stamp(source_xah), new_key)
+            write_database_stamp(x, g, stamp)
+            self.replace_member(xah, bytes(x))
+            self.replace_member(gdb, bytes(g))
+        self._database_stamped = True
+
     def _stamp(self, name: str) -> None:
         """Give a changed archive a new creation time if its members differ (see __init__)."""
         if name in self._stamped:
@@ -122,6 +178,7 @@ class DiscBuilder:
         return self._md5_cache[name]
 
     def manifest(self) -> bytes:
+        self._stamp_database()
         item = self._manifest_item()
         raw = self.source.read(item.offset, item.size)
         lines = raw.split(b"\r\n")
@@ -139,8 +196,9 @@ class DiscBuilder:
         return new
 
     def contents(self) -> dict:
+        self._stamp_database()
         files = {}
-        for name in self.changed:
+        for name in sorted(self.changed):
             self._stamp(name)
             a = self.archive(name)
             files[name] = (a.size(), a.stream())
@@ -184,6 +242,45 @@ class DiscBuilder:
                 os.remove(tmp)
             raise
         return h.hexdigest()
+
+
+XACDB_STAMP_AT = 0x28        # ED722.xah: "YYYYMMDDhhmmss", then two NULs and the database name
+XACDB_NAME_AT = 0x38
+
+
+def read_database_stamp(xah: bytes) -> str:
+    if xah[:12] != b"XACDB HEADER":
+        raise ValueError("not an XACDB header")
+    stamp = xah[XACDB_STAMP_AT:XACDB_STAMP_AT + 14].decode("latin1")
+    datetime.datetime.strptime(stamp, "%Y%m%d%H%M%S")
+    return stamp
+
+
+def database_stamp(source_stamp: str, key: bytes) -> str:
+    """The database stamp of a built disc: the source's + 1 s .. 2^24 s (about 194 days),
+    taken from the map members (``key``), so a rebuild of the same map gets the same stamp.
+
+    The unit names a database by this stamp (XACDB header +0x28, the struct the firmware
+    compares 16 bytes of; a copy sits in the GDB header). Vendor updates change it; ours
+    kept V19's, so the unit kept the previous disc's tiles and tile table after a disc
+    change and calculated the first routes on them (docs/HARDWARE-TESTS.md, v7b)."""
+    then = datetime.datetime.strptime(source_stamp, "%Y%m%d%H%M%S")
+    seconds = 1 + int.from_bytes(key[:4], "big") % (1 << 24)
+    return (then + datetime.timedelta(seconds=seconds)).strftime("%Y%m%d%H%M%S")
+
+
+def write_database_stamp(xah: bytearray, gdb: bytearray, stamp: str) -> None:
+    """Put ``stamp`` into the XACDB header and into the GDB header's copy (14 digits, two
+    NULs and the database name, within its first 4 KiB)."""
+    read_database_stamp(bytes(xah))
+    name = bytes(xah[XACDB_NAME_AT:XACDB_NAME_AT + 16]).split(b"\0", 1)[0]
+    hits = [m.start() for m in re.finditer(rb"\d{14}\0\0" + re.escape(name) + rb"\0", bytes(gdb[:4096]))]
+    if len(hits) != 1:
+        raise ValueError(f"GDB: {len(hits)} copies of the database stamp")
+    value = stamp.encode("ascii")
+    assert len(value) == 14 and value.isdigit()
+    xah[XACDB_STAMP_AT:XACDB_STAMP_AT + 14] = value
+    gdb[hits[0]:hits[0] + 14] = value
 
 
 def stream_sha256(chunks: Iterator[bytes]) -> tuple[str, int]:

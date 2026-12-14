@@ -122,6 +122,24 @@ There is no such field for the nodes, links or blocks of a tile (largest
 tile: 34 blocks) or for house numbers. +136 is 0 and probably counts
 `GR POSTLEITZAHL`, which is empty on this disc.
 
+**Database stamp.** `XACDB HEADER` +0x28 (file offset) holds a 14-digit
+time, `20171202204257` on V19, followed by two zero bytes and the database
+name (`ED722`) at +0x38. The GDB carries a copy of the same 16 bytes plus
+the name near its start (V19: +0xef). The firmware treats these 16 bytes
+as the database's identity: it compares them (16-byte `memcmp`) before it
+reuses data it keeps in memory that survives a disc change and a restart
+(the level-4 load check in `dbm_layer234.c`, a distance cache), and the
+database manager keeps the map tiles it has loaded in that memory (17 MB).
+A disc with other tiles but the same stamp can therefore be routed on the
+previous disc's tiles (found Dec 14 in the simulator; see
+[HARDWARE-TESTS.md](HARDWARE-TESTS.md), v7b). The builder writes a new
+stamp into `ED722.xah` and the GDB whenever any map archive's member
+directory differs from the source's: the source's time plus 1 s to
+2^24 s, taken from a hash of the directories, so the same build always
+gets the same stamp (`DiscBuilder.keep_database_stamp` turns it off).
+Tiles have their own `XAC HEADER` times and the LIT its own time; those
+are left as they are.
+
 ## 4. XAC header and coordinates
 
 - The version-9 XAC header has `ED722` at bytes 28–32 and the tile extents at
