@@ -147,3 +147,16 @@ burning, the checks in the car and how to report.
 - History up to the hand-over is in git; commit `94bd719` snapshots the
   previous agent's final state, including the removed `work/` research tree
   and Swift app.
+
+## Licence
+
+Copyright (C) 2026 the NTG1 Map Tool contributors.
+
+This program is free software: you can redistribute it and/or modify it under
+the terms of the GNU General Public License as published by the Free Software
+Foundation, either version 3 of the License, or (at your option) any later
+version. It is distributed WITHOUT ANY WARRANTY; see [LICENSE](LICENSE).
+
+The licence covers this project's own code and documentation only. It grants
+nothing for the original disc's map data or software, which you need from
+your own disc and must not share ([docs/LEGAL.md](docs/LEGAL.md)).
