@@ -427,6 +427,10 @@ class OriginalDiscTests(unittest.TestCase):
         self.assertEqual((self.tables.count, self.tables.layers), (28384, 7))
         self.assertEqual(self.tables.entry(28383), (0, 0))          # the number that blocks of other levels get
 
+    def test_a_map_tile_key_is_not_a_routing_tile(self):
+        with self.assertRaisesRegex(R.GdbError, "routing tile's code"):
+            R.link_report(self.disc, "10101520", (0, 0), (1, 1))
+
     def test_tables_are_written_as_they_are_on_the_disc(self):
         for number in (0, 1, 2, 9000, 20231, 28382):
             at, size = self.tables.entry(number)

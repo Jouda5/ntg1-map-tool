@@ -812,10 +812,15 @@ def link_report(disc, code: str, a: tuple, b: tuple, within: int = 25) -> list:
     from .subset import tile_table
     table = tile_table(disc, strict=False)
     n = numbering(table.rows, len(table.codes))
+    if code not in table.codes:
+        raise GdbError("no routing tile %r on this disc: give the routing tile's code, such as CZ0E "
+                       "(from the member ED722_CZ0E_1.xac), not a map tile key" % code)
     tile = table.codes.index(code)
     gdb = GdbFile.from_disc(disc)
     tables = Tables(gdb.read)
-    m = next(m for m in disc.members if m.name == "ED722_%s_1.xac" % code)
+    m = next((m for m in disc.members if m.name == "ED722_%s_1.xac" % code), None)
+    if m is None:
+        raise GdbError("routing tile %s has no level-1 member on this disc" % code)
     g = GeometryDecoder.decode(disc, m)
     starts = [s.offset for s in disc.inspect(m).sections if s.name == "VEKTORBLOCK"]
 
