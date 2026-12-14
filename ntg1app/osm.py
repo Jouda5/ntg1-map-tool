@@ -25,9 +25,13 @@ from .errors import ApiError
 from .jobs import JobCancelled
 
 AVAILABLE = hasattr(os, "fork") and sys.platform != "win32"
-# regions built this way and read back in full (docs/COUNTRIES.md "Results"): an attempt
-# at any other region may stop on time, memory or a country without destination-entry room
-TESTED_REGIONS = {3}
+# countries built from OSM and read back in full (docs/COUNTRIES.md "Results"; Czechia also
+# driven in the car): an attempt at any other country may stop on time, memory or a dense
+# area the builder can't fit yet
+TRIED_COUNTRIES = {"LU", "BE", "NL", "MO", "CZ", "AB", "BA", "CS", "MK"}
+# the build's own work folder (<cache>/build/<codes>) grows to about this many times the
+# extracts (Czechia 0.95 GB -> 6-14 GB, Benelux 2.2 GB -> 32 GB)
+WORK_PER_EXTRACT_BYTE = 16
 # Czechia: 66 tiles in about 3 h with six workers, at most 10.7 GB (Dec 5); a rough rule
 MINUTES_PER_TILE = 3.0
 MINUTES_MIN = 10.0
@@ -57,18 +61,38 @@ def phases(opts: dict) -> list:
     return [(k, WEIGHTS[k]) for k in keys]
 
 
-def command(source: str, out: str, regions: list, opts: dict) -> str:
-    parts = ["python3", "-m", "ntg1", "osm-regions", source, ",".join(str(r) for r in regions), out]
+def command(source: str, out: str, regions: list, opts: dict, countries: Optional[list] = None) -> str:
+    """The equivalent command line: ``osm-regions`` when every country of the regions is
+    rebuilt, else ``osm-countries`` with the regions kept."""
+    if countries is None:
+        parts = ["python3", "-m", "ntg1", "osm-regions", source, ",".join(str(r) for r in regions), out]
+    else:
+        parts = ["python3", "-m", "ntg1", "osm-countries", source, ",".join(countries), out,
+                 "--regions", ",".join(str(r) for r in regions)]
     if not opts["keep_trailing"]:
         parts.append("--no-trailing")
     return " ".join('"%s"' % p if " " in p else p for p in parts)
 
 
-def plan(disc, analysis, regions: list) -> dict:
-    """What an OSM build of these regions needs: countries, extracts (present or not),
-    tiles, a rough time, and whether this was tried."""
+def chosen(disc, analysis, regions: list, keep_original=()) -> tuple:
+    """(every country of the regions, the countries rebuilt from OSM): all but those in
+    ``keep_original``, which keep the disc's own map data."""
     from ntg1 import osm_country as oc
-    codes = oc.region_codes(disc, regions, analysis.table)
+    every = oc.region_codes(disc, regions, analysis.table)
+    unknown = sorted(set(keep_original) - set(every))
+    if unknown:
+        raise ApiError("bad_request", detail="not a country of the chosen regions: %s" % " ".join(unknown))
+    return every, [c for c in every if c not in set(keep_original)]
+
+
+def plan(disc, analysis, regions: list, keep_original=()) -> dict:
+    """What an OSM build of these regions needs: countries (each with its tiles and
+    whether it was tried), extracts (present or not), tiles, a rough time, the work
+    space, and whether this was tried. ``keep_original``: countries of the regions that
+    keep the disc's own data (``osm-countries … --regions``)."""
+    from ntg1 import osm_country as oc
+    from . import fsbrowse
+    every, codes = chosen(disc, analysis, regions, keep_original)
     folder = extracts_dir()
     extracts, seen = [], set()
     for c in codes:
@@ -80,15 +104,28 @@ def plan(disc, analysis, regions: list) -> dict:
             extracts.append({"name": os.path.basename(f), "path": p, "url": oc.extract_url(p), "file": f,
                              "present": os.path.exists(f),
                              "bytes": os.path.getsize(f) if os.path.exists(f) else None})
-    tiles = sum(len(oc.country_tiles(disc, c, analysis.table)) for c in codes)
-    minutes = max(MINUTES_MIN, tiles * MINUTES_PER_TILE)
+    counts = {c: len(oc.country_tiles(disc, c, analysis.table)) for c in every}
+    tiles = sum(counts[c] for c in codes)
+    minutes = max(MINUTES_MIN, tiles * MINUTES_PER_TILE) if codes else 0
     image = os.path.getsize(disc.path) if getattr(disc, "path", None) and os.path.exists(disc.path) else 4.7e9
-    guess = estimate(tiles, sum(e["bytes"] or 0 for e in extracts) / 1e6, image / 1e6)
-    return {"available": AVAILABLE, "regions": regions, "countries": codes, "tiles": tiles,
+    guess = estimate(tiles, sum(e["bytes"] or 0 for e in extracts) / 1e6, image / 1e6) if codes else {
+        "seconds": 0, "measured": False}
+    # the extracts still to download count at a guess of 500 MB each
+    work = WORK_PER_EXTRACT_BYTE * sum(e["bytes"] or 500e6 for e in extracts)
+    cache_root = os.path.dirname(folder)
+    probe = cache_root
+    while probe and not os.path.isdir(probe) and os.path.dirname(probe) != probe:
+        probe = os.path.dirname(probe)
+    return {"available": AVAILABLE, "regions": regions, "countries": codes,
+            "region_countries": [{"code": c, "tiles": counts[c], "osm": c in set(codes),
+                                  "tried": c in TRIED_COUNTRIES} for c in every],
+            "keep_original": [c for c in every if c not in set(codes)], "tiles": tiles,
             "extracts": extracts, "missing": sum(1 for e in extracts if not e["present"]),
-            "folder": folder, "tested": set(regions) <= TESTED_REGIONS,
+            "folder": folder, "tested": bool(codes) and set(codes) <= TRIED_COUNTRIES,
+            "untried": [c for c in codes if c not in TRIED_COUNTRIES],
+            "work_bytes": int(work), "work_free_bytes": fsbrowse.free_bytes(probe) if probe else None,
             "minutes_rough": int(round(minutes)), "memory_wanted_bytes": MEMORY_WANTED,
-            "seconds_estimate": int(round(max(MINUTES_MIN * 60, guess["seconds"]))),
+            "seconds_estimate": int(round(max(MINUTES_MIN * 60, guess["seconds"]))) if codes else 0,
             "estimate_measured": guess["measured"]}
 
 
@@ -180,7 +217,7 @@ class Progress:
 # -- the child process ----------------------------------------------------------------------
 
 def _child(conn, source: str, regions: list, path: str, keep_trailing: bool, cache: str, extracts: str,
-           verify: bool = True) -> None:
+           verify: bool = True, countries: Optional[list] = None) -> None:
     """Runs in the forked child: build, write, report; never returns. The backend's own
     progress state (``ntg1.progress.Tracker``: percent, time left, memory, the stages)
     goes to the parent as "status" messages; reading the image back (``verify``) is the
@@ -216,7 +253,11 @@ def _child(conn, source: str, regions: list, path: str, keep_trailing: bool, cac
                 send(("status", _safe(st)))
         tracker = AppTracker(sink=lambda s: send(("line", str(s))), decorate=False,
                              status_file=os.path.join(cache, "progress.json"), on_status=status)
-        builder = oc.build_regions(disc, set(regions), report, progress=tracker, cache=cache, extracts=extracts)
+        if countries is None:
+            builder = oc.build_regions(disc, set(regions), report, progress=tracker, cache=cache, extracts=extracts)
+        else:                               # some countries keep the disc's own data
+            builder = oc.build(disc, list(countries), set(regions), report, progress=tracker, cache=cache,
+                               extracts=extracts)
         tracker("splits %s, %s new border pairs, %d extra blocks" % (
             report.get("split_pairs"), report.get("new_border_pairs"),
             sum(len(v) for v in report.get("extra_blocks", {}).values())))
@@ -334,10 +375,11 @@ def _stop(pid: int) -> None:
 
 
 def run(job, source: str, regions: list, path: str, keep_trailing: bool, tiles: int, countries: int,
-        cache: str, extracts: str, poll: float = 0.5, verify: bool = False) -> dict:
+        cache: str, extracts: str, poll: float = 0.5, verify: bool = False, codes: Optional[list] = None) -> dict:
     """Build in a child process; ``job`` gets the phases and lines. Returns the child's
-    result dict. A cancel stops the child's whole process group and removes the partial
-    file."""
+    result dict. ``codes``: the countries rebuilt when not every country of the regions
+    is (None: all of them). A cancel stops the child's whole process group and removes
+    the partial file."""
     import multiprocessing
     import warnings
     if not AVAILABLE:
@@ -349,7 +391,7 @@ def run(job, source: str, regions: list, path: str, keep_trailing: bool, tiles: 
         pid = os.fork()
     if pid == 0:
         parent.close()
-        _child(child, source, regions, path, keep_trailing, cache, extracts, verify=verify)
+        _child(child, source, regions, path, keep_trailing, cache, extracts, verify=verify, countries=codes)
     child.close()
     _RUNNING[pid] = path
     started = pid
@@ -418,13 +460,17 @@ def run(job, source: str, regions: list, path: str, keep_trailing: bool, tiles: 
     return result
 
 
-def build(job, session, regions: list, path: str, opts: dict) -> dict:
-    """The build job for ``source: osm`` (pipeline.build for the original data)."""
+def build(job, session, regions: list, path: str, opts: dict, keep_original=()) -> dict:
+    """The build job for ``source: osm`` (pipeline.build for the original data).
+    ``keep_original``: countries of the regions that keep the disc's own data."""
     from ntg1.core import Disc, InvalidError
     from . import paths
     from .pipeline import _rename_failed
     disc, analysis = session.disc, session.analysis
-    info = plan(disc, analysis, regions)
+    info = plan(disc, analysis, regions, keep_original)
+    if not info["countries"]:
+        raise ApiError("osm_no_countries")
+    codes = info["countries"] if info["keep_original"] else None
     if info["missing"]:
         raise ApiError("osm_extracts_missing", vars={"n": info["missing"]})
     stamp = time.strftime("%Y%m%d-%H%M%S")
@@ -437,17 +483,20 @@ def build(job, session, regions: list, path: str, opts: dict) -> dict:
     job.log_line("output %s" % path)
     job.log_line("regions %s from OpenStreetMap: countries %s, %d tiles" % (
         ",".join(map(str, regions)), " ".join(info["countries"]), info["tiles"]))
+    if info["keep_original"]:
+        job.log_line("original map data kept for %s" % " ".join(info["keep_original"]))
     t0 = time.time()
     out = run(job, disc.path, regions, path, opts["keep_trailing"], info["tiles"], len(info["countries"]),
-              build_cache(info["countries"]), info["folder"], verify=opts["verify"])
+              build_cache(info["countries"]), info["folder"], verify=opts["verify"], codes=codes)
     size = os.path.getsize(path)
     job.log_line("wrote %s (%d bytes), sha256 %s" % (path, size, out["sha256"]))
     new_tiles = len((out["report"] or {}).get("split_pairs") or [])
     kept = sum(r["tiles"] for r in analysis.regions if r["id"] in set(regions))
     result = {"path": path, "bytes": size, "sha256": out["sha256"], "verified_files": None, "checked": False,
               "deep": None, "regions": regions, "options": opts, "tiles": kept + new_tiles,
-              "countries": info["countries"], "report": out["report"], "seconds": {}, "log_path": log_path,
-              "source": "osm", "command": command(disc.path, path, regions, opts)}
+              "countries": info["countries"], "keep_original": info["keep_original"], "report": out["report"],
+              "seconds": {}, "log_path": log_path,
+              "source": "osm", "command": command(disc.path, path, regions, opts, codes)}
     try:
         if opts["verify"]:
             job.set_phase("verify")

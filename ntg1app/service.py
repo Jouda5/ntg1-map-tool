@@ -18,7 +18,7 @@ from .errors import ApiError
 from .jobs import JobRunner
 
 ESTIMATE_KEYS = {"regions", "gdb", "lit", "keep_trailing", "coverage"}
-BUILD_KEYS = {"regions", "output_dir", "output_name", "options", "source"}
+BUILD_KEYS = {"regions", "output_dir", "output_name", "options", "source", "keep_original"}
 SOURCES = ("original", "osm")
 OPTION_DEFAULTS = {"gdb": True, "lit": True, "keep_trailing": True, "verify": True, "deep_check": False}
 SPACE_MARGIN = 1.05
@@ -58,6 +58,14 @@ def _bool(body: dict, key: str, default: bool) -> bool:
     if not isinstance(v, bool):
         raise ApiError("bad_request", detail="%s must be true or false" % key)
     return v
+
+
+def _codes(body: dict, key: str = "keep_original") -> list:
+    """A list of country codes in the request (empty when not given)."""
+    codes = body.get(key, [])
+    if not isinstance(codes, list) or not all(isinstance(c, str) and 1 <= len(c) <= 3 for c in codes):
+        raise ApiError("bad_request", detail="%s must be a list of country codes" % key)
+    return codes
 
 
 def _unknown(body: dict, allowed: set, what: str) -> None:
@@ -308,6 +316,9 @@ class Session:
         source = body.get("source", "original")
         if source not in SOURCES:
             raise ApiError("bad_request", detail="source must be one of %s" % ", ".join(SOURCES))
+        keep_original = _codes(body)
+        if keep_original and source != "osm":
+            raise ApiError("bad_request", detail="keep_original is for source osm")
         regions = self._regions(body)
         if self.runner.running:
             raise ApiError("job_running", 409)
@@ -320,9 +331,11 @@ class Session:
             # the region subset's switches and checks do not apply: the OSM step always
             # cuts the map and destination entry to the regions
             opts.update(gdb=True, lit=True, deep_check=False)
-            missing = osm.plan(self.disc, self.analysis, regions)["missing"]
-            if missing:
-                raise ApiError("osm_extracts_missing", vars={"n": missing})
+            info = osm.plan(self.disc, self.analysis, regions, keep_original)
+            if not info["countries"]:
+                raise ApiError("osm_no_countries")
+            if info["missing"]:
+                raise ApiError("osm_extracts_missing", vars={"n": info["missing"]})
         check = self.check_output({"output_dir": body.get("output_dir"), "output_name": body.get("output_name"),
                                    "regions": regions, "gdb": opts["gdb"], "keep_trailing": opts["keep_trailing"]})
         if check["problems"]:
@@ -339,19 +352,22 @@ class Session:
                     self.last_result = job.result
         if source == "osm":
             from . import osm
-            return self.runner.start("build", osm.phases(opts), lambda job: osm.build(job, self, regions, path, opts),
+            return self.runner.start("build", osm.phases(opts),
+                                     lambda job: osm.build(job, self, regions, path, opts, keep_original),
                                      on_finish=finish)
         return self.runner.start("build", pipeline.phases(opts),
                                  lambda job: pipeline.build(job, self, regions, path, opts), on_finish=finish)
 
     # -- OpenStreetMap -------------------------------------------------------------------
     def osm_plan(self, body: dict) -> dict:
-        """What an OSM build of the regions needs (``osm.plan``)."""
+        """What an OSM build of the regions needs (``osm.plan``); ``keep_original``: the
+        countries of the regions that keep the disc's own data."""
         from . import osm
-        _unknown(body, {"regions"}, "osm")
+        _unknown(body, {"regions", "keep_original"}, "osm")
+        keep_original = _codes(body)
         regions = self._regions(body)
         with self.lock:
-            return osm.plan(self.disc, self.require_analysis(), regions)
+            return osm.plan(self.disc, self.require_analysis(), regions, keep_original)
 
     def osm_download(self, body: dict):
         """Start downloading the extracts the regions need that are not there yet."""

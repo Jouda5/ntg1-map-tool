@@ -235,7 +235,7 @@ Validated by the previous agent, and spot-checked again in this review where mar
 - Vector geometry: nodes, links, cross-block topology, extended coordinates,
   boundary/peer nodes. 98.9M nodes and 107.8M links decode over the whole disc.
   ✔ Vatican 163 points / 178 edges; Monaco 2,105 / 2,332.
-- Projection (empirical, checked against OSM in six regions):
+- Projection (confirmed in the nav box's GPS conversion, see FORMAT.md):
   `lon = x / 72000`, `lat = y * 0.000009`.
 - Link attributes (dictionary and payload structure), local link references,
   endpoint groups and block lists. These are structural only: road-class and

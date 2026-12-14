@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import {
   toggleRegion, selectAll, regionTitle, nameCodes, regionOfPixel, isBorder, paint, stepFor,
   estimateRequest, buildRequest, DEFAULT_OPTIONS, regionOfCountry, osmReady, isOsm,
+  keptOriginal, osmPlanRequest, toggleOriginal,
 } from "../js/state.js";
 import { next, prev, STEPS } from "../js/steps.js";
 import { t, fill } from "../js/i18n.js";
@@ -93,7 +94,7 @@ test("OpenStreetMap source: build request, readiness, download step", () => {
   assert.equal(osm.source, "osm");
   assert.deepEqual([osm.options.gdb, osm.options.lit, osm.options.deep_check], [true, true, false]);
   assert.equal(isOsm(DEFAULT_OPTIONS), false);
-  const plan = { available: true, regions: [3], missing: 0 };
+  const plan = { available: true, regions: [3], missing: 0, countries: ["LU"] };
   assert.equal(osmReady(plan, [3], null), true);
   assert.equal(osmReady(plan, [1, 3], null), false);                  // plan of another selection
   assert.equal(osmReady({ ...plan, missing: 1 }, [3], null), false);
@@ -102,6 +103,25 @@ test("OpenStreetMap source: build request, readiness, download step", () => {
   assert.equal(osmReady(null, [3], null), false);
   const server = { disc: { verified: true }, analysis: {}, job: { kind: "download", state: "running" } };
   assert.equal(stepFor(server, "save"), "regions");
+});
+
+test("OpenStreetMap source: some countries keep the original map", () => {
+  const out = { dir: "/tmp", name: "a.iso" };
+  // HU kept; FR is of a region no longer chosen and drops out of the request
+  const opts = { ...DEFAULT_OPTIONS, source: "osm", keep_original: ["HU", "FR"] };
+  assert.deepEqual(keptOriginal([6], opts, regions), ["HU"]);
+  assert.deepEqual(keptOriginal([6], { ...DEFAULT_OPTIONS, keep_original: undefined }, regions), []);
+  assert.deepEqual(osmPlanRequest([6, 1], opts, regions), { regions: [1, 6], keep_original: ["HU"] });
+  assert.deepEqual(buildRequest([6], opts, out, regions).keep_original, ["HU"]);
+  assert.equal("keep_original" in buildRequest([6], { ...opts, source: "original" }, out, regions), false);
+  assert.deepEqual(toggleOriginal(["HU"], "CZ"), ["CZ", "HU"]);
+  assert.deepEqual(toggleOriginal(["CZ", "HU"], "CZ"), ["HU"]);
+  assert.deepEqual(toggleOriginal(undefined, "CZ"), ["CZ"]);
+  const plan = { available: true, regions: [6], missing: 0, countries: ["CZ"], keep_original: ["HU", "PL"] };
+  assert.equal(osmReady(plan, [6], null, ["HU", "PL"]), true);
+  assert.equal(osmReady(plan, [6], null, ["HU"]), false);              // plan of another choice
+  assert.equal(osmReady({ ...plan, countries: [] }, [6], null, ["HU", "PL"]), false);
+  assert.deepEqual(nameCodes([0, 6], regions, ["CZ", "MO"]), ["CZ", "MO"]);
 });
 
 // -- a running build's progress (the backend's state, ntg1/progress.py) -------------------------

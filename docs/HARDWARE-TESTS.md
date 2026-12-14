@@ -3,6 +3,46 @@
 The real-unit tests from ROADMAP M1b/M1c, ready to run. Record every attempt
 in the log table at the end. Read [BRICK-RISK.md](BRICK-RISK.md) first.
 
+## Next car tests (open since Dec 14)
+
+Run these first, in this order. Background in the log (Dec 14) and the v7
+sections below.
+
+1. **`test-czechia-osm-v7c.iso`: route line or map?** v7c is v7b with the
+   route-line reference tables emptied, so the blue line is painted from
+   the route's own points (1,328,130,048 bytes, SHA-256 `940a926d…`). It
+   can go in right after v7b (same routing
+   data). Background: on v7b the head unit reset itself (two beeps, black
+   screen, reboot) as a short route from home to the town about 4 km away
+   was shown, and once while the map was moved near that town at the 200 m
+   or 500 m scale with no route; the nav box reloaded the disc a few times
+   after a route to Kobyliské náměstí (Praha) was shown (log, Dec 14).
+   1. The short route from home to the nearby town.
+   2. The route to Kobyliské náměstí.
+   3. With no route, move the map around the nearby town at the 200 m and
+      500 m scales.
+
+   No crash on 1 and 2: the route-line tables are the cause. A crash on 3:
+   the map data itself.
+2. **`test-czechia-osm-v7e.iso`: the first routes after a disc change**
+   (section "`czechia-osm` v7e" below). Load v6 (one short route there if
+   possible), insert v7e, then at once the short route from home. Expected:
+   the "loading navigation data" screen and no reset.
+3. **Open questions on the v7b head-unit resets** (answers help even
+   without a new disc):
+   - After the Brno route on v7b, was the short route to the nearby town
+     tried again, and did it work?
+   - Where was the map centred when it went black (which side of the
+     nearby town), and was the scale bar at 200 m or at 500 m?
+   - Does it happen again at the same place and scale on v7b? If so, note
+     both: that pins it to one map tile and layer.
+4. **GPS position** on another day, or with the original V19 disc at the
+   same spot (Kobyliské náměstí, arriving from the north): is the car
+   still drawn 5–10 m south? The map data and the unit's conversion of
+   GPS coordinates were checked at the desk and are not the cause
+   ([FORMAT.md](FORMAT.md)), so the same offset on V19 would show it is the
+   unit's own.
+
 ## 0. Before inserting any disc
 
 - [ ] Read the unit's installed navigation software version (service menu).
@@ -157,6 +197,7 @@ nearest known road.
 | 2026-12-13 | `czechia-osm` v6 (`test-czechia-osm-v6.iso`) | not recorded | not recorded | not recorded | **Loads; routes after crashes.** Parked at home, no drive (map browsing and route calculation only). The first route calculations **crashed the unit about six times** (it reloaded the DVD as if newly inserted); after that it calculated every route tried: short (about 4 km), medium (two Praha districts, 10–12 km, one of them the route v5 refused) and long (Brno). Faults 2 and 6 of v5 are gone (routes found, route line drawn); built-up fill now behind the new street. New or remaining: the roundabout's route line looks wrong, the built-up outline is off, a short route makes a loop near its end, the route line has gaps at some zoom steps, and the Brno route avoids the D1 between Praha and Želiv. Details below. |
 | 2026-12-14 | `czechia-osm` v7 (`test-czechia-osm-v7.iso`) | not recorded | burn verified | not recorded | **Not read.** Inserted after v6: no "loading navigation data" screen, the map of the old home area (v6's) for about a second, then "can't read DVD"; the same after reinserting and after disconnecting the battery for 20 s. v6 reinserted loads normally. Cause: v7's archives carried the same IDs (FLDB creation times) and member counts as v6, so the unit kept v6's table of members and read v7 at v6's offsets. Fixed in the builder; `test-czechia-osm-v7b.iso` is v7 with new IDs (below). |
 | 2026-12-14 | `czechia-osm` v7b (`test-czechia-osm-v7b.iso`) | not recorded | not recorded | not recorded | **Loads; first short routes reset the whole head unit, then works.** Inserted after v6: the "loading navigation data" screen, then the new home area (the archive-ID fix works). The first short route from home (destination picked on the map): guidance screen zoomed far out, "route is being calculated", then "can't read DVD", two beeps and a reboot of the whole head unit, then the disc reloaded; three times. After a long route (Brno) every route worked, and every v6 fault checked was gone. Cause: the unit kept v6's loaded map tiles because both discs carry the same database stamp (below). `test-czechia-osm-v7e.iso` is v7b with a new stamp. |
+| 2026-12-14 | `czechia-osm` v7b, drive | not recorded | not recorded | not recorded | **Drive to Praha and back; resets with routes and once while moving the map.** Route from home to Kobyliské náměstí (a complicated junction): the nav box reloaded the disc a few times after the route had been calculated and shown (soft reset). Once the **whole head unit** reset (high beep, black for a while) while the map was being moved near the town about 4 km from home at the 200 m or 500 m scale, with no route. Driving back with the map only (50 m and 100 m scales, no route): smooth, no fault. The car is drawn about 5–10 m south of its true place (at Kobyliské náměstí, arriving from the north, it was shown south of the junction while under its traffic light); looked right when stopped elsewhere. Next: "Next car tests" at the top. |
 
 ### `czechia-osm` v5 in the car (Dec 7)
 
@@ -817,6 +858,9 @@ parked anywhere, the map moved by hand to each place:
 
 All of these can be checked from the tester's home; destination entry, the map and
 route calculation do not need the real place.
+
+First the **"Next car tests"** at the top of this file (v7c, v7e, the open
+questions on the v7b resets, the GPS position); the list below is older.
 
 0. **`czechia-osm` v6** around home (the checks above): first run Dec
    13, parked (see "`czechia-osm` v6 in the car"); still to do on it: a

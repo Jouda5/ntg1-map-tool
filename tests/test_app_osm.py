@@ -53,11 +53,13 @@ class ProgressTests(unittest.TestCase):
         opts = {"keep_trailing": False, "verify": True}
         self.assertEqual(osm.command("/a b/v19.iso", "/o/x.iso", [1, 3], opts),
                          'python3 -m ntg1 osm-regions "/a b/v19.iso" 1,3 /o/x.iso --no-trailing')
+        self.assertEqual(osm.command("/v19.iso", "/o/x.iso", [6], {"keep_trailing": True}, ["CZ"]),
+                         "python3 -m ntg1 osm-countries /v19.iso CZ /o/x.iso --regions 6")
         self.assertEqual([k for k, _ in osm.phases(opts)], ["prepare", "roads", "mapentry", "write", "verify"])
         self.assertEqual([k for k, _ in osm.phases({"verify": False})], ["prepare", "roads", "mapentry", "write"])
 
 
-def _fake_child(conn, source, regions, path, keep_trailing, cache, extracts, verify=True):
+def _fake_child(conn, source, regions, path, keep_trailing, cache, extracts, verify=True, countries=None):
     """Stands in for the build: a few lines, a written file, the result."""
     code = 1
     try:
@@ -73,7 +75,7 @@ def _fake_child(conn, source, regions, path, keep_trailing, cache, extracts, ver
         os._exit(code)
 
 
-def _slow_child(conn, source, regions, path, keep_trailing, cache, extracts, verify=True):
+def _slow_child(conn, source, regions, path, keep_trailing, cache, extracts, verify=True, countries=None):
     os.setpgrp()
     with open(path + ".partial", "wb") as f:
         f.write(b"partial")
@@ -87,7 +89,7 @@ def _slow_child(conn, source, regions, path, keep_trailing, cache, extracts, ver
     os._exit(0)
 
 
-def _failing_child(conn, source, regions, path, keep_trailing, cache, extracts, verify=True):
+def _failing_child(conn, source, regions, path, keep_trailing, cache, extracts, verify=True, countries=None):
     conn.send(("error", "InvalidError", "a half of a split tile is still too large (more than one split per "
                "tile is not done yet): ED722_ZZ00", "Traceback …"))
     os._exit(1)
@@ -378,6 +380,20 @@ class PlanTests(unittest.TestCase):
             self.assertFalse(east["tested"])
             self.assertEqual(len(east["countries"]), 15)
             self.assertIn("europe/kosovo", [e["path"] for e in east["extracts"]])
+            self.assertEqual(len(east["region_countries"]), 15)
+            # Czechia alone from OSM, the rest of region 6 with the disc's own data
+            others = [c for c in east["countries"] if c != "CZ"]
+            cz = osm.plan(d, SimpleNamespace(table=tile_table(d)), [6], others)
+            self.assertEqual((cz["countries"], cz["keep_original"], cz["tested"], cz["untried"]),
+                             (["CZ"], others, True, []))
+            self.assertEqual(cz["tiles"], next(c["tiles"] for c in east["region_countries"] if c["code"] == "CZ"))
+            self.assertEqual([e["path"] for e in cz["extracts"]], ["europe/czech-republic"])
+            self.assertEqual(cz["work_bytes"], osm.WORK_PER_EXTRACT_BYTE * 500e6)
+            none = osm.plan(d, SimpleNamespace(table=tile_table(d)), [6], east["countries"])
+            self.assertEqual((none["countries"], none["tested"], none["extracts"], none["seconds_estimate"]),
+                             ([], False, [], 0))
+            with self.assertRaises(ApiError):
+                osm.plan(d, SimpleNamespace(table=tile_table(d)), [3], ["CZ"])
 
 
 class ServiceTests(unittest.TestCase):
@@ -393,6 +409,12 @@ class ServiceTests(unittest.TestCase):
             self.assertEqual(e.exception.code, "no_disc")
             with self.assertRaises(ApiError) as e:
                 s.osm_plan({"regions": [3], "extra": 1})
+            self.assertEqual(e.exception.code, "bad_request")
+            with self.assertRaises(ApiError) as e:
+                s.osm_plan({"regions": [3], "keep_original": "LU"})
+            self.assertEqual(e.exception.code, "bad_request")
+            with self.assertRaises(ApiError) as e:
+                s.build({"regions": [3], "output_dir": tmp, "output_name": "a.iso", "keep_original": ["LU"]})
             self.assertEqual(e.exception.code, "bad_request")
 
 

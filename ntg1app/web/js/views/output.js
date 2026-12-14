@@ -3,7 +3,7 @@ import { h, replace } from "../dom.js";
 import { t } from "../i18n.js";
 import { bytes, defaultFileName, joinPath, validFileName, withIso } from "../format.js";
 import { createFileBrowser } from "../components/filebrowser.js";
-import { buildRequest, isOsm, nameCodes } from "../state.js";
+import { buildRequest, isOsm, keptOriginal, nameCodes, selectedCountries } from "../state.js";
 
 export function mount(root, ctx) {
   const state0 = ctx.store.get();
@@ -12,7 +12,9 @@ export function mount(root, ctx) {
   let output = { ...state0.output };
   if (!output.dir) output.dir = server.disc.output_dir || server.settings.last_output_dir || "";
   if (!output.nameTouched || !output.name) {
-    output.name = defaultFileName(nameCodes(state0.selection, regions), new Date(), isOsm(state0.options));
+    const kept = isOsm(state0.options) ? new Set(keptOriginal(state0.selection, state0.options, regions)) : new Set();
+    const only = kept.size ? selectedCountries(state0.selection, regions).filter((c) => !kept.has(c)) : undefined;
+    output.name = defaultFileName(nameCodes(state0.selection, regions, only), new Date(), isOsm(state0.options));
     output.nameTouched = false;
   }
   ctx.store.set({ output });
@@ -85,7 +87,7 @@ export function mount(root, ctx) {
     const s = ctx.store.get();
     buildBtn.disabled = true;
     try {
-      const r = await ctx.api.post("/api/build", buildRequest(s.selection, s.options, { dir: output.dir, name: withIso(output.name) }));
+      const r = await ctx.api.post("/api/build", buildRequest(s.selection, s.options, { dir: output.dir, name: withIso(output.name) }, regions));
       ctx.store.set({ job: r.job });
       ctx.watchJob();
       ctx.go("building");
@@ -118,7 +120,8 @@ export function mount(root, ctx) {
     const nCountries = s.selection.length ? regions.filter((r) => s.selection.includes(r.id)).reduce((n, r) => n + r.countries.length, 0) : 0;
     replace(summary,
       h("h2", { class: "small-heading" }, t("save.summaryHeading")),
-      h("p", {}, t(osm ? "save.summaryOsm" : "save.summary1", { regions: s.selection.length, countries: nCountries })),
+      h("p", {}, t(osm ? "save.summaryOsm" : "save.summary1", { regions: s.selection.length, countries: nCountries,
+        osm: nCountries - (osm ? keptOriginal(s.selection, o, regions).length : 0) })),
       h("p", { class: "mono" }, path),
       check && check.need_bytes ? h("p", { class: "muted" }, t("save.sizeLine", {
         size: bytes(check.need_bytes / 1.05), free: check.free_bytes === null ? "?" : bytes(check.free_bytes) })) : null,

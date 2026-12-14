@@ -16,7 +16,19 @@ export function sourceChoice(source, available, onChange) {
     card("osm", t("osm.osmTitle"), available ? t("osm.osmText") : t("osm.unavailable"), !available));
 }
 
-// plan: /api/osm/plan or null; job: the current job; actions: {download, cancel, reveal}
+// One row per country of the chosen regions: rebuilt from OpenStreetMap (checked) or kept
+// with the disc's own data; whether it was built this way before.
+function countryRows(plan, names, toggle) {
+  return h("ul", { class: "osm-countries small" }, plan.region_countries.map((c) => h("li", {},
+    h("label", { class: "check" },
+      h("input", { type: "checkbox", checked: c.osm, onchange: () => toggle(c.code) }), " ",
+      h("span", {}, names[c.code] || c.code), " ",
+      h("span", { class: "muted" }, t("osm.countryTiles", { n: c.tiles })), " ",
+      c.osm ? h("span", { class: "badge " + (c.tried ? "ok" : "warn") }, t(c.tried ? "osm.tried" : "osm.notTried"))
+        : h("span", { class: "muted" }, t("osm.keptOriginal"))))));
+}
+
+// plan: /api/osm/plan or null; job: the current job; actions: {download, cancel, reveal, toggleCountry}
 export function osmPanel(plan, pending, error, job, names, memory, actions) {
   if (error) return h("div", { class: "osm-panel" }, h("p", { class: "error" }, error));
   if (!plan) return h("div", { class: "osm-panel" }, h("p", { class: "muted" }, pending ? t("regions.meterPending") : ""));
@@ -28,14 +40,25 @@ export function osmPanel(plan, pending, error, job, names, memory, actions) {
     h("span", { class: "mono" }, e.name), " ",
     h("span", { class: "muted small" }, e.present ? bytes(e.bytes) : t("osm.toDownload"))));
   const warnings = [];
-  if (!plan.tested) warnings.push(h("li", {}, t("osm.untested")));
-  warnings.push(h("li", {}, t(plan.estimate_measured ? "osm.timeMeasured" : "osm.time", { time: duration(osmSeconds(plan)) })));
+  if (!plan.countries.length) warnings.push(h("li", {}, t("osm.noCountries")));
+  if (plan.countries.length && !plan.tested) {
+    warnings.push(h("li", {}, t("osm.untested", { list: plan.untried.map((c) => names[c] || c).join(", ") })));
+  }
+  if (plan.countries.length) {
+    warnings.push(h("li", {}, t(plan.estimate_measured ? "osm.timeMeasured" : "osm.time", { time: duration(osmSeconds(plan)) })));
+  }
+  if (plan.countries.length && plan.work_free_bytes != null && plan.work_free_bytes < plan.work_bytes) {
+    warnings.push(h("li", {}, t("osm.space", { need: bytes(plan.work_bytes, 0), free: bytes(plan.work_free_bytes, 0) })));
+  }
   if (memory && memory < plan.memory_wanted_bytes) {
     warnings.push(h("li", {}, t("osm.memory", { memory: bytes(memory, 0), wanted: bytes(plan.memory_wanted_bytes, 0) })));
   }
   return h("div", { class: "osm-panel" },
     h("h2", { class: "small-heading" }, t("osm.panelHeading")),
-    h("p", { class: "small" }, t("osm.countries", { list: plan.countries.map((c) => names[c] || c).join(", ") })),
+    h("p", { class: "small" }, t("osm.countriesHint"), " ",
+      h("button", { type: "button", class: "link small", onclick: () => actions.setCountries(true) }, t("regions.all")), " · ",
+      h("button", { type: "button", class: "link small", onclick: () => actions.setCountries(false) }, t("regions.none"))),
+    countryRows(plan, names, actions.toggleCountry),
     h("p", { class: "small" }, t("osm.files", { ready, n: plan.extracts.length })),
     h("ul", { class: "extracts small" }, items),
     downloading ? h("div", { class: "download" },

@@ -156,6 +156,9 @@ canvas.regionmap { width: 100%; height: auto; display: block; }
 .osm-panel ul.extracts li { display: flex; gap: 4px; align-items: center; margin: 3px 0; }
 .osm-panel ul.extracts .badge { width: 18px; height: 18px; font-size: 0.75rem; }
 .osm-panel ul.osm-warnings { padding-left: 18px; margin: 8px 0; }
+.osm-panel ul.osm-countries { list-style: none; padding: 0; margin: 4px 0 8px; }
+.osm-panel ul.osm-countries li { margin: 2px 0; }
+.osm-panel ul.osm-countries .badge { display: inline-block; width: auto; height: auto; border-radius: 9px; padding: 0 7px; font-size: 0.72rem; font-weight: 600; line-height: 1.5; }
 .options { background: var(--panel); border: 1px solid var(--line); border-radius: var(--radius); padding: 12px 16px; margin-top: 16px; }
 
 /* save as */

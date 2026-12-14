@@ -5,7 +5,7 @@ import { bytes, number } from "../format.js";
 import { createRegionMap } from "../components/regionmap.js";
 import { meter } from "../components/meter.js";
 import { sourceChoice, osmPanel } from "../components/osmpanel.js";
-import { REGION_COLOURS, estimateRequest, isOsm, osmReady, regionTitle, selectAll, toggleRegion } from "../state.js";
+import { REGION_COLOURS, estimateRequest, isOsm, keptOriginal, osmPlanRequest, osmReady, regionTitle, selectAll, selectedCountries, toggleOriginal, toggleRegion } from "../state.js";
 
 const DEBOUNCE = 400;
 
@@ -110,7 +110,8 @@ export function mount(root, ctx) {
   async function runPlan() {
     const seq = ++osm.seq;
     try {
-      const plan = await ctx.api.post("/api/osm/plan", { regions: ctx.store.get().selection });
+      const s = ctx.store.get();
+      const plan = await ctx.api.post("/api/osm/plan", osmPlanRequest(s.selection, s.options, analysis.regions));
       if (seq !== osm.seq) return;
       osm = { ...osm, plan, pending: false, error: null };
     } catch (e) {
@@ -123,7 +124,8 @@ export function mount(root, ctx) {
 
   async function download() {
     try {
-      const r = await ctx.api.post("/api/osm/download", { regions: ctx.store.get().selection });
+      const s = ctx.store.get();
+      const r = await ctx.api.post("/api/osm/download", osmPlanRequest(s.selection, s.options, analysis.regions));
       ctx.store.set({ job: r.job });
       ctx.watchJob();
     } catch (e) {
@@ -144,11 +146,15 @@ export function mount(root, ctx) {
   function renderOsm(state) {
     if (!isOsm(state.options)) { replace(osmBox); return; }
     replace(osmBox, osmPanel(osm.pending ? null : osm.plan, osm.pending, osm.error, state.job, names,
-      state.server.app.memory_bytes, { download, cancel: cancelDownload, reveal, errorText: ctx.errorText }));
+      state.server.app.memory_bytes, { download, cancel: cancelDownload, reveal, errorText: ctx.errorText,
+        toggleCountry: (code) => setOption("keep_original", toggleOriginal(ctx.store.get().options.keep_original, code)),
+        // every country of the chosen regions rebuilt (true) or kept original (false)
+        setCountries: (rebuild) => setOption("keep_original", rebuild ? [] : selectedCountries(ctx.store.get().selection, analysis.regions).sort()) }));
   }
 
   function updateContinue(state) {
-    cont.disabled = !state.selection.length || (isOsm(state.options) && !osmReady(osm.plan, state.selection, state.job));
+    cont.disabled = !state.selection.length || (isOsm(state.options) &&
+      !osmReady(osm.plan, state.selection, state.job, keptOriginal(state.selection, state.options, analysis.regions)));
   }
 
   function colour(id) { return REGION_COLOURS[id % REGION_COLOURS.length].join(","); }
@@ -188,7 +194,8 @@ export function mount(root, ctx) {
     }
     if (first || state.options !== prev.options) renderOptions(state);
     if (first || state.options.source !== prev.options.source) renderSource(state);
-    if (first || state.selection !== prev.selection || state.options.source !== prev.options.source) schedulePlan();
+    if (first || state.selection !== prev.selection || state.options.source !== prev.options.source ||
+        state.options.keep_original !== prev.options.keep_original) schedulePlan();
     else if (state.job !== prev.job) {
       const was = prev.job && prev.job.kind === "download" && prev.job.state === "running";
       const now = state.job && state.job.kind === "download" && state.job.state === "running";

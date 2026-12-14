@@ -148,9 +148,18 @@ are left as they are.
 - Header words +140/+144/+148 mirror the framed +36 words of
   `ZF-NAMEN`/`ZE-NAMEN`/`HAUSNUMMERN`, +152 the POI count (framed +24 of
   `LOCAL POIS`).
-- Coordinates are native integers. ED722 projection (empirical, checked
-  against OSM in 6 regions, median error about 2–4 m on matched junctions):
-  `lon = x / 72000`, `lat = y × 0.000009`.
+- Coordinates are native integers. ED722 projection:
+  `lon = x / 72000`, `lat = y × 0.000009` (WGS84 degrees). Confirmed in the
+  nav box software (Dec 14 2026): the NMEA handlers (GPRMC 0c3a4ff0, GPGGA
+  0c3a5598) keep the GPS fix as truncated WGS84 microdegrees, and the unit
+  converter (0c1e8aae–0c1e8ffc) turns them into native units with
+  `x = (int)(lon_µdeg × 0.072)`, `y = (int)(lat_µdeg × 1/9)` (doubles at
+  0c1e8e68 and 0c1e8e70; the reverse factors 13.8889 and 9.0). The two
+  truncations put the car up to about 1 m south (0.5 m on average) on every
+  disc. Measured over ~14,000 road points per tile, V19's roads lie within
+  0.1–0.3 m of OSM's in Czechia and Luxembourg, and our OSM discs within
+  0.0 m, so a car position several metres off is the unit's own (GPS, dead
+  reckoning, map matching), not the map data.
 
 Notes: [FORMAT-NOTES](archive/FORMAT-NOTES.md),
 [MIX-MEMBER-NODE-CONTEXT](archive/MIX-MEMBER-NODE-CONTEXT.md).
