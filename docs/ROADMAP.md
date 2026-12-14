@@ -87,6 +87,13 @@ Faults 4, 5 and 6 are faults of the route line's drawing, with their
 causes found and fixed on master Dec 13 (M3, the route reference tables;
 [GDB-LIT.md](GDB-LIT.md), "The route line and the reference tables";
 [ROUNDABOUTS.md](ROUNDABOUTS.md), "v6 in the car"). To check on v7.
+(2) analysed and fixed Dec 13–14: the D1 is right on v6, but the class-0
+links around it could not be driven as one network (60 pieces; the
+original: one), so the long-distance search could not reach the D1 from
+Praha. Class rules over all tiles of a build
+([LONG-ROUTES.md](LONG-ROUTES.md), "The Brno route that avoids the D1";
+[ATTRIBUTES.md](ATTRIBUTES.md)) and a rebuilt image on which every desk
+search takes the D1. To check on v7.
 
 **From Dec 7** long builds run on a second computer, an older Intel Mac
 Pro kept for them (the M1 Pro is needed for daily work). Done there:
@@ -723,9 +730,20 @@ not bit-exact.
         layers 0–1 (`3de0219`, `3c252dc`, [AREAS.md](AREAS.md));
   - [ ] the car's position on a 2017 road next to a new street (fault 3):
         no cause found at the desk; look again after the v6 drive;
-  - [ ] follow-ups: new border pairs with slots at levels 2–4, the class-0
-        motorway breaks (Ostrava, D3), whether the unit applies the one-way
-        bits of generated links, one roundabout arm that ends 16 m short.
+  - [x] the class networks can be driven both ways, over all tiles of a
+        build (Dec 13–14, after the v6 car test: the Brno route avoided
+        the D1; `attribute_encode.connect_directed`,
+        `osm_xac.group_classes`, [LONG-ROUTES.md](LONG-ROUTES.md)). This
+        closes the class-0 motorway breaks (Ostrava, D3) noted before;
+  - [ ] **new border pairs with slots at levels 2–4** (next): a road
+        that crosses a tile edge where the 2017 disc has no border node
+        exists there at level 1 only, so a long route leaves a new
+        motorway before the edge (D11 at Hradec Králové in the original
+        software, Dec 14; 26 class-0 and 44 class-1 crossings in Czechia,
+        [LONG-ROUTES.md](LONG-ROUTES.md), "Still open");
+  - [ ] follow-ups: a road that reaches the country's border at a new
+        place (no border node there: it ends at the border), whether the
+        unit applies the one-way bits of generated links.
 - [x] **A first multi-country region from OSM** (Dec 8–10, Benelux,
       `osm-regions … 1,2,3`, [COUNTRIES.md](COUNTRIES.md) "Results (Dec
       8–10)"): Belgium, the Netherlands and Luxembourg from OSM, 87 tiles,

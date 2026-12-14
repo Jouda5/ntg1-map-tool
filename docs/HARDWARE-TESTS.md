@@ -435,6 +435,19 @@ read-back details were not recorded.
    the D1 without a slot at a higher level; wrong speed or access on D1
    links (roadworks, `maxspeed`). Check the D1's links Praha → Želiv on
    every level of the image.
+   *Cause found and fixed Dec 13–14*
+   ([LONG-ROUTES.md](LONG-ROUTES.md), "The Brno route that avoids the
+   D1"). The D1 itself is right on v6 at every level, with all its
+   slots. What is wrong is around it: the links of class 0 cannot be
+   driven as one network (60 pieces, 9 % of the length in the largest;
+   the original: one piece), because slip roads and short pieces of the
+   Praha ring have lower classes. At class 0 nothing on the Praha side
+   reaches the D1, while the D1's piece does reach road 3 and the D3,
+   which is where the unit joined it. New class rules over all tiles of a
+   build restore the property; the same check found two new motorways
+   coded as restricted roads (D11 north of Hradec Králové, D55 at
+   Otrokovice). On the rebuilt image every desk search takes the D1.
+   Needs v7 in the car: home → Brno over the D1 from Praha.
 3. **The built-up outline is off.** The block of houses south of the new
    street is close to a right-angled area; the drawn fill has a slanted and
    stepped edge that does not follow it (`house_area`). Candidates: the
@@ -523,6 +536,31 @@ read-back details were not recorded.
 Not checked on v6: guidance while driving, the car's position on the new
 street (fault 3, not changed), address guidance to the new street (fault
 5), destination entry, and the rest of the `czechia-osm` checklist.
+
+### `czechia-osm` v7: the disc after the v6 test (Dec 14, not burned yet)
+
+Built Dec 14 on the build Mac from branch `claude/project-thread-ad0515`
+at `df6d5c8` (master `d3153c7` plus the class rules, on master since):
+Czechia from OSM, region 6 kept, as v6. Image
+`outputs/test-czechia-osm-v7.iso` (1,355,419,648 bytes, SHA-256
+`b76b781b…1100542ea`), read back: all 9 manifest MD5s over 1,044 members.
+It carries every fix made after the v6 test: the subset's
+`L4 LOAD TABLE` (fault 1), the class networks (fault 2), the built-up
+outline (fault 3), and the route reference tables and map lines (faults
+4, 5, 6).
+
+Desk checks of fault 2 on the image ([LONG-ROUTES.md](LONG-ROUTES.md),
+"On the image"): 0 dead slots, no load-table list names an absent
+region; the class-0 links are one network apart from stubs at border
+crossings; home → Brno goes over the D1 from Praha in every search and
+in the original software run in an emulator (235 km; v6 there: the car's
+detour, 318 km); `gdb … refs` OK.
+
+In the car, for fault 2: **home → Brno should be offered over the D1
+from Praha.** Also worth a look: a route north past Hradec Králové. The
+new D11 there crosses a tile edge at a new place, and the original
+software leaves the motorway for the city roads over that edge (known,
+[LONG-ROUTES.md](LONG-ROUTES.md), "Still open").
 
 ### `test-balkans-osm`: checks (Dec 12, not burned yet)
 
