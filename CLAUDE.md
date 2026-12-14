@@ -64,6 +64,19 @@ Rules:
 Commit identity used so far: `TNapravnik <tomasnapravnik@seznam.cz>`, plus the
 co-author/session trailer lines required by the harness.
 
+**History was rewritten on Dec 14, 2026** (the old `work/` tree, which held
+data decoded from the disc, and two home street names were taken out of
+every commit, before the repository went public). Every commit got a new
+hash and the root changed, so a clone made before that has an unrelated
+history: `git merge`/`pull` refuses it, and it must stay that way. Never
+push old history back (no `--allow-unrelated-histories`, no force-push of
+an old branch). To bring an old clone over: `git fetch origin`, list your
+own commits that are not on GitHub (`git log origin/master..master` shows
+them all, so compare by subject), then `git reset --soft origin/master`
+(the tip's files are the same) and re-commit or cherry-pick only your own
+work. With the share's rules above: `git update-ref refs/heads/master
+origin/master` and rebuild the index with `git read-tree HEAD`.
+
 ## Data and safety
 
 - The source ISOs (`*.iso` in the repo root) are **read-only**. New images go
