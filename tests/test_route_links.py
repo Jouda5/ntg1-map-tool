@@ -108,6 +108,14 @@ class OnTheDisc(unittest.TestCase):
         self.assertTrue(all(k.block == 2 and k.forward for k in links))
         self.assertTrue(20 < s["metres"] < 300, s["metres"])
 
+    def test_found_in_worker_processes_as_in_one(self):
+        import multiprocessing
+        from concurrent.futures import ProcessPoolExecutor
+        numbers = [0x1236193B, 0x12361921, 0x1236198B, 0x123619C9, 0x7FFF0001]   # the last: no such block
+        disc = support.disc()
+        with ProcessPoolExecutor(2, mp_context=multiprocessing.get_context("spawn")) as pool:
+            self.assertEqual(R.resolve_parallel(disc.path, numbers, pool), R.resolve(disc, numbers))
+
 
 if __name__ == "__main__":
     unittest.main()

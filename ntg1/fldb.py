@@ -23,6 +23,7 @@ byte-identical, which is checked in tests.
 """
 from __future__ import annotations
 
+import hashlib
 import struct
 from dataclasses import dataclass, field
 from typing import Callable, Iterable, Iterator, Optional
@@ -82,6 +83,9 @@ class Archive:
     def timestamp(self) -> int:
         return struct.unpack_from("<I", self.header, 8)[0]
 
+    def set_timestamp(self, value: int) -> None:
+        self.header = self.header[:8] + struct.pack("<I", value & 0xFFFFFFFF) + self.header[12:]
+
     @property
     def dbinfo(self) -> str:
         return self.header[32:TABLE_OFFSET].split(b"\0", 1)[0].decode("latin1")
@@ -133,6 +137,21 @@ class Archive:
                 yield bytes(end - off - m.size)
             at = end
         assert at == total
+
+
+def directory_stamp(source_time: int, directory: bytes) -> int:
+    """The creation time for an archive whose member directory differs from its source's.
+
+    The unit's CD manager keeps its table of an archive's members across disc changes
+    and warm restarts ("nobss" memory) and knows the archive again by this field (it
+    prints it as the archive's ID): a disc whose archives carry the same times and
+    member counts as the disc before is taken for that disc, and its members are read
+    at the old disc's offsets (car test of czechia-osm v7, Dec 14: the old map stayed,
+    then "can't read DVD"). The new time is the source's plus 1 to 2**24 seconds,
+    taken from a hash of the new directory (member offsets, sizes and CRCs), so the
+    same content gets the same time and other content another one."""
+    digest = hashlib.sha256(directory).digest()
+    return (source_time + 1 + int.from_bytes(digest[:4], "big") % (1 << 24)) & 0xFFFFFFFF
 
 
 def parse(read: Reader, size: int) -> Archive:

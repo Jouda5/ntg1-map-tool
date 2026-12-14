@@ -101,7 +101,8 @@ static void ata_next_block(Ata *a)                  /* offer the next block of d
         if (!a->blocks) { ata_done(a); return; }
         uint32_t n = a->blocks > ATA_BUF / 2048 ? ATA_BUF / 2048 : a->blocks;
         memset(a->buf, 0, (size_t)n * 2048);
-        if (fseeko(a->iso, (off_t)a->lba * 2048, SEEK_SET) || fread(a->buf, 2048, n, a->iso) != n) {
+        /* pread, not fseek + fread: copies of the machine made with fork() share the file's offset */
+        if (pread(fileno(a->iso), a->buf, (size_t)n * 2048, (off_t)a->lba * 2048) != (ssize_t)n * 2048) {
             ata_fail(a, 3, 0x11, 0);                /* medium error: unrecovered read error */
             return;
         }

@@ -334,6 +334,180 @@ def api_route():
         return error_response(e)
 
 
+# ---------- route planner: routes the original software calculates in the simulator ----------
+
+PLANNER = None
+OTHER_DISCS: dict = {}
+
+
+def planner():
+    global PLANNER
+    with STATE_LOCK:
+        if PLANNER is None:
+            from viewer.planner import Planner
+            PLANNER = Planner()
+            import atexit
+            atexit.register(PLANNER.stop)
+        return PLANNER
+
+
+def disc_at(path: str) -> Disc:
+    """The open disc if it is at `path`, else another disc opened for the planner (decoders only)."""
+    d = disc()
+    if d is not None and os.path.realpath(d.path) == os.path.realpath(path):
+        return d
+    with STATE_LOCK:
+        other = OTHER_DISCS.get(os.path.realpath(path))
+        if other is None:
+            if not os.path.exists(path):
+                raise InvalidError(f"File not found: {path}")
+            other = Disc(path, require_full_integrity=False)
+            other.verifiedMD5Count = len(other.expectedMD5)
+            OTHER_DISCS[os.path.realpath(path)] = other
+        return other
+
+
+_POOL = None
+
+
+def _resolve_links(path: str, numbers: list) -> list:
+    """Road links of a route on the disc at `path`, the tiles decoded side by side in worker processes."""
+    global _POOL
+    from ntg1 import route_links
+    d = disc_at(path)
+    if getattr(d, "map_path", None):              # a separate map file: decode here, as the viewer does
+        return route_links.resolve(d, numbers)
+    with STATE_LOCK:
+        if _POOL is None:
+            import multiprocessing
+            from concurrent.futures import ProcessPoolExecutor
+            _POOL = ProcessPoolExecutor(max_workers=min(8, os.cpu_count() or 2),
+                                        mp_context=multiprocessing.get_context("spawn"))
+    return route_links.resolve_parallel(d.path, numbers, _POOL)
+
+
+def _resolved(plan: dict, path: str, numbers: list) -> list:
+    """The road links of a plan's finished route on one disc, found once."""
+    cache = plan.setdefault("resolved", {})
+    lock = plan.setdefault("lock", {}).setdefault(path, threading.Lock())
+    with lock:
+        if path not in cache:
+            cache[path] = _resolve_links(path, numbers)
+    return cache[path]
+
+
+def _resolve_soon(p, plan: dict):
+    """Find a finished route's roads in the background, so that drawing it waits less."""
+    started = plan.setdefault("resolving", set())
+    for path in plan["discs"]:
+        outcome = p.outcome(plan, path)
+        final = _final(outcome) if outcome.get("state") == "done" else None
+        if final and path not in started:
+            started.add(path)
+            threading.Thread(target=_quietly, args=(_resolved, plan, path, final["links"]), daemon=True).start()
+
+
+def _quietly(f, *args):
+    try:
+        f(*args)
+    except Exception:
+        traceback.print_exc()
+
+
+def _final(outcome: dict) -> dict | None:
+    good = [r for r in outcome.get("routes") or () if r.get("state") == 1 and r.get("links")]
+    return good[-1] if good else None
+
+
+def _outcome_summary(outcome: dict) -> dict:
+    out = {k: outcome.get(k) for k in ("state", "seconds", "error", "note")}
+    final = _final(outcome) if outcome.get("state") == "done" else None
+    if final:
+        out.update(metres=final["metres"], links=len(final["links"]) if isinstance(final["links"], list) else final["links"],
+                   eta=final.get("eta"))
+    elif outcome.get("routes"):
+        r = outcome["routes"][-1]
+        out["found"] = {"metres": r.get("metres"), "links": r["links"] if isinstance(r.get("links"), int) else len(r.get("links") or ())}
+    return out
+
+
+@app.route("/api/planner")
+def api_planner():
+    """The simulated boxes and the routes asked for, with their state."""
+    p = planner()
+    p.send_waiting()
+    for plan in p.plans:
+        _resolve_soon(p, plan)
+    return jsonify({
+        "boxes": [{"disc": path, "name": os.path.basename(path), "state": b.state, "message": b.message}
+                  for path, b in p.boxes.items()],
+        "plans": [{"id": plan["id"], "start": plan["start"], "destination": plan["destination"],
+                   "results": [dict(_outcome_summary(p.outcome(plan, path)), disc=path, name=os.path.basename(path))
+                               for path in plan["discs"]]} for plan in p.plans]})
+
+
+@app.route("/api/planner/route", methods=["POST"])
+def api_planner_route():
+    """Ask for a route: {"start": text, "destination": text, "compare": path of a second disc or ""}.
+    A place is COUNTRY/TOWN or "latitude, longitude"."""
+    d = disc()
+    if d is None:
+        return jsonify({"error": "No ISO open"}), 404
+    body = request.get_json(force=True, silent=True) or {}
+    try:
+        discs = [(d, d.path)]
+        compare = os.path.expanduser((body.get("compare") or "").strip())
+        if compare and os.path.realpath(compare) != os.path.realpath(d.path):
+            discs.append((disc_at(compare), compare))
+        plan = planner().ask(body.get("start") or "", body.get("destination") or "", discs)
+        return jsonify({"id": plan["id"]})
+    except Exception as e:
+        return error_response(e)
+
+
+@app.route("/api/planner/route/<int:plan_id>")
+def api_planner_route_result(plan_id):
+    """A planned route on each of its discs: state, and once calculated its line (native
+    coordinates), roads and the places it was asked between; with two discs, where the
+    routes part (more than 250 m apart for at least 1 km)."""
+    from ntg1 import route_links
+    from ntg1.geometry import ED722Projection
+    p = planner()
+    plan = p.find(plan_id)
+    if plan is None:
+        return jsonify({"error": "no such route"}), 404
+    cache = plan.setdefault("resolved", {})
+    out = []
+    try:
+        for path in plan["discs"]:
+            outcome = p.outcome(plan, path)
+            item = dict(_outcome_summary(outcome), disc=path, name=os.path.basename(path))
+            item["positions"] = [ED722Projection.native_lonlat(lon, lat) for lon, lat in outcome.get("positions") or ()]
+            item["described"] = outcome.get("described")
+            final = _final(outcome) if outcome.get("state") == "done" else None
+            if final:
+                links = _resolved(plan, path, final["links"])
+                s = route_links.summary(links)
+                item.update(softwareMetres=final["metres"], resolved=s["resolved"], chain=s["joined"] == s["links"] - 1,
+                            metresAlong=s["metres"], tiles=s["tiles"], pieces=route_links.line(links),
+                            roads=route_links.roads(links, 500.0))
+            out.append(item)
+        if len(out) == 2 and all(path in cache for path in plan["discs"]):
+            a, b = (cache[path] for path in plan["discs"])
+            out[0]["apart"] = route_links.apart(a, b)
+            out[1]["apart"] = route_links.apart(b, a)
+        return jsonify({"id": plan_id, "start": plan["start"], "destination": plan["destination"], "results": out,
+                        "coordinateSystem": "ED722-angular-v1"})
+    except Exception as e:
+        return error_response(e)
+
+
+@app.route("/api/planner/route/<int:plan_id>/forget", methods=["POST"])
+def api_planner_forget(plan_id):
+    planner().forget(plan_id)
+    return jsonify({"forgotten": plan_id})
+
+
 @app.route("/api/item/<path:item_id>/neighbor-names")
 def api_neighbor_names(item_id):
     d = disc()
@@ -484,6 +658,13 @@ def api_research():
             out["storedWord"] = "0x%08X" % item.storedWord
             out["directoryOffset"] = "0x%08X" % item.directoryOffset
     return jsonify(out)
+
+
+# ---------- the head unit app (viewer/headunit.py) at /unit ----------
+
+from viewer import headunit as _headunit  # noqa: E402
+_headunit.VIEWER = _sys.modules[__name__]
+app.register_blueprint(_headunit.unit)
 
 
 @app.errorhandler(Exception)

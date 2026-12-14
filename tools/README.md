@@ -122,6 +122,35 @@ than 250 m apart for at least 1 km, with coordinates and street names: link numb
 two discs cannot be compared, lines on the ground can. The viewer draws a route file
 over the map of the disc it was calculated on ("Show route", viewer/README.md).
 
+Routes from the viewer. `navbox.py IMAGE --dvd DISC.iso --package PACKAGE --serve DIR`
+starts the box once and then calculates a route for every request line on its standard
+input (`{"id": 1, "start": {"town": ["CZ", "BRNO"]}, "destination": {"lon": 14.43,
+"lat": 50.081}}`) in a forked copy of the started box, four at a time; DIR/1.json holds
+the request's state and, once done, the routes with their links. `--package` is the
+application package as it is on the disc (`B00306710.XBD`), put into an empty flash: the
+software installs its second package itself while it starts, as in the car, and then
+gives the same routes as with a kept flash image (a 233 km V19 route: same length, same
+checksum). A point alone (criterion 124) is taken as a start or a destination: the software
+starts on the nearest road and refuses the trip (route handle 0) when it finds none; a
+town the disc does not have comes back without a position. The drive model reads the ISO
+with `pread`, so the forked copies do not disturb each other's reads. The viewer's route
+planner runs all this (viewer/README.md, "Route planner").
+
+Destination entry. The head unit's menus ask function block 52 with a location
+description (the choices so far; the last element is the one being entered, its text so
+far): 251 SelectionCriteria (what can follow: 1 country, 2 town, 6 postcode, 0x10 town
+part, 3 street, 4 crossing, 5 house number, 0x4FF/0x500 points of interest), 255 ValueSpell
+(the text filled in as far as it is unique, the letters that can follow, whether it is a
+whole name), 253 ValueCountGet (+ u32 limit), 254 ValueListGet (+ u32 limit, two option
+bytes; at most 20 names from the text on, alphabetically) and 456 ValueDetailGet (the
+place: 124 position, 121 the software's reference; a house number gives its range, e.g.
+`2..18`, and a position the software works out, sent as two 32-bit numbers, type 0x12).
+A country is named by its code (`CZ`) or as the list names it (in the software's language,
+`TSCHECHIEN`). A NewTrip to a house number calculates as to a town. Each question takes
+0.1 to 0.7 s; with `--serve`, `{"id": .., "ask": "spell", "entry": [[1, "CZ"], [2, "BR"]]}`
+is answered in a copy of its own beside running routes (`NavBox.entry`). The viewer's head
+unit app (`/unit`) runs it.
+
 Tests (need a C compiler, no firmware): `cd tools/sh && python3 -m unittest test_sh3emu`;
 they compare the CPU instruction by instruction with `sh_consumer_machine.py`, drive
 the flash chip, the DVD drive (on a made-up disc image) and the MOST transceiver

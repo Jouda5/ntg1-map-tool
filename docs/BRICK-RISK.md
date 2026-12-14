@@ -164,6 +164,19 @@ registered client (`0c2346b4`) and stores the new values. Edited tile
 the firmware treats it as an expected event (a different map disc), not an
 error.
 
+**Correction (Dec 14, car test of `czechia-osm` v7).** The CD manager's
+disc table *does* decide whether a disc is new. Its records (printed by
+`0c22b116` as `label '%s', ID %08lX, %ld files`; ID at +8, file count at
++12, label at +24) carry each archive's FLDB creation time as the ID. v7
+had the same IDs and member counts as v6 in every archive (our builder
+copied the original's times), so after v6 the unit showed no "loading
+navigation data", kept v6's map for a second and then reported that it
+can't read the DVD; a 20 s battery disconnect did not clear it. Every
+changed archive now gets a new creation time (`fldb.directory_stamp`,
+[FORMAT.md](FORMAT.md) section 2). The exact match rule of the table (ID
+only, or ID and count) was not traced; the new times change the ID, which
+covers both.
+
 **(c) Persistent stores, and assertions.** The release build's
 `assert_fail` (`0c02dd7c` → `0c02d580`) only writes
 `assertion <<%s>> failed!` to the trace log and returns, so malformed map

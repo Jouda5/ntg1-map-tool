@@ -1,0 +1,70 @@
+/* The head unit app: a screen in a bezel, in the spirit of an early-2000s car navigation unit. */
+:root {
+  --screen-bg: #0b1d3a;
+  --screen-bg2: #12305e;
+  --ink: #e8eef8;
+  --dim: #7f93b5;
+  --accent: #f2b705;
+  --select: #2f6fd1;
+  --bad: #ff7b6b;
+}
+* { box-sizing: border-box; }
+body { margin: 0; background: #1b1d20; color: #ccc; font: 14px/1.35 "Helvetica Neue", Arial, sans-serif; }
+#unit { max-width: 1000px; margin: 24px auto; padding: 0 12px; }
+#bezel { display: flex; align-items: stretch; gap: 14px; padding: 18px; border-radius: 18px;
+  background: linear-gradient(#2c2f34, #191a1d); box-shadow: 0 8px 30px #000a, inset 0 1px 0 #ffffff18; }
+.hardkeys { display: flex; flex-direction: column; justify-content: center; gap: 12px; }
+.hardkeys button { width: 64px; height: 44px; border-radius: 8px; border: 1px solid #000; cursor: pointer;
+  background: linear-gradient(#45494f, #2a2d31); color: #ddd; font: 600 13px Arial, sans-serif; box-shadow: inset 0 1px 0 #ffffff22; }
+.hardkeys button:active { background: #222; }
+#screen { flex: 1; height: 480px; display: flex; flex-direction: column; border-radius: 6px; overflow: hidden;
+  background: linear-gradient(var(--screen-bg2), var(--screen-bg)); color: var(--ink); border: 2px solid #000;
+  font-family: "Trebuchet MS", "Helvetica Neue", Arial, sans-serif; }
+#status { display: flex; gap: 14px; align-items: center; padding: 5px 12px; background: #06101f; font-size: 12px; color: var(--dim); }
+#st-title { color: var(--accent); font-weight: bold; letter-spacing: 1px; }
+#st-box { margin-left: auto; }
+#body { flex: 1; overflow: hidden; padding: 10px 14px; display: flex; flex-direction: column; gap: 8px; }
+#softkeys { display: flex; border-top: 1px solid #ffffff22; background: #091730; }
+#softkeys button { flex: 1; padding: 9px 4px; background: none; border: 0; border-right: 1px solid #ffffff18;
+  color: var(--ink); font: 14px inherit; font-family: inherit; cursor: pointer; }
+#softkeys button:last-child { border-right: 0; }
+#softkeys button:disabled { color: #ffffff40; cursor: default; }
+#softkeys button:not(:disabled):hover { background: #ffffff12; }
+h2 { margin: 0; font-size: 17px; font-weight: normal; color: var(--accent); }
+.crumbs { color: var(--dim); font-size: 13px; min-height: 17px; }
+.menu { display: flex; flex-direction: column; gap: 4px; }
+.row { display: flex; gap: 10px; align-items: baseline; padding: 8px 10px; border-radius: 4px; cursor: pointer;
+  border: 1px solid transparent; }
+.row.sel { background: var(--select); border-color: #ffffff44; }
+.row.off { color: #ffffff50; cursor: default; }
+.row .label { width: 150px; color: var(--dim); flex-shrink: 0; }
+.row.sel .label { color: #dfe8ff; }
+.row .value { flex: 1; }
+.note { color: var(--dim); font-size: 13px; }
+.error { color: var(--bad); font-size: 13px; }
+.field { font: 26px "Courier New", monospace; letter-spacing: 2px; padding: 8px 10px; background: #00000055;
+  border-radius: 4px; min-height: 48px; white-space: pre; overflow: hidden; }
+.field .rest { color: var(--dim); }
+.field .cursor { display: inline-block; width: 2px; height: 24px; background: var(--accent); vertical-align: -3px; animation: blink 1s steps(1) infinite; }
+@keyframes blink { 50% { opacity: 0; } }
+.keys { display: grid; grid-template-columns: repeat(13, 1fr); gap: 4px; }
+.keys button { padding: 7px 0; border-radius: 4px; border: 1px solid #ffffff30; background: #ffffff14; color: var(--ink);
+  font: 16px "Courier New", monospace; cursor: pointer; }
+.keys button:disabled { background: none; border-color: #ffffff10; color: #ffffff28; cursor: default; }
+.keys button.wide { grid-column: span 2; }
+.list { flex: 1; overflow: hidden; display: flex; flex-direction: column; gap: 1px; }
+.list .row { padding: 4px 10px; }
+.list .row .value small { color: var(--dim); margin-left: 8px; }
+.route-top { display: flex; gap: 12px; flex: 1; min-height: 0; }
+#route-map { width: 360px; height: 100%; background: #04101f; border-radius: 4px; flex-shrink: 0; }
+.roads { flex: 1; overflow-y: auto; font-size: 13px; }
+.roads table { width: 100%; border-collapse: collapse; }
+.roads td { padding: 2px 4px; border-bottom: 1px solid #ffffff10; }
+.roads td.km { text-align: right; color: var(--dim); white-space: nowrap; }
+.big { font-size: 22px; }
+.bar { height: 6px; border-radius: 3px; background: #ffffff18; overflow: hidden; }
+.bar > div { height: 100%; background: var(--accent); transition: width 0.5s; }
+input.point { font: 16px monospace; padding: 6px; width: 260px; background: #00000055; color: var(--ink); border: 1px solid #ffffff40; border-radius: 4px; }
+#about { color: #888; font-size: 13px; }
+#about a { color: #9cf; }
+.note button { font: 13px inherit; padding: 5px 10px; border-radius: 4px; border: 1px solid #ffffff40; background: #ffffff18; color: var(--ink); cursor: pointer; }

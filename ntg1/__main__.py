@@ -42,7 +42,8 @@
                                  desk check of the route reference tables against the disc's
                                  routing blocks (and the disc it was built from)
   gdb ISO link-refs TILE LON LAT LON LAT
-                                 the table entries of the level-1 links between two points
+                                 the table entries of the level-1 links between two points;
+                                 TILE is the routing tile's code (CZ0E), not a map tile key
                                  export display elements in a rectangle as GeoJSON (never overwrites)
   lit ISO                        destination-entry index: header, schema size, block directory
   lit ISO schema                 the TTD record schema, disassembled
@@ -523,9 +524,16 @@ def _gdb(disc: Disc, rest: list[str]) -> int:
     if rest[0] == "link-refs":
         # gdb DISC link-refs TILE LON LAT LON LAT: the table entries of the links between two points
         from . import gdb_refs
+        if len(rest) != 6:
+            print("usage: gdb ISO link-refs TILE LON LAT LON LAT  (TILE: a routing tile's code, such as CZ0E)", file=sys.stderr)
+            return 2
         lon1, lat1, lon2, lat2 = (float(v) for v in rest[2:6])
-        found = gdb_refs.link_report(disc, rest[1], (round(lon1 * 72000), round(lat1 / 0.000009)),
-                                     (round(lon2 * 72000), round(lat2 / 0.000009)))
+        try:
+            found = gdb_refs.link_report(disc, rest[1], (round(lon1 * 72000), round(lat1 / 0.000009)),
+                                         (round(lon2 * 72000), round(lat2 / 0.000009)))
+        except gdb_refs.GdbError as e:
+            print("link-refs: %s" % e, file=sys.stderr)
+            return 2
         for link in found:
             print("link block %d offset %d, %s -> %s" % (link["block"], link["offset"], link["from"], link["to"]))
             for layer, refs in enumerate(link["layers"]):
