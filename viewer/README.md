@@ -9,6 +9,11 @@ Local Flask app on top of the `ntg1` package. You can:
 - browse street/locality names and POIs and the tile directory
 - overlay the map-display database (`.gdb`: areas, roads as drawn on the
   head unit, labelled points) on any tile ("GDB display layer", layer 0–6)
+- draw a route the original navigation software calculated in the simulator
+  ("Show route": the path of a file written by `tools/sh/navbox.py --route
+  FROM TO --links FILE` for the open disc; see tools/README.md). The line is
+  drawn over whatever tile is open; zoom out to see all of it, the note beside
+  the button lists the tiles it passes
 
 ## Run
 

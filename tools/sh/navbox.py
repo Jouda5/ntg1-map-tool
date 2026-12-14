@@ -5,7 +5,7 @@ in the drive and the MOST ring lit, and plays the other side of the MOST network
 messages can be sent to the software, and what it sends is collected and decoded.
 
     python3 tools/sh/navbox.py IMAGE.decoded.bin --dvd DISC.iso --flash flash.bin \\
-        [--seconds N] [--send "MS FBLOCK.INST.FKT.OP [DATA]"]... [--route FROM TO] [--quiet]
+        [--seconds N] [--send "MS FBLOCK.INST.FKT.OP [DATA]"]... [--route FROM TO [--links FILE]] [--quiet]
 
 IMAGE is the decoded application package of the user's own disc (python3 -m ntg1 firmware
 ISO DIR); flash.bin a flash image kept by sh3emu --flash-out (see tools/README.md). Neither
@@ -18,7 +18,10 @@ spelling of the disc's destination entry (e.g. CZ/BRNO CZ/PRAHA): the towns are 
 with the software's own destination entry, the trip is handed over and guidance is started,
 as a head unit does, and the routes the software then reports on its console are printed
 with length, number of road links and the software's checksum over the links. There is no
-GPS position; the first town's centre is given as the place to start from.
+GPS position; the first town's centre is given as the place to start from. --links FILE
+also writes the routes with their road links as JSON, for `python3 -m ntg1 route DISC.iso
+FILE` (the route's roads by name, a line to draw, a comparison with another disc's route)
+and for the viewer.
 
 The patch words are for the V19 software (see sh3emu.c).
 """
@@ -34,6 +37,7 @@ import re
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 PER_MS = 36864                       # instructions in a simulated millisecond
+V19_WAY_REPORT = 0x0C346B9C          # in the routine that writes a route to the trace: r8 = the route's record
 V19_PATCHES = ((0x0C128C70, 0xAFC7),                    # the console keeps talking without a logging terminal
                (0x0C2296BA, 0xE064), (0x0C2296BC, 0x7064), (0x0C2296BE, 0x7064),   # GPS software version: 300
                (0x0C2296C0, 0x000B), (0x0C2296C2, 0x0009))
@@ -63,6 +67,7 @@ def build(directory=None):
             ("sh3_message", [ctypes.c_void_p], ctypes.c_char_p),
             ("sh3_cycles", [ctypes.c_void_p], ctypes.c_uint64),
             ("sh3_dvd", [ctypes.c_void_p, ctypes.c_char_p, ctypes.c_int], ctypes.c_int),
+            ("sh3_breakpoint", [ctypes.c_void_p, ctypes.c_uint32], None),
             ("sh3_most_ring", [ctypes.c_void_p, ctypes.c_int], None),
             ("sh3_most_receive", [ctypes.c_void_p, ctypes.c_char_p], ctypes.c_int),
             ("sh3_most_sent", [ctypes.c_void_p, ctypes.c_char_p], ctypes.c_int),
@@ -196,6 +201,7 @@ class NavBox:
         self.lib.sh3_most_ring(self.m, 1 if ring else 0)
         self.lines, self.sent, self.echo, self.stopped = [], [], echo, None
         self.messages, self._parts = [], {}             # whole messages, segmented ones put together
+        self.breaks, self.ways = {}, []                 # address -> what to do when the software gets there
         self._cb = _LINE(self._line)
         self.lib.sh3_console_lines(self.m, self._cb)
 
@@ -221,7 +227,9 @@ class NavBox:
         seen = len(self.lines)
         while self.ms < end and self.stopped is None:
             stop = self.lib.sh3_run(self.m, int(min(step, end - self.ms) * PER_MS) + 1)
-            if stop != 1:                                       # not the instruction limit
+            if stop == 2 and self.lib.sh3_get(self.m, 16) in self.breaks:
+                self.breaks[self.lib.sh3_get(self.m, 16)]()
+            elif stop != 1:                                     # not the instruction limit
                 self.stopped = (self.lib.sh3_message(self.m) or b"").decode("latin-1") or "stop %d" % stop
             raw = ctypes.create_string_buffer(21)
             hit = None
@@ -315,6 +323,34 @@ class NavBox:
         if r is None or r.op != 0xC:
             raise RuntimeError("guidance was not started: %s" % r)
 
+    def read(self, address, length):
+        """Bytes of the software's memory."""
+        out = ctypes.create_string_buffer(length)
+        if self.lib.sh3_read(self.m, address, out, length):
+            raise ValueError("no memory at %08x" % address)
+        return out.raw
+
+    def at(self, address, action):
+        """Call action() whenever the software reaches the instruction at `address`."""
+        if address not in self.breaks:
+            self.lib.sh3_breakpoint(self.m, address)
+        self.breaks[address] = action
+
+    def watch_ways(self):
+        """Collect every route the guidance task reports in self.ways, with its links: dicts with id,
+        state (1 = good), metres and links. A link is the software's own number for a road link, the
+        number of its block on the disc * 65536 + the offset of its entry in the block, + 1 when it is
+        driven from its first node to its second (ntg1/route_links.py turns the numbers into roads).
+        Read where the "KDV WI" trace line is made; the address is for the V19 software."""
+        def way():
+            record = self.read(self.lib.sh3_get(self.m, 8), 68)
+            word = lambda at: int.from_bytes(record[at:at + 4], "big")
+            count = int.from_bytes(record[34:36], "big")
+            links = self.read(word(64), 4 * count) if count else b""
+            self.ways.append(dict(id=word(4), state=word(0), metres=word(16), ms=self.ms,
+                                  links=[int.from_bytes(links[i:i + 4], "big") for i in range(0, 4 * count, 4)]))
+        self.at(V19_WAY_REPORT, way)
+
     def routes(self, since=0):
         """The routes the guidance task has reported on the console from line number `since` on."""
         return routes_in(text for _, text in self.lines[since:])
@@ -331,6 +367,7 @@ def main(argv=None):
     ap.add_argument("--seconds", type=float, help="simulated seconds to run (default 40); with --route: after the request (default 120)")
     ap.add_argument("--send", action="append", default=[], metavar='"MS FB.INST.FKT.OP [DATA]"')
     ap.add_argument("--route", nargs=2, metavar=("FROM", "TO"), help="two towns as COUNTRY/TOWN, e.g. CZ/BRNO CZ/PRAHA")
+    ap.add_argument("--links", metavar="FILE", help="with --route: write the routes with their road links as JSON")
     ap.add_argument("--quiet", action="store_true", help="print only the MOST messages (with --route: only the result)")
     args = ap.parse_args(argv)
     plan = []
@@ -345,7 +382,7 @@ def main(argv=None):
             print(text, flush=True)
     box = NavBox(args.image, args.dvd, args.flash, echo=echo)
     if args.route:
-        return ask_route(box, args.route[0], args.route[1], args.seconds or 120.0)
+        return ask_route(box, args.route[0], args.route[1], args.seconds or 120.0, args.links)
     for at, fb, inst, fkt, op, data in plan:
         box.run(at - box.ms)
         box.send(fb, inst, fkt, op, data)
@@ -355,8 +392,10 @@ def main(argv=None):
     return 0
 
 
-def ask_route(box, start, destination, seconds):
-    """--route: look both towns up, hand the trip over, start guidance and print the routes reported."""
+def ask_route(box, start, destination, seconds, links=None):
+    """--route: look both towns up, hand the trip over, start guidance and print the routes reported.
+    With `links`, a file name, the routes go there as JSON with their road links (see watch_ways)."""
+    box.watch_ways()
     if box.run(120000, until="FULLY_OPERABLE") is None:
         print("the software did not become operable: %s" % (box.stopped or "still starting after 120 s"))
         return 1
@@ -380,6 +419,17 @@ def ask_route(box, start, destination, seconds):
         print("the software stopped: %s" % box.stopped)
     if not shown:
         print("no route was reported within %g simulated seconds" % seconds)
+    if links:
+        import json
+        sums = {r["checksum"] for r in box.routes(since)}
+        for way in box.ways:                # the software's checksum is the sum of the link numbers
+            if "%x" % (sum(way["links"]) & 0xFFFFFFFF) not in sums:
+                print("route %d: the links read from memory do not add up to the software's checksum" % way["id"])
+        with open(links, "w") as f:
+            json.dump({"from": start, "to": destination, "positions": [dict(p).get(124, b"").decode("latin-1") for p in places],
+                       "routes": [dict(id=w["id"], state=w["state"], metres=w["metres"],
+                                       seconds=round((w["ms"] - asked) / 1000, 1), links=w["links"]) for w in box.ways]}, f)
+        print("%d routes with their links written to %s" % (len(box.ways), links))
     return 0 if shown and not box.stopped else 1
 
 

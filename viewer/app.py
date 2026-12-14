@@ -13,6 +13,7 @@ from __future__ import annotations
 import sys as _sys, pathlib as _pl
 _sys.path.insert(0, str(_pl.Path(__file__).resolve().parents[1]))  # repo root -> ntg1
 
+import json
 import os
 import threading
 import traceback
@@ -305,6 +306,30 @@ def api_gdb_features():
         if len(feats) > 60000:
             raise ValueError(f"{len(feats)} elements; zoom in or choose a coarser layer")
         return jsonify({"layer": layer, "features": feats, "coordinateSystem": "ED722-angular-v1"})
+    except Exception as e:
+        return error_response(e)
+
+
+@app.route("/api/route")
+def api_route():
+    """A route the original software calculated on the open disc in the simulator: ?path= a
+    file written by ``tools/sh/navbox.py --route FROM TO --links FILE``. Returns the finished
+    route's line in native coordinates, its tiles in order and its roads by name."""
+    d = disc()
+    if d is None:
+        return jsonify({"error": "No ISO open"}), 404
+    try:
+        from ntg1 import route_links
+        with open(os.path.expanduser(request.args.get("path", ""))) as f:
+            route = route_links.finished(json.load(f))
+        links = route_links.resolve(d, route["links"])
+        s = route_links.summary(links)
+        if not s["resolved"]:
+            raise ValueError("none of the route's links is on this disc: open the disc the route was calculated on")
+        return jsonify({"name": f"{route['start']} \u2192 {route['destination']}", "softwareMetres": route["metres"],
+                        "links": s["links"], "resolved": s["resolved"], "chain": s["joined"] == s["links"] - 1,
+                        "metres": s["metres"], "tiles": s["tiles"], "pieces": route_links.line(links),
+                        "roads": route_links.roads(links, 500.0), "coordinateSystem": "ED722-angular-v1"})
     except Exception as e:
         return error_response(e)
 

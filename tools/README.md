@@ -91,8 +91,10 @@ asked from the town the car stood in:
 
 - The route to Brno that left the motorway shows here too: 317.7 km on the OSM build
   against 233.0 km on V19 for the same request (the software's search log ends in
-  another mode and takes twice as long). So route choice can be compared between discs
-  at the desk, with the software's own search.
+  another mode and takes twice as long), and road by road it is the route photographed
+  in the car: through Praha's tunnels to the D4, minor roads to Votice, south to Tábor,
+  east past Pacov, back on the D1 near Humpolec. So route choice can be compared
+  between discs at the desk, with the software's own search.
 - The resets during the first short route calculations do not show: the same short
   route is calculated (2.06 km on both discs). Whatever resets the box in the car is
   outside what runs here.
@@ -102,8 +104,23 @@ handed over with the trip, the five patch words stand in for the receiver's vers
 answer), no head unit asking for the map picture (nothing is drawn, so the map task's
 route line work is not exercised), a flash image without the car's stored destinations
 and learned data, and only one way of asking (towns, not streets or house numbers).
-The route's link list itself is on the console in the software's packed form and is
-not decoded yet, so two routes are compared by length, link count and checksum only.
+
+The route's roads. `--links FILE` adds the routes with their road links to the route
+command's output, as JSON. The software keeps a route as a list of link numbers
+(block number on the disc * 65536 + offset of the link's entry in its block, + 1 when
+driven from the link's first node to its second); `navbox.py` reads the list from the
+software's own route record when the route is reported, and checks it against the
+checksum on the console. `ntg1/route_links.py` finds the numbers in the level-1 tiles
+of the same disc: every link of a finished route is found, and each starts where the
+one before ends. Then
+
+    python3 -m ntg1 route DISC.iso FILE [OUT.geojson] [--against DISC2.iso FILE2]
+
+prints the route as stretches by street name (links without a name by road class),
+writes its line as GeoJSON, and with `--against` lists where the two routes run more
+than 250 m apart for at least 1 km, with coordinates and street names: link numbers of
+two discs cannot be compared, lines on the ground can. The viewer draws a route file
+over the map of the disc it was calculated on ("Show route", viewer/README.md).
 
 Tests (need a C compiler, no firmware): `cd tools/sh && python3 -m unittest test_sh3emu`;
 they compare the CPU instruction by instruction with `sh_consumer_machine.py`, drive
