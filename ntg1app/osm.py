@@ -3,19 +3,21 @@
 
 The user picks regions as the original disc has them; every country in them is rebuilt
 from OSM and the other regions are left out (``ntg1.osm_country.build_regions``, the
-same as ``python3 -m ntg1 osm-regions``). The build runs in a forked child process
-of its own: it takes hours for a large region and starts worker processes, and a cancel
-must stop all of them at once (the child leads a process group, and the group is
-killed). The child reports by messages over a pipe; ``Progress`` turns the backend's
-progress lines into phase fractions.
-
-Not on Windows: the backend forks its worker processes."""
+same as ``python3 -m ntg1 osm-regions``). The build runs in a child process of its
+own: it takes hours for a large region and starts worker processes, and a cancel must
+stop all of them at once. On macOS and Linux the child is forked and leads a process
+group, and the group is killed; on Windows (no fork, ``ntg1.memory.can_fork``) it is a
+fresh process (spawn) whose whole tree is ended with ``taskkill /T``, and the backend
+runs its jobs one after another in it. The child reports by messages over a pipe;
+``Progress`` turns the backend's progress lines into phase fractions."""
 from __future__ import annotations
 
 import atexit
+import multiprocessing.util           # noqa: F401 - its exit handler (joins children) runs after stop_all
 import os
 import re
 import signal
+import subprocess
 import sys
 import time
 import traceback
@@ -24,7 +26,8 @@ from typing import Optional
 from .errors import ApiError
 from .jobs import JobCancelled
 
-AVAILABLE = hasattr(os, "fork") and sys.platform != "win32"
+AVAILABLE = True                        # every system since Dec 14 (Windows: in one process)
+WINDOWS = os.name == "nt"
 # countries built from OSM and read back in full (docs/COUNTRIES.md "Results"; Czechia also
 # driven in the car): an attempt at any other country may stop on time, memory or a dense
 # area the builder can't fit yet
@@ -218,7 +221,7 @@ class Progress:
 
 def _child(conn, source: str, regions: list, path: str, keep_trailing: bool, cache: str, extracts: str,
            verify: bool = True, countries: Optional[list] = None) -> None:
-    """Runs in the forked child: build, write, report; never returns. The backend's own
+    """Runs in the child: build, write, report; never returns. The backend's own
     progress state (``ntg1.progress.Tracker``: percent, time left, memory, the stages)
     goes to the parent as "status" messages; reading the image back (``verify``) is the
     parent's, which carries the state on (``with_verify``)."""
@@ -230,8 +233,9 @@ def _child(conn, source: str, regions: list, path: str, keep_trailing: bool, cac
         with lock:
             conn.send(msg)
     try:
-        os.setpgrp()                        # the worker processes it starts join this group
-        signal.signal(signal.SIGTERM, signal.SIG_DFL)
+        if hasattr(os, "setpgrp"):
+            os.setpgrp()                    # the worker processes it starts join this group
+            signal.signal(signal.SIGTERM, signal.SIG_DFL)
         from ntg1 import osm_country as oc
         from ntg1.core import Disc
         from ntg1.progress import Tracker
@@ -298,6 +302,35 @@ def _child(conn, source: str, regions: list, path: str, keep_trailing: bool, cac
             os._exit(code)
 
 
+def _answer(conn) -> None:
+    conn.send("ok")
+    conn.close()
+
+
+def check_children() -> list:
+    """Start a child process the way the build does (``ntg1.memory.process_context``) and a
+    fresh one (spawn, as the index scan's pool on macOS), and get an answer from each: a
+    packaged app must start its own processes (``multiprocessing.freeze_support``).
+    [(start method, ok)]."""
+    import multiprocessing
+    from ntg1.memory import process_context
+    out = []
+    for ctx in (process_context(), multiprocessing.get_context("spawn")):
+        r, w = ctx.Pipe(duplex=False)
+        p = ctx.Process(target=_answer, args=(w,))
+        p.start()
+        w.close()
+        try:
+            ok = r.poll(120) and r.recv() == "ok"
+        except EOFError:
+            ok = False
+        p.join(10)
+        if p.exitcode is None:
+            p.kill()
+        out.append((ctx.get_start_method(), bool(ok)))
+    return out
+
+
 def with_verify(st: Optional[dict], done: float, total: float, seconds: float, now: Optional[float] = None) -> Optional[dict]:
     """The child's last progress state with the parent's reading back of the image as its
     "verify" stage: the stage's count, the whole percentage and the time left."""
@@ -333,13 +366,13 @@ def stage_seconds(st: Optional[dict]) -> list:
     return out
 
 
-_RUNNING = {}                               # child pid -> output path
+_RUNNING = {}                               # child pid -> (process, output path)
 
 
 def stop_all() -> None:
     """Stop every build child (the app quits): no build may outlive the app."""
-    for pid, path in list(_RUNNING.items()):
-        _stop(pid)
+    for pid, (proc, path) in list(_RUNNING.items()):
+        _stop(proc)
         _RUNNING.pop(pid, None)
         try:
             os.remove(path + ".partial")
@@ -355,46 +388,51 @@ def _safe(x):
     return json.loads(json.dumps(x, default=str))
 
 
-def _stop(pid: int) -> None:
+def _stop(proc) -> None:
     """End the child and every worker it started."""
+    if WINDOWS:
+        # the whole tree; no window flashes up from a windowed app
+        try:
+            subprocess.run(["taskkill", "/F", "/T", "/PID", str(proc.pid)], stdout=subprocess.DEVNULL,
+                           stderr=subprocess.DEVNULL, timeout=30, creationflags=0x08000000)
+        except (OSError, subprocess.SubprocessError):
+            pass
+        proc.join(5.0)
+        if proc.exitcode is None:
+            proc.kill()
+            proc.join(5.0)
+        return
     for sig, wait in ((signal.SIGTERM, 5.0), (signal.SIGKILL, 5.0)):
         for kill in (os.killpg, os.kill):   # the group, and the child in case it has none yet
             try:
-                kill(pid, sig)
+                kill(proc.pid, sig)
             except (ProcessLookupError, PermissionError):
                 pass
-        end = time.time() + wait
-        while time.time() < end:
-            try:
-                done, _ = os.waitpid(pid, os.WNOHANG)
-            except ChildProcessError:
-                return
-            if done:
-                return
-            time.sleep(0.1)
+        proc.join(wait)
+        if proc.exitcode is not None:
+            return
 
 
 def run(job, source: str, regions: list, path: str, keep_trailing: bool, tiles: int, countries: int,
         cache: str, extracts: str, poll: float = 0.5, verify: bool = False, codes: Optional[list] = None) -> dict:
     """Build in a child process; ``job`` gets the phases and lines. Returns the child's
     result dict. ``codes``: the countries rebuilt when not every country of the regions
-    is (None: all of them). A cancel stops the child's whole process group and removes
-    the partial file."""
-    import multiprocessing
+    is (None: all of them). A cancel stops the child and its workers and removes the
+    partial file."""
     import warnings
+    from ntg1.memory import process_context
     if not AVAILABLE:
         raise ApiError("osm_unavailable")
-    ctx = multiprocessing.get_context("fork")
+    ctx = process_context()
     parent, child = ctx.Pipe(duplex=False)
+    proc = ctx.Process(target=_child, args=(child, source, regions, path, keep_trailing, cache, extracts),
+                       kwargs={"verify": verify, "countries": codes})
     with warnings.catch_warnings():
         warnings.simplefilter("ignore", DeprecationWarning)     # fork from a threaded process
-        pid = os.fork()
-    if pid == 0:
-        parent.close()
-        _child(child, source, regions, path, keep_trailing, cache, extracts, verify=verify, countries=codes)
+        proc.start()
     child.close()
-    _RUNNING[pid] = path
-    started = pid
+    _RUNNING[proc.pid] = (proc, path)
+    running = True
     progress = Progress(tiles, countries)
     job.set_phase("prepare")
     result = None
@@ -407,12 +445,13 @@ def run(job, source: str, regions: list, path: str, keep_trailing: bool, tiles: 
             try:
                 msg = parent.recv()
             except EOFError:
-                _, status = os.waitpid(pid, 0)
-                pid = 0
-                if os.WIFSIGNALED(status) and os.WTERMSIG(status) == signal.SIGKILL:
+                proc.join()
+                running = False
+                status = proc.exitcode
+                if not WINDOWS and status == -signal.SIGKILL:
                     raise ApiError("osm_memory", detail="the build process was killed (out of memory?)")
-                raise ApiError("osm_failed", detail="the build process ended without a result (status %d)" % status,
-                               vars={"what": "status %d" % status})
+                raise ApiError("osm_failed", detail="the build process ended without a result (status %s)" % status,
+                               vars={"what": "status %s" % status})
             kind = msg[0]
             if kind == "line":
                 job.log_line(msg[1])
@@ -440,9 +479,9 @@ def run(job, source: str, regions: list, path: str, keep_trailing: bool, tiles: 
                     raise ApiError("osm_memory", detail=tb)
                 raise ApiError("osm_failed", detail=tb, vars={"what": "%s: %s" % (name, text)})
     except BaseException:
-        if pid:
-            _stop(pid)
-            pid = 0
+        if running:
+            _stop(proc)
+            running = False
         for p in (path + ".partial",):
             try:
                 os.remove(p)
@@ -450,13 +489,10 @@ def run(job, source: str, regions: list, path: str, keep_trailing: bool, tiles: 
                 pass
         raise
     finally:
-        _RUNNING.pop(started, None)
+        _RUNNING.pop(proc.pid, None)
         parent.close()
-        if pid:
-            try:
-                os.waitpid(pid, 0)
-            except ChildProcessError:
-                pass
+        if running:
+            proc.join()
     return result
 
 

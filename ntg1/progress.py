@@ -121,7 +121,8 @@ def memory() -> dict:
     the computer ran out (Dec 7). Values are None where unknown."""
     from . import memory as M
     out = {"own": None, "workers": None, "worker_count": 0, "free": None}
-    if sys.platform == "win32":
+    if sys.platform == "win32":             # no ps; the build runs in one process there
+        out.update(own=M.footprint(os.getpid()), workers=0, free=M.available())
         return out
     try:
         ps = subprocess.Popen(["ps", "-A", "-o", "pid=,ppid=,rss="], stdout=subprocess.PIPE, text=True)

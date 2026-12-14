@@ -1633,11 +1633,16 @@ def write_clips(disc, tiles: list, osm, directory: str) -> dict:
     """{tile: file}: each tile's part of ``osm`` (``tile_box``, with the ways joined to
     its ways: ``osm_pbf.split``), pickled into ``directory`` for ``build_group(...,
     clips=…)``."""
+    return write_box_clips({t: tile_box(disc, t) for t in tiles}, osm, directory)
+
+
+def write_box_clips(boxes: dict, osm, directory: str) -> dict:
+    """``write_clips`` with the tiles' boxes given: {tile: box}."""
     import pickle
     from .osm_pbf import split
     os.makedirs(directory, exist_ok=True)
     out = {}
-    for t, part in split(osm, {t: tile_box(disc, t) for t in tiles}, joined=True).items():
+    for t, part in split(osm, boxes, joined=True).items():
         out[t] = os.path.join(directory, "%s.osm.pkl" % t)
         with open(out[t] + ".new", "wb") as f:
             pickle.dump(part, f, protocol=pickle.HIGHEST_PROTOCOL)
@@ -1652,7 +1657,8 @@ def _run(fn, items: list, workers: int, weight=None, done=None, size=None, repor
     Only as many run at once as the memory holds (``memory.run_forked``: ``size(item)``,
     what an item's memory grows with, default ``weight``); ``report``: a progress callable
     told when items are held back or stopped for memory."""
-    if workers <= 1 or len(items) <= 1:
+    from .memory import can_fork
+    if workers <= 1 or len(items) <= 1 or not can_fork():
         out = []
         for x in items:
             out.append(fn(x))

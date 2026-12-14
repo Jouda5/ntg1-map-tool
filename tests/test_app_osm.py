@@ -7,6 +7,8 @@ from __future__ import annotations
 
 import hashlib
 import os
+import subprocess
+import sys
 import tempfile
 import threading
 import time
@@ -76,23 +78,58 @@ def _fake_child(conn, source, regions, path, keep_trailing, cache, extracts, ver
 
 
 def _slow_child(conn, source, regions, path, keep_trailing, cache, extracts, verify=True, countries=None):
-    os.setpgrp()
+    if hasattr(os, "setpgrp"):
+        os.setpgrp()
     with open(path + ".partial", "wb") as f:
         f.write(b"partial")
     conn.send(("line", "ED722_LU00: 5 nodes, 9 links from OSM"))
-    if os.fork() == 0:                  # a worker of the build: must end with it
-        with open(path + ".worker", "w") as f:
-            f.write(str(os.getpid()))
-        time.sleep(600)
-        os._exit(0)
+    # a worker of the build: must end with it
+    worker = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(600)"])
+    with open(path + ".worker.new", "w") as f:
+        f.write(str(worker.pid))
+    os.replace(path + ".worker.new", path + ".worker")
     time.sleep(600)
     os._exit(0)
+
+
+def _alive(pid: int) -> bool:
+    """Whether a process runs (not a zombie, not ended)."""
+    if os.name == "nt":
+        import ctypes
+        k = ctypes.windll.kernel32
+        handle = k.OpenProcess(0x1000, False, pid)          # QUERY_LIMITED_INFORMATION
+        if not handle:
+            return False
+        try:
+            code = ctypes.c_ulong()
+            return bool(k.GetExitCodeProcess(handle, ctypes.byref(code))) and code.value == 259  # STILL_ACTIVE
+        finally:
+            k.CloseHandle(handle)
+    try:
+        os.kill(pid, 0)
+    except ProcessLookupError:
+        return False
+    try:
+        with open("/proc/%d/stat" % pid) as f:
+            return f.read().rsplit(")", 1)[1].split()[0] != "Z"
+    except OSError:
+        return True
 
 
 def _failing_child(conn, source, regions, path, keep_trailing, cache, extracts, verify=True, countries=None):
     conn.send(("error", "InvalidError", "a half of a split tile is still too large (more than one split per "
                "tile is not done yet): ED722_ZZ00", "Traceback …"))
     os._exit(1)
+
+
+def _child_with_fakes(*args, **kwargs):
+    """The real child with the disc and the build stood in, also in a fresh process (spawn),
+    where the test's patches do not reach."""
+    with mock.patch("ntg1.core.Disc", _FakeDisc), mock.patch("ntg1.osm_country.build_regions", _fake_build_regions):
+        _REAL_CHILD(*args, **kwargs)
+
+
+_REAL_CHILD = osm._child
 
 
 class _FakeDisc:
@@ -128,11 +165,23 @@ def _fake_build_regions(disc, regions, report, progress=None, cache=None, extrac
     return _FakeBuilder()
 
 
-@unittest.skipUnless(osm.AVAILABLE, "needs fork")
-class BackendStateTests(unittest.TestCase):
+class _Modes:
+    """Run the class's tests as the system does (fork where there is one) and, where it
+    has fork, also as on Windows (``NTG1_NO_FORK``: a fresh child process, spawn)."""
+    no_fork = False
+
+    def setUp(self):
+        if self.no_fork:
+            patcher = mock.patch.dict(os.environ, {"NTG1_NO_FORK": "1"})
+            patcher.start()
+            self.addCleanup(patcher.stop)
+
+
+class BackendStateTests(_Modes, unittest.TestCase):
     """The real child, with the backend's build stood in: its progress state reaches the job."""
 
     def setUp(self):
+        super().setUp()
         self.tmp = tempfile.TemporaryDirectory()
         self.path = os.path.join(self.tmp.name, "out.iso")
 
@@ -141,8 +190,7 @@ class BackendStateTests(unittest.TestCase):
 
     def run_osm(self, verify):
         job = Job(1, "build", osm.phases({"verify": verify}))
-        with mock.patch("ntg1.core.Disc", _FakeDisc), \
-                mock.patch("ntg1.osm_country.build_regions", _fake_build_regions):
+        with mock.patch.object(osm, "_child", _child_with_fakes):
             out = osm.run(job, "/nowhere.iso", [3], self.path, True, 2, 1, self.tmp.name, self.tmp.name,
                           poll=0.05, verify=verify)
         return job, out
@@ -210,9 +258,9 @@ class TimingsTests(unittest.TestCase):
             self.assertTrue(own["measured"])            # most of the time is the roads at this computer's rate
 
 
-@unittest.skipUnless(osm.AVAILABLE, "needs fork")
-class RunTests(unittest.TestCase):
+class RunTests(_Modes, unittest.TestCase):
     def setUp(self):
+        super().setUp()
         self.tmp = tempfile.TemporaryDirectory()
         self.path = os.path.join(self.tmp.name, "out.iso")
         self.job = Job(1, "build", osm.phases({"verify": False}))
@@ -247,11 +295,11 @@ class RunTests(unittest.TestCase):
         self.assertFalse(os.path.exists(self.path + ".partial"))
         with open(self.path + ".worker") as f:
             worker = int(f.read())
-        time.sleep(0.3)
-        with self.assertRaises(ProcessLookupError):     # gone (reaped by init, or a zombie no more)
-            for _ in range(50):
-                os.kill(worker, 0)
-                time.sleep(0.1)
+        for _ in range(50):                             # gone (reaped by init, or a zombie no more)
+            if not _alive(worker):
+                break
+            time.sleep(0.1)
+        self.assertFalse(_alive(worker))
 
     def test_stop_all_on_quit(self):
         out = {}
@@ -280,6 +328,16 @@ class RunTests(unittest.TestCase):
         with mock.patch.object(osm, "_child", _failing_child), self.assertRaises(ApiError) as e:
             self.run_osm()
         self.assertEqual(e.exception.code, "osm_tile_too_large")
+
+
+@unittest.skipIf(os.name == "nt", "Windows has no fork: the classes above run as there")
+class BackendStateNoForkTests(BackendStateTests):
+    no_fork = True
+
+
+@unittest.skipIf(os.name == "nt", "Windows has no fork: the classes above run as there")
+class RunNoForkTests(RunTests):
+    no_fork = True
 
 
 class _Files(BaseHTTPRequestHandler):

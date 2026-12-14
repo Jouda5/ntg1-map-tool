@@ -327,8 +327,8 @@ def read_osm(path: str, ways: Optional[Callable[[dict], bool]] = None,
 
 
 def _can_fork() -> bool:
-    import multiprocessing
-    return "fork" in multiprocessing.get_all_start_methods()
+    from .memory import can_fork
+    return can_fork()
 
 
 # what the forked readers of ``_read_osm_parallel`` work on (inherited, not pickled)

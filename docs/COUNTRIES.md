@@ -317,8 +317,10 @@ Done (Dec 6), each giving the same image byte for byte:
 - The number of workers follows the memory as well as the cores
   (`osm_country.default_workers`: one core left free, 6 GB for the main
   process, 2 GB for the computer, 3.5 GB per worker): 1 on 8 GB, 2 on
-  16 GB, 6 on 32 GB. Without `fork` (Windows) the build runs in one
-  process instead of failing.
+  16 GB, 6 on 32 GB. Without `fork` (Windows, or `NTG1_NO_FORK=1`
+  elsewhere: `memory.can_fork`) the build runs its jobs one after another
+  in one process instead of failing; the extracts are still cut in a
+  process of their own (spawned).
 
 Progress (Dec 7, `ntg1/progress.py`): `osm-countries` / `osm-regions`
 print every line with the build's percentage, the time it has run, an

@@ -21,6 +21,9 @@ So:
   peaks so far, per byte of ``size``), and when memory runs short anyway it stops the job
   started last and runs it again later. One job always runs, so a computer too small for
   two still finishes, more slowly.
+
+Windows has no ``fork`` (``can_fork``): a build there runs its jobs one after another in
+its own process. ``NTG1_NO_FORK=1`` does the same on macOS and Linux, to check that way.
 """
 from __future__ import annotations
 
@@ -38,6 +41,24 @@ CRITICAL_BYTES, CRITICAL_FRACTION = 1 * GB, 0.04
 # ``DEFAULT_JOB_BYTES`` for a job without a size; then the largest peak seen per byte, plus
 PRIOR_PER_SIZE, DEFAULT_JOB_BYTES, MARGIN = 40.0, 4 * GB, 1.15
 TICK = 0.5                      # seconds between looks at the memory
+
+
+def can_fork() -> bool:
+    """Whether jobs may run in forked processes (they share the parent's memory as it
+    was): not on Windows, which has no ``fork``, and not with ``NTG1_NO_FORK`` set to
+    anything but 0 (a build as on Windows, to check that way elsewhere)."""
+    if os.environ.get("NTG1_NO_FORK", "0") not in ("", "0"):
+        return False
+    import multiprocessing
+    return "fork" in multiprocessing.get_all_start_methods()
+
+
+def process_context():
+    """The multiprocessing context for a process of its own that is given everything it
+    needs as arguments: ``fork`` where ``can_fork``, else ``spawn`` (a fresh interpreter;
+    the arguments and the target must pickle)."""
+    import multiprocessing
+    return multiprocessing.get_context("fork" if can_fork() else "spawn")
 
 
 # -- the computer ------------------------------------------------------------------------------
@@ -92,6 +113,8 @@ def footprint(pid: Optional[int] = None) -> Optional[int]:
                     if line.startswith(("Pss:", "SwapPss:")):
                         pss += int(line.split()[1]) * 1024
             return pss
+        if os.name == "nt":
+            return _windows_footprint(pid)
         if os.path.exists("/proc/%d/status" % pid):
             rss = swap = 0
             with open("/proc/%d/status" % pid) as f:
@@ -173,6 +196,36 @@ def _windows_status():
     if ctypes.windll.kernel32.GlobalMemoryStatusEx(ctypes.byref(status)):
         return status
     return None
+
+
+def _windows_footprint(pid: int) -> Optional[int]:
+    """A process's private bytes (committed memory of its own, paged out or not: what
+    Task Manager calls the commit size), None if it cannot be asked."""
+    import ctypes
+    from ctypes import wintypes
+
+    class Counters(ctypes.Structure):
+        _fields_ = [("cb", wintypes.DWORD), ("page_faults", wintypes.DWORD),
+                    ("peak_working_set", ctypes.c_size_t), ("working_set", ctypes.c_size_t),
+                    ("peak_paged_pool", ctypes.c_size_t), ("paged_pool", ctypes.c_size_t),
+                    ("peak_nonpaged_pool", ctypes.c_size_t), ("nonpaged_pool", ctypes.c_size_t),
+                    ("pagefile", ctypes.c_size_t), ("peak_pagefile", ctypes.c_size_t),
+                    ("private", ctypes.c_size_t)]
+    kernel32 = ctypes.WinDLL("kernel32", use_last_error=True)
+    kernel32.OpenProcess.restype = wintypes.HANDLE
+    kernel32.OpenProcess.argtypes = [wintypes.DWORD, wintypes.BOOL, wintypes.DWORD]
+    kernel32.K32GetProcessMemoryInfo.argtypes = [wintypes.HANDLE, ctypes.c_void_p, wintypes.DWORD]
+    kernel32.CloseHandle.argtypes = [wintypes.HANDLE]
+    handle = kernel32.OpenProcess(0x1000 | 0x0010, False, pid)  # QUERY_LIMITED_INFORMATION | VM_READ
+    if not handle:
+        return None
+    try:
+        c = Counters(cb=ctypes.sizeof(Counters))
+        if not kernel32.K32GetProcessMemoryInfo(handle, ctypes.byref(c), c.cb):
+            return None
+        return int(c.private or c.pagefile)
+    finally:
+        kernel32.CloseHandle(handle)
 
 
 def reserve(memory: Optional[int] = None) -> int:
@@ -280,6 +333,13 @@ def run_forked(fn, items: list, workers: int, order: Optional[list] = None,
     memory = probe["total"]() if "total" in probe else total()
     keep, low = reserve(memory), critical(memory)
     budget = budget or Budget()
+    if not can_fork():                  # Windows: one after another, here (``initializer``
+        out = [None] * len(items)       # sets up a worker process, not this one)
+        for i in (order if order is not None else range(len(items))):
+            out[i] = fn(items[i])
+            if done:
+                done(items[i], out[i])
+        return out
     ctx = multiprocessing.get_context("fork")
     queue = list(order if order is not None else range(len(items)))
     out = [None] * len(items)

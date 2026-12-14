@@ -333,7 +333,8 @@ def _through_routes(graph: Graph, cost: dict, bend: list) -> set:
         return _through_native(lib, graph, cost, bend)
     border = sorted(graph.border, key=str)
     search = _Search(graph, cost, bend)
-    if WORKERS <= 1 or len(border) < PARALLEL_FROM:
+    from .memory import can_fork
+    if WORKERS <= 1 or len(border) < PARALLEL_FROM or not can_fork():
         used = set()
         step = max(1, len(border) // 32) if PROGRESS is not None else max(1, len(border))
         for k in range(0, len(border), step):

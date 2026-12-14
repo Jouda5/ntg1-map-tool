@@ -25,7 +25,7 @@ Needs Python 3.8 or newer and numpy.
 | `jobs.py` | `Job` / `JobRunner`: one background job, phases with weights, progress, cancel, log |
 | `analysis.py` | disc profile, ownership cells (cached as `analysis-<fingerprint>.npz`), regions, preview raster, estimates, coverage |
 | `pipeline.py` | the build job: `ntg1.subset.builder` → `DiscBuilder.write` → checks |
-| `osm.py` | the OpenStreetMap build of whole regions (docs/APP.md §12): plan, a forked child running `ntg1.osm_country.build_regions` in its own process group, progress lines → phases, cancel |
+| `osm.py` | the OpenStreetMap build of whole regions (docs/APP.md §12): plan, a child running `ntg1.osm_country.build_regions` (forked, in its own process group; on Windows spawned, its tree ended with `taskkill /T`), progress lines → phases, cancel |
 | `downloads.py` | Geofabrik extract downloads, checked against their MD5 |
 | `fsbrowse.py` | folder listing, places, free space, "show in folder" |
 | `pngio.py` | greyscale PNG writer |
