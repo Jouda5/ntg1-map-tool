@@ -55,6 +55,11 @@
                                  compare them with the ones on the disc
   level2 ISO TILE_1...           select the level-2 network of detailed tiles (roads on best
                                  routes between tile borders) and compare with the _2 tiles
+  route ISO LINKS.json [OUT.geojson] [--against ISO2 LINKS2.json]
+                                 a route the original software calculated on this disc in the
+                                 simulator (tools/sh/navbox.py --route FROM TO --links LINKS.json):
+                                 its roads by name, the line as GeoJSON (never overwrites), and
+                                 with --against where it leaves the route of another disc
 """
 from __future__ import annotations
 
@@ -112,6 +117,63 @@ def _progress(args: list) -> int:
             time.sleep(10)
         except KeyboardInterrupt:
             return 0
+
+
+def _final_route(path: str) -> dict:
+    from .route_links import finished
+    with open(path) as f:
+        try:
+            return finished(json.load(f))
+        except ValueError as e:
+            sys.exit(f"{path}: {e}")
+
+
+def _route(disc, rest: list) -> int:
+    from . import route_links as RL
+    against = None
+    if "--against" in rest:
+        i = rest.index("--against")
+        against, rest = rest[i + 1:i + 3], rest[:i]
+        if len(against) != 2:
+            sys.exit("--against needs ISO2 LINKS2.json")
+    if not rest:
+        print(__doc__)
+        return 2
+    out = rest[1] if len(rest) > 1 else None
+    if out and os.path.exists(out):
+        sys.exit(f"exists: {out}")
+    route = _final_route(rest[0])
+    links = RL.resolve(disc, route["links"])
+    s = RL.summary(links)
+    print(f"{route['start']} -> {route['destination']}: {s['links']} links, {s['resolved']} found on the disc, "
+          f"{s['joined'] + 1 if s['resolved'] else 0} in one chain; {s['metres'] / 1000:.1f} km along the links "
+          f"(the software: {route['metres'] / 1000:.1f} km); tiles {' '.join(s['tiles'])}")
+    problem = s["resolved"] != s["links"] or s["joined"] != s["links"] - 1
+    if problem:
+        print("PROBLEM: the link numbers do not form one chain on this disc (is it the disc the route was calculated on?)")
+    print("roads (stretches under 500 m are counted with the one before):")
+    for r in RL.roads(links, shortest=500.0):
+        print(f"  {r['at'] / 1000:7.1f} km  {r['metres'] / 1000:6.1f} km  {r['name']}")
+    features = [({"name": f"{route['start']} -> {route['destination']}", "disc": os.path.basename(disc.path)}, links)]
+    if against:
+        other_disc = _open(against[0])
+        other_route = _final_route(against[1])
+        other = RL.resolve(other_disc, other_route["links"])
+        o = RL.summary(other)
+        print(f"against {os.path.basename(against[0])}: {o['metres'] / 1000:.1f} km, {o['links']} links, {o['resolved']} found")
+        features.append(({"name": f"{other_route['start']} -> {other_route['destination']}", "disc": os.path.basename(against[0])}, other))
+        for title, a, b in (("this route away from the other", links, other), ("the other route away from this one", other, links)):
+            stretches = RL.apart(a, b)
+            print(f"{title} (more than 250 m, for at least 1 km): {sum(x['metres'] for x in stretches) / 1000:.1f} km in {len(stretches)} stretches")
+            for x in stretches:
+                print(f"  km {x['from'] / 1000:.1f} to {x['to'] / 1000:.1f} ({x['metres'] / 1000:.1f} km), "
+                      f"from {x['start'][1]:.4f} N {x['start'][0]:.4f} E to {x['end'][1]:.4f} N {x['end'][0]:.4f} E: "
+                      f"{', '.join(x['roads'][:8]) or '(no names)'}{' ...' if len(x['roads']) > 8 else ''}")
+    if out:
+        with open(out, "w") as f:
+            json.dump(RL.geojson(features), f)
+        print(f"wrote {out}")
+    return 1 if problem else 0
 
 
 def main(argv: list[str]) -> int:
@@ -312,6 +374,8 @@ def main(argv: list[str]) -> int:
         return _gdb(disc, rest)
     elif command == "lit":
         return _lit(disc, rest)
+    elif command == "route":
+        return _route(disc, rest)
     elif command == "model":
         from .model_compare import compare
         from .model_osm import from_osm_file

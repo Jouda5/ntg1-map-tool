@@ -1126,9 +1126,49 @@ function drawMap() {
       ctx.beginPath(); ctx.arc(xy.x, xy.y, 4, 0, Math.PI * 2); ctx.fill();
     }
   }
+  drawRoute(ctx, view);
   updateOverlays(view, visible);
   updateLinkInfo(cache, visible, hoverEdge, hit);
   updatePoiTooltip(hoverPoi, view);
+}
+
+// A route of the simulated navigation software (ntg1/route_links.py, /api/route): its line in
+// native coordinates, drawn over whatever tile is open.
+let routeOverlay = null;
+
+async function loadRoute() {
+  const path = $("route-path").value.trim();
+  if (!path) { routeOverlay = null; $("route-note").textContent = ""; drawMap(); return; }
+  $("route-note").textContent = "Reading the route…";
+  try {
+    const r = await fetchJSON(`/api/route?path=${encodeURIComponent(path)}`);
+    routeOverlay = r;
+    $("route-note").textContent = routeNote(r);
+  } catch (e) {
+    routeOverlay = null;
+    $("route-note").textContent = "Route: " + e.message;
+  }
+  drawMap();
+}
+
+function routeNote(r) {
+  const km = m => (m / 1000).toFixed(1) + " km";
+  const found = r.resolved === r.links && r.chain ? "" : ` · ${r.resolved} of ${r.links} links found${r.chain ? "" : ", not one chain"}`;
+  return `${r.name}: ${km(r.softwareMetres)} · ${r.links} links${found} · tiles ${r.tiles.join(" ")}`;
+}
+
+function drawRoute(ctx, view) {
+  if (!routeOverlay) return;
+  ctx.lineCap = "round"; ctx.lineJoin = "round";
+  for (const [color, width] of [["rgba(255,255,255,0.9)", 6], ["#1f6fff", 3.5]]) {
+    ctx.strokeStyle = color;
+    ctx.lineWidth = width;
+    ctx.beginPath();
+    for (const piece of routeOverlay.pieces) {
+      piece.forEach((p, i) => { const q = view.project({ x: p[0], y: p[1] }); if (i) ctx.lineTo(q.x, q.y); else ctx.moveTo(q.x, q.y); });
+    }
+    ctx.stroke();
+  }
 }
 
 function updateOverlays(view, visible) {
@@ -1311,6 +1351,7 @@ function init() {
   $("chk-pois").onchange = () => drawMap();
   $("chk-global-pois").onchange = () => drawMap();
   $("chk-gdb").onchange = () => { drawMap(); };
+  $("btn-route").onclick = () => { loadRoute(); };
   $("gdb-layer").onchange = () => { drawMap(); };
   $("chk-osm").onchange = () => {
     showOSM = $("chk-osm").checked;

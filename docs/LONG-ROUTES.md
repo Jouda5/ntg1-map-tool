@@ -633,8 +633,9 @@ the original:
   road's map element.
 
 **The original software agrees.** The disc's own navigation program,
-run on the image in an emulator (a separate piece of work, not on master
-yet), calculates home → Brno as 235.2 km: D8, Praha, 176 km of the D1.
+run on the image in the emulator of `tools/sh`
+([tools/README.md](../tools/README.md)), calculates home → Brno as
+235.2 km: D8, Praha, 176 km of the D1.
 On the original it gives 233 km over the same roads, and on v6 it gives
 the car's detour road by road (317.7 km). So the desk now has the search
 the plain cost searches could not reproduce, and it takes the D1. The
