@@ -1227,9 +1227,11 @@ def build(disc, tile: str, osm, sides, include=None, report: Optional[dict] = No
     back = _read_back_at(payloads, dictionary, offs)
     address_of = {lid: offs[bi] + 2 * w for lid, (bi, w) in link_of.items()}
     lay2 = {}
+    wanted = getattr(nt, "tails", ())    # (old border node, level) that needs a tail though it has the slot
+
     def new_tails(level):               # border nodes that exist at a level by build_group's mark
         return {n: tail for n, tail in nt.tile.border.items() if len(tail) == 9 and (
-            _has_slot(tail, level) if n in nt.new_border else _placeholder(tail, level))}
+            _has_slot(tail, level) if n in nt.new_border else _placeholder(tail, level) or (n, level) in wanted)}
     tails2 = new_tails(2)
     level2 = level2_tile(nt.tile, runs, graph, tables, (g2, raw2), dictionary,
                          headers=[v[20:76] for v in old_vec2],
@@ -1609,7 +1611,7 @@ def set_border_slots(member: bytes, changes: dict) -> bytes:
 
 CLIP_MARGIN = 0.1           # degrees around a tile's old roads: its part of the extract
 CACHE_VERSION = 8           # bump when what the per-tile phases of build_group compute changes; 8: templates not learned from links far below a main road
-LAYOUT_VERSION = 6          # bump when build() changes (the layouts kept in the cache); 3: Cyrillic names (latin.py), 4: V19 punctuation only, 5: old border pairs can gain a level, 6: their marks survive the second read of the slots
+LAYOUT_VERSION = 7          # bump when build() changes (the layouts kept in the cache); 3: Cyrillic names (latin.py), 4: V19 punctuation only, 5: old border pairs can gain a level, 6: their marks survive the second read of the slots, 7: a tail for an old node that has the slot without a node of its own
 _JOB = {}                   # what build_group's worker processes read (inherited by fork)
 
 
@@ -2421,16 +2423,22 @@ def build_group(disc, tiles: list, osm, include=None, simplify_m: Optional[float
         key_of.update(((t, n), ("old", n)) for v in old_pairs for t, n in v)
         del places
         marks = []                                      # (tile, node, level), for the inputs as built
+        tails = set()                                   # (tile, node, level): has the slot, needs a tail
 
         def mark(level, chosen_links):
             """Pairs whose road is in the level's network on both sides become border nodes
-            of it (where they are not yet)."""
+            of it (where they are not yet). An old node can have the disc's slot for a
+            level without a node of its own there (163 Czech nodes at level 3: the slot
+            leads from the tile's level 1 into the neighbour's level 3); now that its
+            road is in the level on its side too, that node needs a tail (``tails``)."""
             for (ta, na), (tb, nb) in every + old_pairs:
                 if all(any(i in chosen_links[t] for i in link_at[t].get(n, ())) for t, n in ((ta, na), (tb, nb))):
                     for t, n in ((ta, na), (tb, nb)):
                         if not _has_slot(group[t].border[n], level):
                             group[t].border[n][2 * level] |= 1      # a placeholder until both are laid out
                             marks.append((t, n, level))
+                        elif not _placeholder(group[t].border[n], level):
+                            tails.add((t, n, level))
         chosen = {t: {} for t in tiles}
         saved, hl.WORKERS = hl.WORKERS, max(workers, 1)     # the searches over the group
         saved_hook = hl.PROGRESS
@@ -2507,12 +2515,17 @@ def build_group(disc, tiles: list, osm, include=None, simplify_m: Optional[float
     def input_of(t, keep=False):
         """The tile's input as the search left it (``keep``: also for a later call)."""
         if cache is None:
-            return inputs[t] if keep else inputs.pop(t)
-        nt = apply_classes(_load(input_name(t, base=True), cache), classes.get(t, {}))
-        for tm, n, level in marks:
-            if tm == t:
-                nt.tile.border[n][2 * level] |= 1
+            nt = inputs[t] if keep else inputs.pop(t)
+        else:
+            nt = apply_classes(_load(input_name(t, base=True), cache), classes.get(t, {}))
+            for tm, n, level in marks:
+                if tm == t:
+                    nt.tile.border[n][2 * level] |= 1
+        nt.tails = {(n, level) for tm, n, level in tails if tm == t}
         return nt
+
+    def marks_of(t):                    # for the names of what is kept in the cache
+        return sorted({repr(m) for m in marks if m[0] == t}) + sorted(repr(m) for m in tails if m[0] == t)
     out, extra, spare = {}, {}, list(spare or ())
 
     # every tile's size before any is laid out: all the tiles too large for their blocks
@@ -2528,7 +2541,7 @@ def build_group(disc, tiles: list, osm, include=None, simplify_m: Optional[float
             return estimate()
         key = _stamp(CACHE_VERSION, LAYOUT_VERSION, include_key, simplify_m, t, input_name(t),
                      sorted((lv, sorted(map(repr, v))) for lv, v in chosen[t].items()),
-                     sorted({repr(m) for m in marks if m[0] == t}), bool(h))
+                     marks_of(t), bool(h))
         return _cached("%s-%s-sizes" % (t, key), estimate, cache)
     if progress:
         progress("checking the size of %d tiles before the layout" % len(tiles))
@@ -2541,7 +2554,7 @@ def build_group(disc, tiles: list, osm, include=None, simplify_m: Optional[float
     if cache is not None:
         for t in tiles:
             chain = chains[t] = _stamp(chain, t, input_name(t), sorted((lv, sorted(map(repr, v))) for lv, v in chosen[t].items()),
-                                       sorted({repr(m) for m in marks if m[0] == t}), bool(halves.get(t)))
+                                       marks_of(t), bool(halves.get(t)))
     P.plan_units(progress, "layout", {t: size(t) / 1e6 for t in tiles}, cached=None if cache is None else [
         t for t in tiles if os.path.exists(os.path.join(cache, "%s-%s-layout.pkl" % (t, chains[t])))])
     P.start(progress, "layout", len(tiles))
