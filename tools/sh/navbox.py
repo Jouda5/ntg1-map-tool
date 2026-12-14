@@ -581,6 +581,7 @@ class NavBox:
             self.run(500, step=50)
         if self.stopped:
             raise RuntimeError("the software stopped: " + self.stopped)
+        self.run(1000, step=50)             # the trace line with the driving time comes about 0.4 s after the route
         times = {(int(m.group(1)), int(m.group(2))): int(m.group(3))
                  for m in (_ETA.search(text) for ms, text in self.lines if ms >= asked) if m}
         for w in self.ways[first:]:
