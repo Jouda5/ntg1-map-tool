@@ -152,7 +152,7 @@ original disc's behaviour on an unknown street is the baseline, `subset-east`
 keeps home, `subset-west` and `subset-west-v3` remove it, and a later disc
 adds the street from OpenStreetMap. The per-disc steps with place names are
 in `outputs/HOME-TESTS.md`, which is git-ignored on purpose (the repository
-is public).
+is meant to go public).
 
 Two home-area discs from OpenStreetMap, both built on the unmodified
 original (Dec 2):

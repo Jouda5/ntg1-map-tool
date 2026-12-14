@@ -142,6 +142,8 @@ burning, the checks in the car and how to report.
   the decompressed SuperH images (`python3 -m ntg1 firmware …`).
 - Map data: NAVTEQ content on the source discs is proprietary. Never commit
   extracted members. Use OpenStreetMap (ODbL) for new content.
+- Legal: work only from your own original disc and never share built images;
+  see [docs/LEGAL.md](docs/LEGAL.md) and [LICENSE](LICENSE).
 - History up to the hand-over is in git; commit `94bd719` snapshots the
   previous agent's final state, including the removed `work/` research tree
   and Swift app.
