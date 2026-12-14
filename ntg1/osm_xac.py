@@ -1610,7 +1610,7 @@ def set_border_slots(member: bytes, changes: dict) -> bytes:
 
 
 CLIP_MARGIN = 0.1           # degrees around a tile's old roads: its part of the extract
-CACHE_VERSION = 8           # bump when what the per-tile phases of build_group compute changes; 8: templates not learned from links far below a main road
+CACHE_VERSION = 9           # bump when what the per-tile phases of build_group compute changes; 8: templates not learned from links far below a main road, 9: nor from links matched to an address building's outline
 LAYOUT_VERSION = 7          # bump when build() changes (the layouts kept in the cache); 3: Cyrillic names (latin.py), 4: V19 punctuation only, 5: old border pairs can gain a level, 6: their marks survive the second read of the slots, 7: a tail for an old node that has the slot without a node of its own
 _JOB = {}                   # what build_group's worker processes read (inherited by fork)
 

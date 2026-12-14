@@ -18,9 +18,13 @@ from .geometry import GeometryDecoder
 
 M_LAT=111320.0
 def build_index(osm, cell=0.0005):
-    """Grid index (cells of ``cell`` degrees) of all way segments."""
+    """Grid index (cells of ``cell`` degrees) of the segments of the ways with a
+    ``highway`` tag. (Until Dec 14 every way of ``osm`` was in it, the outlines of
+    buildings with an address too: a link beside a house was matched to the house and
+    then not used, 3 % of Luxembourg's links, and the outlines were most of the index.)"""
     idx=collections.defaultdict(list)
     for wid,(tags,refs) in osm.ways.items():
+        if "highway" not in tags: continue
         for i in range(len(refs)-1):
             a=osm.nodes.get(refs[i]); b=osm.nodes.get(refs[i+1])
             if not a or not b: continue
