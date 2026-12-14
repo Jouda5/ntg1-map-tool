@@ -39,7 +39,8 @@ the test.
 - Work only from **your own** original disc, and **don't share the images**
   you make: they contain the content of the original disc. The map data from
   OpenStreetMap is © OpenStreetMap contributors (ODbL 1.0); every image
-  carries the notice as the file `OSM_LICENSE.TXT`.
+  carries the notice as the file `OSM_LICENSE.TXT`. The details are in
+  [LEGAL.md](LEGAL.md).
 - **Keep your original DVD** in the car during the test, so you can go back
   to it at any time.
 - **Safety first.** Do the map and route checks while parked. While driving,

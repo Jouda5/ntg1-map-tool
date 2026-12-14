@@ -87,6 +87,55 @@ steps that run on one core.
   33 GB with no memory free and swapped (it runs in the main process, one
   country after another).
 
+### Big countries, Dec 14 (Mac Pro, estimates and one measurement)
+
+Germany, France, Italy and Poland were never built from OSM. Extract sizes
+(Geofabrik, Dec 13) and tiles on the V19 disc:
+
+| Country | Extract | Tiles | Region |
+|---|---|---|---|
+| Germany `DE` | 4.90 GB | 307 | 14 (alone) |
+| France `FR` | 5.13 GB | 502 | 0 (with `AN`, `MO`) |
+| Italy `IT` | 2.26 GB | 269 | 15 (with `GR`, `SM`, `VA`) |
+| Poland `PL` | 2.13 GB | 108 | 6 (with 14 others) |
+| Benelux, for scale | 2.16 GB | 87 (124 after splits) | 1, 2, 3 |
+
+**Memory: the whole extract in one process.** `road_extract` reads a
+country's roads, addresses and turn restrictions into one `OsmData`, twice
+per build: in the child that cuts the tiles' parts (`clips`) and in the
+child that reads the addresses for destination entry
+(`country_entry_input`). Germany, measured Dec 14
+(`read_osm`, 11 reader workers): **27 GB after the ways pass alone, 46 GB
+footprint (43 GB of it compressed, swap growing) a few minutes into the
+nodes pass**, stopped there at 55 % of the reading. The whole read would
+be about 60–70 GB, more than the Mac Pro's 48 GB: **Germany and France
+cannot be built at all until this changes**, on any computer we have.
+Poland and Italy are Benelux-sized (Belgium's read took 11.7 GB).
+
+Careful when measuring on macOS: `ps` RSS fell from 27 GB to 3–5 GB while
+the footprint was 46 GB (the compressor holds the rest).
+`memory.footprint` (phys_footprint, what Activity Monitor shows) is the
+number to use; `run_forked` already does.
+
+What fills it: in Belgium's densest tile part (`BE06`, 386 MB pickled)
+943,836 of 1,291,475 ways are buildings that only carry an address, and
+of 8.0M nodes only 1.56M are on roads. The address ways are used for one
+thing, the centroid of their nodes (`osm_house_numbers._addresses`,
+`model_osm`); they take no part in junctions (`count_uses` counts roads
+only, `left_out` needs a `highway` tag).
+
+**Disk.** Benelux's build cache holds 32 GB, of which a clean build uses
+18.6 GB (newest file of each tile and kind): the tiles' parts 13.6 GB,
+graphs 2.1, layouts 1.5, inputs 0.7, split lines 0.6; the rest are older
+keys of earlier code versions, never removed. Beside the extracts the
+`.roads.pkl` copies (Belgium 1.6 GB, the Netherlands 1.7 GB) and the
+image (1.3–1.6 GB for one region). Parts per MB of extract: Czechia 3.6,
+Balkans 5.2, Benelux 6.3. Estimated for a clean build of Germany: parts
+18–31 GB, other cache about 12 GB, `.roads.pkl` 5–10 GB, the extract
+4.9 GB, the image 2 GB: **about 45–60 GB**, and over 100 GB after a few
+restarts with code changes in between (stale keys). A part compresses
+2.2× with zlib level 1 (`BE06`: 386 → 177 MB in 7 s).
+
 ## Done
 
 All give the same image byte for byte (`luxembourg-osm` v5 rebuilt,
@@ -325,13 +374,35 @@ Done); a profile of a dense tile after that fix is still to do.
 
 ### 5. Less memory and disk (for 8 GB laptops and large regions)
 
-The tiles' parts are pickled `OsmData` objects: 13 GB of cache for
-Benelux, several GB in memory per worker, and the main process alone
-about 5.5 GB. A compact format (arrays of coordinates and ids, tags
-interned) would let an 8 GB computer use workers at all and large
-regions (region 6, Germany) fit on a laptop's disk. Large effort; does
-not make the Mac Pro faster. The app should also check free disk space
-before a build.
+Needed before Germany or France can be built (measurements above). Goal:
+a big country on a 16 GB computer with about 25 GB of free disk, the same
+image byte for byte. In order of gain:
+
+1. **Cut the extract without holding it** (memory; the blocker). Stream
+   the PBF: the ways pass keeps the selected ways (or spools them to disk
+   in file order) and the ids of their nodes in a compact sorted array;
+   the nodes pass keeps only those nodes' coordinates as integer arrays;
+   then each way's tiles are found from its nodes (as `osm_pbf.split`,
+   with the `joined` ring) and the parts written tile by tile, each
+   dictionary in file order as now. Or cut in a few geographic strips,
+   one read each, if the arrays are still too large for 8–16 GB.
+2. **Address buildings as one point** (memory and disk, about 3× fewer
+   nodes in a dense part). Replace each address-only way by its centroid
+   when it is read, keeping its tiles exactly as `split` assigns them
+   (any node inside, or in the `joined` ring). Check every reader of
+   `osm.nodes` / `osm.ways` (`osm_tile`, `gdb_country`, `osm_match`,
+   `model_osm`) before choosing the representation; `sum([x]) / 1 == x`,
+   so a one-node way gives the same centroid.
+3. **Destination entry from the parts**, not the whole extract again
+   (`country_entry_input`): the address and place points and the
+   left-out segments of each tile's part, each OSM object once, in id
+   order (Geofabrik files are sorted by id, so id order is file order).
+4. **The parts compressed** (zlib level 1, 2.2×) or in the compact form
+   of 2.; no `.roads.pkl` kept beside an extract once its parts are cut.
+5. **Stale cache keys removed**: after a successful build, the cache
+   files it did not read or write go (Benelux 32 → 18.6 GB).
+6. **The app checks** free disk and memory against the country's extract
+   size before it starts, and says what is needed.
 
 ### Suggested order
 
