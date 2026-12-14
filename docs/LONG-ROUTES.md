@@ -641,7 +641,7 @@ the car's detour road by road (317.7 km). So the desk now has the search
 the plain cost searches could not reproduce, and it takes the D1. The
 car has the last word.
 
-### Still open: a road that crosses a tile edge at a new place
+### A road that crosses a tile edge at a new place (Dec 14)
 
 The same emulator run found what the class rules cannot repair. Praha →
 a town north of Hradec Králové leaves the D11 at the D35 junction, goes
@@ -675,9 +675,112 @@ What the original gives its border nodes, by the class of the link there
 | 4 and lower | 4 | | 2,330 | 353 |
 
 So nearly every crossing exists at level 2, and a motorway's at every
-level. The next step is to give a new pair (and an old pair whose road
-has changed class) the levels its road is chosen for, as is already done
-for the new pairs between the halves of a split tile (`build_group`,
-`joins`). Until then a long route follows a new road across a tile edge
-only where the 2017 disc already had a crossing; elsewhere it falls back
-to the 2017 roads, which is what the original disc does everywhere.
+level.
+
+**The fix** (`osm_xac.build_group`). The mechanism existed for the new
+pairs between the halves of a split tile; it now serves every pair:
+
+- A new border node is a border node of **level 2** in its tile's own
+  search (`level_selection`, `also`), as nearly every one of the disc's
+  is.
+- At **levels 3 and 4** a new pair is one place in the search over the
+  tiles (`group_selection`, `joins`).
+- So is an old pair **whose road has changed** (`_changed_at`): a link at
+  the node has no disc link under it (a road built since, or one that may
+  not take the disc link's attributes, `attribute_encode.may_inherit`), or
+  a class rule gave it another class. 275 of the 3,339 old pairs between
+  two Czech tiles: 250 with a new link, 43 with a class from the rule over
+  the group.
+- A pair whose road is chosen at a level on both sides gets its slots for
+  that level (`mark`, the placeholder in the tail, the last pass of
+  `build_group`); an old pair is then written like a new one.
+
+**Why not every old pair.** The first build joined every old pair at
+levels 3 and 4, since the slots of 2017 say nothing about today's roads.
+Level 3 came out 47 % smaller in links, and 115 old crossings lost a
+level, main roads between towns among them (I/12 Praha–Kolín, I/16, I/27,
+I/38: no level-3 road within 6 km). The same search run on the original
+itself (66 Czech tiles, level 3 inside the disc's own level 2, 56 min)
+shows that this is the rule and not the build:
+
+| Level 3 on the original (173,815 detailed links) | pairs joined where both have the slot | every old pair joined |
+|---|---|---|
+| chosen | 220,802 | 140,485 |
+| in both | 151,333 | 123,487 |
+| extra | 69,469 | 16,998 |
+| missing | 22,482 | 50,328 |
+| of the 492 pairs the disc has at level 3: kept | 478 | 379 |
+
+So the disc's level 3 is **not** only the through routes between the
+outer border nodes of the group: with every crossing open, that search
+drops 113 of the disc's own crossings and 29 % of its level 3. The rule
+with the disc's slots fits only because it is circular (routes must cross
+where the disc crosses). What else feeds the disc's level 3 is open
+([XAC-ROUTING.md](XAC-ROUTING.md), "The group rule, checked"); at level 4
+both variants miss about 55 of the disc's 335 pairs. Until that is
+known, the disc's own choice stands wherever the road is still the
+disc's road, and only changed roads are decided again. The original run
+through this rule is unchanged, since none of its roads has changed.
+
+A fault found on the way: `build()` reads every old border node's slots
+again before the layout (the neighbours laid out earlier have moved) and
+dropped the marks with them, so an old pair that gained a level got no
+tail there and the road was cut at that edge (118 nodes at level 3, 128
+at level 4 on the first build; `_with_marks`).
+
+And a property of the disc met on the way: a slot need not have a twin.
+163 old Czech border nodes have a level-3 slot on their level-1 tail but
+no level-3 node of their own at the place (all with slots for levels 1 to
+3; none at level 4): the slot leads from the tile's level 1 into the
+neighbour's level 3, whose node there has a tail without a level-3 slot
+back. Where the road of such a pair changed and both tiles now take it at
+level 3, the node without a twin gets a level-3 node with a tail too, and
+the pair its slots on both sides (5 places on the Czech build;
+`build_group`, `tails`).
+
+**On the image** (Dec 14, the build that becomes `czechia-osm` v8;
+against the v7 build):
+
+- 0 dead slots; level 1 identical to v7 link for link (2,527,102 links),
+  so the class networks are the same.
+- New crossings (1,396 places, 2,802 nodes), by the node's slots: levels
+  1–4 86, 1–3 150, 1–2 1,632, level 1 only 934 (v7: all level 1 only). Of
+  the 26 class-0 crossings 19 have every level and 7 levels 1–3; the six
+  of the D11 at Hradec have every level.
+- Old crossings: 100 places gained a level, among them the 8 of the D11
+  at Hradec (levels 1–2 → 1–4) and the 12 of the D1 Vyškov–Hulín (1–3 →
+  1–4); 33 lost one, nearly all a class-1 road's level-4 slot that the
+  search does not keep on the original either. Old places on a main road
+  with fewer levels than the original gives its class: 42 (v7: 65).
+- The D11 from Praha has every tile edge at all four levels in both
+  directions; the D1 has no hole at any level.
+- Size and pieces of the long-distance levels (km of links, strongly
+  connected pieces with the tiles joined at slotted pairs):
+
+| | level 3 links | km | pieces | largest | level 4 links | km | pieces | largest |
+|---|---|---|---|---|---|---|---|---|
+| original | 8,494 | 14,696 | 22 | 98.2 % | 4,208 | 8,826 | 10 | 95.1 % |
+| v7 | 11,490 | 20,525 | 2 | 99.7 % | 3,372 | 9,057 | 2 | 95.7 % |
+| v8 | 12,104 | 21,554 | 2 | 99.7 % | 3,356 | 9,053 | 2 | 97.9 % |
+
+  Level 2: 52,597 links (v7 46,503, the original 49,943), since the new
+  border nodes are ways into their tiles now.
+
+**The original software agrees** (emulator, [tools/README.md](../tools/README.md)):
+
+| request | v7 | v8 |
+|---|---|---|
+| Praha → a town north of Hradec Králové | 146.6 km, through the city | 139.6 km, on the D11 (the original: 140.5 km on the old road) |
+| Praha → Trutnov | 145.6 km over Jičín | 153.6 km, D11 for 113 km to its end, then road 37 |
+| Brno → Ostrava | 173.3 km over Olomouc, as the original | 171.8 km, all on the D1 over Hulín and Přerov |
+| home → Brno | 235 km over the D1 | the same route |
+
+Seven more requests give v7's route link for link (Praha → České
+Budějovice, Plzeň → Praha, Praha → Kolín, Kolín → Jihlava among them);
+Mladá Boleslav → Slaný differs on its last 9 km.
+
+**Still open.** 150 level-3 links end at an old crossing that has no
+level-3 slot (157 on v7): dead ends of a tile's own level 3, as the
+searches leave them. A road that reaches the country's border at a new
+place still ends there. And the rule itself: what the disc's levels 3 and
+4 hold beyond the through routes of the group.

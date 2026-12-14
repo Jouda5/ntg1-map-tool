@@ -42,6 +42,9 @@ sections below.
    GPS coordinates were checked at the desk and are not the cause
    ([FORMAT.md](FORMAT.md)), so the same offset on V19 would show it is the
    unit's own.
+5. **`test-czechia-osm-v8.iso`: a route north past Hradec Králové**
+   (section "`czechia-osm` v8" below), once 1 and 2 are answered: the
+   route should stay on the D11 through Hradec to the motorway's end.
 
 ## 0. Before inserting any disc
 
@@ -664,8 +667,8 @@ In the car, for faults 4, 5 and 6 (parked is enough, as on Dec 13):
 In the car, for fault 2: **home → Brno should be offered over the D1
 from Praha.** Also worth a look: a route north past Hradec Králové. The
 new D11 there crosses a tile edge at a new place, and the original
-software leaves the motorway for the city roads over that edge (known,
-[LONG-ROUTES.md](LONG-ROUTES.md), "Still open").
+software leaves the motorway for the city roads over that edge (fixed
+on v8, below).
 
 ### `czechia-osm` v7b: v7 that the unit sees as a new disc (Dec 14)
 
@@ -738,6 +741,41 @@ In the car:
 
 Until v7e is confirmed: after inserting any new test disc, calculate a
 long route first.
+
+### `czechia-osm` v8: new roads cross tile edges at every level (Dec 14, not burned yet)
+
+Built Dec 14 on the build Mac from branch `claude/project-thread-ad0515`
+at `f108422` (master `817961a` plus the crossings, on master since):
+Czechia from OSM, region 6 kept. Image `outputs/test-czechia-osm-v8.iso`
+(1,355,667,456 bytes, SHA-256 `c70064f1…5a0c5291`), read back: all 9
+manifest MD5s over 1,044 members. It is v7 with two things added:
+
+- the builder's new archive IDs and its own database stamp
+  (`20180403221841`; the routing and map archives' IDs differ from v6,
+  v7b and v7e, the two archives whose content is the same as on v7b keep
+  v7b's IDs), so the unit takes it for a new disc as it does v7e;
+- **a road that crosses a tile edge at a new place exists there at
+  levels 2 to 4** ([LONG-ROUTES.md](LONG-ROUTES.md), "A road that crosses
+  a tile edge at a new place"). On v7 a long route left a motorway opened
+  since 2017 before such an edge.
+
+Level 1 (the roads, their classes and directions) is v7's link for link,
+and so are the map and destination entry. Desk checks: 0 dead slots; the
+D11 from Praha has every tile edge at all four levels, the D1 has no
+hole at any level. The original software in the emulator, 12 requests:
+home → Brno as on v7 (235 km over the D1); Praha → a town north of
+Hradec Králové 139.6 km on the D11 (v7: 146.6 km through the city);
+Praha → Trutnov on the D11 to its end; Brno → Ostrava all on the D1 over
+Přerov (v7 and the original: over Olomouc); seven others v7's route.
+
+In the car, after the "Next car tests" at the top (v8 needs no test of
+its own for those: it carries v7e's fix and v7b's route-line tables):
+1. It loads with the "loading navigation data" screen.
+2. Home → Brno: still over the D1 from Praha.
+3. **A route north past Hradec Králové** (Praha or home → Trutnov or
+   Jaroměř): it should stay on the D11 through Hradec to the motorway's
+   end, not leave it at the D35 junction for the city roads.
+4. Brno → Ostrava (the route list is enough): over the D1 by Přerov.
 
 ### `test-balkans-osm`: checks (Dec 12, not burned yet)
 

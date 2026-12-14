@@ -277,7 +277,11 @@ plain distance rule was tried and does not fit.
 node record has four slots, one per level, with the address of the same
 node in the neighbouring tile; a slot is empty where the crossing road is
 not in that level. Andorra has 9 border nodes at levels 1 and 2, 5 at
-level 3 and 3 at level 4; Luxembourg `LU01` 39, 39, 14, 14. The references
+level 3 and 3 at level 4; Luxembourg `LU01` 39, 39, 14, 14. A slot does not
+need a twin: in the 66 Czech tiles 163 border nodes have a level-3 slot on
+their level-1 tail while their own tile has no level-3 node at the place
+(1,094 have one; at level 4 all 759 have one), so the slot leads from one
+tile's level 1 into the neighbour's level 3 (Dec 14). The references
 of levels 3 and 4 name detailed links directly, and every link of a level
 is also in the level below.
 
@@ -335,6 +339,24 @@ against 9,625 (9,352 in both; alone 12,586), `LU02` 6,372 against 5,871
 the tunnel alternative: 9,241 of 9,625, 1,003 of 1,009, and 4,392 against
 5,087 (4,381 in both). So the rule is right in kind; what trims the two
 large tiles further (or adds the 700 level-4 links in `LU02`) is open.
+
+**The rule is not the whole of it** (Dec 14, the 66 Czech tiles, 56 min).
+The check above joins the tiles only where both border nodes have the
+level's slot, so the routes must cross where the disc crosses: it is
+circular for the crossings. With **every** pair of border nodes between
+two tiles joined, whatever its slots, the same search keeps 379 of the
+492 pairs the disc has at level 3 and chooses 140,485 detailed links
+against the disc's 173,815 (123,487 in both); with the slotted pairs only,
+478 pairs and 220,802 links (151,333 in both). The 113 crossings the free
+search drops carry main roads between towns (I/12, I/16, I/34, I/38) and
+secondary roads. So the disc's level 3 holds more than the through routes
+between the outer border nodes of the group: other sources inside the
+group (towns, or each tile's own border nodes) are the likely rest, not
+tried. At level 4 both variants miss about 55 of the disc's 335 pairs
+(I/27, I/19, I/34 and others). The generator therefore keeps the disc's
+slots for a road that is still the disc's and decides only new and changed
+roads again ([LONG-ROUTES.md](LONG-ROUTES.md), "A road that crosses a tile
+edge at a new place").
 
 **For a generator**: compute level 2 per tile with `transit_links(graph,
 tables, ALL_LEVELS, (is_tunnel,))`. For levels 3 and 4 join the tiles of a

@@ -441,9 +441,13 @@ roads", [LIT.md](LIT.md) "A country in many blocks").
 - **New border nodes.** Where a road crosses between two of the tiles at a
   place without a border node, both tiles cut it at the same point (the
   same search from the same end of the same piece) and the two ends become
-  a border node pair: degree 1, a 9-word tail with the level-1 slot only,
-  as 3–6 native border nodes per tile have it (`Xh -h -h -l`). The slots
-  are filled when both tiles are laid out. Towards tiles outside the group
+  a border node pair: degree 1, a 9-word tail with the level-1 slot and,
+  since Dec 14, a slot for every higher level whose network takes the road
+  on both sides (level 2: the node is a border node of its tile's search;
+  levels 3 and 4: the pair is one place in the search over the tiles;
+  [LONG-ROUTES.md](LONG-ROUTES.md), "A road that crosses a tile edge at a
+  new place"). An old pair whose road has changed gains levels the same
+  way. The slots are filled when both tiles are laid out. Towards tiles outside the group
   only the original border nodes are used. Luxembourg without service
   roads and tracks: 2 new pairs (almost every crossing has an old border
   node once those are matched properly).
@@ -726,9 +730,9 @@ left out of the tile (destination entry still gets them); a global POI
 whose new link lies further into its block than the reference's offset
 width holds gets a wider reference (`xac_refs.rewrite_global_pois`: the
 record, block table and sizes follow; unchanged references give the same
-bytes); a new border node pair between two tiles is a border node at level
-1 only (the road's end can be a plain node of level 2, whose slots must not
-be written); and two old nodes of a level can share one point (`CZ0A` has
+bytes); a new border node pair between two tiles is a border node only at the
+levels it is marked for (elsewhere the road's end can be a plain node of
+the level, whose slots must not be written); and two old nodes of a level can share one point (`CZ0A` has
 two level-2 nodes there, `DE0W` too): the remap that moves the
 neighbours' slots from old node addresses to new ones (`_by_place`) maps
 every old node at the place, where it used to keep one and leave a slot

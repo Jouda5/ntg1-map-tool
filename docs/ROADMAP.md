@@ -735,12 +735,17 @@ not bit-exact.
         the D1; `attribute_encode.connect_directed`,
         `osm_xac.group_classes`, [LONG-ROUTES.md](LONG-ROUTES.md)). This
         closes the class-0 motorway breaks (Ostrava, D3) noted before;
-  - [ ] **new border pairs with slots at levels 2–4** (next): a road
+  - [x] **new border pairs with slots at levels 2–4** (Dec 14): a road
         that crosses a tile edge where the 2017 disc has no border node
-        exists there at level 1 only, so a long route leaves a new
+        existed there at level 1 only, so a long route left a new
         motorway before the edge (D11 at Hradec Králové in the original
-        software, Dec 14; 26 class-0 and 44 class-1 crossings in Czechia,
-        [LONG-ROUTES.md](LONG-ROUTES.md), "Still open");
+        software). New pairs, and old pairs whose road changed, now get
+        the levels their road is chosen for
+        ([LONG-ROUTES.md](LONG-ROUTES.md), "A road that crosses a tile
+        edge at a new place"; `czechia-osm` v8);
+  - [ ] what the disc's levels 3 and 4 hold beyond the through routes of
+        a group (the search with every crossing open drops a third of the
+        original's own level 3; [XAC-ROUTING.md](XAC-ROUTING.md));
   - [ ] follow-ups: a road that reaches the country's border at a new
         place (no border node there: it ends at the border), whether the
         unit applies the one-way bits of generated links.
