@@ -10,8 +10,9 @@ diary:
 - Version tags (`v42`, `v117`, …) refer to studies whose scripts are in
   `work/` (or in git history once `work/` is triaged) and whose outputs are in
   `outputs/`.
-- Links to `../../work/` and `../../outputs/` may point to files that were
-  later removed. Git history (up to `94bd719`) has them.
+- Links to `../../work/` and `../../outputs/` point to files that are not in
+  the repository: `outputs/` was never committed, and `work/` was taken out
+  of git history on Dec 14 (it held data decoded from the disc).
 
 Start from [../FORMAT.md](../FORMAT.md), which links into the relevant notes.
 As findings are confirmed or reused, fold them into FORMAT.md or a maintained

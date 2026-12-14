@@ -5,7 +5,7 @@ Dec 1, with its tables kept up to date. This is the hand-over review written whe
 ChatGPT/Codex agent to Claude. It replaces the old status files
 (`CURRENT-STATE.md`, `IMPLEMENTATION-PLAN.md`, `ACTIVE-IMPLEMENTATION-GOAL.md`,
 `LATEST-IMPLEMENTATION-STATE.md`, dated goal files and approach reviews). Those
-are in git history (commit `94bd719` and earlier). The plan forward is in
+are in git history (the Dec 1 snapshot commit and earlier). The plan forward is in
 [ROADMAP.md](ROADMAP.md); the format summary is in [FORMAT.md](FORMAT.md).
 
 ## Where we are (updated Dec 13)
@@ -295,8 +295,10 @@ Validated by the previous agent, and spot-checked again in this review where mar
 
 ## Repository state at hand-over
 
-- `94bd719` commits a snapshot of everything that was uncommitted (3,142 paths:
-  756 modified, 2,386 new, about 190 MB, mostly evidence JSON).
+- A Dec 1 snapshot commit took in everything that was uncommitted (3,142 paths:
+  756 modified, 2,386 new, about 190 MB, mostly evidence JSON under `work/`;
+  `work/` was taken out of git history on Dec 14 because it held data
+  decoded from the disc).
 - `explorer/`: Swift app plus 30+ audit tools (55 files, about 7.9k lines). To
   be removed (see ROADMAP M0).
 - `webapp/`: Flask viewer plus the `ntg` package (57 modules, the actual

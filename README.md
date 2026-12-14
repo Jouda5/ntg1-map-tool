@@ -144,9 +144,10 @@ burning, the checks in the car and how to report.
   extracted members. Use OpenStreetMap (ODbL) for new content.
 - Legal: work only from your own original disc and never share built images;
   see [docs/LEGAL.md](docs/LEGAL.md) and [LICENSE](LICENSE).
-- History up to the hand-over is in git; commit `94bd719` snapshots the
-  previous agent's final state, including the removed `work/` research tree
-  and Swift app.
+- History up to the hand-over is in git, including the removed Swift app. The
+  previous agent's `work/` research tree was taken out of the history on
+  Dec 14 before the repository went public, because it held data decoded
+  from the disc ([docs/LEGAL.md](docs/LEGAL.md)).
 
 ## Licence
 
