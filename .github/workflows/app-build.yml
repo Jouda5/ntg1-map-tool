@@ -55,6 +55,7 @@ jobs:
             windows-*) BIN="dist/NTG1 Disc Builder/NTG1 Disc Builder.exe" ;;
             *)         BIN="dist/NTG1 Disc Builder/NTG1 Disc Builder" ;;
           esac
+          "$BIN" --check-children           # starts its own child processes (OSM builds)
           "$BIN" --no-browser --port 5099 --token ci &
           for i in $(seq 1 30); do
             if curl -fsS -H "X-NTG1-Token: ci" http://127.0.0.1:5099/api/state > state.json; then break; fi

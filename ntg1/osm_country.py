@@ -70,12 +70,12 @@ def physical_memory() -> Optional[int]:
 def default_workers(memory: Optional[int] = None, cores: Optional[int] = None, fork: Optional[bool] = None) -> int:
     """Worker processes for a build on this computer: one core left for the rest of the
     computer, and as many as its memory holds next to the main process (one when it is
-    unknown). Without ``fork`` (Windows) the build runs in one process: its workers are
-    forked."""
-    import multiprocessing
+    unknown). Without ``fork`` (Windows, ``memory.can_fork``) the build runs in one
+    process: its workers are forked."""
+    from .memory import can_fork
     memory = physical_memory() if memory is None else memory
     cores = (os.cpu_count() or 1) if cores is None else cores
-    fork = ("fork" in multiprocessing.get_all_start_methods()) if fork is None else fork
+    fork = can_fork() if fork is None else fork
     if not fork or not memory:
         return 1
     fits = (memory - BUILD_BASE_BYTES - SYSTEM_BYTES) // WORKER_BYTES
@@ -254,6 +254,20 @@ def land_use_extract(path: str, workers: Optional[int] = None) -> list:
     return items
 
 
+def _cut(source: str, boxes: dict, where: str, share=None) -> None:
+    """``clips``' child: the roads of the extract ``source`` cut into the parts of the
+    tiles' ``boxes`` (``osm_xac.write_clips``) in ``where``; ``share.value``: the fraction
+    done."""
+    from . import osm_pbf
+    from .osm_xac import write_box_clips
+    if share is not None:
+        osm_pbf.READ_PROGRESS = lambda f: setattr(share, "value", 0.85 * f)
+    osm = road_extract(source)
+    if share is not None:
+        share.value = 0.85
+    write_box_clips(boxes, osm, where)
+
+
 def _merge(parts: list):
     from .osm_pbf import OsmData
     out = OsmData()
@@ -270,10 +284,10 @@ def clips(disc, codes, directory: str, extracts: str = EXTRACT_DIR, progress=Non
     in ``directory``. Each extract is read in a process of its own (a process that has
     held a whole extract keeps its memory); parts already cut from the same extract are
     used again. ``tiles``: {code: tile names} (default ``country_tiles``)."""
-    import multiprocessing
     import pickle
     from . import progress as P
-    from .osm_xac import write_clips
+    from .memory import process_context
+    from .osm_xac import tile_box
     tiles = tiles or {c: country_tiles(disc, c) for c in codes}
     users = {}                                      # extract -> tiles
     for c in codes:
@@ -296,27 +310,19 @@ def clips(disc, codes, directory: str, extracts: str = EXTRACT_DIR, progress=Non
         files = {t: os.path.join(where, "%s.osm.pkl" % t) for t in ts}
         if path in todo:
             P.advance(progress, "cut", 0, "cutting %s into %d tiles' parts" % (os.path.basename(source), len(ts)))
-            if "fork" not in multiprocessing.get_all_start_methods():   # Windows: in this process
-                write_clips(disc, ts, road_extract(source), where)
-            else:
-                ctx = multiprocessing.get_context("fork")
-                share = ctx.Value("d", 0.0)         # the child's fraction: reading 85 %, the parts 15 %
-
-                def work(source=source, ts=ts, where=where, share=share):
-                    from . import osm_pbf
-                    osm_pbf.READ_PROGRESS = lambda f: setattr(share, "value", 0.85 * f)
-                    osm = road_extract(source)
-                    share.value = 0.85
-                    write_clips(disc, ts, osm, where)
-                child = ctx.Process(target=work)
-                child.start()
-                while True:
-                    child.join(5)
-                    if child.exitcode is not None:
-                        break
-                    P.update(progress, "cut", at + share.value * todo[path], whole)
-                if child.exitcode != 0:
-                    raise RuntimeError("cutting %s into the tiles' parts failed" % source)
+            # in a process of its own: forked, or on Windows a fresh one given the tiles' boxes
+            ctx = process_context()
+            share = ctx.Value("d", 0.0)             # the child's fraction: reading 85 %, the parts 15 %
+            boxes = {t: tile_box(disc, t) for t in ts}
+            child = ctx.Process(target=_cut, args=(source, boxes, where, share))
+            child.start()
+            while True:
+                child.join(5)
+                if child.exitcode is not None:
+                    break
+                P.update(progress, "cut", at + share.value * todo[path], whole)
+            if child.exitcode != 0:
+                raise RuntimeError("cutting %s into the tiles' parts failed (exit %s)" % (source, child.exitcode))
             at += todo[path]
             P.update(progress, "cut", at, whole)
         cut[path] = files
@@ -525,7 +531,8 @@ def country_entry_input(code: str, new_paths, area, taken, extracts: str = EXTRA
     import multiprocessing
     import pickle
     import tempfile
-    if "fork" not in multiprocessing.get_all_start_methods():
+    from .memory import can_fork
+    if not can_fork():
         return _country_entry_input(code, new_paths, area, taken, extracts)
     with tempfile.TemporaryDirectory(prefix="ntg1-entry-") as tmp:
         out = os.path.join(tmp, "entry.pkl")
