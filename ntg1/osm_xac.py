@@ -42,6 +42,7 @@ class NewTile:
     border_joined: dict = field(default_factory=dict)   # how the old border nodes are attached
     payloads: list = field(default_factory=list)
     addresses: dict = field(default_factory=dict)
+    templates: Optional[ae.Templates] = None            # for a class changed later (apply_classes)
 
 
 def _old_tail(record) -> list:
@@ -193,29 +194,30 @@ def new_tile_input(disc, member_name: str, osm, sides, templates: Optional[ae.Te
     # A piece of a numbered road whose class would still come from a template: the class
     # of the nearest piece of that road that has the disc's (attribute_encode.even_classes)
     import math
+    # a road OSM closes or restricts, of class 6 or 7 (a motorway section not yet opened):
+    # no class network counts it, and none of the rules below raises it
+    shut = {lid for lid, l in links.items() if l.word & 7 >= ae.CLOSED_CLASS and ae.restricted(info[lid]["tags"])}
     pieces = {}
     for lid, a, b, tags, wid in graph.links:
-        if wid is not None:
+        if wid is not None and lid not in shut:
             (ax, ay), (bx, by) = graph.nodes[a], graph.nodes[b]
             known = info[lid]["old"] or "like" in info[lid]
             pieces[lid] = (a, b, math.hypot(bx - ax, by - ay), links[lid].word & 7 if known else None, ae.road_numbers(tags))
     def with_class(lid, cls, why):
-        l, i = links[lid], info[lid]
-        if cls == l.word & 7:
-            return
-        if i["tags"] is None or i["old"] or "like" in i:        # a disc word: only the class changes
-            links[lid] = xac_tile.TileLink(lid, l.a, l.b, (l.word & ~7) | cls, l.pair, l.lst)
-        else:
-            word, pair, lst = ae.encode(link_from_tags(lid, l.a, l.b, [], i["tags"], 0), i["tags"], templates, cls=cls)
-            links[lid] = xac_tile.TileLink(lid, l.a, l.b, word, pair, lst)
-        i[why] = cls
+        _with_class(links, info, templates, lid, cls, why)
     for lid, cls in ae.even_classes(pieces).items():
         with_class(lid, cls, "evened")
+    # a slip road is not less important than both roads it joins (attribute_encode.ramp_classes)
+    slip = lambda lid: bool(links[lid].word & 0x400) or str((info[lid]["tags"] or {}).get("highway", "")).endswith("_link")
+    for lid, cls in ae.ramp_classes({lid: (l.a, l.b, l.word & 7, slip(lid)) for lid, l in links.items()
+                                     if lid not in shut}).items():
+        with_class(lid, cls, "ramp")
     # ... and the network of every class in one piece, as on the disc (attribute_encode.connect_classes)
     length = lambda l: math.hypot(graph.nodes[l.a][0] - graph.nodes[l.b][0], graph.nodes[l.a][1] - graph.nodes[l.b][1])
     joined = ae.connect_classes({lid: (l.a, l.b, length(l), l.word & 7, bool(info[lid]["old"]) or info[lid]["tags"] is None,
                                        ae.main_road_class(info[lid]["tags"]))
-                                 for lid, l in links.items()}, set(graph.border) | set(graph.free_cuts))
+                                 for lid, l in links.items() if lid not in shut},
+                                set(graph.border) | set(graph.free_cuts))
     for lid, cls in joined.items():
         with_class(lid, cls, "joined")
     border = {n: _old_tail(records[key]) for n, key in graph.border.items()}
@@ -233,8 +235,104 @@ def new_tile_input(disc, member_name: str, osm, sides, templates: Optional[ae.Te
               "higher": sum(1 for n, key in graph.border.items() if key in loose and (border[n][3] or border[n][4] & 0x7FFF)),
               "ends_at_edge": len(graph.free_cuts) - len(graph.new_border), "ways_added": graph.ways_added,
               "classes_evened": sum(1 for i in info.values() if "evened" in i),
+              "classes_ramp": sum(1 for i in info.values() if "ramp" in i),
               "classes_joined": sum(1 for i in info.values() if "joined" in i)}
-    return NewTile(tile, info, dict(graph.border), {n: graph.free_cuts[n] for n in graph.new_border}, joined)
+    return NewTile(tile, info, dict(graph.border), {n: graph.free_cuts[n] for n in graph.new_border}, joined,
+                   templates=templates)
+
+
+def _with_class(links: dict, info: dict, templates, lid, cls: int, why: str) -> None:
+    """Link ``lid`` with routing class ``cls``; ``info[lid][why]`` notes it."""
+    from .model_osm import link_from_tags
+    l, i = links[lid], info[lid]
+    if cls == l.word & 7:
+        return
+    if i["tags"] is None or i["old"] or "like" in i:        # a disc word: only the class changes
+        links[lid] = xac_tile.TileLink(lid, l.a, l.b, (l.word & ~7) | cls, l.pair, l.lst)
+    else:
+        word, pair, lst = ae.encode(link_from_tags(lid, l.a, l.b, [], i["tags"], 0), i["tags"], templates, cls=cls)
+        links[lid] = xac_tile.TileLink(lid, l.a, l.b, word, pair, lst)
+    i[why] = cls
+
+
+TRAVEL = {0: 0, 0x08: 1, 0x10: -1, 0x18: 2}     # attribute bits 4-3 -> travel a -> b (2: closed)
+OUTSIDE_M = 300.0           # border nodes that lead outside this near each other: one crossing
+
+
+def class_view(nt: NewTile) -> tuple:
+    """What ``group_classes`` needs of a tile: ({link: (node a, node b, length, class,
+    travel, the class of OSM's road type)} for its main roads (by OSM's type or a class
+    <= 3; a road OSM restricts only by its class), {old border node: place})."""
+    tile, pieces = nt.tile, {}
+    for lid, l in tile.links.items():
+        tags = nt.link_info[lid]["tags"]
+        main = None if ae.restricted(tags) else ae.main_road_class(tags)
+        if main is None and l.word & 7 > ae.LEVELS[-1]:
+            continue
+        (ax, ay), (bx, by) = tile.nodes[l.a], tile.nodes[l.b]
+        pieces[lid] = (l.a, l.b, math.hypot(bx - ax, by - ay), l.word & 7, TRAVEL[l.word & 0x18], main)
+    return pieces, {n: tile.nodes[n] for n in nt.old_of_border}
+
+
+def group_classes(views: dict, pairs=(), report: Optional[dict] = None) -> dict:
+    """{tile: {link: routing class}}: the changes that let every class network of the
+    tiles built together be driven both ways (``attribute_encode.connect_directed``,
+    docs/LONG-ROUTES.md). ``views``: {tile: ``class_view``}; the tiles are joined where
+    their old border nodes share a place and at the new border node ``pairs``; an old
+    border node without a partner among the tiles leads outside, to a place it shares
+    with the other such nodes near it. Each tile has made its
+    own networks one piece before (``connect_classes``), without the direction of travel
+    and without its neighbours: a motorway junction's slip roads, a piece that took a
+    side road's class, and the same across a tile edge are closed here."""
+    at = collections.defaultdict(list)
+    for t, (_, border) in views.items():
+        for n, xy in border.items():
+            at[xy].append((t, n))
+    joined = {tn: group[0] for group in at.values() if len(group) > 1 for tn in group}
+    # the crossings outside: the border nodes without a partner, those within OUTSIDE_M of
+    # each other one place (the carriageways of one road at a border)
+    alone = sorted((xy, group[0]) for xy, group in at.items() if len(group) == 1)
+    cells, place = collections.defaultdict(list), {}
+    for k, (xy, tn) in enumerate(alone):
+        cells[(int(xy[0] // OUTSIDE_M), int(xy[1] // OUTSIDE_M))].append(k)
+
+    def find(k):
+        while place.setdefault(k, k) != k:
+            place[k] = place[place[k]]
+            k = place[k]
+        return k
+    for k, ((x, y), _) in enumerate(alone):
+        cx, cy = int(x // OUTSIDE_M), int(y // OUTSIDE_M)
+        for i in (cx - 1, cx, cx + 1):
+            for j in (cy - 1, cy, cy + 1):
+                for m in cells.get((i, j), ()):
+                    if m < k and math.hypot(alone[m][0][0] - x, alone[m][0][1] - y) <= OUTSIDE_M:
+                        place[find(k)] = find(m)
+    anchors = {tn: find(k) for k, (_, tn) in enumerate(alone)}
+    for a, b in pairs:
+        a, b = tuple(a), tuple(b)
+        if a[0] in views and b[0] in views:
+            joined[b] = joined[a] = joined.get(a, joined.get(b, a))
+    pieces = {}
+    for t, (links, _) in views.items():
+        for lid, piece in links.items():
+            pieces[(t, lid)] = tuple(joined.get((t, n), (t, n)) for n in piece[:2]) + tuple(piece[2:])
+    levels = {}
+    out = collections.defaultdict(dict)
+    for (t, lid), cls in ae.connect_directed(pieces, anchors, report=levels).items():
+        out[t][lid] = cls
+    if report is not None:
+        report.update(levels=levels, links=sum(map(len, out.values())), tiles=len(out), main_road_links=len(pieces),
+                      outside_places=len(set(anchors.values())))
+    return dict(out)
+
+
+def apply_classes(nt: NewTile, classes: dict) -> NewTile:
+    """``nt`` with the classes of ``group_classes`` (in place; ``link_info`` notes them
+    as "driven")."""
+    for lid, cls in sorted(classes.items(), key=lambda kv: str(kv[0])):
+        _with_class(nt.tile.links, nt.link_info, nt.templates, lid, cls, "driven")
+    return nt
 
 
 # -- level 2 ---------------------------------------------------------------------------------
@@ -1495,7 +1593,7 @@ def set_border_slots(member: bytes, changes: dict) -> bytes:
 
 
 CLIP_MARGIN = 0.1           # degrees around a tile's old roads: its part of the extract
-CACHE_VERSION = 6           # bump when what the per-tile phases of build_group compute changes
+CACHE_VERSION = 8           # bump when what the per-tile phases of build_group compute changes; 8: templates not learned from links far below a main road
 LAYOUT_VERSION = 4          # bump when build() changes (the layouts kept in the cache); 3: Cyrillic names (latin.py), 4: V19 punctuation only
 _JOB = {}                   # what build_group's worker processes read (inherited by fork)
 
@@ -1884,13 +1982,25 @@ def _graph_name(t, own: bool = False) -> str:
     return "%s-%s-graph" % (t, _JOB["stamps"][t])
 
 
-def _input_name(t, new_border, moved=None) -> str:
+def _base_name(t, new_border, moved=None, classes=None) -> str:
+    """The cache name of the tile's input as the tile makes it on its own
+    (``new_tile_input``); with ``classes``, of what follows from it with the classes
+    chosen over the group (``_input_name``)."""
     parts, agreed = [sorted(new_border)], _JOB.get("agreed", {}).get(t)
     if moved:
         parts.append(sorted(moved.items()))
     if agreed:
         parts.append(("agreed", sorted(agreed.items())))
-    return "%s-%s-%s-input" % (t, _JOB["stamps"][t], _stamp(*parts))
+    if classes:
+        parts.append(("classes", sorted(classes.items(), key=repr)))
+    return "%s-%s-%s-%s" % (t, _JOB["stamps"][t], _stamp(*parts), "input" if classes is not None else "base")
+
+
+def _input_name(t, new_border, moved=None) -> str:
+    """The name of the tile's input with the classes chosen over the group
+    (``_JOB["classes"]``): its level-2 links in the cache, and what the later stages'
+    names are made from."""
+    return _base_name(t, new_border, moved, _JOB.get("classes", {}).get(t, {}))
 
 
 def _load(name: str, directory: Optional[str] = None):
@@ -1932,23 +2042,40 @@ def _graph_job(t):
     return None, _Cuts(_cached(_graph_name(t), make)[1])
 
 
-def _input_job(t):
-    """Phase 2 of build_group for one tile: its input (``new_tile_input``) and, unless it
-    is a half of a split tile, its level-2 links; with a cache, the input stays there and
-    the result is (the tile's ``_GroupTile`` for the level-2 links, the level-2 links,
-    the first link at each new border node)."""
+def _base_job(t):
+    """Phase 2 of build_group for one tile: its input (``new_tile_input``), with the
+    classes it gives its roads on its own. The result is (the input, its ``class_view``);
+    with a cache the input stays there and the result is the view."""
     cuts = _JOB["graphs"][t]
 
     def make():
         sides, graph = (_JOB["sides"][t], cuts) if _JOB["cache"] is None else _load(_graph_name(t))
         graph.new_border |= cuts.new_border
         graph.nodes.update(getattr(cuts, "moved", {}))
-        nt = new_tile_input(_JOB["disc"], t + "_1.xac", _osm_of(t), sides, include=_JOB["include"],
-                            simplify_m=_JOB["simplify_m"], graph=graph, region=_JOB["regions"][t])
-        return nt, (None if t in _JOB["whole"] else level_selection(nt.tile, _JOB["tables"], 2)[0])
+        return new_tile_input(_JOB["disc"], t + "_1.xac", _osm_of(t), sides, include=_JOB["include"],
+                              simplify_m=_JOB["simplify_m"], graph=graph, region=_JOB["regions"][t])
+    if _JOB["cache"] is None:
+        nt = make()
+        return nt, class_view(nt)
+    return class_view(_cached(_base_name(t, cuts.new_border, cuts.moved), make))
+
+
+def _input_job(t):
+    """Phase 3 for one tile, with the classes chosen over the group (``_JOB["classes"]``)
+    in its input: unless it is a half of a split tile, its level-2 links. With a cache
+    these are kept there, and the result is (the tile's ``_GroupTile`` for the level-2
+    links, the level-2 links, the first link at each new border node)."""
+    cuts = _JOB["graphs"][t]
+    if _JOB["cache"] is None:
+        nt = _JOB["inputs"][t]                          # build_group has put the classes in
+    else:
+        nt = apply_classes(_load(_base_name(t, cuts.new_border, cuts.moved)), _JOB["classes"].get(t, {}))
+
+    def make():
+        return None if t in _JOB["whole"] else level_selection(nt.tile, _JOB["tables"], 2)[0]
     if _JOB["cache"] is None:
         return make()
-    nt, level2 = _cached(_input_name(t, cuts.new_border, cuts.moved), make)
+    level2 = _cached(_input_name(t, cuts.new_border, cuts.moved), make)
     return _GroupTile(nt.tile, level2 if level2 is not None else set(nt.tile.links)), level2, _link_at(nt)
 
 
@@ -2158,19 +2285,45 @@ def build_group(disc, tiles: list, osm, include=None, simplify_m: Optional[float
         inputs, group, level2, link_at = {}, {}, {}, {}
 
         def input_done(t, result):
-            l2 = result[1]
+            l2 = result if cache is None else result[1]
             P.advance(progress, "input", 1, ("%s: input%s" % (t, "" if l2 is None else ", %d level-2 links" % len(l2)))
                       if len(tiles) > 1 else None)
         P.plan_units(progress, "input", mb, workers=workers, cached=None if cache is None else [
-            t for t in tiles if os.path.exists(os.path.join(cache, _input_name(
+            t for t in tiles if os.path.exists(os.path.join(cache, _base_name(
                 t, graphs[t].new_border, getattr(graphs[t], "moved", None)) + ".pkl"))])
-        P.start(progress, "input", len(tiles))
+        P.start(progress, "input", 2 * len(tiles))
+        views = {}
+        for t, result in zip(tiles, _run(_base_job, tiles, workers, weight, size=size, report=progress,
+                                         done=lambda t, r: P.advance(progress, "input", 1))):
+            if cache is None:
+                inputs[t], views[t] = result
+            else:
+                views[t] = result
+        # the classes over all the tiles: every class network can be driven both ways
+        report["classes_driven"] = {}
+        classes = _JOB["classes"] = group_classes(views, pairs, report["classes_driven"])
+        del views
+        if progress:
+            progress("classes over the group: %d of %d main-road links in %d tiles changed (%s)" % (
+                report["classes_driven"]["links"], report["classes_driven"]["main_road_links"],
+                report["classes_driven"]["tiles"], "; ".join(
+                    "class %d: %d raised, %d sunk, %d parts left" % (k, v["raised"], v["sunk"], v["parts_left"])
+                    for k, v in sorted(report["classes_driven"]["levels"].items()))))
+            for k, v in sorted(report["classes_driven"]["levels"].items()):
+                for metres, (t, lid), out in v["left"][:10]:
+                    progress("  class %d, left stranded: %.1f km at %s link %s%s" % (
+                        k, metres / 1000.0, t, lid, ", leads outside" if out else ""))
+        if cache is None:
+            for t in tiles:
+                apply_classes(inputs[t], classes.get(t, {}))
+            _JOB["inputs"] = inputs
         for t, result in zip(tiles, _run(_input_job, tiles, workers, weight, size=size, report=progress, done=input_done)):
             if cache is None:
-                inputs[t], level2[t] = result
+                level2[t] = result
                 group[t], link_at[t] = inputs[t].tile, _link_at(inputs[t])
             else:
                 group[t], level2[t], link_at[t] = result
+        _JOB.pop("inputs", None)
         P.finish(progress, "input")
         new_border = {t: set(graphs[t].new_border) for t in tiles}
         moved = {t: dict(getattr(graphs[t], "moved", {})) for t in tiles}
@@ -2227,6 +2380,8 @@ def build_group(disc, tiles: list, osm, include=None, simplify_m: Optional[float
                 return levels
             stamp = [[(t, _JOB["stamps"][t]) for t in tiles], sorted(map(sorted, pairs)),
                      include_key, sorted((t, sorted(a.items())) for t, a in agreed.items())]
+            if classes:
+                stamp.append(["classes"] + sorted((t, sorted(c.items(), key=repr)) for t, c in classes.items()))
             if len(parts) > 1:
                 stamp.append(["by region"] + parts)     # one region: the key of the builds before
             if cache is not None:
@@ -2251,9 +2406,9 @@ def build_group(disc, tiles: list, osm, include=None, simplify_m: Optional[float
         osm_of = dict(clips) if clips else None
         _JOB.clear()
 
-    def input_name(t):
-        _JOB.update(stamps=stamps, agreed=agreed)
-        name = _input_name(t, new_border[t], moved[t])
+    def input_name(t, base=False):
+        _JOB.update(stamps=stamps, agreed=agreed, classes=classes)
+        name = (_base_name if base else _input_name)(t, new_border[t], moved[t])
         _JOB.clear()
         return name
 
@@ -2261,7 +2416,7 @@ def build_group(disc, tiles: list, osm, include=None, simplify_m: Optional[float
         """The tile's input as the search left it (``keep``: also for a later call)."""
         if cache is None:
             return inputs[t] if keep else inputs.pop(t)
-        nt = _load(input_name(t), cache)[0]
+        nt = apply_classes(_load(input_name(t, base=True), cache), classes.get(t, {}))
         for tm, n, level in marks:
             if tm == t:
                 nt.tile.border[n][2 * level] |= 1

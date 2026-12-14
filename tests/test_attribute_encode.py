@@ -91,6 +91,98 @@ class RuleTests(unittest.TestCase):
         self.assertEqual([ae.main_road_class({"highway": h}) for h in ("motorway", "primary_link", "tertiary", "service")],
                          [0, 2, 4, None])
 
+    def test_the_network_of_a_class_can_be_driven_both_ways(self):
+        km = 1000.0
+        # motorway A between two crossings abroad ("in", "out"), one carriageway each way
+        east = {"e%d" % i: (a, b, 5 * km, 0, 1, 0) for i, (a, b) in enumerate(
+            [("in", "e1"), ("e1", "e2"), ("e2", "e3"), ("e3", "out")])}
+        west = {"w%d" % i: (a, b, 5 * km, 0, 1, 0) for i, (a, b) in enumerate(
+            [("out", "w1"), ("w1", "w2"), ("w2", "w3"), ("w3", "in")])}
+        a = dict(east, **west)
+        self.assertEqual(ae.connect_directed(a, anchors={"in", "out"}), {})
+        # motorway B ends inside the country: its two carriageways meet at both ends
+        b = {"n0": ("b0", "b1", 4 * km, 0, 1, 0), "n1": ("b1", "b2", 4 * km, 0, 1, 0),
+             "s0": ("b2", "c1", 4 * km, 0, 1, 0), "s1": ("c1", "b0", 4 * km, 0, 1, 0)}
+        # the interchange's slip roads have the class of their tags (2); a way round over a
+        # side road costs more; a closed slip road is no way
+        ramps = {"on": ("e1", "b1", 400.0, 2, 1, 1), "off": ("c1", "e2", 500.0, 2, 1, 1),
+                 "closed": ("e1", "b1", 100.0, 2, 2, 1),
+                 "side1": ("e1", "x", 300.0, 4, 0, None), "side2": ("x", "b1", 300.0, 4, 0, None)}
+        report = {}
+        got = ae.connect_directed(dict(a, **b, **ramps), anchors={"in", "out"}, report=report)
+        self.assertEqual(got, {"on": 0, "off": 0})
+        self.assertEqual(report[0], {"raised": 2, "sunk": 0, "parts_left": 0, "left": []})
+        done = dict(a, **b, **ramps)
+        done.update(on=("e1", "b1", 400.0, 0, 1, 1), off=("c1", "e2", 500.0, 0, 1, 1))
+        self.assertEqual(ae.connect_directed(done, anchors={"in", "out"}), {})
+        # a piece of the carriageway that took a service road's class (the ring of Praha on v6)
+        broken = dict(a, e1=("e1", "e2", 568.0, 6, 1, 0))
+        self.assertEqual(ae.connect_directed(broken, anchors={"in", "out"}), {"e1": 0})
+        # ... a closed piece is not driven, and the two ends stay as they lead outside
+        closed = dict(a, e1=("e1", "e2", 568.0, 0, 2, 0))
+        self.assertEqual(ae.connect_directed(closed, anchors={"in", "out"}, report=report), {})
+        self.assertEqual(report[0]["parts_left"], 2)
+        # a slip road of class 0 from a class-3 road that the class-0 network does not reach:
+        # as important as the road it comes from
+        road = {"r0": ("in3", "x", 3 * km, 3, 0, 3), "r1": ("x", "y", 3 * km, 3, 0, 3)}
+        slip = {"slip": ("x", "e2", 300.0, 0, 1, 1), "exit": ("e3", "y", 300.0, 0, 1, 1)}
+        self.assertEqual(ae.connect_directed(dict(a, **road, **slip), anchors={"in", "out", "in3"}),
+                         {"slip": 3, "exit": 3})
+        # a small part that would need a long way sinks; a large one gets its way
+        far = dict(a, t0=("p", "q", 1 * km, 0, 0, 0), link=("e2", "p", 2 * km, 2, 0, 2))
+        self.assertEqual(ae.connect_directed(far, anchors={"in", "out"}), {"t0": 2})
+        # ... over a trunk road only to class 1, where that road is of the level's own type
+        far["link"] = ("e2", "p", 2 * km, 2, 0, 1)
+        self.assertEqual(ae.connect_directed(far, anchors={"in", "out"}), {"t0": 1, "link": 1})
+        far["t1"] = ("q", "r", 4 * km, 0, 0, 0)
+        self.assertEqual(ae.connect_directed(far, anchors={"in", "out"}), {"link": 0})
+        # a road entered from the network that leads to another border crossing and has a gap
+        # in its way back: the gap is closed. A way round through the other crossing does not
+        # count (the D3 on the first Czech build: every crossing led to one outside, and a
+        # turning loop back to the border was raised instead of the 55 m in the carriageway)
+        d3 = dict(a, s0=("e2", "s1", 10 * km, 0, 1, 0), s1=("s1", "at", 10 * km, 0, 0, 0),
+                  n0=("s1", "g", 9 * km, 0, 1, 0), gap=("g", "h", 55.0, 2, 1, 1), n1=("h", "w2", 900.0, 0, 1, 0),
+                  loop=("g", "s1", 40.0, 2, 1, 1))
+        self.assertEqual(ae.connect_directed(d3, {"in": "west", "out": "east", "at": "south"}), {"gap": 0})
+        self.assertEqual(ae.connect_directed(d3, {"in", "out", "at"}), {"gap": 0})
+        # the two carriageways at one crossing turn into each other abroad
+        stub = {"o": ("x", "bo", 6 * km, 0, 1, 0), "i": ("bi", "x", 6 * km, 0, 1, 0), "t": ("x", "y", 9 * km, 0, 0, 0)}
+        self.assertEqual(ae.connect_directed(stub, {"bo": "A17", "bi": "A17"}, report=report), {})
+        self.assertEqual(report[0]["parts_left"], 0)
+        self.assertEqual(ae.connect_directed(stub, {"bo", "bi"}, report=report), {})      # two places: left as they are
+        self.assertEqual([(size, out) for size, _, out in report[0]["left"]], [(6 * km, True), (6 * km, True)])
+        # a part sinks only beside a core much larger than itself: two of a size are both left
+        apart = {"c": (1, 2, 4 * km, 0, 0, 0), "big": (5, 6, 5 * km, 0, 0, 0), "x": (2, 5, 30 * km, 3, 0, 3)}
+        self.assertEqual(ae.connect_directed(apart, levels=(0,), report=report), {})
+        self.assertEqual(report[0]["parts_left"], 1)
+        apart["c"] = (1, 2, 400.0, 0, 0, 0)
+        self.assertEqual(ae.connect_directed(apart, levels=(0,)), {"c": 1})
+        # one-way streets: a pair that leads round is fine, a dead end the wrong way sinks
+        town = {"m0": ("in", "t1", km, 3, 0, 3), "m1": ("t1", "t2", km, 3, 0, 3),
+                "o1": ("t1", "u", 200.0, 3, 1, 3), "o2": ("u", "t2", 200.0, 3, 1, 3),
+                "d": ("t2", "v", 200.0, 3, 1, 3), "res": ("v", "t1", 2 * km, 4, 0, None)}
+        self.assertEqual(ae.connect_directed(town, anchors={"in"}), {"d": 4})
+
+    def test_a_gap_in_a_motorway_is_closed_however_short_the_part_beyond(self):
+        # North of a town one carriageway of the motorway is class 1 for 5 km (its pieces
+        # took an old trunk road's class); the old road beside it is class 0 both ways and
+        # joins the motorway again further on. The 600 m after the last exit lead only into
+        # the gap: too short a part to pay for 5 km of any other road, but the gap is
+        # motorway. Without the rule that stub and the 400 m beyond the gap sink to 1.
+        km = 1000.0
+        ring = {"r1": ("in", "s", 10 * km, 0, 0, 0)}
+        north = {"exit": ("s", "x", 2 * km, 0, 1, 0), "stub": ("x", "g0", 600.0, 0, 1, 0),
+                 "gap": ("g0", "g1", 5 * km, 1, 1, 0), "after": ("g1", "y", 400.0, 0, 1, 0),
+                 "on": ("y", "n", 3 * km, 0, 1, 0)}
+        south = {"back": ("n", "s", 11 * km, 0, 1, 0)}
+        old = {"old1": ("x", "o", 6 * km, 0, 0, 2), "old2": ("o", "y", 2 * km, 0, 0, 2)}
+        net = dict(ring, **north, **south, **old)
+        self.assertEqual(ae.connect_directed(net, anchors={"in"}), {"gap": 0})
+        self.assertEqual(ae.connect_directed(net, anchors={"in"}, own=1.0), {"stub": 1, "after": 1})
+        # a trunk road in the same place is no motorway: the stub sinks, as before
+        trunk = dict(net, gap=("g0", "g1", 5 * km, 1, 1, 1))
+        self.assertEqual(ae.connect_directed(trunk, anchors={"in"}), {"stub": 1, "after": 1})
+
     def test_templates_supply_class_speed_and_other_bits(self):
         rows = [(link(), {"highway": "residential"}, 0x02011086, ())] * 3 + \
                [(link(), {"highway": "residential"}, 0x020110A4, ())]
@@ -99,6 +191,31 @@ class RuleTests(unittest.TestCase):
         self.assertEqual(word & 7, 6)                       # the disc's class for this road type
         self.assertEqual((word >> 5) & 7, 4)                # and its speed (category 5)
         self.assertEqual(word & 0x03000000, 0x02000000)     # template bit 25
+
+    def test_templates_do_not_learn_a_main_road_from_a_link_far_below_it(self):
+        # the only motorway of the tile was opened after 2017: the disc links under it are
+        # the building site's (class 6, slow); elsewhere a few pieces of a real motorway
+        mw, site = {"highway": "motorway", "ref": "D11"}, 0x02011066
+        t = ae.Templates.learn([(link(direction="forward"), mw, site, ())] * 9)
+        word, _, _ = ae.encode(link(direction="forward", speed_category=2), mw, t)
+        self.assertEqual((word & 7, ((word >> 5) & 7) + 1), (0, 2))            # OSM's rule stands
+        t = ae.Templates.learn([(link(direction="forward"), mw, site, ())] * 9 +
+                               [(link(direction="forward"), mw, 0x02011020, ())] * 2)
+        word, _, _ = ae.encode(link(direction="forward", speed_category=4), mw, t)
+        self.assertEqual((word & 7, ((word >> 5) & 7) + 1), (0, 2))            # the real motorway's
+        # a motorway OSM closes may be the disc's road being built; a primary road two
+        # classes down is not learned, a slip road is (class 6 apart), a street always
+        closed = dict(mw, access="no")
+        self.assertEqual(ae.Templates.learn([(link(), closed, site, ())]).routing_class(closed), 6)
+        self.assertEqual(ae.Templates.learn([(link(), {"highway": "primary"}, 4, ())]).routing_class({"highway": "primary"}), 2)
+        self.assertEqual(ae.Templates.learn([(link(), {"highway": "primary"}, 3, ())]).routing_class({"highway": "primary"}), 3)
+        slip = {"highway": "motorway_link"}
+        self.assertEqual(ae.Templates.learn([(link(), slip, 4, ())]).routing_class(slip), 4)
+        self.assertEqual(ae.Templates.learn([(link(), slip, 6, ())]).routing_class(slip), 1)
+        self.assertEqual(ae.Templates.learn([(link(), {"highway": "residential"}, 6, ())]).routing_class({"highway": "residential"}), 6)
+        self.assertTrue(ae.far_below({"highway": "trunk"}, 3))
+        self.assertFalse(ae.far_below({"highway": "trunk"}, 2))
+        self.assertFalse(ae.far_below({"highway": "service"}, 6))
 
     def test_inherit_changes_only_explicit_tags(self):
         disc = 0x020110A4                                   # two-way, speed category 6
@@ -116,6 +233,37 @@ class RuleTests(unittest.TestCase):
         self.assertFalse(ae.may_inherit(road, (0x8100, 0)))         # an old roundabout gone
         self.assertTrue(ae.may_inherit(road, ()))
         self.assertTrue(ae.may_inherit(None, ()))                   # a connector
+
+    def test_a_main_road_never_inherits_a_closed_or_far_lower_link(self):
+        mw, word = {"highway": "motorway"}, 0x6103242E                      # class 6: the ring of Praha on v6
+        self.assertFalse(ae.may_inherit(mw, (), word))
+        self.assertTrue(ae.may_inherit(mw, (), word & ~7))
+        self.assertTrue(ae.may_inherit(mw, (), (word & ~7) | 1))
+        self.assertFalse(ae.may_inherit(mw, (), (word & ~7) | 2))
+        self.assertFalse(ae.may_inherit({"highway": "primary"}, (), 4))
+        self.assertTrue(ae.may_inherit({"highway": "primary"}, (), 3))
+        self.assertFalse(ae.may_inherit({"highway": "tertiary"}, (), 6))
+        self.assertTrue(ae.may_inherit(dict(mw, access="no"), (), word))            # a section OSM closes
+        self.assertEqual(ae.routing_class(dict(mw, access="no")), 6)                # ... is class 6 when it is new
+        self.assertEqual(ae.routing_class({"highway": "steps", "access": "private"}), 7)
+        self.assertTrue(ae.may_inherit({"highway": "tertiary", "access": "private"}, (), 6))
+        self.assertTrue(ae.may_inherit({"highway": "secondary"}, (), 5))
+        for tags in ({"highway": "motorway_link"}, {"highway": "residential"}, {"highway": "service"}, None):
+            self.assertTrue(ae.may_inherit(tags, (), 6))                     # slip roads and streets: as the disc has them
+
+    def test_a_slip_road_is_not_below_both_its_roads(self):
+        # motorway 1-2-3 (class 0), motorway 10-11 (class 0), a road 20-21 (class 3)
+        roads = {"m1": (1, 2, 0, False), "m2": (2, 3, 0, False), "n": (10, 11, 0, False), "r": (20, 21, 3, False)}
+        # 2 -> 5 -> 10 between the motorways; at 5 a branch to the road (5 -> 20); 3 -> 21 exit of class 4
+        slips = {"a": (2, 5, 2, True), "b": (5, 10, 2, True), "c": (5, 20, 2, True), "x": (3, 21, 4, True)}
+        got = ae.ramp_classes(dict(roads, **slips))
+        self.assertEqual(got, {"a": 0, "b": 0, "x": 3})                     # c: between class 0 and class 3, stays 2
+        # a slip road more important than its roads is left (connect_directed sinks it if it is stranded)
+        self.assertEqual(ae.ramp_classes(dict(roads, x=(3, 21, 1, True))), {})
+        # a dead end gives no class; off and on at one road node are two chains, not one through it
+        self.assertEqual(ae.ramp_classes(dict(roads, d=(2, 30, 4, True))), {})
+        both = dict(roads, off=(2, 20, 4, True), on=(20, 3, 4, True))
+        self.assertEqual(ae.ramp_classes(both), {"off": 3, "on": 3})
 
     def test_a_ring_piece_on_an_old_road_is_matched_but_not_inherited(self):
         """The case of the Dec 7 car test (docs/ROUNDABOUTS.md): a ring whose centre lies

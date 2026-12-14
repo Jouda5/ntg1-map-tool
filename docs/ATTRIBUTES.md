@@ -229,6 +229,38 @@ service roads; with them the counts are the same within one piece.) In the
 Czech tile the rules set 23 pieces and change 11; the long-distance level 2
 of the tile gets 660 paths instead of 683.
 
+## The network of a class can be driven both ways (Dec 13)
+
+"One piece" above counts roads without their direction, tile by tile. The
+router needs more: from any link of class ≤ k every other must be reached
+over links of class ≤ k with the one-ways respected, across the tiles. The
+original has that (Czechia: one strongly connected piece for every k);
+`czechia-osm` v6 did not (class 0 in 60 pieces, 9 % of its length in the
+largest), and the unit's Brno route avoided the D1 from Praha
+([LONG-ROUTES.md](LONG-ROUTES.md), "The Brno route that avoids the D1",
+with the measurements). Four rules more:
+
+1. **`may_inherit` / `far_below`**: a main road does not take the word of
+   a disc link of class 6 or 7 unless OSM restricts the road, nor a
+   motorway, trunk or primary road that of a link two or more classes
+   below it (2017's building sites, closed carriageways and side roads
+   under today's road).
+2. **Templates** (`Templates.learn`) learn neither class nor speed from
+   such a link. In a tile whose only motorway in OSM was opened after
+   2017, "motorway" had learned class 6 from the building site's roads.
+   A main road OSM restricts (`access=no`: a section not yet opened) is
+   class 6 when new and stays out of every rule here.
+3. **`ramp_classes`**: a slip road below both roads it joins rises to the
+   less important of them.
+4. **`connect_directed`**, once over the main roads of all tiles of a
+   build (`osm_xac.group_classes`): per level the largest strongly
+   connected part is the core; a stranded part raises the cheapest way to
+   the core and back if that costs at most half its own length (a
+   motorway with a lower class counts a twentieth at level 0), else it
+   sinks a class. A crossing abroad is an outside place of its own.
+
+The original's own links pass the fourth rule unchanged.
+
 ## Open
 
 - The list words (road-number records in `ZF-NAMEN`), bit 11, and the exact class semantics (what

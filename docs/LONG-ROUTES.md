@@ -403,3 +403,281 @@ home-tile disc (one tile from OSM, levels 3/4 chosen inside it) and
 4. If the car still fails long routes after that: read in the firmware when
    the router changes level and what each failure message means (REA,
    Rizin; the step ROADMAP marks for the stronger model).
+
+## The Brno route that avoids the D1 (`czechia-osm` v6, Dec 13)
+
+The second car test ([HARDWARE-TESTS.md](HARDWARE-TESTS.md), "`czechia-osm`
+v6 in the car", fault 2): home (north of Praha) → Brno is calculated, but
+not over the D1 from Praha. The unit took the D4 south, minor roads east
+over the Vltava to road 3, the D3 south, minor roads east again, and joined
+the D1 only near Želiv (about km 80–90). The checks below were run on the
+v6 image and on the original, over the 66 Czech tiles (scripts on the build
+Mac, outside the repository).
+
+### What is right on v6
+
+- **The D1 itself.** Both carriageways from the Praha ring (D0) to Brno at
+  level 1: 892 links towards Brno, 885 towards Praha, no gap, all class 0,
+  one-way the right way, speed category 2, nothing closed; cost per metre
+  as on V19.
+- **The tile edges.** The D1 crosses seven edges each way; every crossing
+  is an old border pair with all four slots set, on both sides, each
+  naming a node with links at its level, as on V19. No new (level-1-only)
+  pair.
+- **Levels 2–4.** The D1 is in every level, class 0, without a hole, in
+  both directions, joined at the slots; the stored run costs are 1.04
+  times the sum of the detailed links' costs; the chain records agree with
+  their chains. (v6 cuts it into 85 level-2 links towards Brno, V19 51.)
+- **Cost alone.** The project's own search with the unit's cost tables,
+  on level 1 of all tiles and on the tiles at levels 2, 3 and 4 joined at
+  their slots, takes D8 → Praha → D1 every time (232 km).
+
+### What is wrong: the class networks cannot be driven
+
+The router's level k drives only links of class ≤ k
+([XAC-ROUTING.md](XAC-ROUTING.md)). "Measured" above counted the pieces of
+those networks without the direction of travel. With it (one-ways
+respected, closed links left out, every crossing abroad joined to one
+outside place):
+
+| Links of class | V19: strongly connected pieces | v6 |
+|---|---|---|
+| 0 | **1**, 2,444 km, all of the length | 60; the largest holds 239 of 2,633 km (9 %) |
+| ≤ 1 | **1**, 8,399 km | 142; the largest 82.6 % |
+| ≤ 2 | **1**, 22,500 km | 165; the largest 97.0 % (707 km outside) |
+| ≤ 3 | **1**, 58,548 km | 188; the largest 99.1 % (533 km outside) |
+
+On V19 every link of a class network is reached from every other over
+that network, for every class. On v6 a motorway is a pair of one-way
+chains that nothing of class 0 joins to the next motorway: at class 0
+nothing on the Praha side reaches the D1 (only 2,253 nodes do at all,
+none of them on the D0, D4, D5, D8, D10 or D11), while the D1's piece does
+reach road 3, the D3 and Brno. That is the route the unit found: it could
+meet the D1 only from there. A search whose class limit falls with the
+distance from both ends finds no route on v6 once class 0 is asked for
+beyond 20 km (V19: 234 km over the D1), and the D1 again at class ≤ 1; it
+does not give the unit's exact route, whose level rule is still not read
+in the firmware.
+
+Three sources, measured:
+
+1. **A main road that inherits a closed 2017 link.** 667 pieces of
+   motorways, trunk and primary roads (93 km) carry a class two or more
+   below their road: 278 motorway, 175 trunk and 106 primary pieces of
+   class 6. They lie on 2017 links that were under construction, closed
+   carriageways or side roads (`attribute_encode.match_segments` takes the
+   nearest link). Three are on the Praha ring at the D1 junction (568 m,
+   142 m and 117 m), where V19 had extra class-6 carriageway links 14–16 m
+   beside its class-0 ring and OSM's ring now runs on them; 2.5 km pieces
+   of the D1 near Přerov, 1.9 km of the D3, 1.2 km of the D4.
+2. **Slip roads.** On V19 a chain of slip roads between two roads of
+   class k has class k (300 of 304 chains with equal ends), and between
+   roads of two classes it is never below the less important one. On v6
+   the chains that inherit a word mostly keep that (80 of 86 between
+   class-0 roads); those coded from the templates do not (36 % at the
+   less important end's class; between two class-0 roads 4 of 11 are
+   class 0). In Praha 4.6 km of V19's class-0 motorway slip roads and
+   4.6 km of its trunk slip roads are class 1–6 on v6; the through roads
+   themselves (ring, Jižní spojka, Štěrboholská, 5. května, Brněnská) kept
+   class 0.
+3. **No rule over the tiles.** `connect_classes` makes each class network
+   one piece per tile, without the direction of travel and without the
+   neighbours: a part that reaches a border node is taken for the network
+   coming in from the next tile.
+
+### The fix (Dec 13)
+
+Rules in `attribute_encode`, run from `osm_xac`; tests in
+`tests/test_attribute_encode.py` and `tests/test_osm_xac.py`:
+
+1. **`may_inherit`** (`far_below`): a main road (motorway to tertiary,
+   slip roads apart) does not take the word of a disc link of class 6 or 7
+   unless OSM restricts the road, and a motorway, trunk or primary road not
+   that of a link two or more classes below it. The piece is coded as a new
+   road (the nearest matched piece of its way, or the templates).
+2. **`ramp_classes`**: a slip road that is below both roads it joins
+   rises to the less important of them, chain by chain, per tile
+   (`osm_xac.new_tile_input`, after `even_classes`).
+3. **`connect_directed`**, run once over the main roads of all tiles of a
+   build (`osm_xac.group_classes` in `build_group`, between the tiles'
+   inputs and their level 2). The tiles are joined at their old border
+   pairs and new border pairs. An old border node without a partner in
+   the build leads outside; the nodes within 300 m of each other are one
+   crossing (the two carriageways of a motorway at the border), and every
+   crossing is its own outside place. For k = 0…3: the core is the largest
+   strongly connected part of the class ≤ k links. Every stranded part
+   looks for the cheapest way from the core to one of its links and back
+   over lower pieces, which rise to k. Length counts a twentieth for a
+   road that is of class k or better by OSM's type (a motorway at k = 0),
+   once for a main road one class below, twice for other main roads, four
+   times for the rest; the way may cost up to half the part's own length
+   (at least 300 m, at most 40 km). A part still stranded sinks a class
+   and is looked at again one level down, unless it touches a crossing or
+   is longer than a tenth of the core.
+
+   One outside place for all crossings is wrong here: with it the D3 and
+   road 3 south of Praha (306 km) counted as joined to the rest through
+   Austria, and a 55 m gap in it stayed.
+
+The tile's input is cached as the tile made it (`-base`), and the
+classes chosen over the group go in when it is loaded; the level-2 links
+and every later stage are named by them.
+
+**V19 is the rule's fixed point.** The 66 original tiles (2.3 million
+links, 223 border nodes abroad in 197 crossings) go through
+`connect_directed` with no change at any level. With one place per
+crossing V19 still has one piece per class; the only part outside it is
+80 m of class 2 at one border bridge.
+
+On the Czech tiles from OSM (measured on the tiles' inputs, before and
+after the rule, one place per crossing):
+
+| Links of class | before: pieces, km outside the largest | after |
+|---|---|---|
+| 0 | 36, 1,256 km | 3, 10.1 km of 3,006 |
+| ≤ 1 | 78, 563 km | 3, 17.7 km of 9,848 |
+| ≤ 2 | 113, 277 km | 3, 3.2 km of 24,166 |
+| ≤ 3 | 139, 230 km | 9, 8.1 km of 60,447 |
+
+What is left outside are stubs at border crossings whose road is more
+important at the border than inland (the D3's last 9 km before Austria
+the longest), which the disc has too. 8,709 of the 773,294 main-road
+links change. No road that is not a motorway or its slip road rises to
+class 0, and roads that are neither motorways nor trunk roads rise only
+in short pieces (slip roads, junctions). What sinks from class 0 are carriageways of motorways opened since
+2017 that no class-0 road reaches yet (D35 east of Hradec Králové to
+class 1), the old main road beside a new motorway, and dead ends.
+
+**A motorway with a lower class is a gap, however short the part
+beyond.** The third build still had one carriageway of the D11 north of
+Hradec Králové at class 1 for 5 km (pieces lying on an old trunk road's
+links, and pieces numbered D11;D35 that `even_classes` gave the D35's
+class), between a short class-0 stub after the last exit and the new
+motorway. Half the stub's length did not pay for 5 km, so stub and gap
+stayed class 1 while the old road beside the motorway is class 0, and a
+search limited to class 0 left the motorway there. Hence the twentieth
+above. It also makes the D1 between Vyškov and Hulín class 0 (V19: class
+1, when the D1 ended there; OSM has it complete, and its new class-0
+pieces towards Přerov were stranded): 112 km of motorway rise from class
+1 to 0 by it. V19's other class-1 motorways (D4, D6, D7, D10, 1,049 km
+in all) stay as they are, as nothing of class 0 is stranded on them.
+
+**Not solved: a new border crossing.** A road that reaches the border
+where the disc has no border node (the D11 at Královec, the I/6's new
+carriageway at Pomezí) ends there: the region beyond is not rebuilt, so
+there is no border pair. Its last stretch is a dead end for the router
+and sinks to class 4. Routes abroad use the 2017 crossings.
+
+### New motorways coded as restricted roads (found by the same check)
+
+After the rule, 137 km of motorways and trunk roads were still class 2 or
+lower, among them **19 km of open motorway at class 6**: the D11 north of
+Hradec Králové and the D55 at Otrokovice, every link a plain template
+piece, one-way and open. The cause is the tile's learned templates
+(`Templates.learn`, from every disc link matched to an OSM way). In a
+tile whose only motorway in OSM was opened after 2017, the disc links
+under it are the building site's class-6 roads, so "motorway" learned
+class 6 there. Five Czech tiles had learned such a class for a main road
+type OSM does not restrict. No route could use these sections at any
+level above the lowest, and the motorway beyond them was cut off and
+sunk.
+
+Fix: `Templates.learn` takes neither class nor speed from a link
+`far_below` the OSM road (the `may_inherit` rule, slip roads included for
+classes 6 and 7). In the other direction, a main road that OSM restricts
+(`access` or `motor_vehicle` = no, private, destination: a section not
+yet opened) may keep a class-6 disc word, is class 6 by the tag rule
+when it is new (before: class 0, later sunk to 4), and stays out of
+`even_classes`, `ramp_classes`, `connect_classes` and the group's rule,
+so nothing raises it into a class network (`CACHE_VERSION` 8).
+
+### On the image (Dec 14, the build that becomes `czechia-osm` v7)
+
+Four Czech builds carried the rules as they grew (2 h 26 min to 2 h 53
+min each on the build Mac; the tiles' inputs come from the cache when
+only the group's rule changes). Read from the last image, against v6 and
+the original:
+
+- **Read-back.** 9 manifest MD5s, 1,044 members; `subset.check`: 0 dead
+  slots, no `L4 LOAD TABLE` list names an absent region.
+- **Class networks**, level 1 of the 66 tiles, nothing joined abroad:
+  class 0 has 4 pieces, 2,830 km (94.4 %) in the largest; ≤ 1: 99.2 %;
+  ≤ 2: 99.8 %; ≤ 3: 99.9 %. Every part outside is a carriageway or stub at
+  a border crossing (the D5's carriageway from Germany is 148 km of them:
+  one-way, entered only at the border). v6: 60 pieces at class 0, 9 % in
+  the largest.
+- **Class 0 from anywhere to anywhere.** 16 places on the D0, D1, D3, D4,
+  D5, D8, D10, D11 and road 3 all reach each other over class-0 links
+  (v6: nothing on the Praha side reached the D1).
+- **The D1.** Class 0, drivable and without a hole in both directions at
+  levels 1 to 4, the same spans as on v6 (level 2 now 67 links towards
+  Brno; v6 85, V19 51).
+- **Home → Brno**: 232.1 km over D8, Praha and 175 km of the D1, in the
+  plain cost search, with class 0 only beyond 20 km from both ends, with
+  class ≤ 1, and in the search whose class limit falls at 2, 5, 10 and
+  20 km (v6: no route in that one; V19: 233.8 km).
+- **The new motorways.** Praha → Trutnov and Praha → Jaroměř stay on the
+  D11 to its end, also in the falling-class search (on the third build
+  it left the motorway at Hradec Králové for the old road); Hradec
+  Králové ↔ Jaroměř over the D11; Otrokovice ↔ Uherské Hradiště over the
+  open pieces of the D55.
+- **Slip roads.** A template slip road has the class of its less
+  important end in 80 % of the chains (v6: 36 %).
+- **Totals.** Level-1 links of class 0: 21,809 (v6 18,276), class 1:
+  70,358 (67,392); the long-distance levels are smaller, as fewer class
+  changes cut the runs: level 2 46,503 links (48,261), level 3 11,490
+  (12,878), level 4 3,372 (4,105). On the image 120 km rose to class 0
+  and 70 km sank from it.
+- **Route line.** `gdb … refs`: route reference tables OK; the link of
+  the short-route loop (fault 4 of the same test) resolves to the through
+  road's map element.
+
+**The original software agrees.** The disc's own navigation program,
+run on the image in the emulator of `tools/sh`
+([tools/README.md](../tools/README.md)), calculates home → Brno as
+235.2 km: D8, Praha, 176 km of the D1.
+On the original it gives 233 km over the same roads, and on v6 it gives
+the car's detour road by road (317.7 km). So the desk now has the search
+the plain cost searches could not reproduce, and it takes the D1. The
+car has the last word.
+
+### Still open: a road that crosses a tile edge at a new place
+
+The same emulator run found what the class rules cannot repair. Praha →
+a town north of Hradec Králové leaves the D11 at the D35 junction, goes
+through the city on roads 37, 31 and 11 and joins the D11 again at the
+next junction north (146 km; the original, which has no motorway there,
+140 km over the old road). Level 1 is right there: 27 km of class 0 in
+both directions. But the D11 crosses the edge between two tiles where
+the 2017 disc has no border node, and a new border pair has a slot only
+at level 1 (`osm_xac.NEW_BORDER_TAIL`). At levels 2 to 4 the motorway ends
+at the tile edge on both sides, so it is no through route of those levels
+between its last junction before the edge and the first after it, and the
+long-distance search crosses on the old roads.
+
+Counted on the image: 1,396 new crossings, all with a level-1 slot only.
+26 of them carry a class-0 road (the D11 here, the D1 at Hulín, the D3
+twice, D5, D46, D48, D55), 44 a class-1 road (D35, D10, D7, D4, D48,
+roads 8, 16, 20, 34, 6), 25 class 2, 18 class 3. A second kind: an old
+crossing on a link that was class 6 in 2017 (a motorway not yet open)
+keeps that link's slots, levels 1 and 2 only, though the road is class 0
+now.
+
+What the original gives its border nodes, by the class of the link there
+(Czech tiles, level 1):
+
+| Class | levels 2, 3 and 4 | 2 and 3 | 2 only | none |
+|---|---|---|---|---|
+| 0 | 240 | 12 | | |
+| 1 | 371 | 123 | 22 | |
+| 2 | 80 | 326 | 615 | |
+| 3 | 64 | 37 | 2,328 | |
+| 4 and lower | 4 | | 2,330 | 353 |
+
+So nearly every crossing exists at level 2, and a motorway's at every
+level. The next step is to give a new pair (and an old pair whose road
+has changed class) the levels its road is chosen for, as is already done
+for the new pairs between the halves of a split tile (`build_group`,
+`joins`). Until then a long route follows a new road across a tile edge
+only where the 2017 disc already had a crossing; elsewhere it falls back
+to the 2017 roads, which is what the original disc does everywhere.

@@ -280,6 +280,49 @@ class RuleTests(unittest.TestCase):
         runs = ox.level_selection(a, tables, 3, {0, 1, 2}, group["A"])[1]
         self.assertEqual([[i for i, _ in run] for run in runs], [[0, 1]])       # one link from node 0 to node 2
 
+    def test_classes_over_a_group_of_tiles(self):
+        # A motorway (class 0, one-way west -> east) crosses from tile A into tile B at an
+        # old border node pair; in B a piece of it took a service road's class. A second
+        # carriageway runs back. Both lead outside at their far ends. Each tile on its own
+        # finds its class-0 network in one piece; driven, the east-bound one is cut in B.
+        from types import SimpleNamespace as NS
+        from ntg1 import osm_xac as ox
+        from ntg1.xac_tile import TileLink
+        mw = {"highway": "motorway", "oneway": "yes"}
+        east, west, service = 0x08 | 0x20, 0x10 | 0x20, 0x08 | 0xC6
+
+        def tile(nodes, links, border):
+            info = {i: dict(tags=mw, old=(8 * i, True), names=[]) for i in links}
+            return ox.NewTile(NS(nodes=nodes, links={i: TileLink(i, *l) for i, l in links.items()}),
+                              info, {n: 100 + n for n in border})
+        a = tile({0: (0, 0), 1: (5000, 0), 10: (0, 20), 11: (5000, 20)},
+                 {0: (0, 1, east), 1: (10, 11, west)}, (0, 1, 10, 11))
+        b = tile({1: (5000, 0), 2: (5600, 0), 3: (6100, 0), 4: (15000, 0), 11: (5000, 20), 14: (15000, 20), 7: (5600, 300)},
+                 {0: (1, 2, east), 1: (2, 3, service), 2: (3, 4, east), 3: (11, 14, west),
+                  9: (2, 7, 0xC6)}, (1, 4, 11, 14))
+        b.link_info[9] = dict(tags={"highway": "service"}, old=None, names=[])
+        views = {"A": ox.class_view(a), "B": ox.class_view(b)}
+        self.assertEqual(sorted(views["B"][0]), [0, 1, 2, 3])               # the yard's road is no main road
+        b.link_info[1] = dict(b.link_info[1], tags=dict(mw, access="no"))   # a section OSM closes: left out
+        self.assertEqual(sorted(ox.class_view(b)[0]), [0, 2, 3])
+        b.link_info[1] = dict(b.link_info[1], tags=mw)
+        self.assertEqual(views["B"][0][3][3:], (0, -1, 0))                  # class, travel b -> a, motorway
+        report = {}
+        classes = ox.group_classes(views, report=report)
+        self.assertEqual(classes, {"B": {1: 0}})
+        self.assertEqual((report["links"], report["tiles"], report["levels"][0]["raised"]), (1, 1, 1))
+        ox.apply_classes(b, classes["B"])
+        self.assertEqual((b.tile.links[1].word, b.link_info[1]["driven"]), (service & ~7, 0))
+        self.assertEqual(ox.group_classes({"A": ox.class_view(a), "B": ox.class_view(b)}), {})
+        # a new border node pair joins two tiles as well
+        b.tile.links[1] = TileLink(1, 2, 3, service)
+        del b.old_of_border[1], a.old_of_border[1]
+        views = {"A": ox.class_view(a), "B": ox.class_view(b)}
+        report = {}
+        self.assertEqual(ox.group_classes(views, report=report), {})        # two dead ends: no way round at all
+        self.assertEqual((report["levels"][0]["parts_left"], report["outside_places"]), (3, 2))
+        self.assertEqual(ox.group_classes(views, [[("A", 1), ("B", 1)]]), {"B": {1: 0}})
+
     def test_replace_unit(self):
         from struct import pack, unpack_from
         from ntg1 import osm_xac as ox

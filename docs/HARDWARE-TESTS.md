@@ -181,7 +181,8 @@ parked; they are kept out of the repository because they show the home area.
    ([ATTRIBUTES.md](ATTRIBUTES.md): pair word 0 bit 8, direction) are not
    set from the OSM `junction=roundabout` way, or the route search ignores
    them. Photo: route line across the ring at the junction of the main road
-   (the street name in the status bar is in the private notes). Analysis: [ROUNDABOUTS.md](ROUNDABOUTS.md)
+   (the street name in the status bar is in the private notes). Analysis:
+   [ROUNDABOUTS.md](ROUNDABOUTS.md)
    (checked on the image: the ring's links are all one-way the right way
    round, but five of seven lost the roundabout flag, and the route drove
    two of those against their one-way bits; one arm is also cut off).
@@ -435,6 +436,19 @@ read-back details were not recorded.
    the D1 without a slot at a higher level; wrong speed or access on D1
    links (roadworks, `maxspeed`). Check the D1's links Praha → Želiv on
    every level of the image.
+   *Cause found and fixed Dec 13–14*
+   ([LONG-ROUTES.md](LONG-ROUTES.md), "The Brno route that avoids the
+   D1"). The D1 itself is right on v6 at every level, with all its
+   slots. What is wrong is around it: the links of class 0 cannot be
+   driven as one network (60 pieces, 9 % of the length in the largest;
+   the original: one piece), because slip roads and short pieces of the
+   Praha ring have lower classes. At class 0 nothing on the Praha side
+   reaches the D1, while the D1's piece does reach road 3 and the D3,
+   which is where the unit joined it. New class rules over all tiles of a
+   build restore the property; the same check found two new motorways
+   coded as restricted roads (D11 north of Hradec Králové, D55 at
+   Otrokovice). On the rebuilt image every desk search takes the D1.
+   Needs v7 in the car: home → Brno over the D1 from Praha.
 3. **The built-up outline is off.** The block of houses south of the new
    street is close to a right-angled area; the drawn fill has a slanted and
    stepped edge that does not follow it (`house_area`). Candidates: the
@@ -523,6 +537,87 @@ read-back details were not recorded.
 Not checked on v6: guidance while driving, the car's position on the new
 street (fault 3, not changed), address guidance to the new street (fault
 5), destination entry, and the rest of the `czechia-osm` checklist.
+
+### `czechia-osm` v7: the disc after the v6 test (Dec 14, not burned yet)
+
+Built Dec 14 on the build Mac from branch `claude/project-thread-ad0515`
+at `df6d5c8` (master `d3153c7` plus the class rules, on master since):
+Czechia from OSM, region 6 kept, as v6. Image
+`outputs/test-czechia-osm-v7.iso` (1,355,419,648 bytes, SHA-256
+`b76b781b…1100542ea`), read back: all 9 manifest MD5s over 1,044 members.
+It carries every fix made after the v6 test: the subset's
+`L4 LOAD TABLE` (fault 1), the class networks (fault 2), the built-up
+outline (fault 3), and the route reference tables and map lines (faults
+4, 5, 6).
+
+Desk checks of fault 2 on the image ([LONG-ROUTES.md](LONG-ROUTES.md),
+"On the image"): 0 dead slots, no load-table list names an absent
+region; the class-0 links are one network apart from stubs at border
+crossings; home → Brno goes over the D1 from Praha in every search and
+in the original software run in an emulator (235 km; v6 there: the car's
+detour, 318 km); `gdb … refs` OK.
+
+Desk checks of faults 4, 5 and 6 on the image (Dec 14;
+[GDB-LIT.md](GDB-LIT.md), "The route line and the reference tables"). All
+pass; v6 fails every one of them. They rest on a model of the unit's
+matching read from the firmware, not on the unit itself.
+- *Every table of the disc* (`python3 -m ntg1 gdb IMAGE refs SOURCE`):
+  OK. 8,064 tables, the number the unit will count; 6,789 level-1 blocks
+  with 11.67 million links. The 5,342 blocks of untouched tiles find what
+  they found on the original. The 1,447 new blocks have 14,426 entries on
+  layer 0 and none above. Of the new links without an entry, 2,478,472
+  are matched to their own line by the unit's rule and none to another
+  line or round a ring; 34,072 (1.4 %) cross a map tile edge and are not
+  judged by the check.
+- *Every entry a link finds names a real road line* with points that
+  exist: 292,564 on layer 0 and 2,998,694 on layer 1. On v6, 104,471 and
+  539,724 named an element of a blanked tile, an element that is no line
+  or a point beyond the line's end; v7 has none.
+- *Fault 5:* the 307 m link of the D8 beside Panenské Břežany and the two
+  links at Zdiby that found foreign entries on layers 1 and 2 of v6 have
+  no entry on any layer; on layer 0 the unit's rule gives each its own
+  line.
+- *Fault 4:* the road's link between the two junctions of the side street
+  has a layer-0 entry that names the through road (a category 3 line),
+  points 3 to 4, which are the link's two ends. The side street (category
+  4, earlier in the tile) holds the same two points as its first and last
+  and is what v6 painted.
+- *Fault 6:* all seven links of the home ring are matched to their own
+  piece. The ring is two open lines of 5 and 4 points (v6: one closed line
+  of 8 points; one link matched round the rest of the ring). The old
+  street end is a class 6 link without a name or road numbers, drawn as a
+  category 6 line (v6: class 3 with the main street's name, category 3).
+- *The home routing tile:* 32,199 links, 31,552 matched to their own line,
+  462 over a tile edge, 184 with an entry, none to another line or round a
+  ring (v6: 97 and 181). Entries per layer 184, 0, 0, 0, 0, 0, 0 (v6: 204,
+  2,154, 911, 350, 350, 340, 281, all of them foreign).
+- *The cost:* links of untouched tiles lost 14,783, 217,673, 123,227,
+  64,845 and 111,391 entries on layers 0 to 4, those that named a blanked
+  or rebuilt map tile. Such a link is painted from the route's points, as
+  every Czech link is above layer 0.
+
+In the car, for faults 4, 5 and 6 (parked is enough, as on Dec 13):
+1. **Home → Praha, the D8 at the 500 m scale:** the route line runs
+   through beside Panenské Břežany and at Zdiby, with no piece missing.
+   Step through the other scales over the same stretch (50 m to 5 km) and
+   along the rest of the route: no gap, and no piece of blue line on a
+   road the route does not use.
+2. **The home roundabout at 50 m and 100 m:** only the part of the ring
+   the route drives is blue. The old street end is a thin minor road
+   without the main street's name.
+3. **Home → the town about 4 km away:** the route line stays on the road
+   up to the flag; no loop over the side street.
+4. **The first route calculations after the disc loads:** no restart
+   (fault 1; the foreign table entries were a candidate for it).
+5. If a gap shows anywhere: a photo with the scale, and the same place
+   one scale closer and one wider. A gap where the route crosses a map
+   tile edge at 50 m is the known open item (links over two tiles).
+
+In the car, for fault 2: **home → Brno should be offered over the D1
+from Praha.** Also worth a look: a route north past Hradec Králové. The
+new D11 there crosses a tile edge at a new place, and the original
+software leaves the motorway for the city roads over that edge (known,
+[LONG-ROUTES.md](LONG-ROUTES.md), "Still open").
 
 ### `test-balkans-osm`: checks (Dec 12, not burned yet)
 

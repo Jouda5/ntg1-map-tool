@@ -48,6 +48,7 @@ ROUTING_CLASS = {
     "pedestrian": 6, "footway": 6, "path": 6, "cycleway": 6, "bridleway": 6, "steps": 7,
 }
 RESTRICTED = ("private", "no", "destination")
+CLOSED_CLASS = 6            # the disc's classes 6 and 7: restricted roads, roads being built
 # A service road or a track that the disc does not have: a restricted local road, slow.
 # The disc's own (57 % of its links under paved tracks are class 4 at 71-90 km/h) keep
 # their word through ``inherit``; a new one must not become a short cut through fields
@@ -75,8 +76,8 @@ def restricted(tags: dict) -> bool:
 def routing_class(tags: dict) -> int:
     hw = (tags or {}).get("highway", "road")
     cls = ROUTING_CLASS.get(hw, 4)
-    if cls >= 4 and restricted(tags):
-        cls = 6
+    if restricted(tags):                # also a motorway OSM closes: a section not yet opened
+        cls = max(cls, CLOSED_CLASS)
     return cls
 
 
@@ -130,7 +131,13 @@ def _road(tags: dict) -> tuple:
 class Templates:
     """Learned from disc links matched to OSM: the most common routing class and speed
     category per OSM road type (with access and route number), and the most common
-    remaining bits and pair words per kind of link."""
+    remaining bits and pair words per kind of link.
+
+    Class and speed are not learned from a link ``far_below`` the OSM road. In a tile
+    whose only motorway in OSM was opened after 2017, the disc links under it are the
+    class-6 roads of the building site, and every new motorway piece there was coded
+    class 6 (Czechia v6: D11 north of Hradec Kralove, D55 at Otrokovice, 19 km, and the
+    motorways around them cut off; docs/LONG-ROUTES.md)."""
     classes: dict = field(default_factory=dict)     # (highway, restricted, has ref) -> class
     speeds: dict = field(default_factory=dict)      # (highway, restricted, has ref, oneway) -> category
     words: dict = field(default_factory=dict)       # kind -> bits outside SET_BY_FIELDS
@@ -144,9 +151,12 @@ class Templates:
                                                    for _ in range(5))
         for link, tags, word, pair in rows:
             road = _road(tags)
-            classes[road][word & 7] += 1
-            if _kmh(tags) is None:
-                speeds[road + (link.direction,)][((word >> 5) & 7) + 1] += 1
+            # a disc link far below OSM's main road is not that road in 2017 (the track
+            # along a motorway being built): it says nothing of the road type
+            if not far_below(tags, word & 7):
+                classes[road][word & 7] += 1
+                if _kmh(tags) is None:
+                    speeds[road + (link.direction,)][((word >> 5) & 7) + 1] += 1
             k = (word & 7,) + _kind(link, tags)[1:]
             rest = word & ~SET_BY_FIELDS
             words[k][rest] += 1
@@ -202,6 +212,19 @@ def main_road_class(tags: dict) -> Optional[int]:
     if kind.split("_")[0] in ("motorway", "trunk", "primary", "secondary", "tertiary"):
         return ROUTING_CLASS.get(kind)
     return None
+
+
+def far_below(tags: dict, cls: int) -> bool:
+    """Whether a disc link of routing class ``cls`` is far below the main road OSM has
+    (motorway to tertiary and their slip roads): a restricted link (class 6 or 7) where
+    OSM restricts nothing, or, slip roads apart, a link two or more classes below a
+    motorway, trunk or primary road. A road OSM restricts is never far below."""
+    main = main_road_class(tags)
+    if main is None or restricted(tags):
+        return False
+    if cls >= CLOSED_CLASS:
+        return True
+    return not str(tags.get("highway", "")).endswith("_link") and main <= 2 and cls >= main + 2
 
 
 def road_numbers(tags: dict) -> tuple:
@@ -393,6 +416,239 @@ def connect_classes(pieces: dict, anchors=(), bridge: float = BRIDGE_M, short_ga
     return {i: c for i, c in cls.items() if c != pieces[i][3]}
 
 
+RISE_SHARE = 0.5            # a part of a class network may raise a way to the rest up to this share of its own length
+RISE_FLOOR_M = 300.0        # ... or this much, whichever is more
+RISE_MOST_M = 40000.0       # ... and never more than this
+SINK_SHARE = 0.1            # a part that cannot be joined sinks when it is at most this share of the core's length
+RISE_OWN = 0.05             # what a metre costs on a road that is of the level's class by OSM's type
+RISE_ROUNDS = 400
+
+
+def connect_directed(pieces: dict, anchors=(), levels=LEVELS, report: Optional[dict] = None, share: float = RISE_SHARE,
+                     floor: float = RISE_FLOOR_M, most: float = RISE_MOST_M, sink_share: float = SINK_SHARE,
+                     own: float = RISE_OWN) -> dict:
+    """Routing classes that make the network of every class one piece **in the direction
+    of travel**: from any link of class <= k every other is reached over links of class
+    <= k, one-ways respected.
+
+    The disc has this (Czechia's class-0 links of level 1: one strongly connected piece),
+    and the router's level k drives only those links: a motorway whose slip roads have a
+    lower class cannot be entered or left at level 0 although ``connect_classes`` finds
+    its network in one piece (docs/LONG-ROUTES.md, the Brno route of ``czechia-osm`` v6).
+    Meant for all the tiles of a build together, their nodes joined at the border pairs.
+
+    ``pieces``: {id: (node a, node b, length, class, travel, main)}; ``travel``: 0 both
+    ways, 1 a -> b, -1 b -> a, 2 closed; ``main``: the class OSM's tags give a main road
+    (``main_road_class``), else None. ``anchors``: nodes where the network goes on
+    outside, {node: outside place} (or just the nodes, each with a place of its own). The
+    anchors of one place lead to and from it: the two carriageways of a motorway at a
+    border crossing turn into each other abroad. Two places are not joined: a road that
+    can only be left through one crossing and re-entered through another is not driven
+    (the D3 on the first build with this rule; on a disc of one region the other side is
+    not there at all).
+
+    For k = 0..3 in turn: the core is the largest strongly connected part of the class
+    <= k links. A link outside it is stranded. Each part of stranded links (joined to each
+    other, not through the core) looks for the cheapest way from the core to one of its
+    links and back, over pieces of lower classes, which rise to k; length counts
+    ``own`` times for a road that is of class k or better by OSM's type (a motorway at
+    k = 0: it belongs to that network, and a stretch of it with a lower class is a gap
+    in it, however short the part beyond), once for a main road one class below k, twice
+    for other main roads, four times for the rest. The way may cost up to ``share`` of
+    the part's own length (at least ``floor``, at most ``most``). That repeats until
+    nothing more is joined. A part
+    still stranded then sinks by one class and is looked at again one level down (a road
+    is as important as the network it joins), unless it leads outside or is longer than
+    ``sink_share`` of the core (a core that small is not the network).
+
+    Returns {id: new class} for the pieces that change; ``report`` gets per level the
+    pieces raised and sunk and the stranded parts left (``left``: (length, a piece's id,
+    leads outside) each)."""
+    import heapq
+    index = {}                                      # node or outside place -> number
+    anchors = anchors if isinstance(anchors, dict) else {x: x for x in anchors}
+    ids = list(pieces)
+    ends, length, cls, main = [], [], [], []
+    for i in ids:
+        p = pieces[i]
+        ends.append(tuple(index.setdefault(("outside", anchors[x]) if x in anchors else ("node", x), len(index))
+                          for x in p[:2]))
+        length.append(float(p[2]))
+        cls.append(p[3])
+        main.append(p[5] if len(p) > 5 else None)
+    n = len(index)
+    outside = {x for key, x in index.items() if key[0] == "outside"}
+    fwd, bwd = [[] for _ in range(n)], [[] for _ in range(n)]     # node -> [(next node, piece)] with / against travel
+    for p, i in enumerate(ids):
+        travel, (a, b) = pieces[i][4], ends[p]
+        if travel in (0, 1):
+            fwd[a].append((b, p))
+            bwd[b].append((a, p))
+        if travel in (0, -1):
+            fwd[b].append((a, p))
+            bwd[a].append((b, p))
+    drivable = [pieces[i][4] != 2 for i in ids]
+
+    def core_of(k) -> tuple:
+        """(the nodes of the largest strongly connected part of the class <= k links, its length)."""
+        number, low, comp = [0] * n, [0] * n, [-1] * n
+        on, stack, count, parts = [False] * n, [], 0, 0
+        for root in range(n):
+            if number[root] or not any(cls[p] <= k for _, p in fwd[root]):
+                continue
+            count += 1
+            number[root] = low[root] = count
+            stack.append(root)
+            on[root] = True
+            work = [(root, 0)]
+            while work:
+                u, j = work[-1]
+                adj, deeper = fwd[u], False
+                while j < len(adj):
+                    v, p = adj[j]
+                    j += 1
+                    if cls[p] > k:
+                        continue
+                    if not number[v]:
+                        work[-1] = (u, j)
+                        count += 1
+                        number[v] = low[v] = count
+                        stack.append(v)
+                        on[v] = True
+                        work.append((v, 0))
+                        deeper = True
+                        break
+                    if on[v] and number[v] < low[u]:
+                        low[u] = number[v]
+                if deeper:
+                    continue
+                work.pop()
+                if work and low[u] < low[work[-1][0]]:
+                    low[work[-1][0]] = low[u]
+                if low[u] == number[u]:
+                    while True:
+                        x = stack.pop()
+                        on[x] = False
+                        comp[x] = parts
+                        if x == u:
+                            break
+                    parts += 1
+        size, first = collections.Counter(), {}
+        for p in range(len(ids)):
+            if cls[p] <= k and drivable[p]:
+                a, b = ends[p]
+                if comp[a] == comp[b] and comp[a] >= 0:
+                    size[comp[a]] += length[p]
+                    first.setdefault(comp[a], p)
+        if size:
+            best = max(size, key=lambda c: (size[c], -first[c]))
+            return {x for x in range(n) if comp[x] == best}, size[best]
+        # one-way chains only: an end of the level's longest link
+        level = [p for p in range(len(ids)) if cls[p] <= k and drivable[p]]
+        return ({ends[max(level, key=lambda p: (length[p], -p))][0]} if level else set()), 0.0
+
+    def weight(p: int, k: int) -> float:
+        m = main[p]
+        return 4 if m is None else own if m <= k else 1 if m == k + 1 else 2
+
+    def reach(core: set, k: int, adj: list) -> tuple:
+        """(cost, came) from the core over ``adj``: class <= k pieces are free."""
+        cost, came = {x: 0.0 for x in core}, {}
+        heap = [(0.0, x) for x in sorted(core)]
+        done = set()
+        while heap:
+            d, u = heapq.heappop(heap)
+            if u in done:
+                continue
+            done.add(u)
+            for v, p in adj[u]:
+                if v in done:
+                    continue
+                nd = d + (0.0 if cls[p] <= k else length[p] * weight(p, k))
+                if nd <= most and nd < cost.get(v, float("inf")):
+                    cost[v] = nd
+                    came[v] = (p, u)
+                    heapq.heappush(heap, (nd, v))
+        return cost, came
+
+    def stranded_parts(core: set, k: int) -> list:
+        """The stranded links of level k in parts: joined at nodes outside the core."""
+        parent, at = {}, {}
+
+        def find(x):
+            while parent.setdefault(x, x) != x:
+                parent[x] = parent[parent[x]]
+                x = parent[x]
+            return x
+        for p in range(len(ids)):
+            if cls[p] <= k and drivable[p] and not (ends[p][0] in core and ends[p][1] in core):
+                find(p)
+                for x in ends[p]:
+                    if x not in core:
+                        parent[find(p)] = find(at.setdefault(x, p))
+        groups = collections.defaultdict(list)
+        for p in parent:
+            groups[find(p)].append(p)
+        return [sorted(g) for g in sorted(groups.values(), key=min)]
+
+    inf = float("inf")
+    for k in levels:
+        raised, hopeless = 0, set()
+        for _ in range(RISE_ROUNDS):
+            core = core_of(k)[0]
+            parts = [g for g in stranded_parts(core, k) if g[0] not in hopeless]
+            if not parts:
+                break
+            (to, came_to), (back, came_back) = reach(core, k, fwd), reach(core, k, bwd)
+            changed = False
+            for g in parts:
+                best, where = inf, None
+                for p in g:
+                    a, b = ends[p]
+                    travel = pieces[ids[p]][4]
+                    if travel == 0:
+                        tails, heads = (a, b), (a, b)
+                    else:
+                        tails, heads = ((a,), (b,)) if travel == 1 else ((b,), (a,))
+                    t = min(tails, key=lambda x: to.get(x, inf))
+                    h = min(heads, key=lambda x: back.get(x, inf))
+                    c = to.get(t, inf) + back.get(h, inf)
+                    if c < best:
+                        best, where = c, (t, h)
+                way = set()                         # a piece driven there and back counts once
+                if where is not None and best < inf:
+                    for x, came in ((where[0], came_to), (where[1], came_back)):
+                        while x in came:
+                            p, x = came[x]
+                            if cls[p] > k:
+                                way.add(p)
+                    best = sum(length[p] * weight(p, k) for p in way)
+                if best > min(most, max(floor, share * sum(length[p] for p in g))):
+                    hopeless.add(g[0])
+                    continue
+                for p in way:
+                    cls[p] = k
+                raised += len(way)
+                changed = changed or bool(way)
+            if not changed:
+                break
+            hopeless.clear()                        # the core has grown: a way may be shorter now
+        core, core_length = core_of(k)
+        sunk, left = 0, []
+        for g in stranded_parts(core, k):
+            size = sum(length[p] for p in g)
+            out = any(x in outside for p in g for x in ends[p])
+            if out or size > sink_share * core_length:
+                left.append((size, ids[g[0]], out))
+                continue
+            for p in g:
+                cls[p] = k + 1
+            sunk += len(g)
+        if report is not None:
+            report[k] = {"raised": raised, "sunk": sunk, "parts_left": len(left), "left": sorted(left, key=repr, reverse=True)}
+    return {i: c for p, (i, c) in enumerate(zip(ids, cls)) if c != pieces[i][3]}
+
+
 ROUNDABOUT_TAGS = ("roundabout", "circular")
 PAIR_ROUNDABOUT = 0x100                 # pair word 0 bit 8
 
@@ -407,20 +663,85 @@ THROUGH_CLASS = 3                       # routing classes 0-3 (functional classe
 
 def may_inherit(tags: dict, pair: tuple, word: Optional[int] = None) -> bool:
     """Whether an OSM piece lying on a disc link (``match_segments``) may take that link's
-    word and pair words (``inherit``): not when one of them is a roundabout and the other
-    is not. A new roundabout over a plain 2017 junction lies partly on the old road, and
-    its pieces there would lose the roundabout flag (and take the old road's road-number
-    list); a roundabout rebuilt as a plain junction would keep it. Such a piece is a new
-    road and is encoded from the templates (docs/ROUNDABOUTS.md).
+    word and pair words (``inherit``).
 
-    Nor does a service road or a track take the word of a through road (``word``: the
-    disc link's, routing class 0-3): the stub that is left of a road moved to a new
-    junction, or a parking lane beside a main road, would get the main road's class,
-    road numbers and street name, and the map would draw it as the main road."""
+    Not when one of them is a roundabout and the other is not. A new roundabout over a
+    plain 2017 junction lies partly on the old road, and its pieces there would lose the
+    roundabout flag (and take the old road's road-number list); a roundabout rebuilt as
+    a plain junction would keep it (docs/ROUNDABOUTS.md).
+
+    Not when OSM has a main road (motorway to tertiary, slip roads apart) and the disc
+    link (``word``) is far below it: a restricted link (class 6 or 7) under a road OSM
+    does not restrict, or a link two or more classes below a motorway, trunk or primary
+    road. Those are 2017's roads under construction, closed carriageways and side roads
+    that today's road lies on (Czechia: 667 pieces, 93 km, most of them motorway pieces
+    of class 6), and one such piece cuts the road out of its class network
+    (docs/LONG-ROUTES.md).
+
+    Nor does a service road or a track take the word of a through road (routing class
+    0-3): the stub that is left of a road moved to a new junction, or a parking lane
+    beside a main road, would get the main road's class, road numbers and street name,
+    and the map would draw it as the main road.
+
+    Such a piece is a new road and is encoded from the templates."""
     disc = bool(pair and pair[0] & PAIR_ROUNDABOUT)
     if is_roundabout(tags) != disc:
         return False
-    return not (word is not None and (tags or {}).get("highway") in MINOR_HIGHWAYS and word & 7 <= THROUGH_CLASS)
+    if word is None:
+        return True
+    if (tags or {}).get("highway") in MINOR_HIGHWAYS and word & 7 <= THROUGH_CLASS:
+        return False
+    if str((tags or {}).get("highway", "")).endswith("_link"):
+        return True                     # slip roads: as the disc has them
+    return not far_below(tags, word & 7)
+
+
+def ramp_classes(pieces: dict) -> dict:
+    """The routing class of slip roads that are less important than both roads they join.
+
+    ``pieces``: {id: (node a, node b, class, slip road)}. On the disc a slip road between
+    two roads of class k has class k, and between roads of two classes it is never below
+    the less important one (Czechia: 300 of 304 chains between equal ends; of the
+    templates' slip roads on ``czechia-osm`` v6 only 36 % kept that). A slip road below
+    both its roads cannot be driven at the level those roads meet at: the junction is
+    there, and the router's level does not see it.
+
+    A chain of slip roads runs from road to road (nodes with other links); each of its
+    links takes the less important of the best road class at either side, when that is
+    more important than its own. Returns {id: new class}."""
+    at = collections.defaultdict(list)
+    for i, (a, b, cls, ramp) in pieces.items():
+        at[a].append(i)
+        at[b].append(i)
+    road = {}                                       # node -> the most important road class at it
+    for n, ids in at.items():
+        classes = [pieces[i][2] for i in ids if not pieces[i][3]]
+        if classes:
+            road[n] = min(classes)
+
+    def best(start, without):
+        """The most important road reached from ``start`` over slip roads, not ``without``."""
+        found, seen, stack = None, {start}, [start]
+        while stack:
+            n = stack.pop()
+            if n in road:                           # the chain ends at a road
+                found = road[n] if found is None else min(found, road[n])
+                continue
+            for j in at[n]:
+                if j != without and pieces[j][3]:
+                    for m in pieces[j][:2]:
+                        if m not in seen:
+                            seen.add(m)
+                            stack.append(m)
+        return found
+    out = {}
+    for i, (a, b, cls, ramp) in pieces.items():
+        if not ramp:
+            continue
+        sides = (best(a, i), best(b, i))
+        if None not in sides and max(sides) < cls:
+            out[i] = max(sides)
+    return out
 
 
 def inherit(word: int, pair: tuple, link, tags: dict) -> int:
