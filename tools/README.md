@@ -136,6 +136,21 @@ town the disc does not have comes back without a position. The drive model reads
 with `pread`, so the forked copies do not disturb each other's reads. The viewer's route
 planner runs all this (viewer/README.md, "Route planner").
 
+Destination entry. The head unit's menus ask function block 52 with a location
+description (the choices so far; the last element is the one being entered, its text so
+far): 251 SelectionCriteria (what can follow: 1 country, 2 town, 6 postcode, 0x10 town
+part, 3 street, 4 crossing, 5 house number, 0x4FF/0x500 points of interest), 255 ValueSpell
+(the text filled in as far as it is unique, the letters that can follow, whether it is a
+whole name), 253 ValueCountGet (+ u32 limit), 254 ValueListGet (+ u32 limit, two option
+bytes; at most 20 names from the text on, alphabetically) and 456 ValueDetailGet (the
+place: 124 position, 121 the software's reference; a house number gives its range, e.g.
+`2..18`, and a position the software works out, sent as two 32-bit numbers, type 0x12).
+A country is named by its code (`CZ`) or as the list names it (in the software's language,
+`TSCHECHIEN`). A NewTrip to a house number calculates as to a town. Each question takes
+0.1 to 0.7 s; with `--serve`, `{"id": .., "ask": "spell", "entry": [[1, "CZ"], [2, "BR"]]}`
+is answered in a copy of its own beside running routes (`NavBox.entry`). The viewer's head
+unit app (`/unit`) runs it.
+
 Tests (need a C compiler, no firmware): `cd tools/sh && python3 -m unittest test_sh3emu`;
 they compare the CPU instruction by instruction with `sh_consumer_machine.py`, drive
 the flash chip, the DVD drive (on a made-up disc image) and the MOST transceiver

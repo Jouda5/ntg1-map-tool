@@ -82,6 +82,23 @@ class Box:
             self._proc.stdin.write((json.dumps(request) + "\n").encode())
             self._proc.stdin.flush()
 
+    def answer(self, request: dict, timeout: float = 30.0) -> dict:
+        """Ask a question of the destination entry and wait for its answer (about a second)."""
+        self.ask(request)
+        path, end = os.path.join(self.directory, f"{request['id']}.json"), time.time() + timeout
+        while time.time() < end:
+            found = self.result(request["id"])
+            if found and found.get("state") in ("done", "failed"):
+                try:
+                    os.remove(path)
+                except OSError:
+                    pass
+                return found
+            if not self.alive():
+                raise RuntimeError(self.message)
+            time.sleep(0.02)
+        raise TimeoutError("the navigation software did not answer within %d s" % timeout)
+
     def result(self, request_id) -> dict | None:
         try:
             with open(os.path.join(self.directory, f"{request_id}.json")) as f:
@@ -116,6 +133,7 @@ class Planner:
         self.boxes: dict[str, Box] = {}
         self.plans: list[dict] = []
         self._ids = itertools.count(1)
+        self._questions = itertools.count(1)
         self._lock = threading.Lock()
 
     def box(self, disc, path: str) -> Box:
@@ -130,10 +148,37 @@ class Planner:
                 box = self.boxes[path] = Box(disc, path, d, self.jobs, self.command)
             return box
 
-    def ask(self, start_text: str, destination_text: str, discs: list) -> dict:
+    def entry(self, disc, path: str, ask: str, pairs: list, limit: int = navbox.LIST_MOST) -> dict:
+        """A question of the destination entry (navbox.NavBox.entry) put to the disc's box:
+        {"state": "ready", "answer": ...}, or the box's state while it starts."""
+        box = self.box(disc, path)
+        if box.state != "ready":
+            return {"state": box.state, "message": box.message}
+        found = box.answer({"id": f"q{next(self._questions)}", "ask": ask, "entry": pairs, "limit": limit})
+        if found.get("state") != "done":
+            raise LookupError(found.get("error") or "no answer")
+        return {"state": "ready", "answer": found["answer"]}
+
+    @staticmethod
+    def _place(where):
+        """A place as typed (COUNTRY/TOWN or a point) or as the head unit app gives it:
+        {"entry": [[criterion, text], ...], "label": text} or {"lon", "lat", "label"}.
+        Returns (what the box is asked with, label)."""
+        if isinstance(where, dict):
+            label = str(where.get("label") or "").strip()
+            if where.get("entry"):
+                pairs = [[int(c), str(t)] for c, t in where["entry"]]
+                return {"entry": pairs}, label or ", ".join(t for _, t in pairs[1:] or pairs)
+            if "lon" in where and "lat" in where:
+                lon, lat = float(where["lon"]), float(where["lat"])
+                return {"lon": lon, "lat": lat}, label or f"{lat:.5f}, {lon:.5f}"
+            raise ValueError("a place needs an address or a point")
+        return navbox.place(where), (where or "").strip()
+
+    def ask(self, start_text, destination_text, discs: list) -> dict:
         """discs: (Disc, path) pairs, the open disc first. Returns the new plan."""
-        start, destination = navbox.place(start_text), navbox.place(destination_text)
-        plan = {"id": next(self._ids), "start": start_text.strip(), "destination": destination_text.strip(),
+        (start, start_label), (destination, destination_label) = self._place(start_text), self._place(destination_text)
+        plan = {"id": next(self._ids), "start": start_label, "destination": destination_label,
                 "places": [start, destination], "discs": [os.path.abspath(p) for _, p in discs], "sent": []}
         for disc, path in discs:
             self.box(disc, path)

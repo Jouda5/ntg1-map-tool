@@ -27,7 +27,10 @@ and for the viewer.
 input, one JSON line each ({"id": ..., "start": PLACE, "destination": PLACE}, a PLACE being
 {"town": [COUNTRY, TOWN]} or {"lon": .., "lat": ..}), each in a forked copy of the started
 box, so a route takes about a minute and a half instead of two; the state of each request is
-kept in DIR/ID.json (see serve()). The viewer's route planner runs it. Without --flash,
+kept in DIR/ID.json (see serve()). A request {"id": .., "ask": QUESTION, "entry": [[criterion,
+text], ...]} is instead a question of the destination entry as the head unit's menus put it
+(spell, list, count, criteria, detail; NavBox.entry), answered within a second in a copy of its
+own. The viewer's route planner and head unit app run it. Without --flash,
 --package FILE puts the application package as it is on the disc into the empty flash and
 the software installs itself, as it does in the car.
 
@@ -190,21 +193,95 @@ def place(text):
 
 
 def read_location(data, at=0):
-    """The (criterion, bytes) pairs of a location description in a message, and where it ends."""
+    """The (criterion, bytes) pairs of a location description in a message, and where it ends.
+    An element is a string (type 1: 01 text 00) or, for a position the software has just worked
+    out (a house number), two signed 32-bit numbers (type 0x12), returned as the text the
+    string form carries ("lon lat")."""
     count = int.from_bytes(data[at:at + 4], "big")
     at += 4
     pairs = []
     for _ in range(count):
         criterion, kind = int.from_bytes(data[at:at + 2], "big"), data[at + 2]
+        if kind == 0x12:
+            x, y = (int.from_bytes(data[at + i:at + i + 4], "big", signed=True) for i in (3, 7))
+            pairs.append((criterion, b"%d %d" % (x, y)))
+            at += 11
+            continue
         if kind != 1:
             raise ValueError("location element of type %d" % kind)
-        end = data.index(0, at + 4)
-        pairs.append((criterion, data[at + 4:end]))
-        at = end + 1
+        text, at = _string(data, at + 3)
+        pairs.append((criterion, text))
     return pairs, at
 
 
+# Destination entry: what the head unit's menus ask the software (function block 52), read from
+# the V19 software's answers. A request names the choices made so far as a location description;
+# its last element is the one being entered (its text so far, maybe empty).
+CRITERIA = {1: "country", 2: "town", 3: "street", 4: "crossing", 5: "house number", 6: "postcode",
+            0x10: "town part", 0x4FF: "POI index", 0x500: "POI category", 121: "internal", 124: "position",
+            382: "house number place"}
+LIST_MOST = 20                       # ValueListGet gives at most 20 names an answer
+
+
+def latin(text):
+    """Text as the destination entry takes it (Latin-1, upper case); letters outside Latin-1, such
+    as the Czech ones, lose their accents, as the names on the disc have none."""
+    out = []
+    for ch in text.upper():
+        try:
+            ch.encode("latin-1")
+        except UnicodeEncodeError:
+            ch = unicodedata.normalize("NFKD", ch).encode("latin-1", "ignore").decode("latin-1")
+        out.append(ch)
+    return "".join(out)
+
+
+def _string(data, at):
+    """A string field (01 text 00, the 01 = Latin-1; an empty one may also be a lone 00): its bytes
+    and where it ends."""
+    if data[at] == 0:
+        return b"", at + 1
+    if data[at] != 1:
+        raise ValueError("no string at %d of the answer" % at)
+    end = data.index(0, at + 1)
+    return data[at + 1:end], end + 1
+
+
+def read_criteria(data):
+    """SelectionCriteria (251): the criteria that can be entered next, in the software's order."""
+    return [c for c, _ in read_location(data)[0]]
+
+
+def read_spell(data):
+    """ValueSpell (255): the text completed as far as it is unique, the letters that can follow, and
+    whether the text is a whole name."""
+    unique, at = _string(data, 0)
+    letters, at = _string(data, at)
+    return {"unique": unique.decode("latin-1"), "letters": letters.decode("latin-1"), "whole": bool(data[at]) if at < len(data) else False}
+
+
+def read_count(data):
+    """ValueCountGet (253): how many names there are (up to the limit asked for), and whether there
+    are more."""
+    return {"count": int.from_bytes(data[:4], "big"), "more": bool(data[4]) if len(data) > 4 else False}
+
+
+def read_list(data):
+    """ValueListGet (254): names in alphabetical order from the text given on. Flags 0x20 = more
+    follow, 0x40 = the list starts inside (not at its first name). A name's flag 0x80: the software
+    knows a place for it (an entry without it, such as a town part listed among streets, gets no
+    position from ValueDetailGet)."""
+    flags, count = data[0], int.from_bytes(data[2:6], "big")
+    names, at = [], 6
+    for _ in range(count):
+        name, at = _string(data, at)
+        names.append({"name": name.decode("latin-1"), "place": bool(data[at] & 0x80)})
+        at += 1
+    return {"names": names, "more": bool(flags & 0x20), "inside": bool(flags & 0x40)}
+
+
 _WAY = re.compile(r"KDV WI \d+ wid=(\d+) .*?ws=(\w+) .*?i\.len=(\d+) .*?i\.tw=(\d+)")
+_ETA = re.compile(r"KDV WI \d+ wid=(\d+) .*?i\.len=(\d+) i\.eta=(\d+)")   # the driving time it expects, in ms
 _WAY_END = re.compile(r"KDV WE twids=(\d+) sum=([0-9a-f]+)")
 
 
@@ -354,10 +431,56 @@ class NavBox:
     def describe(self, country, town):
         """The software's full description of a town, from its destination entry (ValueDetailGet):
         (criterion, bytes) pairs, among them 124 = the position as text."""
-        r = self.call(0x456, location((1, country), (2, town)))
+        return self.detail([(1, country), (2, town)])
+
+    def _ask(self, fkt, data):
+        r = self.call(fkt, data, timeout=20000)
         if r is None or r.op != 0xC:
-            raise LookupError("no description for %s/%s: %s" % (country, town, r))
-        return read_location(r.data, 5)[0]
+            raise LookupError("the destination entry gave no answer (%03x): %s" % (fkt, r))
+        return r.data
+
+    def detail(self, pairs):
+        """ValueDetailGet: the software's full description of the place the (criterion, text) pairs
+        name, as (criterion, bytes) pairs (124 = position, 121 = its own reference); empty when it
+        knows no such place."""
+        return read_location(self._ask(0x456, location(*pairs)), 5)[0]
+
+    def criteria(self, pairs):
+        """SelectionCriteria: what can be entered after the pairs."""
+        return read_criteria(self._ask(0x251, location(*pairs)))
+
+    def spell(self, pairs):
+        """ValueSpell for the last pair's text (see read_spell)."""
+        return read_spell(self._ask(0x255, location(*pairs)))
+
+    def count(self, pairs, limit=100000):
+        """ValueCountGet for the last pair's criterion (see read_count)."""
+        return read_count(self._ask(0x253, location(*pairs) + limit.to_bytes(4, "big")))
+
+    def names(self, pairs, limit=LIST_MOST):
+        """ValueListGet: names for the last pair's criterion from its text on (see read_list)."""
+        return read_list(self._ask(0x254, location(*pairs) + limit.to_bytes(4, "big") + b"\0\0"))
+
+    def entry(self, ask, pairs, limit=LIST_MOST):
+        """One question of the destination entry, answered as JSON-ready data: ask is "criteria",
+        "spell", "count", "list" or "detail"; pairs are (criterion, text) pairs."""
+        pairs = [(int(c), latin(t)) for c, t in pairs]
+        if ask == "criteria":
+            return {"criteria": [{"id": c, "name": CRITERIA.get(c, "criterion %d" % c)} for c in self.criteria(pairs)]}
+        if ask == "spell":
+            return self.spell(pairs)
+        if ask == "count":
+            return self.count(pairs, int(limit))
+        if ask == "list":
+            return self.names(pairs, max(1, min(int(limit), LIST_MOST)))
+        if ask == "detail":
+            found = self.detail(pairs)
+            out = {"pairs": [[c, v.decode("latin-1")] for c, v in found if c not in (121, 124)], "place": None}
+            if 124 in dict(found):
+                lon, lat = lonlat(dict(found)[124])
+                out["place"] = {"lon": lon, "lat": lat}
+            return out
+        raise ValueError("no such question: %r" % ask)
 
     def new_trip(self, destination, start):
         """Hand over a trip with one destination (NewTrip). `start` is where the route begins, since
@@ -408,7 +531,16 @@ class NavBox:
 
     def place(self, where):
         """The location description of a place as place() gives it: a town as the destination entry
-        describes it, or a point alone."""
+        describes it, or a point alone; or {"entry": [[criterion, text], ...]}, an address as the
+        destination entry takes it (country, town, street, house number ...)."""
+        if "entry" in where:
+            pairs = [(int(c), latin(t)) for c, t in where["entry"]]
+            plain = [(c, unicodedata.normalize("NFKD", t).encode("ascii", "ignore").decode()) for c, t in pairs]
+            for tried in (pairs, plain) if plain != pairs else (pairs,):    # Czech names are on the disc without accents
+                found = self.detail(tried)
+                if 124 in dict(found):
+                    return found
+            raise LookupError("the disc has no place " + ", ".join(t for _, t in pairs))
         if "town" in where:
             country, town = where["town"]
             plain = unicodedata.normalize("NFKD", town).encode("ascii", "ignore").decode()
@@ -449,8 +581,12 @@ class NavBox:
             self.run(500, step=50)
         if self.stopped:
             raise RuntimeError("the software stopped: " + self.stopped)
+        times = {(int(m.group(1)), int(m.group(2))): int(m.group(3))
+                 for m in (_ETA.search(text) for ms, text in self.lines if ms >= asked) if m}
         for w in self.ways[first:]:
             w["seconds"] = round((w["ms"] - asked) / 1000, 1)
+            if (w["id"], w["metres"]) in times:
+                w["eta"] = times[w["id"], w["metres"]]
         return self.ways[first:]
 
     def node_address(self):
@@ -549,6 +685,7 @@ def _calculate(box, request, directory):
     name, state = str(request["id"]), dict(id=request["id"], state="calculating", seconds=0, routes=[])
     places = [box.place(request["start"]), box.place(request["destination"])]
     state["positions"] = [lonlat(dict(p).get(124, b"0 0")) for p in places]
+    state["described"] = [[[c, v.decode("latin-1")] for c, v in p if c not in (121, 124, 382)] for p in places]
     _write(directory, name, state)
 
     def progress(seconds, ways):
@@ -558,18 +695,30 @@ def _calculate(box, request, directory):
     ways = box.route(places[0], places[1], progress=progress)
     good = [w for w in ways if w["state"] == 1 and w["links"]]
     state.update(state="done" if good else "failed", seconds=ways[-1]["seconds"] if ways else None,
-                 routes=[dict(id=w["id"], state=w["state"], metres=w["metres"], seconds=w["seconds"], links=w["links"])
-                         for w in ways])
+                 routes=[dict(id=w["id"], state=w["state"], metres=w["metres"], seconds=w["seconds"], links=w["links"],
+                              eta=w.get("eta")) for w in ways])
     if not good:
         state["error"] = "the software reported no route"
     _write(directory, name, state)
+
+
+def _answer(box, request, directory):
+    """A destination entry question of serve(), in its own copy of the box."""
+    answer = box.entry(request["ask"], request.get("entry") or [], request.get("limit", LIST_MOST))
+    _write(directory, str(request["id"]), dict(id=request["id"], state="done", answer=answer))
+
+
+ASKS_AT_ONCE = 8
 
 
 def serve(box, directory, jobs=4, stdin=None, stdout=None):
     """--serve: start the box, say {"ready": seconds} (or {"failed": why}) on stdout, then take one
     request per line on stdin and calculate it in a forked copy of the started box, up to `jobs`
     at a time. DIR/ID.json holds the request's state: "calculating" with the simulated seconds so
-    far, "done" with the routes and their links, or "failed" with an error. Ends when stdin closes."""
+    far, "done" with the routes and their links, or "failed" with an error. Ends when stdin closes.
+    A request {"id": .., "ask": QUESTION, "entry": [[criterion, text], ...], "limit": N} is a
+    question of the destination entry (see NavBox.entry), answered in a copy of its own within a
+    second or so ("done" with "answer"), whatever routes are being calculated."""
     stdin, stdout = stdin or sys.stdin, stdout or sys.stdout
     box.watch_ways()
     if box.run(120000, until="FULLY_OPERABLE", step=20) is None:
@@ -579,32 +728,14 @@ def serve(box, directory, jobs=4, stdin=None, stdout=None):
     box.echo = None
     print(json.dumps({"ready": round(box.ms / 1000, 1)}), file=stdout, flush=True)
     os.makedirs(directory, exist_ok=True)
-    running, pending, fd = {}, b"", stdin.fileno()
-    while True:
-        while running:
-            pid, _ = os.waitpid(-1, os.WNOHANG)
-            if not pid:
-                break
-            running.pop(pid, None)
-        if b"\n" not in pending:
-            if not select.select([fd], [], [], 0.5)[0]:
-                continue
-            chunk = os.read(fd, 65536)
-            if not chunk:
-                break
-            pending += chunk
-            continue
-        line, pending = pending.split(b"\n", 1)
-        if not line.strip():
-            continue
-        request = json.loads(line)
-        while len(running) >= jobs:
-            running.pop(os.waitpid(-1, 0)[0], None)
+    running, waiting, pending, fd = {}, {"ask": [], "route": []}, b"", stdin.fileno()
+
+    def start(kind, request):
         pid = os.fork()
         if pid == 0:
             code = 0
             try:
-                _calculate(box, request, directory)
+                (_answer if kind == "ask" else _calculate)(box, request, directory)
             except BaseException as e:
                 code = 1
                 try:
@@ -613,14 +744,34 @@ def serve(box, directory, jobs=4, stdin=None, stdout=None):
                     pass
             finally:
                 os._exit(code)
-        running[pid] = request.get("id")
+        running[pid] = kind
+    while True:
+        while running:
+            pid, _ = os.waitpid(-1, os.WNOHANG)
+            if not pid:
+                break
+            running.pop(pid, None)
+        for kind, most in (("ask", ASKS_AT_ONCE), ("route", jobs)):    # questions never wait behind routes
+            while waiting[kind] and sum(1 for k in running.values() if k == kind) < most:
+                start(kind, waiting[kind].pop(0))
+        if b"\n" not in pending:
+            if not select.select([fd], [], [], 0.05 if running else 0.5)[0]:
+                continue
+            chunk = os.read(fd, 65536)
+            if not chunk:
+                break
+            pending += chunk
+            continue
+        line, pending = pending.split(b"\n", 1)
+        if line.strip():
+            request = json.loads(line)
+            waiting["ask" if "ask" in request else "route"].append(request)
     for pid in running:
         try:
             os.kill(pid, signal.SIGTERM)
         except OSError:
             pass
     return 0
-
 
 if __name__ == "__main__":
     sys.exit(main())

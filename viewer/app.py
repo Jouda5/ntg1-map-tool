@@ -423,7 +423,8 @@ def _outcome_summary(outcome: dict) -> dict:
     out = {k: outcome.get(k) for k in ("state", "seconds", "error", "note")}
     final = _final(outcome) if outcome.get("state") == "done" else None
     if final:
-        out.update(metres=final["metres"], links=len(final["links"]) if isinstance(final["links"], list) else final["links"])
+        out.update(metres=final["metres"], links=len(final["links"]) if isinstance(final["links"], list) else final["links"],
+                   eta=final.get("eta"))
     elif outcome.get("routes"):
         r = outcome["routes"][-1]
         out["found"] = {"metres": r.get("metres"), "links": r["links"] if isinstance(r.get("links"), int) else len(r.get("links") or ())}
@@ -482,6 +483,7 @@ def api_planner_route_result(plan_id):
             outcome = p.outcome(plan, path)
             item = dict(_outcome_summary(outcome), disc=path, name=os.path.basename(path))
             item["positions"] = [ED722Projection.native_lonlat(lon, lat) for lon, lat in outcome.get("positions") or ()]
+            item["described"] = outcome.get("described")
             final = _final(outcome) if outcome.get("state") == "done" else None
             if final:
                 links = _resolved(plan, path, final["links"])
@@ -656,6 +658,13 @@ def api_research():
             out["storedWord"] = "0x%08X" % item.storedWord
             out["directoryOffset"] = "0x%08X" % item.directoryOffset
     return jsonify(out)
+
+
+# ---------- the head unit app (viewer/headunit.py) at /unit ----------
+
+from viewer import headunit as _headunit  # noqa: E402
+_headunit.VIEWER = _sys.modules[__name__]
+app.register_blueprint(_headunit.unit)
 
 
 @app.errorhandler(Exception)

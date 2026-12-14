@@ -1,0 +1,37 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>NTG1 head unit</title>
+<link rel="stylesheet" href="{{ url_for('static', filename='unit.css') }}">
+</head>
+<body>
+<div id="unit">
+  <div id="bezel">
+    <div class="hardkeys left">
+      <button data-key="navi" title="Navigation main menu">NAVI</button>
+      <button data-key="back" title="Back (Esc)">&#x21A9;</button>
+    </div>
+    <div id="screen">
+      <div id="status">
+        <span id="st-title">NAVI</span>
+        <span id="st-disc"></span>
+        <span id="st-box"></span>
+      </div>
+      <div id="body"></div>
+      <div id="softkeys"></div>
+    </div>
+    <div class="hardkeys right">
+      <button data-key="up" title="Up">&#x25B2;</button>
+      <button data-key="ok" title="OK (Enter)">OK</button>
+      <button data-key="down" title="Down">&#x25BC;</button>
+    </div>
+  </div>
+  <p id="about">The car's navigation menus, answered by the original navigation software of the disc open in the
+  <a href="/">viewer</a>, running in the simulator. Type on the keyboard or use the keys on the screen; Enter = OK,
+  Esc = back. Routes also appear in the viewer's route planner.</p>
+</div>
+<script src="{{ url_for('static', filename='unit.js') }}"></script>
+</body>
+</html>
