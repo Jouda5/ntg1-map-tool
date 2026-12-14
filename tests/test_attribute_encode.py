@@ -129,8 +129,11 @@ class RuleTests(unittest.TestCase):
         self.assertEqual(ae.connect_directed(dict(a, **road, **slip), anchors={"in", "out", "in3"}),
                          {"slip": 3, "exit": 3})
         # a small part that would need a long way sinks; a large one gets its way
-        far = dict(a, t0=("p", "q", 1 * km, 0, 0, 0), link=("e2", "p", 2 * km, 2, 0, 1))
+        far = dict(a, t0=("p", "q", 1 * km, 0, 0, 0), link=("e2", "p", 2 * km, 2, 0, 2))
         self.assertEqual(ae.connect_directed(far, anchors={"in", "out"}), {"t0": 2})
+        # ... over a trunk road only to class 1, where that road is of the level's own type
+        far["link"] = ("e2", "p", 2 * km, 2, 0, 1)
+        self.assertEqual(ae.connect_directed(far, anchors={"in", "out"}), {"t0": 1, "link": 1})
         far["t1"] = ("q", "r", 4 * km, 0, 0, 0)
         self.assertEqual(ae.connect_directed(far, anchors={"in", "out"}), {"link": 0})
         # a road entered from the network that leads to another border crossing and has a gap
@@ -159,6 +162,26 @@ class RuleTests(unittest.TestCase):
                 "o1": ("t1", "u", 200.0, 3, 1, 3), "o2": ("u", "t2", 200.0, 3, 1, 3),
                 "d": ("t2", "v", 200.0, 3, 1, 3), "res": ("v", "t1", 2 * km, 4, 0, None)}
         self.assertEqual(ae.connect_directed(town, anchors={"in"}), {"d": 4})
+
+    def test_a_gap_in_a_motorway_is_closed_however_short_the_part_beyond(self):
+        # North of a town one carriageway of the motorway is class 1 for 5 km (its pieces
+        # took an old trunk road's class); the old road beside it is class 0 both ways and
+        # joins the motorway again further on. The 600 m after the last exit lead only into
+        # the gap: too short a part to pay for 5 km of any other road, but the gap is
+        # motorway. Without the rule that stub and the 400 m beyond the gap sink to 1.
+        km = 1000.0
+        ring = {"r1": ("in", "s", 10 * km, 0, 0, 0)}
+        north = {"exit": ("s", "x", 2 * km, 0, 1, 0), "stub": ("x", "g0", 600.0, 0, 1, 0),
+                 "gap": ("g0", "g1", 5 * km, 1, 1, 0), "after": ("g1", "y", 400.0, 0, 1, 0),
+                 "on": ("y", "n", 3 * km, 0, 1, 0)}
+        south = {"back": ("n", "s", 11 * km, 0, 1, 0)}
+        old = {"old1": ("x", "o", 6 * km, 0, 0, 2), "old2": ("o", "y", 2 * km, 0, 0, 2)}
+        net = dict(ring, **north, **south, **old)
+        self.assertEqual(ae.connect_directed(net, anchors={"in"}), {"gap": 0})
+        self.assertEqual(ae.connect_directed(net, anchors={"in"}, own=1.0), {"stub": 1, "after": 1})
+        # a trunk road in the same place is no motorway: the stub sinks, as before
+        trunk = dict(net, gap=("g0", "g1", 5 * km, 1, 1, 1))
+        self.assertEqual(ae.connect_directed(trunk, anchors={"in"}), {"stub": 1, "after": 1})
 
     def test_templates_supply_class_speed_and_other_bits(self):
         rows = [(link(), {"highway": "residential"}, 0x02011086, ())] * 3 + \

@@ -420,11 +420,13 @@ RISE_SHARE = 0.5            # a part of a class network may raise a way to the r
 RISE_FLOOR_M = 300.0        # ... or this much, whichever is more
 RISE_MOST_M = 40000.0       # ... and never more than this
 SINK_SHARE = 0.1            # a part that cannot be joined sinks when it is at most this share of the core's length
+RISE_OWN = 0.05             # what a metre costs on a road that is of the level's class by OSM's type
 RISE_ROUNDS = 400
 
 
 def connect_directed(pieces: dict, anchors=(), levels=LEVELS, report: Optional[dict] = None, share: float = RISE_SHARE,
-                     floor: float = RISE_FLOOR_M, most: float = RISE_MOST_M, sink_share: float = SINK_SHARE) -> dict:
+                     floor: float = RISE_FLOOR_M, most: float = RISE_MOST_M, sink_share: float = SINK_SHARE,
+                     own: float = RISE_OWN) -> dict:
     """Routing classes that make the network of every class one piece **in the direction
     of travel**: from any link of class <= k every other is reached over links of class
     <= k, one-ways respected.
@@ -448,10 +450,13 @@ def connect_directed(pieces: dict, anchors=(), levels=LEVELS, report: Optional[d
     For k = 0..3 in turn: the core is the largest strongly connected part of the class
     <= k links. A link outside it is stranded. Each part of stranded links (joined to each
     other, not through the core) looks for the cheapest way from the core to one of its
-    links and back, over pieces of lower classes, which rise to k; length counts once
-    for a main road of at most one class below k, twice for other main roads, four
-    times for the rest. The way may cost up to ``share`` of the part's own length (at
-    least ``floor``, at most ``most``). That repeats until nothing more is joined. A part
+    links and back, over pieces of lower classes, which rise to k; length counts
+    ``own`` times for a road that is of class k or better by OSM's type (a motorway at
+    k = 0: it belongs to that network, and a stretch of it with a lower class is a gap
+    in it, however short the part beyond), once for a main road one class below k, twice
+    for other main roads, four times for the rest. The way may cost up to ``share`` of
+    the part's own length (at least ``floor``, at most ``most``). That repeats until
+    nothing more is joined. A part
     still stranded then sinks by one class and is looked at again one level down (a road
     is as important as the network it joins), unless it leads outside or is longer than
     ``sink_share`` of the core (a core that small is not the network).
@@ -542,9 +547,9 @@ def connect_directed(pieces: dict, anchors=(), levels=LEVELS, report: Optional[d
         level = [p for p in range(len(ids)) if cls[p] <= k and drivable[p]]
         return ({ends[max(level, key=lambda p: (length[p], -p))][0]} if level else set()), 0.0
 
-    def weight(p: int, k: int) -> int:
+    def weight(p: int, k: int) -> float:
         m = main[p]
-        return 4 if m is None else 1 if m <= k + 1 else 2
+        return 4 if m is None else own if m <= k else 1 if m == k + 1 else 2
 
     def reach(core: set, k: int, adj: list) -> tuple:
         """(cost, came) from the core over ``adj``: class <= k pieces are free."""
