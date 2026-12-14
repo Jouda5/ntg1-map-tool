@@ -144,6 +144,38 @@ class Builder(unittest.TestCase):
         self.assertEqual(len(changed), 1)
         self.assertTrue(changed[0][1].endswith(b"*kN172EUx13_2.db_XAC"))
 
+    def test_changed_archive_gets_a_new_id(self):
+        """The unit knows an archive by its creation time (the CD manager's ID): a changed
+        archive must not carry the source's, or the disc is taken for the one before."""
+        from ntg1.build import DiscBuilder
+        name = "kN172EUx13_2.db_XAC"
+        source_time = parse_archive(name).timestamp
+
+        def built_time(data):
+            b = DiscBuilder(support.disc())
+            b.replace_member("ED722_VA01_1.xac", data)
+            b.manifest()
+            head = next(b.archive(name).stream())
+            return struct.unpack_from("<I", head, 8)[0]
+
+        original = support.member_bytes("ED722_VA01_1.xac")
+        grown = built_time(original + bytes(100))
+        self.assertNotEqual(grown, source_time)
+        self.assertTrue(source_time < grown <= source_time + (1 << 24))
+        self.assertEqual(built_time(original + bytes(100)), grown)       # same content, same ID
+        self.assertNotEqual(built_time(original + bytes(200)), grown)    # other content, other ID
+        self.assertEqual(built_time(original), source_time)              # members as on the source
+
+    def test_keep_archive_ids(self):
+        from ntg1.build import DiscBuilder
+        name = "kN172EUx13_2.db_XAC"
+        b = DiscBuilder(support.disc())
+        b.keep_archive_ids = True
+        b.replace_member("ED722_VA01_1.xac", support.member_bytes("ED722_VA01_1.xac") + bytes(100))
+        b.contents()
+        head = next(b.archive(name).stream())
+        self.assertEqual(struct.unpack_from("<I", head, 8)[0], parse_archive(name).timestamp)
+
     @unittest.skipUnless(SLOW, "set NTG1_SLOW=1 for full-image checks")
     def test_builder_reproduces_legacy_rename_image(self):
         from ntg1.build import DiscBuilder, stream_sha256
@@ -152,6 +184,7 @@ class Builder(unittest.TestCase):
                    require_full_integrity=False)
         m = next(x for x in ren.members if x.name == "ED722_VA01_1.xac")
         b = DiscBuilder(support.disc())
+        b.keep_archive_ids = True        # the legacy image kept the original archive times
         b.replace_member(m.name, ren.read(m.offset, m.size))
         digest, n = stream_sha256(b.stream()[1])
         self.assertEqual(digest, "30d5831a8968ac6dad2f3d890d06c5bd6bd311eb709f3e4376ce0f610769d34c")

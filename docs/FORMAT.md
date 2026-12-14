@@ -40,6 +40,19 @@ disc identity (`cdtype navcd`, `cdlabel E10-40_3067_EU`, `cdtitle BR211H V3067 Q
 `model dc211high`). In the XAC archives it reads `skip_db update`,
 `PPD XACDB=ED722.db`, `DB=n/3`.
 
+**The creation time is the archive's ID for the unit.** The CD manager
+prints it as `label '', ID 5A3A3D0F, 2840 files` and keeps its table of an
+archive's members (offsets, sizes, CRCs) in memory that survives disc
+changes, warm restarts and a short battery disconnect. A disc whose
+archives carry the same IDs and member counts as the disc before is taken
+for that disc: no "loading navigation data", and members are read at the
+old disc's offsets (`czechia-osm` v7 after v6, Dec 14: the old map for a
+second, then "can't read DVD"). So `DiscBuilder` gives every archive whose
+member directory differs from the source's a new time
+(`fldb.directory_stamp`: the source's plus 1 to 2^24 s from a hash of the
+new directory; same content, same time). The software and GPS archives
+never change, so they keep theirs.
+
 Member record (36 B): +0 payload offset (relative to the archive), +4 length,
 +8 24-byte NUL-terminated name, +32 **member CRC** (little-endian).
 

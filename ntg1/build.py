@@ -13,6 +13,7 @@ from __future__ import annotations
 
 import hashlib
 import os
+import struct
 from typing import Iterator, Optional
 
 from . import fldb
@@ -31,6 +32,13 @@ class DiscBuilder:
         self.changed: set[str] = set()
         self._md5_cache: dict[str, str] = {}
         self.root_files: dict[str, bytes] = {}   # files added to the disc's root (``add_root_file``)
+        # A rebuilt archive whose members differ from the source's gets a new creation
+        # time (its ID for the unit, ``fldb.directory_stamp``), or the unit takes the disc
+        # for the one it saw before. ``keep_archive_ids`` keeps the source's times;
+        # ``stamp_reference`` compares with another disc's archives instead of the source's.
+        self.keep_archive_ids = False
+        self.stamp_reference: Optional[Disc] = None
+        self._stamped: set[str] = set()
 
     # -- edits -------------------------------------------------------------
     def archive(self, container_name: str) -> fldb.Archive:
@@ -52,6 +60,7 @@ class DiscBuilder:
         fldb.replace(self.archive(container), member_name, data)
         self.changed.add(container)
         self._md5_cache.pop(container, None)
+        self._stamped.discard(container)
 
     def add_member(self, member_name: str, data: bytes, beside: str) -> None:
         """A new member in the archive that holds ``beside``."""
@@ -61,6 +70,7 @@ class DiscBuilder:
         fldb.add(self.archive(container), member_name, data)
         self.changed.add(container)
         self._md5_cache.pop(container, None)
+        self._stamped.discard(container)
 
     def remove_member(self, member_name: str) -> None:
         container = self.container_of(member_name)
@@ -69,6 +79,7 @@ class DiscBuilder:
         fldb.remove(self.archive(container), member_name)
         self.changed.add(container)
         self._md5_cache.pop(container, None)
+        self._stamped.discard(container)
 
     def add_root_file(self, name: str, data: bytes) -> None:
         """A new file in the disc's root, its data after every other file (the OSM licence
@@ -81,10 +92,28 @@ class DiscBuilder:
         self.root_files[name] = data
 
     # -- output ------------------------------------------------------------
+    def _stamp(self, name: str) -> None:
+        """Give a changed archive a new creation time if its members differ (see __init__)."""
+        if name in self._stamped:
+            return
+        a = self.archive(name)
+        reference = self.stamp_reference or self.source
+        c = next((c for c in reference.containers if c.name == name), None)
+        if c is None:
+            raise KeyError(f"{name} is not on the reference disc")
+        head = reference.read(c.offset, fldb.TABLE_OFFSET)
+        source_time, count = struct.unpack_from("<I", head, 8)[0], struct.unpack_from("<I", head, 12)[0]
+        directory = a.directory()
+        same = directory == reference.read(c.offset + fldb.TABLE_OFFSET, count * fldb.RECORD_SIZE)
+        if not self.keep_archive_ids:
+            a.set_timestamp(source_time if same else fldb.directory_stamp(source_time, directory))
+        self._stamped.add(name)
+
     def _manifest_item(self):
         return next(c for c in self.source.containers if c.kind == "md5")
 
     def _archive_md5(self, name: str) -> str:
+        self._stamp(name)
         if name not in self._md5_cache:
             h = hashlib.md5()
             for chunk in self.archive(name).stream():
@@ -112,6 +141,7 @@ class DiscBuilder:
     def contents(self) -> dict:
         files = {}
         for name in self.changed:
+            self._stamp(name)
             a = self.archive(name)
             files[name] = (a.size(), a.stream())
         if self.changed:

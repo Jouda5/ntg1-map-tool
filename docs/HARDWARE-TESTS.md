@@ -155,6 +155,7 @@ nearest known road.
 | 2026-12-04 | `rename-all` | same burner | not recorded | not recorded | **Works.** Destination entry (street search) and the map label both show the new name with `EXTENSION` appended. So the unit loads edited LIT and GDB files, destination entry reads the LIT and the map label reads the GDB. **Not reported:** guidance to the renamed street and which name it announces (XAC). |
 | 2026-12-07 | `czechia-osm` v5 (`test-czechia-osm-v5.iso`) | not recorded | not recorded | not recorded | **Loads; partly works.** The first disc with generated roads, routing and destination entry tested on the unit, driven around the tester's home. The disc boots, the map shows streets that are new in OSM, and a short route (home village → a town about 4 km away) is calculated and guided. **Six faults** (below): a new roundabout is not treated as one, longer routes fail or draw no route line, the car's position and a destination on the new home street snap to roads of the 2017 data, and the new street has no built-up area behind it. |
 | 2026-12-13 | `czechia-osm` v6 (`test-czechia-osm-v6.iso`) | not recorded | not recorded | not recorded | **Loads; routes after crashes.** Parked at home, no drive (map browsing and route calculation only). The first route calculations **crashed the unit about six times** (it reloaded the DVD as if newly inserted); after that it calculated every route tried: short (about 4 km), medium (two Praha districts, 10–12 km, one of them the route v5 refused) and long (Brno). Faults 2 and 6 of v5 are gone (routes found, route line drawn); built-up fill now behind the new street. New or remaining: the roundabout's route line looks wrong, the built-up outline is off, a short route makes a loop near its end, the route line has gaps at some zoom steps, and the Brno route avoids the D1 between Praha and Želiv. Details below. |
+| 2026-12-14 | `czechia-osm` v7 (`test-czechia-osm-v7.iso`) | not recorded | burn verified | not recorded | **Not read.** Inserted after v6: no "loading navigation data" screen, the map of the old home area (v6's) for about a second, then "can't read DVD"; the same after reinserting and after disconnecting the battery for 20 s. v6 reinserted loads normally. Cause: v7's archives carried the same IDs (FLDB creation times) and member counts as v6, so the unit kept v6's table of members and read v7 at v6's offsets. Fixed in the builder; `test-czechia-osm-v7b.iso` is v7 with new IDs (below). |
 
 ### `czechia-osm` v5 in the car (Dec 7)
 
@@ -618,6 +619,32 @@ from Praha.** Also worth a look: a route north past Hradec Králové. The
 new D11 there crosses a tile edge at a new place, and the original
 software leaves the motorway for the city roads over that edge (known,
 [LONG-ROUTES.md](LONG-ROUTES.md), "Still open").
+
+### `czechia-osm` v7b: v7 that the unit sees as a new disc (Dec 14)
+
+v7 in the car (Dec 14) was taken for v6 and not read (log above). The
+unit knows a disc's archives by their creation time, and up to Dec 14
+every disc we built carried the original's times; v6 and v7 also had the
+same member counts, so nothing told them apart. `test-czechia-osm-v7b.iso`
+is v7 with only that changed: the five map archives (routing 0, 1, 2, map
+display, destination entry) have new creation times, the manifest has
+their new MD5s, everything else is v7 byte for byte (166 bytes differ).
+1,355,419,648 bytes, SHA-256 `fd2c40f5…0a141318`, all 9 manifest MD5s
+read back. Every build from the builder since Dec 14 does the same.
+
+In the car:
+1. Insert v7b (after v6 or v7, either is fine). Expected: the "loading
+   navigation data" screen with its bars, then the **new** home area (the
+   built-up outline from OSM). No "loading" screen means the unit still
+   takes it for an earlier disc: note it and eject.
+2. Then the v7 checks above (faults 1, 2, 4, 5, 6).
+
+Without burning anything, the cause can likely be confirmed with the
+discs at hand: insert the original V19 disc (same IDs, but other member
+counts, which so far always made the unit load a disc), then v7. If v7
+then loads with the "loading" screen and works, the stale table was the
+whole fault. If V19 itself shows no "loading" screen, eject it at once:
+the match rule is then the ID alone.
 
 ### `test-balkans-osm`: checks (Dec 12, not burned yet)
 
