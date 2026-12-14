@@ -46,6 +46,7 @@ class Places(unittest.TestCase):
         self.assertEqual(navbox.position(lon, lat), (124, "198087967 586947653"))
 
 
+@unittest.skipIf(os.name == "nt", "the simulator's serve loop is POSIX only (select on pipes, fork)")
 class Serve(unittest.TestCase):
     """The real serve loop (one forked copy per request) around the stand-in box."""
 
@@ -93,6 +94,7 @@ class Serve(unittest.TestCase):
         self.assertEqual(sorted(f for f in os.listdir(directory)), ["1.json", "2.json", "3.json"])
 
 
+@unittest.skipIf(os.name == "nt", "the simulator's serve loop is POSIX only (select on pipes, fork)")
 class Planner(unittest.TestCase):
     def setUp(self):
         self.planner = planner_module.Planner(jobs=2, command=[sys.executable, FAKE, "routes"])

@@ -82,6 +82,7 @@ class Entry(unittest.TestCase):
             self.box.place({"entry": [[1, "CZ"], [2, "BRNO"], [3, "HRBITOVNI"]]})
 
 
+@unittest.skipIf(os.name == "nt", "the simulator's serve loop is POSIX only (select on pipes, fork)")
 class Serve(unittest.TestCase):
     def test_questions_are_answered_beside_routes(self):
         directory = tempfile.mkdtemp()
@@ -125,6 +126,7 @@ class Serve(unittest.TestCase):
                                              [[1, "CZECH REPUBLIC"], [2, "PRAHA"], [3, "DLOUHA"], [5, "1..41"]]])
 
 
+@unittest.skipIf(os.name == "nt", "the simulator's serve loop is POSIX only (select on pipes, fork)")
 class PlannerEntry(unittest.TestCase):
     def setUp(self):
         self.planner = planner_module.Planner(jobs=2, command=[sys.executable, FAKE, "routes"])
