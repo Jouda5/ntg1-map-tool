@@ -15,7 +15,8 @@ from tests import support
 
 class TableTests(unittest.TestCase):
     def test_extract_names(self):
-        self.assertTrue(oc.extract_file("europe/czech-republic", "/x").endswith("/x/czech-republic-latest.osm.pbf"))
+        self.assertTrue(oc.extract_file("europe/czech-republic", "/x").endswith(
+            os.path.join("/x", "czech-republic-latest.osm.pbf")))
         self.assertEqual(oc.extract_url("europe/luxembourg"),
                          "https://download.geofabrik.de/europe/luxembourg-latest.osm.pbf")
         with tempfile.TemporaryDirectory() as d:
