@@ -100,6 +100,17 @@ class CutTests(unittest.TestCase):
                          [(w, tags, [osm.nodes[n] for n in refs if n in osm.nodes])
                           for w, (tags, refs) in osm.ways.items() if candidate(tags)])
 
+    def test_destination_entry_reads_the_addresses_file(self):
+        """``lit_update.entry_points_of`` on the file's records: ``entry_points`` of the extract."""
+        from ntg1.lit_update import entry_points, entry_points_of
+        osm = osm_pbf.read_osm(self.path, **SELECT)
+        _, where, _ = self.cut(boxes_over(osm, 1, 1), "entry", 1)
+        got = entry_points_of((xy, tags) for _, _, xy, tags in osm_cut.records(os.path.join(where, "addresses")))
+        self.assertEqual(got, entry_points(osm))
+        from ntg1.osm_house_numbers import address_points, place_points
+        self.assertEqual(got, (address_points(osm, places=False), place_points(osm)))
+        self.assertGreater(len(got[0]), 100)
+
     def test_in_processes_as_in_one(self):
         if not osm_pbf._can_fork():
             self.skipTest("no fork")

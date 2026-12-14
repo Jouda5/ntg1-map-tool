@@ -266,14 +266,19 @@ def cut_extract(disc, tiles: list, source: str, where: str, workers: Optional[in
         elif name in (ADDRESSES_FILE, LEFT_OUT_FILE, CUT_FILE):
             os.remove(os.path.join(where, name))
     files = {t: os.path.join(where, "%s.osm.pkl" % t) for t in tiles}
+    workers = reader_workers() if workers is None else workers
     try:
         if os.environ.get("NTG1_STREAM_CUT") == "0":        # the old way, to compare with
             raise osm_cut.Unsupported("NTG1_STREAM_CUT=0")
-        stats = osm_cut.cut(source, {t: tile_box(disc, t) for t in tiles}, files, ways=_road_or_address,
+        _BOX["disc"] = disc                                 # each box decodes its tile: a second a tile
+        try:
+            boxes = dict(zip(tiles, osm_cut._each(_tile_box, tiles, workers)))
+        finally:
+            _BOX.clear()
+        stats = osm_cut.cut(source, boxes, files, ways=_road_or_address,
                             relations=_restriction, node_tags=_address, point=_address_only, address=_address,
                             candidate=_map_only, addresses_file=os.path.join(where, ADDRESSES_FILE),
-                            left_out_file=os.path.join(where, LEFT_OUT_FILE),
-                            workers=reader_workers() if workers is None else workers, progress=progress)
+                            left_out_file=os.path.join(where, LEFT_OUT_FILE), workers=workers, progress=progress)
     except osm_cut.Unsupported:
         write_clips(disc, tiles, road_extract(source), where)
         return files
@@ -281,6 +286,14 @@ def cut_extract(disc, tiles: list, source: str, where: str, workers: Optional[in
         json.dump(dict(stats, source=os.path.basename(source), size=os.path.getsize(source)), f, indent=1)
     os.replace(os.path.join(where, CUT_FILE + ".new"), os.path.join(where, CUT_FILE))
     return files
+
+
+_BOX: dict = {}             # the disc, for the forked ``_tile_box``
+
+
+def _tile_box(tile: str) -> tuple:
+    from .osm_xac import tile_box
+    return tile_box(_BOX["disc"], tile)
 
 
 def road_extract(path: str, workers: Optional[int] = None):
@@ -710,6 +723,8 @@ def _stage_cached(cache: Optional[str], name: str, make):
         return make(), False
     path = os.path.join(cache, name + ".pkl")
     if os.path.exists(path):
+        from .osm_xac import used
+        used(path)
         with open(path, "rb") as f:
             return pickle.load(f), True
     value = make()
@@ -718,6 +733,38 @@ def _stage_cached(cache: Optional[str], name: str, make):
         pickle.dump(value, f, protocol=pickle.HIGHEST_PROTOCOL)
     os.replace(path + ".%d" % os.getpid(), path)
     return value, False
+
+
+# a file of the build cache that no build has read or written for this many days is removed
+# after a build that did not use it either (``prune_cache``; ``NTG1_CACHE_DAYS`` overrides)
+CACHE_DAYS = 2.0
+
+
+def prune_cache(cache: str, started: float, days: Optional[float] = None) -> tuple:
+    """Remove the results in the build cache ``cache`` that are kept under the keys of
+    earlier code, options or extracts: the ``.pkl`` files there (not the tiles' parts)
+    that the build begun at ``started`` (``time.time()``) neither read nor wrote and that
+    nothing has used for ``days``. Benelux's cache held 32 GB of which a build used
+    18.6 GB (Dec 14). Returns (files removed, their bytes). Each use of a file sets its
+    time (``osm_xac.used``); call this after a build that went through."""
+    import re
+    import time
+    if days is None:
+        days = float(os.environ.get("NTG1_CACHE_DAYS", CACHE_DAYS))
+    limit = min(started, time.time() - days * 86400)
+    count = size = 0
+    for name in os.listdir(cache):
+        path = os.path.join(cache, name)
+        if not re.search(r"\.pkl(\.\d+)?$", name) or not os.path.isfile(path):
+            continue
+        try:
+            st = os.stat(path)
+            if st.st_mtime < limit:
+                os.remove(path)
+                count, size = count + 1, size + st.st_size
+        except OSError:
+            pass
+    return count, size
 
 
 def map_and_entry(disc, report: dict, progress=None, include=roads, extracts: str = EXTRACT_DIR,
@@ -832,10 +879,12 @@ def build(disc, codes, keep_regions=None, report: Optional[dict] = None, progres
     for their tiles. ``splits``: as for ``build_routing``. ``report["subset"]``: the
     subset's report. ``licence``: the OSM licence notice in the disc's root
     (``odbl.notice``, ``report["licence_file"]``)."""
+    import time
     from . import progress as P
     from . import subset
     from .xac_relayout import overlay
     report = report if report is not None else {}
+    started = time.time()
     plan(progress, disc, codes, keep_regions, workers=workers, cache=cache, extracts=extracts)
     base, view = None, disc
     if keep_regions is not None:
@@ -875,6 +924,10 @@ def build(disc, codes, keep_regions=None, report: Optional[dict] = None, progres
                           progress=assembled if isinstance(progress, P.Tracker) else None)
     P.finish(progress, "assemble")
     report["subset"] = s.report
+    report["cache_pruned"] = prune_cache(cache, started)
+    if progress and report["cache_pruned"][0]:
+        progress("build cache: %d files of earlier keys removed, %.1f GB" % (
+            report["cache_pruned"][0], report["cache_pruned"][1] / 1e9))
     if licence:
         from . import odbl
         b.add_root_file(odbl.FILE_NAME, odbl.notice(codes, extracts))

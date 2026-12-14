@@ -69,5 +69,30 @@ class StageCacheTests(unittest.TestCase):
         self.assertEqual(oc._stage_cached(None, "map-k", make)[1], False)
 
 
+    def test_stale_cache_files_go_after_a_build(self):
+        """``prune_cache``: what the build did not use and nothing used for days is removed;
+        a file read through the cache counts as used."""
+        import time
+        from ntg1 import osm_xac
+        with tempfile.TemporaryDirectory() as cache:
+            def put(name, age_days):
+                path = os.path.join(cache, name)
+                with open(path, "wb") as f:
+                    f.write(b"x" * 10)
+                when = time.time() - age_days * 86400
+                os.utime(path, (when, when))
+            os.mkdir(os.path.join(cache, "clips"))
+            for name, age in (("old-graph.pkl", 5), ("old-read-graph.pkl", 5), ("yesterday-input.pkl", 1),
+                              ("half-written.pkl.123", 5), ("progress.json", 5)):
+                put(name, age)
+            started = time.time() - 60
+            put("new-layout.pkl", 0)
+            osm_xac.used(os.path.join(cache, "old-read-graph.pkl"))
+            self.assertEqual(oc.prune_cache(cache, started, days=2.0), (2, 20))
+            self.assertEqual(sorted(os.listdir(cache)), ["clips", "new-layout.pkl", "old-read-graph.pkl",
+                                                         "progress.json", "yesterday-input.pkl"])
+            self.assertEqual(oc.prune_cache(cache, started, days=0), (1, 10))       # at once: all it did not use
+            self.assertNotIn("yesterday-input.pkl", os.listdir(cache))
+
 if __name__ == "__main__":
     unittest.main()

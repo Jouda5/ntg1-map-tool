@@ -1697,6 +1697,7 @@ def _cached(name: str, make, directory: Optional[str] = None):
         return make()
     path = os.path.join(directory, name + ".pkl")
     if os.path.exists(path):
+        used(path)
         with open(path, "rb") as f:
             return pickle.load(f)
     value = make()
@@ -1704,6 +1705,15 @@ def _cached(name: str, make, directory: Optional[str] = None):
         pickle.dump(value, f, protocol=pickle.HIGHEST_PROTOCOL)
     os.replace(path + ".%d" % os.getpid(), path)
     return value
+
+
+def used(path: str) -> None:
+    """Mark a build-cache file as read now (its time of change is when a build last used
+    it: ``osm_country.prune_cache`` removes the files no build uses any more)."""
+    try:
+        os.utime(path)
+    except OSError:
+        pass
 
 
 def too_large(tiles: list, sizes: dict, spare: int, shrink=frozenset()) -> list:
@@ -2023,7 +2033,9 @@ def _input_name(t, new_border, moved=None) -> str:
 
 def _load(name: str, directory: Optional[str] = None):
     import pickle
-    with open(os.path.join(directory or _JOB["cache"], name + ".pkl"), "rb") as f:
+    path = os.path.join(directory or _JOB["cache"], name + ".pkl")
+    used(path)
+    with open(path, "rb") as f:
         return pickle.load(f)
 
 

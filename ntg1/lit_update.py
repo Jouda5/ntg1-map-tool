@@ -1389,14 +1389,16 @@ def entry_points_of(raw) -> tuple:
     or the file ``osm_cut.cut`` writes of them)."""
     from .model import native
     from .osm_house_numbers import house_numbers
-    addresses, places = [], []
+    addresses, places, names = [], [], {}
     for (lon, lat), tags in raw:
         point = native(lon, lat)
         street = tags.get("addr:street")
         if street:
+            street = names.setdefault(street, street)       # one string for each name (memory)
             addresses += [(point, street, n) for n in house_numbers(tags)]
         elif "addr:street" not in tags and tags.get("addr:place"):
-            places += [(point, tags["addr:place"], n) for n in house_numbers(tags)]
+            place = names.setdefault(tags["addr:place"], tags["addr:place"])
+            places += [(point, place, n) for n in house_numbers(tags)]
     return addresses, places
 
 
