@@ -107,6 +107,87 @@ class RuleTests(unittest.TestCase):
         self.assertEqual([far.inside((19000 + i, 3)) for i in (0, 2000)], [True, False])
 
 
+    def test_sides_packed_are_the_sides_as_lists(self):
+        # ``Sides`` keeps its points packed (memory); the reference keeps them as it did
+        # before, {cell: [(x, y, own)]}: the same cells, the same answers (ties included:
+        # points given twice, own and other at one place), also from a pickle, from the
+        # state the build caches of earlier versions hold, and when the unpacked cells
+        # are dropped all the time
+        import pickle
+        import random
+
+        class Plain:
+            def __init__(self, inside_nodes, outside_nodes, cell=250):
+                self.cell, self.grid = cell, {}
+                self.lat0 = sum(y for _, y in inside_nodes) / len(inside_nodes) * 0.000009 if inside_nodes else None
+                for side, pts in ((True, inside_nodes), (False, outside_nodes)):
+                    for x, y in pts:
+                        self.grid.setdefault((x // cell, y // cell), []).append((x, y, side))
+
+            def inside(self, p):
+                x, y = p
+                cx, cy = int(x // self.cell), int(y // self.cell)
+                best, found_at = None, None
+                for r in range(0, 240):
+                    for gx in range(cx - r, cx + r + 1):
+                        edge = gx == cx - r or gx == cx + r
+                        for gy in (range(cy - r, cy + r + 1) if edge else ((cy - r, cy + r) if r else (cy,))):
+                            for qx, qy, side in self.grid.get((gx, gy), ()):
+                                d = ((qx - x) * 1.117) ** 2 + (qy - y) ** 2
+                                if best is None or d < best[0]:
+                                    best = (d, side)
+                    if best is not None and found_at is None:
+                        found_at = r
+                    if found_at is not None and r >= found_at + 1:
+                        break
+                return bool(best and best[1])
+        rnd = random.Random(3)
+        inside = [(rnd.randrange(-6000, 14000), rnd.randrange(-3000, 20000)) for _ in range(900)]
+        outside = [(rnd.randrange(-6000, 14000), rnd.randrange(-3000, 20000)) for _ in range(900)]
+        outside += rnd.sample(inside, 40) + [(x + 1, y) for x, y in rnd.sample(inside, 40)]
+        inside += rnd.sample(inside, 20)
+        asked = [(rnd.randrange(-9000, 17000), rnd.randrange(-6000, 23000)) for _ in range(1500)]
+        asked += rnd.sample(inside, 60) + [(x + .5, y - .25) for x, y in rnd.sample(outside, 60)]
+        plain = Plain(inside, outside)
+        want = [plain.inside(p) for p in asked]
+        s = osm_tile.Sides(inside, outside)
+        self.assertEqual(dict(s.grid.items()), plain.grid)
+        self.assertEqual((len(s.grid), s.lat0, s.cell), (len(plain.grid), plain.lat0, 250))
+        self.assertEqual(list(s.flags), [(1 if any(o for _, _, o in plain.grid[c]) else 0)
+                                         | (2 if not all(o for _, _, o in plain.grid[c]) else 0) for c in s.grid])
+        self.assertEqual(s.grid.get((10 ** 6, 3)), None)
+        self.assertNotIn((10 ** 6, 3), s.grid)
+        self.assertEqual([s.inside(p) for p in asked], want)
+        self.assertTrue(s.open())                   # every cell unpacked, for a job on one tile
+        self.assertFalse(s.open())
+        self.assertEqual((s._all, [s.inside(p) for p in asked]), (plain.grid, want))
+        self.assertNotIn(b"_all", pickle.dumps(s))
+        s.close()
+        self.assertIsNone(s._all)
+        again = pickle.loads(pickle.dumps(s))
+        self.assertEqual([again.inside(p) for p in asked], want)
+        earlier = osm_tile.Sides.__new__(osm_tile.Sides)
+        earlier.__setstate__({"cell": 250, "grid": plain.grid, "lat0": plain.lat0})
+        self.assertEqual(dict(earlier.grid.items()), plain.grid)
+        self.assertEqual([earlier.inside(p) for p in asked], want)
+        limit = osm_tile._HOT_POINTS
+        osm_tile._HOT_POINTS = 50
+        try:
+            small, other = pickle.loads(pickle.dumps(s)), osm_tile.Sides(outside, inside)
+            got = []
+            for p in asked:
+                got.append(small.inside(p))
+                other.inside(p)
+            self.assertEqual(got, want)
+            self.assertLessEqual(sum(len(v) for v in small._hot.values()), 50 + 92 * 250)
+        finally:
+            osm_tile._HOT_POINTS = limit
+        # other cell sizes and places that are not whole numbers: kept as they are
+        odd = osm_tile.Sides([(0.5, 0), (700, 10)], [(3000, 0)], cell=400)
+        self.assertEqual((odd.inside((100, 0)), odd.inside((2900, 5))), (True, False))
+        self.assertEqual(dict(pickle.loads(pickle.dumps(odd)).grid.items()), {(0, 0): [(0.5, 0, True)],
+                                                                             (1, 0): [(700, 10, True)], (7, 0): [(3000, 0, False)]})
+
     def test_road_is_cut_at_the_old_border_node(self):
         # a road along x (its shape points go, the junction at x=600 stays); the old tile's nodes end at x=300 and the
         # neighbour's start at x=700, so the sides put the boundary near x=500. The old

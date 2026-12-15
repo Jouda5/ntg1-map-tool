@@ -194,26 +194,177 @@ def _crossing(a, b, rings):
     return best
 
 
+_BIAS = 1 << 30                 # added to a cell's column and row in its packed key
+_HOT_POINTS = 6_000_000         # unpacked points held by all the ``Sides`` of a process, at most
+_HOT = {"points": 0, "holders": []}
+
+
+def _hot_added(sides, n: int) -> None:
+    """``n`` more points unpacked by ``sides``: over the limit, all are packed again."""
+    import weakref
+    if not sides._hot:
+        _HOT["holders"].append(weakref.ref(sides))
+    _HOT["points"] += n
+    if _HOT["points"] > _HOT_POINTS or len(sides._hot) >= 1 << 21:
+        for ref in _HOT["holders"]:
+            other = ref()
+            if other is not None:
+                other._hot.clear()
+        _HOT["points"] = 0
+        _HOT["holders"] = [weakref.ref(sides)]
+
+
+class _Cells:
+    """The cells of a ``Sides`` as the dictionary they were: {(column, row): [(x, y,
+    the tile's own), ...]}, each list unpacked when it is asked for."""
+
+    def __init__(self, sides):
+        self.sides = sides
+
+    def __len__(self) -> int:
+        return len(self.sides.keys)
+
+    def __iter__(self):
+        for key in self.sides.keys:
+            yield (key >> 32) - _BIAS, (key & 0xffffffff) - _BIAS
+
+    def __contains__(self, cell) -> bool:
+        return self.sides._at(cell[0], cell[1]) is not None
+
+    def get(self, cell, default=None):
+        return self.sides._cell(cell[0], cell[1]) or default
+
+    def __getitem__(self, cell):
+        found = self.sides._cell(cell[0], cell[1])
+        if not found:
+            raise KeyError(cell)
+        return found
+
+    def items(self):
+        s = self.sides
+        for i, key in enumerate(s.keys):
+            yield ((key >> 32) - _BIAS, (key & 0xffffffff) - _BIAS), s._points(i)
+
+    def keys(self):
+        return iter(self)
+
+    def values(self):
+        return (pts for _, pts in self.items())
+
+
 class Sides:
     """Which tile a point belongs to: the nearest point of the old tile's roads against
     the nearest of its neighbours' (a Voronoi split that follows the old tile boundary;
-    ``osm_xac.tile_sides`` gives the nodes and points along the links)."""
+    ``osm_xac.tile_sides`` gives the nodes and points along the links).
+
+    The points are kept packed, three bytes each and thirteen a cell, sorted by cell
+    (``keys``: (column + 2**30) << 32 | row + 2**30; ``starts``: where each cell's points
+    begin; ``dx``, ``dy``: a point's place in its cell; ``own``: 1 for the tile's own;
+    ``flags``: per cell 1 if it has own points, 2 if others'). Luxembourg's ``LU00``,
+    1.29 million points in 141,807 cells (most of them its neighbours'), takes 6 MB so
+    where the cells as lists of tuples took 258 MB, and a build holds every tile's for
+    the map (Germany's 307: over 30 GB). ``grid`` gives the cells as the dictionary they
+    were; a cell is unpacked when it is first asked for, and all are dropped again when
+    a process holds more than ``_HOT_POINTS`` unpacked points."""
 
     def __init__(self, inside_nodes: list, outside_nodes: list, cell: int = 250):
         self.cell = cell
-        self.grid = {}
+        grid = {}
         # the tile's mean latitude, for distances in metres (the tile's own, so that the
         # roads come out the same from a whole country's extract and from the tile's part)
         self.lat0 = sum(y for _, y in inside_nodes) / len(inside_nodes) * 0.000009 if inside_nodes else None
         for side, pts in ((True, inside_nodes), (False, outside_nodes)):
             for x, y in pts:
-                self.grid.setdefault((x // cell, y // cell), []).append((x, y, side))
+                grid.setdefault((x // cell, y // cell), []).append((x, y, side))
+        self._pack(grid)
+
+    def _pack(self, grid: dict) -> None:
+        from array import array
+        cell = self.cell
+        cells = sorted(grid)
+        whole = isinstance(cell, int) and 0 < cell <= 256 and all(
+            type(x) is int and type(y) is int for pts in grid.values() for x, y, _ in pts)
+        self.keys = array("q", [(int(gx) + _BIAS) << 32 | (int(gy) + _BIAS) for gx, gy in cells])
+        self.flags = bytes((1 if any(o for _, _, o in grid[c]) else 0) | (2 if not all(o for _, _, o in grid[c]) else 0)
+                           for c in cells)
+        self._hot = {}
+        if not whole:                   # (tests: other cells, fractions) the cells as they are
+            self._plain = self._all = {(int(gx), int(gy)): grid[(gx, gy)] for gx, gy in cells}
+            self.starts = self.dx = self.dy = self.own = None
+            return
+        self._plain = self._all = None
+        self.starts = array("I", [0])
+        dx, dy, own = bytearray(), bytearray(), bytearray()
+        for gx, gy in cells:
+            x0, y0 = gx * cell, gy * cell
+            for x, y, o in grid[(gx, gy)]:
+                dx.append(x - x0)
+                dy.append(y - y0)
+                own.append(1 if o else 0)
+            self.starts.append(len(dx))
+        self.dx, self.dy, self.own = bytes(dx), bytes(dy), bytes(own)
+
+    def __getstate__(self) -> dict:
+        return {k: v for k, v in self.__dict__.items() if k not in ("_hot", "_all")}
+
+    def __setstate__(self, state: dict) -> None:
+        if "grid" in state:             # as the build caches of earlier versions hold it
+            self.cell, self.lat0 = state["cell"], state["lat0"]
+            self._pack(state["grid"])
+            return
+        self.__dict__.update(state)
+        self._hot, self._all = {}, self._plain
+
+    def open(self) -> bool:
+        """Unpack every cell, for a job that asks about places all over the tile (its
+        roads from OSM: millions of questions, many far from any old road, where looking
+        a cell up in the packed form costs twice the time). False when it was open
+        already; ``close`` packs it again."""
+        if self._all is not None:
+            return False
+        self._all = dict(self.grid.items())
+        return True
+
+    def close(self) -> None:
+        self._all = self._plain
+
+    @property
+    def grid(self) -> _Cells:
+        return _Cells(self)
+
+    def _at(self, gx: int, gy: int):
+        """The index of a cell in ``keys``, None when it has no point."""
+        from bisect import bisect_left
+        key, keys = (int(gx) + _BIAS) << 32 | (int(gy) + _BIAS), self.keys
+        i = bisect_left(keys, key)
+        return i if i < len(keys) and keys[i] == key else None
+
+    def _points(self, i: int) -> list:
+        """The points of the cell at index ``i``: [(x, y, the tile's own)], in the order
+        they were given (own first)."""
+        key = self.keys[i]
+        if self._plain is not None:
+            return self._plain[((key >> 32) - _BIAS, (key & 0xffffffff) - _BIAS)]
+        x0, y0 = ((key >> 32) - _BIAS) * self.cell, ((key & 0xffffffff) - _BIAS) * self.cell
+        a, b = self.starts[i], self.starts[i + 1]
+        return [(x0 + x, y0 + y, o == 1) for x, y, o in zip(self.dx[a:b], self.dy[a:b], self.own[a:b])]
+
+    def _cell(self, gx: int, gy: int):
+        """The points of a cell, () when it has none; kept unpacked for the next time."""
+        hot = self._hot
+        pts = hot.get((gx, gy))
+        if pts is None:
+            i = self._at(gx, gy)
+            pts = self._points(i) if i is not None else ()
+            _hot_added(self, len(pts))
+            hot[(gx, gy)] = pts
+        return pts
 
     def inside(self, p) -> bool:
         x, y = p
         cx, cy = int(x // self.cell), int(y // self.cell)
         best, found_at = None, None
-        grid = self.grid
+        hot, cell_of, grid = self._hot, self._cell, self._all
         for r in range(0, 240):
             # the cells of ring r (at distance r in either axis), in the order of a scan
             # of the whole square, column by column; only the ring, so that a point far
@@ -221,7 +372,13 @@ class Sides:
             for gx in range(cx - r, cx + r + 1):
                 edge = gx == cx - r or gx == cx + r
                 for gy in (range(cy - r, cy + r + 1) if edge else ((cy - r, cy + r) if r else (cy,))):
-                    for qx, qy, side in grid.get((gx, gy), ()):
+                    if grid is not None:
+                        pts = grid.get((gx, gy), ())
+                    else:
+                        pts = hot.get((gx, gy))
+                        if pts is None:
+                            pts = cell_of(gx, gy)
+                    for qx, qy, side in pts:
                         d = ((qx - x) * 1.117) ** 2 + (qy - y) ** 2
                         if best is None or d < best[0]:
                             best = (d, side)
@@ -490,8 +647,25 @@ class HalfSides:
     def inside(self, p) -> bool:
         return self.half(p) and self.base.inside(p)
 
+    def open(self) -> bool:
+        return self.base.open()
 
-def tile_graph_from_osm(osm, sides: Sides, old_border: dict,
+    def close(self) -> None:
+        self.base.close()
+
+
+def tile_graph_from_osm(osm, sides: Sides, *args, **kwargs) -> OsmTileGraph:
+    """``_tile_graph_from_osm`` with the tile's ``sides`` unpacked while it works
+    (``Sides.open``)."""
+    opened = sides.open() if hasattr(sides, "open") else False
+    try:
+        return _tile_graph_from_osm(osm, sides, *args, **kwargs)
+    finally:
+        if opened:
+            sides.close()
+
+
+def _tile_graph_from_osm(osm, sides: Sides, old_border: dict,
                         include=VEHICLE, simplify_m: float = SIMPLIFY_M, inward: Optional[dict] = None,
                         agreed: Optional[dict] = None, shared: Optional[set] = None) -> OsmTileGraph:
     """``sides`` says which points belong to the tile; ``old_border``: key -> (x, y) native

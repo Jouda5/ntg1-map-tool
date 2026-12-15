@@ -23,6 +23,7 @@ Rules measured on the original (docs/GDB-LIT.md, "A country's roads"):
 """
 from __future__ import annotations
 
+import bisect
 import math
 import re
 import unicodedata
@@ -37,6 +38,7 @@ from .gdb_writer import CLUSTER_TILES, TileOver64K, encode_tile
 from .link_attributes import decode
 from .model import PEDESTRIAN, distance_m
 from .model_xac import functional_class
+from .osm_tile import _BIAS
 from .latin import fold
 
 LAYER_CATEGORIES = {0: 7, 1: 3, 2: 2, 3: 1, 4: 1}       # the highest road category a layer shows
@@ -155,33 +157,49 @@ class Area:
             if not any(s is x for x in self.sides):
                 self.sides.append(s)
         self.cache = {}
-        # per cell size of the tiles (one in practice): cell -> 4 * tile + flags (1 the
-        # tile's own roads, 2 other roads), and the answers per cell
-        self.owners, self.answers = {}, {}
+        # per cell size of the tiles (one in practice): the tiles by the blocks of 64 x 64
+        # cells that the box of their cells touches (three cells wider), and the answers
+        # per cell. Which tiles have points in a cell is read from the tiles' own sorted
+        # cells (``Sides.keys``, ``flags``): a dictionary of every cell of every tile took
+        # GBs for a country (Germany: 30 million cells)
+        self.blocks, self.answers = {}, {}
         for k, s in enumerate(self.sides):
-            owners = self.owners.setdefault(s.cell, {})
-            for cell, pts in s.grid.items():
-                f = 0
-                for _, _, own in pts:
-                    f |= 1 if own else 2
-                owners[cell] = owners.get(cell, ()) + (4 * k + f,)
+            blocks = self.blocks.setdefault(s.cell, {})
             self.answers.setdefault(s.cell, {})
+            if not len(s.keys):
+                continue
+            rows = [key & 0xffffffff for key in s.keys]
+            gx0, gx1 = (s.keys[0] >> 32) - _BIAS, (s.keys[-1] >> 32) - _BIAS
+            gy0, gy1 = min(rows) - _BIAS, max(rows) - _BIAS
+            for bx in range((gx0 - 3) >> 6, ((gx1 + 3) >> 6) + 1):
+                for by in range((gy0 - 3) >> 6, ((gy1 + 3) >> 6) + 1):
+                    blocks.setdefault((bx, by), []).append(k)
 
     def _around(self, size: int, cell: tuple):
         """True: a tile has only its own roads near the cell; else the tiles whose
         ``inside`` decides (old roads of their own and others' near the cell)."""
-        owners, (cx, cy) = self.owners[size], cell
+        cx, cy = cell
         wide, near = {}, {}
-        for gx in range(cx - 3, cx + 4):
-            for gy in range(cy - 3, cy + 4):
-                here = owners.get((gx, gy))
-                if here:
-                    close = abs(gx - cx) <= 1 and abs(gy - cy) <= 1
-                    for v in here:
-                        k, f = v >> 2, v & 3
-                        wide[k] = wide.get(k, 0) | f
-                        if close:
-                            near[k] = near.get(k, 0) | f
+        for k in self.blocks[size].get((cx >> 6, cy >> 6), ()):
+            keys, flags = self.sides[k].keys, self.sides[k].flags
+            n, w, n_near = len(keys), 0, 0
+            for gx in range(cx - 3, cx + 4):
+                # the seven cells of a column lie together in the sorted keys
+                first = (gx + _BIAS) << 32 | (cy - 3 + _BIAS)
+                i = bisect.bisect_left(keys, first)
+                close = -1 <= gx - cx <= 1
+                while i < n:
+                    row = keys[i] - first
+                    if row > 6:
+                        break
+                    w |= flags[i]
+                    if close and 2 <= row <= 4:
+                        n_near |= flags[i]
+                    i += 1
+            if w:
+                wide[k] = w
+            if n_near:
+                near[k] = n_near
         look = []
         for k in sorted(wide):
             w = wide[k]
@@ -942,8 +960,9 @@ def area_box(area: Area) -> tuple:
     """The bounding box (native) of the tiles' own old roads."""
     xs, ys = [], []
     for s in area.sides:
-        for (gx, gy), pts in s.grid.items():
-            if any(side for _, _, side in pts):
+        for key, flags in zip(s.keys, s.flags):
+            if flags & 1:
+                gx, gy = (key >> 32) - _BIAS, (key & 0xffffffff) - _BIAS
                 xs += [gx * s.cell, (gx + 1) * s.cell]
                 ys += [gy * s.cell, (gy + 1) * s.cell]
     return min(xs), min(ys), max(xs), max(ys)
