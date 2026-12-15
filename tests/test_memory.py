@@ -53,10 +53,12 @@ class TestComputer(unittest.TestCase):
         free = M.available()
         if free is not None:
             self.assertLessEqual(free, total)
+        import gc
+        gc.collect()                    # in a long run: what earlier tests left must not go between the two readings
         own = M.footprint()
         if own is not None:
             self.assertGreater(own, 1 << 20)
-            block = bytearray(200 << 20)            # written: counts at once
+            block = bytearray(b"\x01") * (200 << 20)        # written: counts at once
             self.assertGreater(M.footprint(), own + (150 << 20))
             del block
 
