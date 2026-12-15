@@ -477,7 +477,7 @@ GDB_MEMBER, LIT_MEMBER = "ED722_15_v32a.gdb", "ED722a.LIT"
 def builder(disc, keep_regions=None, progress=None, gdb: bool = True, lit: bool = True,
             replaced: Optional[dict] = None, extra: Optional[dict] = None, added: Optional[dict] = None,
             cells: Optional[dict] = None, gdb_tiles: Optional[dict] = None, lit_blocks: Optional[dict] = None,
-            base: Optional[dict] = None):
+            base: Optional[dict] = None, workers: int = 1):
     """A ``DiscBuilder`` for the subset that keeps these regions (None: all of them). With
     ``gdb`` the detailed map tiles of left-out areas are blanked (ntg1/subset_gdb.py), with
     ``lit`` the left-out countries are cut from destination entry's country lists
@@ -541,6 +541,7 @@ def builder(disc, keep_regions=None, progress=None, gdb: bool = True, lit: bool 
         (was.mode, was.first, was.counts) != (now.mode, now.first, now.counts) or gdb_tiles
         or any(n.endswith("_1.xac") for n in list(replaced) + list(added)))
     layouts = {}                # tile -> per level-1 block: its links' places if they are the source disc's (link_layout)
+    source_blocks: dict = {}    # the member SourceLayout read last
     ends = {}                   # tile -> per level-1 block: where its links run (gdb_refs.link_ends), for tiles with new links
     for i, name in enumerate(rewrite):
         if name in added:
@@ -555,11 +556,16 @@ def builder(disc, keep_regions=None, progress=None, gdb: bool = True, lit: bool 
             continue
         m = members[name]
         original = disc.read(m.offset, m.size)
+        renumbered = name not in replaced
         data = s.rewrite(name, replaced.pop(name, original), empty_names)
         if new_references and name.endswith("_1.xac"):
-            layouts[number[name[6:10]]] = link_layout(data, original)
-            if gdb_tiles and None in layouts[number[name[6:10]]]:
-                ends[number[name[6:10]]] = gdb_refs.link_ends(view, name, data)
+            if renumbered:              # the source's member with other block numbers: read when its tables are written
+                layouts[number[name[6:10]]] = SourceLayout(disc, m, sum(
+                    1 for section, _, _ in _sections_of(data) if section == "VEKTORBLOCK"), source_blocks)
+            else:
+                layouts[number[name[6:10]]] = link_layout(data, original)
+                if gdb_tiles and None in layouts[number[name[6:10]]]:
+                    ends[number[name[6:10]]] = gdb_refs.link_ends(view, name, data)
         if data != original:
             b.replace_member(name, data)
             changed += 1
@@ -598,7 +604,7 @@ def builder(disc, keep_regions=None, progress=None, gdb: bool = True, lit: bool 
             report["ambiguous_pairs"] = len(pairs)
             report["ambiguous_pairs_without_a_line"] = sum(1 for r in pairs.values() if r is None)
             return gdb_refs.rebuild(gdb_refs.Tables(source_gdb.read), was, now, kept, {key for _, _, key in replace},
-                                    report=report, entries=entries)
+                                    report=report, entries=entries, workers=workers)
     if cut_gdb:
         from . import subset_gdb
         step = (lambda done, total, detail: progress("gdb", done, total, detail)) if progress else None
@@ -709,6 +715,40 @@ def supported(disc) -> tuple:
     if len(set(table.region.values())) != 16:
         return False, "unsupported_disc"
     return True, ""
+
+
+class SourceLayout:
+    """``link_layout`` of a level-1 member that is the source disc's ``member`` with
+    other block numbers (``Subset.rewrite``), each block read when it is asked for.
+    Renumbering changes a block's two numbers in its header and the slots of border
+    tails (``patch_block``); ``gdb_refs.forward_offsets`` reads a node record up to
+    the zero word its tail starts with, so the offsets are the source block's, and
+    are read from it, by the process that writes the block's reference table.
+    ``last``: a dict shared by the members of a disc, which keeps the one read last."""
+
+    def __init__(self, disc, member, blocks: int, last: dict):
+        self.disc, self.member, self.blocks, self.last = disc, member, blocks, last
+
+    def __len__(self) -> int:
+        return self.blocks
+
+    def __iter__(self):
+        return (self[i] for i in range(self.blocks))
+
+    def __getitem__(self, block: int):
+        from array import array
+        from .gdb_refs import forward_offsets
+        last, m = self.last, self.member
+        if last.get("member") != m.name:
+            data = self.disc.read(m.offset, m.size)
+            last.clear()
+            last.update(member=m.name, data=data, offsets={},
+                        blocks=[(at, size) for name, at, size in _sections_of(data) if name == "VEKTORBLOCK"])
+            demand(len(last["blocks"]) == self.blocks, "A renumbered member has other blocks than the source's")
+        if block not in last["offsets"]:
+            at, size = last["blocks"][block]
+            last["offsets"][block] = array("H", forward_offsets(last["data"][at + 20:at + size]))
+        return last["offsets"][block]
 
 
 def link_layout(data: bytes, original: Optional[bytes]) -> list:

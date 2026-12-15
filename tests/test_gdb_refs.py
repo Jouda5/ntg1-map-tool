@@ -5,6 +5,7 @@ from __future__ import annotations
 
 import struct
 import unittest
+from unittest import mock
 from array import array
 
 from ntg1 import gdb_refs as R
@@ -483,6 +484,20 @@ class OriginalDiscTests(unittest.TestCase):
         report = {}
         count, body = R.rebuild(self.tables, old, new, lambda tile, block: list(layouts[tile][block]), report=report)
         self.assertEqual((count, report["blocks_kept"], report["blocks_new"], report["parts_beyond_64k"]), (63, 53, 0, 0))
+        # a renumbered member's layout read from the source when asked for (SourceLayout) is
+        # link_layout's, and the tables written in several processes are the same bytes
+        members = {m.name: m for m in self.disc.members}
+        last, lazy = {}, {}
+        for tile in new.first:
+            lazy[tile] = self.ss.SourceLayout(self.disc, members["ED722_%s_1.xac" % self.table.codes[tile]],
+                                              len(layouts[tile]), last)
+            self.assertEqual((len(lazy[tile]), list(lazy[tile]), None in lazy[tile]), (len(layouts[tile]), layouts[tile], False))
+        self.assertEqual(last["member"], "ED722_%s_1.xac" % self.table.codes[max(new.first)])
+        several = {}
+        with mock.patch.object(R, "TABLES_A_JOB", 9):
+            self.assertEqual(R.rebuild(self.tables, old, new, lambda tile, block: list(lazy[tile][block]),
+                                       report=several, workers=3), (count, body))
+        self.assertEqual(several, report)
         at = self.tables.offset
         out = R.Tables(lambda off, n: body[off - at:off - at + n] if off >= at else
                        (struct.pack(">HII", count, at, 8 * count) if off == R.HEAD_AT else self.tables.read(off, n)))

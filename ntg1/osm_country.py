@@ -922,7 +922,7 @@ def build(disc, codes, keep_regions=None, report: Optional[dict] = None, progres
         first, part = share.get(phase, (0.0, 1.0))
         P.update(progress, "assemble", first + part * (done / total if total else 0), 1.0)
     b, s = subset.builder(disc, keep_regions, replaced=replaced, extra=extra, added=added, gdb_tiles=tiles,
-                          lit_blocks=blocks, base=base,
+                          lit_blocks=blocks, base=base, workers=workers,
                           progress=assembled if isinstance(progress, P.Tracker) else None)
     P.finish(progress, "assemble")
     report["subset"] = s.report

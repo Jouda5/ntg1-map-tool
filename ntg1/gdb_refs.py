@@ -285,12 +285,17 @@ def encode_table(layers: list, at: int) -> bytes:
     """A table that starts at file offset ``at``: per layer its part's offset in the
     file, size and number of links, a zero u32, then the parts, each on a multiple of
     four bytes, as on the original. ``layers``: [[(offset, [Ref])]] per map layer."""
-    parts = [encode_links(links) for links in layers]
+    return table_of([encode_links(links) for links in layers], [len(links) for links in layers], at)
+
+
+def table_of(parts: list, counts: list, at: int) -> bytes:
+    """``encode_table`` from the layers' encoded parts (``encode_links``, which do not
+    depend on where the table goes) and their numbers of links."""
     head = bytearray(SUB * len(parts) + 4)
     body = bytearray()
     for i, part in enumerate(parts):
         body += bytes(-(at + len(head) + len(body)) % 4)
-        struct.pack_into(">IIH", head, SUB * i, at + len(head) + len(body), len(part), len(layers[i]))
+        struct.pack_into(">IIH", head, SUB * i, at + len(head) + len(body), len(part), counts[i])
         body += part
     return bytes(head + body)
 
@@ -526,8 +531,11 @@ def entries_of(ends, pairs: dict) -> dict:
     return out
 
 
+TABLES_A_JOB = 1024                 # tables written again by one process of ``rebuild``
+
+
 def rebuild(source: Tables, old: Numbering, new: Numbering, kept: Callable[[int, int], Optional[list]],
-            dropped=frozenset(), report: Optional[dict] = None, entries=None) -> tuple:
+            dropped=frozenset(), report: Optional[dict] = None, entries=None, workers: int = 1) -> tuple:
     """(number of tables, directory and tables) for a disc numbered ``new``, from the
     tables ``source`` of a disc numbered ``old``; the bytes go where the source's
     directory starts. ``kept(tile, block)``: the byte offsets of the forward entries
@@ -542,6 +550,10 @@ def rebuild(source: Tables, old: Numbering, new: Numbering, kept: Callable[[int,
     ``entries(tile, block)``: {forward-entry offset: [Ref]} for layer 0 of a block of
     new links (``entries_of``), or None.
 
+    ``workers`` > 1: the tables are read and written again in that many forked
+    processes at once (the original has 28,383 tables with 51 million entries, four
+    minutes on one core), ``TABLES_A_JOB`` tables a process; the bytes are the same.
+
     ``report`` receives counts."""
     layers = source.layers
     start = source.offset + ENTRY * new.tables
@@ -549,50 +561,66 @@ def rebuild(source: Tables, old: Numbering, new: Numbering, kept: Callable[[int,
     body = bytearray()
     stats = {"tables": 0, "blocks_kept": 0, "blocks_new": 0, "links": [0] * layers, "links_dropped": [0] * layers,
              "links_new": 0, "parts_beyond_64k": 0}
-    current, content = None, None
-
-    def flush():
-        if current is None:
-            return
-        at = start + len(body)
-        data = encode_table([sorted(links.items()) for links in content], at)
-        if max(struct.unpack_from(">I", data, SUB * i)[0] for i in range(layers)) - at > 0xFFFF:
-            stats["parts_beyond_64k"] += 1                          # the unit does not read such a part
-        struct.pack_into(">II", directory, ENTRY * current, at, len(data))
-        body.extend(data)
-        stats["tables"] += 1
-
+    groups = []                         # (table, its blocks) in the unit's order
     for tile, block in new.blocks():
-        offsets = kept(tile, block)
         table = new.key(tile, block, 0)[0]
-        if table != current:
-            flush()
-            current, content = table, [{} for _ in range(layers)]
-        if offsets is None or block >= old.counts.get(tile, 0):
-            stats["blocks_new"] += 1
-            for offset, refs in ((entries and entries(tile, block)) or {}).items():
-                content[0][new.key(tile, block, offset)[1]] = refs
-                stats["links_new"] += 1
-            continue
-        stats["blocks_kept"] += 1
-        for offset in offsets:
-            from_table, from_at = old.key(tile, block, offset)
-            was = source.table(from_table)
-            if was is None:
-                continue
-            at = new.key(tile, block, offset)[1]
-            for i in range(layers):
-                refs = was[i].get(from_at)
-                if not refs:
+        if not groups or groups[-1][0] != table:
+            groups.append((table, []))
+        groups[-1][1].append((tile, block))
+
+    def some(span) -> tuple:
+        """The tables ``groups[span[0]:span[1]]``: [(table, each layer's part, each
+        layer's number of links)] and their counts."""
+        count = {"blocks_kept": 0, "blocks_new": 0, "links": [0] * layers, "links_dropped": [0] * layers, "links_new": 0}
+        out = []
+        for table, blocks in groups[span[0]:span[1]]:
+            content = [{} for _ in range(layers)]
+            for tile, block in blocks:
+                offsets = kept(tile, block)
+                if offsets is None or block >= old.counts.get(tile, 0):
+                    count["blocks_new"] += 1
+                    for offset, refs in ((entries and entries(tile, block)) or {}).items():
+                        content[0][new.key(tile, block, offset)[1]] = refs
+                        count["links_new"] += 1
                     continue
-                if any(r.key in dropped for r in refs):
-                    stats["links_dropped"][i] += 1
-                    continue
-                if at in content[i]:
-                    raise GdbError("two links of a block at one place in a reference table")
-                content[i][at] = refs
-                stats["links"][i] += 1
-    flush()
+                count["blocks_kept"] += 1
+                for offset in offsets:
+                    from_table, from_at = old.key(tile, block, offset)
+                    was = source.table(from_table)
+                    if was is None:
+                        continue
+                    at = new.key(tile, block, offset)[1]
+                    for i in range(layers):
+                        refs = was[i].get(from_at)
+                        if not refs:
+                            continue
+                        if any(r.key in dropped for r in refs):
+                            count["links_dropped"][i] += 1
+                            continue
+                        if at in content[i]:
+                            raise GdbError("two links of a block at one place in a reference table")
+                        content[i][at] = refs
+                        count["links"][i] += 1
+            out.append((table, [encode_links(sorted(links.items())) for links in content], [len(links) for links in content]))
+        return out, count
+
+    spans = [(i, min(i + TABLES_A_JOB, len(groups))) for i in range(0, len(groups), TABLES_A_JOB)]
+    if workers > 1 and len(spans) > 1:
+        from .memory import run_forked
+        done = iter(run_forked(some, spans, workers))
+    else:
+        done = map(some, spans)
+    for tables, count in done:
+        for table, parts, counts in tables:
+            at = start + len(body)
+            data = table_of(parts, counts, at)
+            if max(struct.unpack_from(">I", data, SUB * i)[0] for i in range(layers)) - at > 0xFFFF:
+                stats["parts_beyond_64k"] += 1                      # the unit does not read such a part
+            struct.pack_into(">II", directory, ENTRY * table, at, len(data))
+            body.extend(data)
+            stats["tables"] += 1
+        for k, v in count.items():
+            stats[k] = [a + b for a, b in zip(stats[k], v)] if isinstance(v, list) else stats[k] + v
     if report is not None:
         report.update(stats, mode=new.mode, numbered_tables=new.tables, bytes=len(directory) + len(body))
     return new.tables, bytes(directory) + bytes(body)
