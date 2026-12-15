@@ -1611,7 +1611,7 @@ def set_border_slots(member: bytes, changes: dict) -> bytes:
 
 CLIP_MARGIN = 0.1           # degrees around a tile's old roads: its part of the extract
 CACHE_VERSION = 9           # bump when what the per-tile phases of build_group compute changes; 8: templates not learned from links far below a main road, 9: nor from links matched to an address building's outline
-LAYOUT_VERSION = 7          # bump when build() changes (the layouts kept in the cache); 3: Cyrillic names (latin.py), 4: V19 punctuation only, 5: old border pairs can gain a level, 6: their marks survive the second read of the slots, 7: a tail for an old node that has the slot without a node of its own
+LAYOUT_VERSION = 8          # bump when build() changes (the layouts kept in the cache); 3: Cyrillic names (latin.py), 4: V19 punctuation only, 5: old border pairs can gain a level, 6: their marks survive the second read of the slots, 7: a tail for an old node that has the slot without a node of its own, 8: the roads in a file of their own (KeptRoads)
 _JOB = {}                   # what build_group's worker processes read (inherited by fork)
 
 
@@ -1705,6 +1705,45 @@ def _cached(name: str, make, directory: Optional[str] = None):
         pickle.dump(value, f, protocol=pickle.HIGHEST_PROTOCOL)
     os.replace(path + ".%d" % os.getpid(), path)
     return value
+
+
+class KeptRoads:
+    """A tile's built roads (``build``'s ``report["roads"]``) in a file of the build
+    cache, read when they are iterated: a country's roads (GBs as objects) are in memory
+    only where the map or destination entry works on them, not in the process that
+    builds the disc."""
+
+    def __init__(self, path: str, count: int = 0):
+        self.path, self.count = path, count
+
+    def keep(self, roads: list) -> int:
+        """Write the roads; their number."""
+        import pickle
+        with open(self.path + ".%d" % os.getpid(), "wb") as f:
+            pickle.dump(roads, f, protocol=pickle.HIGHEST_PROTOCOL)
+        os.replace(self.path + ".%d" % os.getpid(), self.path)
+        return len(roads)
+
+    def touch(self) -> None:
+        used(self.path)                 # a build reads it: not for ``prune_cache`` yet
+
+    def __len__(self) -> int:
+        return self.count
+
+    def __iter__(self):
+        import pickle
+        used(self.path)
+        with open(self.path, "rb") as f:
+            return iter(pickle.load(f))
+
+    def digest(self) -> bytes:
+        """What names the roads' content (for ``osm_country.stage_key``)."""
+        import hashlib
+        h = hashlib.sha256()
+        with open(self.path, "rb") as f:
+            for piece in iter(lambda: f.read(1 << 20), b""):
+                h.update(piece)
+        return h.digest()
 
 
 def used(path: str) -> None:
@@ -2268,7 +2307,8 @@ def build_group(disc, tiles: list, osm, include=None, simplify_m: Optional[float
     ``report[tile]`` is each tile's build report; ``report["extra_blocks"]`` goes to
     ``subset.builder(..., extra=…)`` with the result (see ``build``); ``report["sides"]``
     are the tiles' areas (``osm_tile.Sides``) and ``report[tile]["roads"]`` the roads as
-    built, from which the map and the destination entry of the area are made.
+    built, from which the map and the destination entry of the area are made (with a
+    ``cache`` a ``KeptRoads``: read from the cache when iterated).
 
     ``max_links``: stop with ``TileTooLarge`` right after the roads are read from OSM
     when a tile has more links than this (the hours of the group's searches are not
@@ -2592,8 +2632,25 @@ def build_group(disc, tiles: list, osm, include=None, simplify_m: Optional[float
             if cache is None:
                 new = lay_out()[0]
             else:
-                new, kept = _cached("%s-%s-layout" % (t, chains[t]), lay_out, cache)
-                rep.update(kept)
+                name = "%s-%s-layout" % (t, chains[t])
+                roads = KeptRoads(os.path.join(cache, name + "-roads.pkl"))
+
+                def kept_apart(roads=roads):
+                    new, rep = lay_out()
+                    rep = dict(rep, roads=roads.keep(rep["roads"]))
+                    return new, rep
+                if not os.path.exists(roads.path) and os.path.exists(os.path.join(cache, name + ".pkl")):
+                    os.remove(os.path.join(cache, name + ".pkl"))       # the roads' file went without it
+                if not os.path.exists(os.path.join(cache, name + ".pkl")):
+                    # in a process of its own: what the layout of a tile takes (its part of
+                    # the extract, GBs for a dense tile) goes back, and this process stays
+                    # as small as its results (Benelux grew by 7 GB over 123 layouts)
+                    from .memory import apart
+                    apart(lambda: _cached(name, kept_apart, cache) and None)
+                new, kept = _cached(name, kept_apart, cache)
+                roads.count = kept["roads"]
+                roads.touch()
+                rep.update(kept, roads=roads)       # the roads stay in their file until they are read
         except xac_tile.TooMuchData as e:
             raise TileTooLarge([t], "%s: %s" % (t, e)) from e
         out.update(new)

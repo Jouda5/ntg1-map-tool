@@ -389,3 +389,54 @@ def run_forked(fn, items: list, workers: int, order: Optional[list] = None,
         for job in list(running.values()):
             stop(job, again=False)
     return out
+
+
+def apart(fn, tell=None):
+    """``fn()``, in a forked process of its own where a process can fork: the memory it
+    takes goes back to the system when it ends, and this process grows by the result
+    alone (which is pickled across). An exception of ``fn`` is raised here, the other
+    process's traceback as its cause. With ``tell``: ``fn(say)``, and what the other
+    process passes to ``say`` is passed to ``tell`` in this one (progress lines)."""
+    import gc
+    import multiprocessing
+    import pickle
+    import traceback
+    if "fork" not in multiprocessing.get_all_start_methods() or multiprocessing.current_process().daemon:
+        return fn() if tell is None else fn(tell)
+    ctx = multiprocessing.get_context("fork")
+    r, w = ctx.Pipe(duplex=False)
+
+    def work():
+        r.close()
+        try:
+            value = fn() if tell is None else fn(lambda x: w.send_bytes(pickle.dumps((None, x))))
+            blob = pickle.dumps((True, value), protocol=pickle.HIGHEST_PROTOCOL)
+        except BaseException as e:
+            try:
+                blob = pickle.dumps((False, (e, traceback.format_exc())))
+            except Exception:
+                blob = pickle.dumps((False, (RuntimeError(repr(e)), traceback.format_exc())))
+        w.send_bytes(blob)
+        w.close()
+    gc.collect()
+    gc.freeze()                         # the other process's collector copies nothing of ours
+    try:
+        child = ctx.Process(target=work)
+        child.start()
+    finally:
+        gc.unfreeze()
+    w.close()
+    try:
+        while True:
+            ok, value = pickle.loads(r.recv_bytes())
+            if ok is not None:
+                break
+            tell(value)
+    except EOFError:
+        ok, value = False, (RuntimeError("the process ended without a result (out of memory?)"), "")
+    finally:
+        r.close()
+        child.join()
+    if not ok:
+        raise value[0] from RuntimeError(value[1])
+    return value

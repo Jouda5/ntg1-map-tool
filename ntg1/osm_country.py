@@ -652,39 +652,6 @@ def _beside_parts(path: str, cut: Optional[str], extracts: str):
     return None
 
 
-def country_entry_input(code: str, new_paths, area, taken, extracts: str = EXTRACT_DIR,
-                        cut: Optional[str] = None) -> tuple:
-    """``_country_entry_input`` in a process of its own where it can fork: a whole
-    country's roads and addresses (the Netherlands' about 1.7 GB pickled) never enter the
-    main process, which holds destination entry's LIT and index meanwhile (Benelux: 33 GB
-    with them, Dec 10)."""
-    import gc
-    import multiprocessing
-    import pickle
-    import tempfile
-    if "fork" not in multiprocessing.get_all_start_methods():
-        return _country_entry_input(code, new_paths, area, taken, extracts, cut)
-    with tempfile.TemporaryDirectory(prefix="ntg1-entry-") as tmp:
-        out = os.path.join(tmp, "entry.pkl")
-
-        def work():
-            result = _country_entry_input(code, new_paths, area, taken, extracts, cut)
-            with open(out, "wb") as f:
-                pickle.dump(result, f, protocol=pickle.HIGHEST_PROTOCOL)
-        gc.collect()
-        gc.freeze()                                 # the child's collections copy nothing of ours
-        try:
-            child = multiprocessing.get_context("fork").Process(target=work)
-            child.start()
-            child.join()
-        finally:
-            gc.unfreeze()
-        if child.exitcode != 0:
-            raise RuntimeError("reading the extracts of %s for destination entry failed" % code)
-        with open(out, "rb") as f:
-            return pickle.load(f)
-
-
 # the modules whose code decides what destination entry and the map compute: a change to
 # any of them makes their cached results stale (stage_key)
 STAGE_MODULES = ("osm_country", "lit", "lit_update", "lit_move", "lit_country", "lit_writer", "lit_records",
@@ -712,7 +679,8 @@ def stage_key(replaced: dict, added: dict, report: dict, extracts: str, *more) -
     h.update(repr(sorted((c, list(t)) for c, t in tiles.items())).encode())
     for t in sorted(k for k, v in report.items() if isinstance(v, dict) and "roads" in v):
         h.update(t.encode())
-        h.update(pickle.dumps(report[t]["roads"], protocol=4))
+        roads = report[t]["roads"]
+        h.update(roads.digest() if hasattr(roads, "digest") else pickle.dumps(roads, protocol=4))
     for code in sorted(tiles):
         for path in country(code).extracts:
             f = extract_file(path, extracts)
@@ -801,9 +769,9 @@ def map_and_entry(disc, report: dict, progress=None, include=roads, extracts: st
     the two stages is kept there (``entry-KEY``, ``map-KEY``), so a restart after a
     crash in the map or the assembly does not repeat destination entry (Balkans, Dec 12:
     27 min) or the map (27 min). ``cut``: the directory of the build's parts, for
-    ``country_entry_input``."""
+    ``_country_entry_input``."""
     from .gdb import GdbFile
-    from .gdb_country import gdb_for_tiles, report_area
+    from .gdb_country import gdb_for_tiles
     from .osm_tile import wanted
     from . import progress as P
     taken = wanted(include) if include is not None else None
@@ -815,9 +783,8 @@ def map_and_entry(disc, report: dict, progress=None, include=roads, extracts: st
         return cache is not None and os.path.exists(os.path.join(cache, "%s-%s.pkl" % (stage, key)))
     for stage in ("entry", "map"):
         P.plan(progress, stage, 0.0 if is_cached(stage) else mb, mb if is_cached(stage) else 0.0)
-    # the area of destination entry's own (the map makes another): not kept through the map
     (blocks, entry, left), from_cache = _stage_cached(cache, "entry-%s" % key, lambda: _entry(
-        disc, report, progress, report_area(report), taken, extracts, cut))
+        disc, report, progress, taken, extracts, cut))
     report["entry"] = entry
     if from_cache:
         for stage in ("index", "entry"):           # the index is read for destination entry only
@@ -830,16 +797,23 @@ def map_and_entry(disc, report: dict, progress=None, include=roads, extracts: st
         P.finish(progress, "entry")
 
     def make_map():
-        land = []
-        if built_up:
-            for path in dict.fromkeys(p for code in report["country_tiles"] for p in country(code).extracts):
-                land += land_use_extract(extract_file(path, extracts))
+        from .memory import apart
         P.start(progress, "map", 5)                     # the map's road layers 0-4
         step = (lambda line: P.advance(progress, "map", 1, line)) if isinstance(progress, P.Tracker) else progress
-        tiles = gdb_for_tiles(GdbFile.from_disc(disc), report, None, step, include, left_out=left,
-                              land_use=land if built_up else None)
+
+        def work(say):
+            land = []
+            if built_up:
+                for path in dict.fromkeys(p for code in report["country_tiles"] for p in country(code).extracts):
+                    land += land_use_extract(extract_file(path, extracts))
+            tiles = gdb_for_tiles(GdbFile.from_disc(disc), report, None, say if step else None, include,
+                                  left_out=left, land_use=land if built_up else None)
+            return tiles, report.get("map")
+        # in a process of its own: all the roads as the map's lines, layer by layer (8 GB
+        # on Benelux), go back when it ends and never stay under the disc's assembly
+        tiles, report["map"] = apart(work, step or (lambda line: None))
         P.finish(progress, "map")
-        return tiles, report.get("map")
+        return tiles, report["map"]
     (tiles, stats), from_cache = _stage_cached(cache, "map-%s" % key, make_map)
     if from_cache:
         report["map"] = stats
@@ -849,12 +823,13 @@ def map_and_entry(disc, report: dict, progress=None, include=roads, extracts: st
     return tiles, blocks
 
 
-def _entry(disc, report: dict, progress, area, taken, extracts: str, cut: Optional[str] = None) -> tuple:
+def _entry(disc, report: dict, progress, taken, extracts: str, cut: Optional[str] = None) -> tuple:
     """Destination entry of ``map_and_entry``: (LIT blocks, {code: counts}, the road
     segments the tiles leave out and the map draws)."""
     from .lit import LitFile
     from .lit_country import default_index_cache, incoming_index
     from .lit_update import Patched, lit_for_tiles
+    from .gdb_country import report_area
     from .testdiscs import _lit_from_iso
     from . import progress as P
     import functools
@@ -868,24 +843,31 @@ def _entry(disc, report: dict, progress, area, taken, extracts: str, cut: Option
     incoming = incoming_index(functools.partial(_lit_from_iso, disc.path), cache=index_file,
                               progress=lambda done, total: P.update(progress, "index", done, total))
     P.finish(progress, "index")
+    from .memory import apart
     left, done, blocks, entry = [], set(), {}, {}
     P.start(progress, "entry", len(report["country_tiles"]))
     for code, tiles in report["country_tiles"].items():
         new_paths = [p for p in country(code).extracts if p not in done]
-        points, segments = country_entry_input(code, new_paths, area, taken, extracts, cut)
+
+        def one(code=code, tiles=tiles, new_paths=new_paths):
+            # the tiles' area is made where it is asked (the map makes its own)
+            points, segments = _country_entry_input(code, new_paths, report_area(report), taken, extracts, cut)
+            own = {t: v for t, v in report.items() if t in set(tiles)}
+            # each country on the LIT as the ones before left it: blocks that point into two
+            # countries (neighbours, shared indexes) carry both updates (Benelux: 10 or more)
+            new = lit_for_tiles(Patched(lit, dict(blocks)) if blocks else lit, code, own, None, incoming, points=points)
+            return segments, new, own["entry"], incoming
+        # in a process of its own: a country's addresses and its streets as destination
+        # entry works on them (GBs) go back when it ends; the index comes back as the
+        # country left it (a country that moves to new blocks renumbers it)
+        segments, new, entry[code], incoming = apart(one)
         left += segments
         done.update(new_paths)
         del segments
-        own = {t: v for t, v in report.items() if t in set(tiles)}
-        # each country on the LIT as the ones before left it: blocks that point into two
-        # countries (neighbours, shared indexes) carry both updates (Benelux: 10 or more)
-        new = lit_for_tiles(Patched(lit, dict(blocks)) if blocks else lit, code, own, None, incoming, points=points)
-        del points
         blocks.update(new)
         incoming = _with_references(incoming, Patched(lit, blocks), new)
-        entry[code] = own["entry"]
         P.advance(progress, "entry", 1, "destination entry %s: %s"
-                  % (code, {k: v for k, v in own["entry"].items() if k != "renumbered"}))
+                  % (code, {k: v for k, v in entry[code].items() if k != "renumbered"}))
     P.finish(progress, "entry")
     return blocks, entry, left
 

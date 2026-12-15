@@ -28,6 +28,7 @@ from __future__ import annotations
 
 import bisect
 import functools
+from array import array
 from collections import Counter, defaultdict
 from typing import Optional
 
@@ -922,7 +923,7 @@ def osm_streets(roads: list, addresses: list) -> list:
             names = Counter(name for _, _, name in members)
             street = {"name": names.most_common(1)[0][0], "key": key, "points": sorted(nodes), "nodes": nodes,
                       "segments": [(a, b) for a, b, _ in members],
-                      "numbers": [], "crossing": {k for n in nodes for k in at_node[n]} - {key}}
+                      "numbers": (), "crossing": {k for n in nodes for k in at_node[n]} - {key}}
             for p in nodes:
                 where[(key, p[0] // cell, p[1] // cell)].append((p, len(out)))
             out.append(street)
@@ -937,7 +938,10 @@ def osm_streets(roads: list, addresses: list) -> list:
                     if d <= JOIN_M and (best is None or d < best[0]):
                         best = (d, i)
         if best:
-            out[best[1]]["numbers"].append((point, number))
+            street = out[best[1]]
+            if not street["numbers"]:
+                street["numbers"] = _Numbers()      # in an array: a country has millions
+            street["numbers"].append((point, number))
     return out
 
 
@@ -1376,6 +1380,66 @@ def _lit_for_tiles(lit, country: str, report: dict, osm, incoming: dict, points,
     return blocks
 
 
+class Points:
+    """Address points, [((x, y) native, name, number)], kept in arrays: 16 bytes each,
+    where a list of tuples takes about 230 (Germany's 20.8 million addresses: 0.33 GB in
+    place of 4.7). Iterating gives the tuples in the order they were added."""
+
+    def __init__(self, items=()):
+        self.xs, self.ys, self.numbers, self.which = array("i"), array("i"), array("i"), array("I")
+        self.names, self._index = [], {}
+        for point, name, number in items:
+            self.add(point, name, number)
+
+    def add(self, point: tuple, name: str, number: int) -> None:
+        i = self._index.get(name)
+        if i is None:
+            i = self._index[name] = len(self.names)
+            self.names.append(name)
+        self.xs.append(point[0])
+        self.ys.append(point[1])
+        self.numbers.append(number)
+        self.which.append(i)
+
+    def __len__(self) -> int:
+        return len(self.xs)
+
+    def __iter__(self):
+        names = self.names
+        for x, y, n, i in zip(self.xs, self.ys, self.numbers, self.which):
+            yield (x, y), names[i], n
+
+    def __eq__(self, other) -> bool:
+        return list(self) == list(other)
+
+    def __getstate__(self):
+        return self.xs, self.ys, self.numbers, self.which, self.names
+
+    def __setstate__(self, state) -> None:
+        self.xs, self.ys, self.numbers, self.which, self.names = state
+        self._index = {name: i for i, name in enumerate(self.names)}
+
+
+class _Numbers:
+    """A street's house numbers, [((x, y), number)], in one array."""
+    __slots__ = ("flat",)
+
+    def __init__(self):
+        self.flat = array("i")
+
+    def append(self, item: tuple) -> None:
+        (x, y), number = item
+        self.flat.extend((x, y, number))
+
+    def __len__(self) -> int:
+        return len(self.flat) // 3
+
+    def __iter__(self):
+        flat = self.flat
+        for i in range(0, len(flat), 3):
+            yield (flat[i], flat[i + 1]), flat[i + 2]
+
+
 def entry_points(osm) -> tuple:
     """(addresses, places) of an extract, what ``lit_for_tiles`` reads of it: the address
     points with a street, and the addresses with a place and no street."""
@@ -1386,19 +1450,19 @@ def entry_points(osm) -> tuple:
 def entry_points_of(raw) -> tuple:
     """``entry_points`` from the extract's addresses themselves: ((lon, lat), tags) of
     each node and way with a house number, nodes first (``osm_house_numbers._raw_addresses``,
-    or the file ``osm_cut.cut`` writes of them)."""
+    or the file ``osm_cut.cut`` writes of them). Both as ``Points``."""
     from .model import native
     from .osm_house_numbers import house_numbers
-    addresses, places, names = [], [], {}
+    addresses, places = Points(), Points()
     for (lon, lat), tags in raw:
         point = native(lon, lat)
         street = tags.get("addr:street")
         if street:
-            street = names.setdefault(street, street)       # one string for each name (memory)
-            addresses += [(point, street, n) for n in house_numbers(tags)]
+            for n in house_numbers(tags):
+                addresses.add(point, street, n)
         elif "addr:street" not in tags and tags.get("addr:place"):
-            place = names.setdefault(tags["addr:place"], tags["addr:place"])
-            places += [(point, place, n) for n in house_numbers(tags)]
+            for n in house_numbers(tags):
+                places.add(point, tags["addr:place"], n)
     return addresses, places
 
 

@@ -27,7 +27,7 @@ not kept. A Belgian tile's part has 3 of 4 ways and 4 of 5 nodes of that kind.
 
 The address points of the whole extract and the ways only the map draws are written
 beside the parts as they pass (``records``), so destination entry and the map do not
-read the extract a second time (``osm_country.country_entry_input``).
+read the extract a second time (``osm_country._country_entry_input``).
 
 Everything is decoded in ``workers`` forked processes where there is ``fork``, and in
 this process elsewhere, with the same result. An extract whose nodes are not sorted by
