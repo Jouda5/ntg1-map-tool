@@ -33,6 +33,7 @@ from . import xac_vector as xv
 
 GROUP_NODES = 64
 BLOCK_BYTES = 30000          # target size; the format allows 32 KB
+BLOCK_LESS = (0, 2000, 4000, 6000)       # bytes below the target, tried in turn when a block comes out over 32 KB
 MAX_TILE_BLOCKS = 34         # the largest tile of the disc (block lists step by up to 63)
 
 
@@ -131,15 +132,16 @@ def tail_records(tile: TileInput, tables: CostTables) -> dict:
     return out
 
 
-def allot_blocks(sizes: list, k: int, spare: int = 0) -> list:
+def allot_blocks(sizes: list, k: int, spare: int = 0, block_bytes: Optional[int] = None) -> list:
     """Blocks per band for bands of these byte sizes: every band gets what it needs at
-    ``BLOCK_BYTES`` a block. With fewer than ``k`` needed, the other blocks go to the
+    ``block_bytes`` a block. With fewer than ``k`` needed, the other blocks go to the
     fullest bands; with more, up to ``spare`` extra blocks are taken (a tile that grows)."""
+    block_bytes = block_bytes or BLOCK_BYTES
     total = sum(sizes)
-    need = [-(-s // BLOCK_BYTES) if s else 0 for s in sizes]
+    need = [-(-s // block_bytes) if s else 0 for s in sizes]
     if sum(need) > k + spare:
         raise TooMuchData("Too much data for %d blocks (about %d bytes in %d bands, %d per block fit)"
-                          % (k + spare, total, sum(1 for s in sizes if s), BLOCK_BYTES))
+                          % (k + spare, total, sum(1 for s in sizes if s), block_bytes))
     for _ in range(k - sum(need)):
         i = max((i for i in range(len(sizes)) if sizes[i]), key=lambda i: sizes[i] / need[i])
         need[i] += 1
@@ -202,7 +204,6 @@ def build_blocks(tile: TileInput, headers: list, dictionary: list, tables: CostT
     sizes = {n: _estimate(lnodes[n], llinks, tile) for n in order}
     if sizes_only:
         return [sum(sizes[n] for n in b) for b in banded]
-    k = len(headers)
     def split(nodes, parts):
         out, acc, tot = [[]], 0, sum(sizes[n] for n in nodes)
         for n in nodes:
@@ -211,31 +212,47 @@ def build_blocks(tile: TileInput, headers: list, dictionary: list, tables: CostT
             out[-1].append(n)
             acc += sizes[n]
         return out
-    room = max(0, min(len(spare or ()), MAX_TILE_BLOCKS - k))
-    if shrink:
-        k = min(k, max(1, sum(allot_blocks([sum(sizes[n] for n in b) for b in banded], 0, MAX_TILE_BLOCKS))))
-        headers = list(headers)[:k]
-    counts = allot_blocks([sum(sizes[n] for n in b) for b in banded], k, room)
-    added = list(spare[:sum(counts) - k]) if sum(counts) > k else []
-    headers = list(headers) + [headers[-1][:32] + pack(">H", i) + headers[-1][34:] for i in added]
-    blocks, bounds = [], []
-    for nodes, parts in zip(banded, counts):
-        got = split(nodes, parts) if parts else []
-        while len(got) < parts:         # fewer nodes than blocks: one-node blocks
-            big = max(got, key=len)
-            demand(len(big) > 1, "Not enough nodes for the block count")
-            got.insert(got.index(big) + 1, [big.pop()])
-        blocks += got
-        bounds.append(len(blocks))
-    if layout is not None:
-        layout["bounds"] = bounds
-        layout["sizes"] = [sum(sizes[n] for n in b) for b in banded]
-        layout["added"] = added
-    lblocks = [xv.LBlock(h, [b[i:i + GROUP_NODES] for i in range(0, len(b), GROUP_NODES)])
-               for h, b in zip(headers, blocks)]
-    mark_extended(lblocks, lnodes, llinks)
-    addresses: dict = {}
-    payloads = xv.layout_blocks(lblocks, lnodes, llinks, addresses=addresses)
+    band_sizes = [sum(sizes[n] for n in b) for b in banded]
+    given, plain = list(headers), {n: v.extended for n, v in lnodes.items()}
+    # the sizes are estimates: where a block comes out over the format's 32 KB (a dense
+    # piece of a split tile, whose blocks are all filled to the target: Poland, Dec 15),
+    # the tile is laid out again with less in each block
+    targets = [BLOCK_BYTES - less for less in BLOCK_LESS]
+    for target in targets:
+        k, headers = len(given), list(given)
+        for n, v in lnodes.items():
+            v.extended = plain[n]
+        room = max(0, min(len(spare or ()), MAX_TILE_BLOCKS - k))
+        if shrink:
+            k = min(k, max(1, sum(allot_blocks(band_sizes, 0, MAX_TILE_BLOCKS, target))))
+            headers = headers[:k]
+        counts = allot_blocks(band_sizes, k, room, target)
+        added = list(spare[:sum(counts) - k]) if sum(counts) > k else []
+        headers = headers + [headers[-1][:32] + pack(">H", i) + headers[-1][34:] for i in added]
+        blocks, bounds = [], []
+        for nodes, parts in zip(banded, counts):
+            got = split(nodes, parts) if parts else []
+            while len(got) < parts:         # fewer nodes than blocks: one-node blocks
+                big = max(got, key=len)
+                demand(len(big) > 1, "Not enough nodes for the block count")
+                got.insert(got.index(big) + 1, [big.pop()])
+            blocks += got
+            bounds.append(len(blocks))
+        if layout is not None:
+            layout["bounds"] = bounds
+            layout["sizes"] = band_sizes
+            layout["added"] = added
+        lblocks = [xv.LBlock(h, [b[i:i + GROUP_NODES] for i in range(0, len(b), GROUP_NODES)])
+                   for h, b in zip(headers, blocks)]
+        mark_extended(lblocks, lnodes, llinks)
+        addresses: dict = {}
+        try:
+            payloads = xv.layout_blocks(lblocks, lnodes, llinks, addresses=addresses)
+            break
+        except xv.BlockTooLarge as e:
+            if target == targets[-1]:
+                raise TooMuchData("%s, also with blocks of %d bytes (about %d bytes in %d blocks)"
+                                  % (e, target, sum(band_sizes), len(blocks))) from e
     return payloads, addresses
 
 

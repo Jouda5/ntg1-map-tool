@@ -43,7 +43,12 @@ from math import cos, floor, pi
 from struct import pack, pack_into, unpack_from
 from typing import Optional
 
-from .core import demand
+from .core import InvalidError, demand
+
+
+class BlockTooLarge(InvalidError):
+    """A vector block's nodes and links take more than the 32 KB a block can have."""
+
 
 HEADER_BYTES = 56
 GROUP_BYTES = 20
@@ -400,7 +405,8 @@ def layout_blocks(blocks: list, nodes: dict, links: dict, origins: Optional[list
                         else:
                             pos += 1 if where[links[lid].a] == bi else 2
                     at += pos - at + len(n.tail) + 1
-            demand(at * 2 <= 32768, "Vector block exceeds 32 KB")
+            if at * 2 > 32768:
+                raise BlockTooLarge("Vector block exceeds 32 KB")
         if share:
             new_addr.update(_choose_sharing(blocks, nodes, links, new_addr, explicit))
         sizes = {lid: len(link.payload(new_addr)) for lid, link in links.items()}

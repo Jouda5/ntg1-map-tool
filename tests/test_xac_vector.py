@@ -45,6 +45,45 @@ class RuleTests(unittest.TestCase):
             self.assertEqual(xv.encode_block(xv.parse_block(p)), p)
 
 
+    def test_a_block_over_32_kb_is_laid_out_again_with_less_in_each(self):
+        # the sizes that decide the blocks are estimates: when one comes out over the
+        # format's 32 KB, the next target is tried (here the first puts all in one block)
+        n = 60
+        nodes = {(i, j): (1000 + 40 * i, 5000000 + 40 * j) for i in range(n) for j in range(n)}
+        links, k = {}, 0
+        for i in range(n):
+            for j in range(n):
+                for other in ((i + 1, j), (i, j + 1)):
+                    if other in nodes:
+                        k += 1
+                        links[k] = xt.TileLink(k, (i, j), other, 0x020110A4)
+        dictionary = [0x020110A4] + [0] * 2046 + [0x80008000]
+
+        class Tables:
+            primaryValues = [50] * 512
+            auxiliaryValues = [77] * 8
+        headers = [bytes(56)] * 6
+        usual = xt.BLOCK_LESS
+        try:
+            xt.BLOCK_LESS = (xt.BLOCK_BYTES - 10 ** 9, 0)
+            layout = {}
+            payloads, addr = xt.build_blocks(xt.TileInput(nodes, links), headers, dictionary, Tables, shrink=True,
+                                             layout=layout)
+            self.assertGreater(len(payloads), 1)
+            self.assertTrue(all(len(p) <= 32768 for p in payloads))
+            self.assertEqual(layout["bounds"], [len(payloads)])
+            back = xt.read_back(payloads, dictionary)
+            self.assertEqual((len(back.points), len(back.edges), back.notes), (len(nodes), len(links), []))
+            xt.BLOCK_LESS = usual
+            self.assertEqual(xt.build_blocks(xt.TileInput(nodes, links), headers, dictionary, Tables, shrink=True),
+                             (payloads, addr))               # as the usual target alone lays it out
+            xt.BLOCK_LESS = (xt.BLOCK_BYTES - 10 ** 9,)
+            with self.assertRaises(xt.TooMuchData):
+                xt.build_blocks(xt.TileInput(nodes, links), headers, dictionary, Tables, shrink=True)
+        finally:
+            xt.BLOCK_LESS = usual
+
+
 class DiscTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
