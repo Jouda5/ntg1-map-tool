@@ -104,7 +104,7 @@ Germany, France, Italy and Poland were never built from OSM. Extract sizes
 country's roads, addresses and turn restrictions into one `OsmData`, twice
 per build: in the child that cuts the tiles' parts (`clips`) and in the
 child that reads the addresses for destination entry
-(`country_entry_input`). Germany, measured Dec 14
+(`_country_entry_input`). Germany, measured Dec 14
 (`read_osm`, 11 reader workers): **27 GB after the ways pass alone, 46 GB
 footprint (43 GB of it compressed, swap growing) a few minutes into the
 nodes pass**, stopped there at 55 % of the reading. The whole read would
@@ -135,6 +135,30 @@ Balkans 5.2, Benelux 6.3. Estimated for a clean build of Germany: parts
 4.9 GB, the image 2 GB: **about 45–60 GB**, and over 100 GB after a few
 restarts with code changes in between (stale keys). A part compresses
 2.2× with zlib level 1 (`BE06`: 386 → 177 MB in 7 s).
+
+**Since Dec 14–15 (branch work for "5. Less memory and disk"):**
+Germany's extract is cut in 26 min with the main process at 5.4 GB at most
+(16 reader processes on a loaded Mac Pro; ways 261 s, nodes 239 s, tiles
+401 s, parts 481 s, the tiles' boxes 170 s): 33.3 million ways,
+189 million of their nodes (3.0 GB as a table), parts 10.35 GB in 307
+files (the largest 88 MB), the address points 755 MB, the map-only ways
+4 MB. Poland: 9 min, parts 3.7 GB. Luxembourg's parts take 56 MB where
+they took 148 MB.
+
+Poland's first build (Dec 14, 11 workers, other builds beside it) needed
+41 splits (149 tiles) and stopped after 5 h in the layout of a split
+tile, "Vector block exceeds 32 KB": the blocks of a split tile's piece
+are all filled to the 30,000-byte target, and the sizes are estimates
+(now such a tile is laid out again with less in each block, see Done).
+Its main process stood at 7 GB after the split lines and 9–10 GB through
+the levels and the layout, nearly all of it the tiles' areas
+(`osm_tile.Sides`): `LU00`'s is 1.29 million points in 141,807 cells,
+most of them its neighbours', 258 MB as lists of tuples. A build holds
+one per tile for the map, and one per split from the start; Germany's
+307 would have taken over 30 GB.
+
+Germany has 20.75 million address points with a street (and 209,332 with
+a place only): 4.7 GB as tuples, read in 346 s on one core.
 
 ## Done
 
@@ -250,6 +274,50 @@ SHA-256 `40eb8f0d…2145e`).
   notice `d9453ecc…`, the whole run 7h22m (no layout cache). Luxembourg: the same tiles
   with both (`46bdf691…`), map 56 s, and the image from a fresh cache
   (clips and graphs only, `--no-licence-file`) is still `de5da7c0…`.
+
+- **An extract cut as a stream** (`ntg1/osm_cut.py`, Dec 14): the ways
+  pass spools the selected ways to disk and marks their nodes in a bitmap,
+  the nodes pass keeps the marked nodes' places in integer arrays (16
+  bytes a node), then each run of ways is filed under the tiles its nodes
+  are in and the parts are put together tile by tile, each as
+  `osm_pbf.split(..., joined=True)` made it. Address buildings are kept
+  as one point (their centroid, as `_addresses` computes it), the parts
+  are gzip-compressed, and the cut writes the address points and the
+  map-only ways beside the parts, so destination entry does not read the
+  extract again; no `.roads.pkl` is kept. `NTG1_STREAM_CUT=0`, or an
+  extract that is not sorted by id, takes the old way. Tests:
+  `tests/test_osm_cut.py` (Monaco; Luxembourg with `NTG1_SLOW_TESTS=1`)
+  against `compact(split(read_osm))`.
+- **Links matched to roads only** (Dec 14; a change of result, on
+  purpose): `osm_match.build_index` filed the outlines of address
+  buildings with the roads, so some disc links took their attributes'
+  template from a building. Luxembourg `LU00`: 311 links had matched a
+  building, 1,460 more match a road now, and the match takes 32 s
+  instead of 44. `CACHE_VERSION` 9. The Luxembourg check image is
+  `01fe020ac7bd…c7009d` since then.
+- **Stale cache files removed** after a build (`prune_cache`: files no
+  build read or wrote for two days, `NTG1_CACHE_DAYS`).
+- **Layout, destination entry and the map each in a process of its own**
+  (`memory.apart`, Dec 15), and a large extract's land use too: what
+  they take goes back to the system when they end. The main process of
+  Benelux grew by 7 GB over its 123 layouts and came to the map with
+  20 GB. A tile's built roads stay in the cache (`osm_xac.KeptRoads`)
+  until the map or destination entry reads them.
+- **Tile areas packed** (`osm_tile.Sides`, Dec 15): three bytes a point
+  and thirteen a cell in sorted arrays, 6 MB for `LU00` instead of
+  258 MB, and 5.7 MB instead of 18.4 MB in the cache; a cell is unpacked
+  when it is asked for, and the job that reads a tile's roads from OSM
+  unpacks the whole (`Sides.open`: looking cells up in the packed form
+  cost twice the time there). The map's area test reads the tiles'
+  sorted cells instead of a dictionary of every cell of every tile.
+  Same answers as the earlier classes on Luxembourg's three tiles
+  (106,597 places each) and in `tests/test_osm_xac.py`.
+- **Address points in arrays** (`lit_update.Points`, 16 bytes each), and
+  a street's house numbers likewise.
+- **A block over 32 KB is laid out again** with 2,000 bytes less in each
+  block, up to three times (`xac_tile.BLOCK_LESS`), before the tile
+  counts as too large. Nothing changes for a tile whose first layout
+  fits.
 
 ## Next, by gain
 
@@ -376,7 +444,9 @@ Done); a profile of a dense tile after that fix is still to do.
 
 Needed before Germany or France can be built (measurements above). Goal:
 a big country on a 16 GB computer with about 25 GB of free disk, the same
-image byte for byte. In order of gain:
+image byte for byte. Steps 1 to 5 are done (see Done, and "Since Dec
+14–15" above); what a whole Germany build takes per stage is still to be
+measured. As planned:
 
 1. **Cut the extract without holding it** (memory; the blocker). Stream
    the PBF: the ways pass keeps the selected ways (or spools them to disk
@@ -394,7 +464,7 @@ image byte for byte. In order of gain:
    `model_osm`) before choosing the representation; `sum([x]) / 1 == x`,
    so a one-node way gives the same centroid.
 3. **Destination entry from the parts**, not the whole extract again
-   (`country_entry_input`): the address and place points and the
+   (`_country_entry_input`): the address and place points and the
    left-out segments of each tile's part, each OSM object once, in id
    order (Geofabrik files are sorted by id, so id order is file order).
 4. **The parts compressed** (zlib level 1, 2.2×) or in the compact form
@@ -426,7 +496,8 @@ Copy only what the change does not touch into the fresh cache (above: the
 clips and road graphs), so the changed steps really run. The expected
 SHA-256 was `40eb8f0d…2145e` (v5); since `c0459ac` (levels 3 and 4 chosen
 per region) it was `f41e3642c422…88c00c59`; since `f7fd877` (unreadable
-house-number records dropped) it is `b8842cdf697c…a13478`.
+house-number records dropped) `b8842cdf697c…a13478`; since `b724c02`
+(links matched to roads only) it is `01fe020ac7bd…c7009d`.
 Remove the check image and cache afterwards (disk).
 
 **Same result, two implementations.** For a function rewritten for speed,
