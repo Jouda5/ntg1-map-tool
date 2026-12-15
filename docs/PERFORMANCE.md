@@ -319,6 +319,37 @@ SHA-256 `40eb8f0d…2145e`).
   counts as too large. Nothing changes for a tile whose first layout
   fits.
 
+- **The disc's assembly and the image writing** (Dec 15; found by the
+  Windows check: "assembling the disc" 1,280 s where it took 133 s before
+  Dec 12). Since the route reference tables are written again for every
+  disc (Dec 12), a build of any size did three things over the whole
+  disc on one core, in Python: it read the links of all 56,765 level-1
+  blocks twice (`gdb_refs.forward_offsets` for the member and for the
+  original, 2 × 224 s; 107 million links), read and wrote again all
+  28,383 reference tables (51 million entries: parsing 179 s, encoding
+  66 s, and a lookup per link and layer), and computed the checksum of
+  every member written again (4 GB, about 7 MB/s: the 13 minutes of
+  "writing the image" before its first byte). Now:
+  - a member that is the source's with other block numbers gives its
+    link offsets from the source block, once, when its table is written
+    (`subset.SourceLayout`): renumbering changes two numbers in a block's
+    header and the slots of border tails, and `forward_offsets` reads a
+    node record only up to the zero word its tail starts with;
+  - `gdb_refs.rebuild(workers=…)` writes the tables in forked processes,
+    1,024 tables a process (`TABLES_A_JOB`); the parts are put together
+    in the main process as before, so the bytes are the same;
+  - the checksum is compiled into the route search's library
+    (`ntg1/fldb_crc.c`, `fldb_crc.update`; 1,250 MB/s), Python without it.
+    A library built before has no checksum and still serves the search:
+    run `python3 -m ntg1 build-native` again for it.
+  Luxembourg, same image (`01fe020a…`): assembling 17 min → 5 min (11
+  workers), writing 13 min → 51 s with the library; a build with every
+  stage in the cache takes 6.5 min where it took 31. Every one of the original's
+  28,383 tables is written again to its own bytes (`encode_table` of
+  `parse_links`), so a later step could copy the tables whose blocks and
+  map tiles are unchanged without reading them; not done, the pairing of
+  two blocks to a table shifts with every block count that changes.
+
 ## Next, by gain
 
 ### 0. What the main process carries into entry and the map (Benelux)

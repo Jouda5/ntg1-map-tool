@@ -6,6 +6,9 @@ The searches for the long-distance levels (``higher_levels``) use it when it is 
 run in Python otherwise, with the same result link for link (docs/COUNTRIES.md, "Build
 time and memory"). The library sits beside this module, named for the platform and the
 processor, so one checkout can serve several computers. ``NTG1_NATIVE=0`` turns it off.
+
+The library also holds the member checksum (``fldb_crc.c``, used by ``fldb_crc.update``
+when the library has it: one built before Dec 15 does not, and still serves the search).
 """
 from __future__ import annotations
 
@@ -15,6 +18,8 @@ import sys
 from typing import Optional
 
 SOURCE = os.path.join(os.path.dirname(os.path.abspath(__file__)), "route_search.c")
+# compiled into the same library; each function of these is looked up by a numbered name
+MORE_SOURCES = [os.path.join(os.path.dirname(os.path.abspath(__file__)), "fldb_crc.c")]
 _LIB = None
 _TRIED = False
 
@@ -48,7 +53,7 @@ def build(directory: Optional[str] = None, verbose: bool = False) -> str:
         flags = ["-O2", "-fPIC", "-ffp-contract=off"]
     tmp = tempfile.mkdtemp(prefix="ntg1-native-")
     try:
-        objects = cc.compile([SOURCE], output_dir=tmp, extra_preargs=flags)
+        objects = cc.compile(_sources(), output_dir=tmp, extra_preargs=flags)
         cc.link_shared_object(objects, out + ".new")
         os.replace(out + ".new", out)
     finally:
@@ -66,7 +71,7 @@ def _build_with_cc(out: str, verbose: bool = False) -> str:
     if sys.platform == "win32":
         raise RuntimeError("build-native needs setuptools on Windows (pip install setuptools)")
     cmd = shlex.split(os.environ.get("CC", "cc")) + [
-        "-O2", "-fPIC", "-ffp-contract=off", "-shared", SOURCE, "-o", out + ".new"]
+        "-O2", "-fPIC", "-ffp-contract=off", "-shared"] + _sources() + ["-o", out + ".new"]
     if verbose:
         print(" ".join(shlex.quote(c) for c in cmd))
     subprocess.run(cmd, check=True)
@@ -74,6 +79,17 @@ def _build_with_cc(out: str, verbose: bool = False) -> str:
     global _LIB, _TRIED
     _LIB, _TRIED = None, False
     return out
+
+
+def _sources() -> list:
+    return [SOURCE] + [p for p in MORE_SOURCES if os.path.exists(p)]
+
+
+def checksum():
+    """``ntg1_fldb_crc_1(value, data, words) -> value`` of the library (``fldb_crc.c``),
+    or None when the library is not built, is turned off or was built without it."""
+    lib = library()
+    return getattr(lib, "_ntg1_checksum", None) if lib is not None else None
 
 
 def library():
@@ -96,6 +112,14 @@ def library():
     lib.ntg1_through.restype = ctypes.c_int
     lib.ntg1_through.argtypes = [ctypes.c_int32, ctypes.c_int32, i32, i32, dbl, dbl, i32, i32, dbl, i32, i32,
                                  i32, ctypes.c_int32, i32, ctypes.c_int32, ctypes.POINTER(ctypes.c_uint8)]
+    try:
+        crc = lib.ntg1_fldb_crc_1
+    except AttributeError:                                      # built before the checksum was there
+        crc = None
+    else:
+        crc.restype = ctypes.c_uint32
+        crc.argtypes = [ctypes.c_uint32, ctypes.c_char_p, ctypes.c_size_t]
+    lib._ntg1_checksum = crc
     _LIB = lib
     return lib
 

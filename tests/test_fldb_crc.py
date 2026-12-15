@@ -32,3 +32,27 @@ class MemberCrc(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class CompiledTests(unittest.TestCase):
+    def test_the_compiled_checksum_is_the_python_one(self):
+        """``update`` uses the library when it is built (``native.checksum``); the value
+        is ``update_python``'s for any start value, also word after word."""
+        import random
+        from ntg1 import native
+        if native.checksum() is None:
+            self.skipTest("the checksum is not compiled (python3 -m ntg1 build-native)")
+        rnd = random.Random(15)
+        for size in (1024, 1028, 4096, 65536, 100000):
+            data = rnd.randbytes(size)
+            for start in (0, 1, 0x7FFFFFFF, 0x80000000, 0xFFFFFFFF, rnd.getrandbits(32)):
+                want = fldb_crc.update_python(start, data)
+                self.assertEqual(fldb_crc.update(start, data), want)
+                self.assertEqual(fldb_crc.update(start, bytearray(data)), want)
+                half = (size // 8) * 4
+                self.assertEqual(fldb_crc.update(fldb_crc.update(start, data[:half]), data[half:]), want)
+        ones = b"\xff" * 8192                           # every step carries
+        self.assertEqual(fldb_crc.update(0xFFFFFFFF, ones), fldb_crc.update_python(0xFFFFFFFF, ones))
+        with self.assertRaises(ValueError):
+            fldb_crc.update(0, bytes(1025))
+
