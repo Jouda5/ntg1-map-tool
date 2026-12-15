@@ -53,14 +53,19 @@ class TestComputer(unittest.TestCase):
         free = M.available()
         if free is not None:
             self.assertLessEqual(free, total)
-        import gc
-        gc.collect()                    # in a long run: what earlier tests left must not go between the two readings
-        own = M.footprint()
-        if own is not None:
+        if M.footprint() is not None:
+            # in a process of its own: after a long run of tests the allocator holds freed
+            # memory that still counts, and 200 MB more are taken from it (the footprint
+            # read the same to the byte before and after, Dec 15)
+            import subprocess
+            import sys
+            code = ("import sys; sys.path.insert(0, %r); from ntg1 import memory as M; own = M.footprint(); "
+                    "block = bytearray(b'\\x01') * (200 << 20); print(own, M.footprint())"
+                    % os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+            own, more = map(int, subprocess.run([sys.executable, "-c", code], capture_output=True, text=True,
+                                                check=True).stdout.split())
             self.assertGreater(own, 1 << 20)
-            block = bytearray(b"\x01") * (200 << 20)        # written: counts at once
-            self.assertGreater(M.footprint(), own + (150 << 20))
-            del block
+            self.assertGreater(more, own + (150 << 20))
 
     def test_gone_process_has_no_footprint(self):
         self.assertIsNone(M.footprint(2 ** 22 + 12345))
