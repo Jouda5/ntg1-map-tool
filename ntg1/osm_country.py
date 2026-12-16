@@ -846,28 +846,35 @@ def _entry(disc, report: dict, progress, taken, extracts: str, cut: Optional[str
     from .memory import apart
     left, done, blocks, entry = [], set(), {}, {}
     P.start(progress, "entry", len(report["country_tiles"]))
-    for code, tiles in report["country_tiles"].items():
+    countries = len(report["country_tiles"])
+    for at, (code, tiles) in enumerate(report["country_tiles"].items()):
         new_paths = [p for p in country(code).extracts if p not in done]
 
-        def one(code=code, tiles=tiles, new_paths=new_paths):
+        def one(say, code=code, tiles=tiles, new_paths=new_paths):
             # the tiles' area is made where it is asked (the map makes its own)
             points, segments = _country_entry_input(code, new_paths, report_area(report), taken, extracts, cut)
             own = {t: v for t, v in report.items() if t in set(tiles)}
             # each country on the LIT as the ones before left it: blocks that point into two
             # countries (neighbours, shared indexes) carry both updates (Benelux: 10 or more)
-            new = lit_for_tiles(Patched(lit, dict(blocks)) if blocks else lit, code, own, None, incoming, points=points)
+            new = lit_for_tiles(Patched(lit, dict(blocks)) if blocks else lit, code, own, None, incoming, points=points,
+                                tell=say)
             return segments, new, own["entry"], incoming
+
+        def told(names, at=at):
+            # the streets' names done, of all: the count moves within the country (its lists
+            # are read before, its blocks written and checked after: a tenth, three tenths)
+            P.update(progress, "entry", at + 0.1 + 0.6 * names[0] / max(1, names[1]), countries)
         # in a process of its own: a country's addresses and its streets as destination
         # entry works on them (GBs) go back when it ends; the index comes back as the
         # country left it (a country that moves to new blocks renumbers it)
-        segments, new, entry[code], incoming = apart(one)
+        segments, new, entry[code], incoming = apart(one, told)
         left += segments
         done.update(new_paths)
         del segments
         blocks.update(new)
         incoming = _with_references(incoming, Patched(lit, blocks), new)
-        P.advance(progress, "entry", 1, "destination entry %s: %s"
-                  % (code, {k: v for k, v in entry[code].items() if k != "renumbered"}))
+        P.update(progress, "entry", at + 1, countries, "destination entry %s: %s"
+                 % (code, {k: v for k, v in entry[code].items() if k != "renumbered"}))
     P.finish(progress, "entry")
     return blocks, entry, left
 

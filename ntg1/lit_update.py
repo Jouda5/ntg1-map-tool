@@ -1034,6 +1034,7 @@ class Roads:
         self.name = array("i")          # each road's name: its place in ``names``, -1 without one
         self.names, self._index = [], {}
         self._grid = self._keyed = None
+        self.done = (0, 0)              # ``streets``: (names done, names in all)
         self.extend(roads)
 
     def extend(self, roads) -> None:
@@ -1124,6 +1125,7 @@ class Roads:
         xs, ys, numbers = addresses.xs, addresses.ys, addresses.numbers
         cell, total = 400, len(ends)
         for k, key in enumerate(keys):
+            self.done = (k, len(keys))
             segs = [((ax[i], ay[i]), (bx[i], by[i]), names[name[i]]) for i in grouped[start[k]:start[k + 1]]]
             parent = {}
 
@@ -1209,7 +1211,7 @@ class _RoadGrid:
 
 def update_streets(lit, first: int, last: int, roads: list, addresses: list, incoming: dict,
                    report: Optional[dict] = None, places: list = (), budgets: Optional[dict] = None,
-                   spread: bool = True) -> dict:
+                   spread: bool = True, tell=None) -> dict:
     """New bytes of every block that changes when the streets of ``roads`` (built roads:
     ``osm_xac.build_group``'s ``report[tile]["roads"]``) and the house numbers of
     ``addresses`` (``osm_house_numbers.address_points``) are brought into the country in
@@ -1217,7 +1219,8 @@ def update_streets(lit, first: int, last: int, roads: list, addresses: list, inc
     ``places``: addresses of villages without street names
     (``osm_house_numbers.place_points``); each number goes to the nearest street record
     named like its place, within ``PLACE_M`` (the disc's street for such a village).
-    ``budgets``, ``spread``: see ``Session``."""
+    ``budgets``, ``spread``: see ``Session``. ``tell``: called now and then with (street
+    names done, of all), for progress."""
     from .model_osm import normalize_name
     from .street_names import disc_text
     report = report if report is not None else {}
@@ -1260,6 +1263,8 @@ def update_streets(lit, first: int, last: int, roads: list, addresses: list, inc
     added = []                          # (street, commune, name ref, record)
     for st in roads.streets(addresses):
         count["osm_streets"] += 1
+        if tell is not None and count["osm_streets"] % 2000 == 0:
+            tell(roads.done)
         near = [(d, c, i, r, pos) for c, i, r, pos in by_key.get(st["key"], ())
                 for d in [_nearest_on(st["segments"], pos)[0]] if d <= MATCH_M]
         if near:
@@ -1578,7 +1583,7 @@ def country_blocks(lit, name: str) -> tuple:
 
 
 def lit_for_tiles(lit, country: str, report: dict, osm, incoming: dict, points: Optional[tuple] = None,
-                  move: bool = True) -> dict:
+                  move: bool = True, tell=None) -> dict:
     """New LIT blocks for ``country`` (its name in the English country list, or its code) from the
     roads of a ``build_group`` report and the address points of ``osm``; the result is
     read back and compared (``check_update``). ``report["entry"]`` gets the counts.
@@ -1587,13 +1592,14 @@ def lit_for_tiles(lit, country: str, report: dict, osm, incoming: dict, points: 
     A country whose blocks are too few for what it gets (Albania, Bosnia, Serbia and
     Montenegro, North Macedonia: docs/LIT.md) moves to new blocks at the end of the file
     (``lit_move``, unless ``move`` is false) and is updated there; the new blocks are in
-    the result, and ``incoming`` is brought up to the new numbering in place."""
+    the result, and ``incoming`` is brought up to the new numbering in place. ``tell``:
+    as for ``update_streets``."""
     from .latin import style_for
     with style_for(country if len(country) == 2 else ""):         # Cyrillic as the country writes it
-        return _lit_for_tiles(lit, country, report, osm, incoming, points, move)
+        return _lit_for_tiles(lit, country, report, osm, incoming, points, move, tell)
 
 
-def _lit_for_tiles(lit, country: str, report: dict, osm, incoming: dict, points, move: bool) -> dict:
+def _lit_for_tiles(lit, country: str, report: dict, osm, incoming: dict, points, move: bool, tell=None) -> dict:
     first, last = country_blocks(lit, country)
     addresses, places = points if points is not None else entry_points(osm)
     roads = Roads()                     # a tile's list after another (``gdb_country.built_roads``)
@@ -1609,7 +1615,7 @@ def _lit_for_tiles(lit, country: str, report: dict, osm, incoming: dict, points,
             stats = {}
             try:
                 blocks = update_streets(L, first, last, roads, addresses, incoming, stats, places=places,
-                                        budgets=budgets)
+                                        budgets=budgets, tell=tell)
                 break
             except BlockTooLarge as e:
                 budgets[e.block] = budgets.get(e.block, e.limit) - (e.size - e.limit) - 256
