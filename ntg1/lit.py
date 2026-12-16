@@ -117,9 +117,26 @@ class TokenTable:
             p += length
         return cls(codes, p)
 
+    def _kept_for(self) -> list:
+        """[the codes as they were, each code's expanded text as far as asked, the
+        expansions longest first or None]: kept while the table stays as it is (a name
+        written into a block asked for every token's text again, each time)."""
+        kept = self.__dict__.get("_kept")
+        if kept is None or kept[0] != self.codes:
+            kept = self.__dict__["_kept"] = [dict(self.codes), {}, None]
+        return kept
+
+    def expansions(self) -> list:
+        """[(expanded text, code)] of every token, the longest first (in the codes' order
+        among equals): what a writer tries at each place of a text."""
+        kept = self._kept_for()
+        if kept[2] is None:
+            kept[2] = sorted(((self.expand(bytes((c,))), c) for c in self.codes), key=lambda e: -len(e[0]))
+        return kept[2]
+
     def expand(self, text: bytes) -> bytes:
         """Replace token codes in ``text`` by their (recursively expanded) text."""
-        cache: dict[int, bytes] = {}
+        cache: dict[int, bytes] = self._kept_for()[1]
 
         def token(code: int, stack: tuple[int, ...]) -> bytes:
             if code in cache:

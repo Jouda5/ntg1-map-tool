@@ -377,7 +377,7 @@ def encode_text(tokens: TokenTable, text: str, strict: bool = False) -> bytes:
         except UnicodeEncodeError:
             chars.append(fold(ch))
     raw = "".join(chars).encode("latin-1")
-    expansions = sorted(((tokens.expand(bytes((c,))), c) for c in tokens.codes), key=lambda e: -len(e[0]))
+    expansions = tokens.expansions()
     out = bytearray()
     i = 0
     while i < len(raw):
