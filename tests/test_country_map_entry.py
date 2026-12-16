@@ -8,6 +8,7 @@ import unittest
 from collections import Counter
 
 from ntg1 import gdb_country as gc
+from ntg1.lit import LitError
 from ntg1 import lit_update as lu
 
 MOTORWAY_WORD = 0x0001                  # functional class 2, both ways
@@ -307,6 +308,7 @@ class LuxembourgEntryTests(unittest.TestCase):
         self.assertGreater(report["blocks_outside_changed"], 5)         # blocks that point into the renumbered ones
         check = lu.check_update(self.lit, self.first, self.last, blocks, report["renumbered"])
         self.assertEqual(check["names"], 7847)
+        self.assertEqual(check, lu.check_update_together(self.lit, self.first, self.last, blocks, report["renumbered"]))
         after = lu.Session(lu.Patched(self.lit, blocks), self.first, self.last)
         bech = next(c for c in lu.communes(after) if after.name_text(*after.hit(c.record.get(102))) == "BECH")
         new = next(n for n in bech.names if n[0] == "ESSAI NTG, RUE DE L")
@@ -351,6 +353,21 @@ class LuxembourgEntryTests(unittest.TestCase):
         check = lu.check_update(self.lit, self.first, self.last, blocks, remap)
         self.assertEqual((check["names"], check["house_numbers"]), (7846, check["house_numbers_before"]))
         self.assertGreater(check["old_entries_in_another_block"], 5000)
+        # the check that decodes the original and the result one after the other (``_Before``)
+        # against the one that held both: the same counts, and the same fault found in a
+        # result that is wrong (a block left as it was, an entry sent to another number)
+        self.assertEqual(check, lu.check_update_together(self.lit, self.first, self.last, blocks, remap))
+        moved = next(b for b in sorted(remap) if self.first <= b <= self.last and b in blocks and remap[b])
+        without = {b: d for b, d in blocks.items() if b != moved}
+        e, to = next((e, to) for e, to in sorted(remap[moved].items()) if not isinstance(to, tuple))
+        wrong = {**remap, moved: {**remap[moved], e: to + 1}}
+        for bad in ((without, remap), (blocks, wrong), (blocks, {})):
+            faults = []
+            for check_it in (lu.check_update, lu.check_update_together):
+                with self.assertRaises(LitError) as caught:
+                    check_it(self.lit, self.first, self.last, *bad)
+                faults.append(str(caught.exception))
+            self.assertEqual(faults[0], faults[1])
 
     def test_a_token_code_is_freed_for_a_name_that_needs_the_character(self):
         s = lu.Session(self.lit, self.first, self.last)
@@ -406,6 +423,7 @@ class LuxembourgEntryTests(unittest.TestCase):
         blocks, remap = s.finish()
         check = lu.check_update(self.lit, first, last, blocks, remap)
         self.assertEqual(check["lists_not_in_order_before"], 33)      # two are both
+        self.assertEqual(check, lu.check_update_together(self.lit, first, last, blocks, remap))
 
 
 class MonacoMapTests(unittest.TestCase):

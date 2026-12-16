@@ -584,6 +584,7 @@ class PagedList:
             raise LitError("a list starts with a type-%d record" % head.type)
         self.kind = self.pages[0].type
         self.changed = False
+        self._kept = None               # (the session's key, the entries' keys): ``_keys``
         if any(p.type != self.kind for p in self.pages):
             raise LitError("a list with pages of two kinds")
 
@@ -690,15 +691,14 @@ class PagedList:
     def insert(self, text: str, make) -> Optional[tuple]:
         """Add an entry at its place in the order. ``make(page)`` returns (member value or
         raw name, target value). Returns (page, item), or None when there is no room."""
-        entries = self.entries()
-        keys = [self.s.key(e[0]) for e in entries]
-        at = bisect.bisect_right(keys, self.s.key(text))
-        if at < len(entries):
-            page = entries[at][1]
-            k = next(i for i, it in enumerate(page.items) if it is entries[at][2])
-            if k == 0 and at > 0 and len(entries[at - 1][1].items) < PAGE_ITEMS and len(page.items) >= PAGE_ITEMS:
-                page = entries[at - 1][1]
-                k = len(page.items)
+        keys, key = self._keys(), self.s.key(text)
+        spot = bisect.bisect_right(keys, key)
+        if spot < len(keys):
+            page, k = self._place(spot)
+            if k == 0 and spot > 0 and len(page.items) >= PAGE_ITEMS:
+                before = self._place(spot - 1)[0]
+                if len(before.items) < PAGE_ITEMS:
+                    page, k = before, len(before.items)
         else:
             page, k = self.pages[-1], len(self.pages[-1].items)
         if len(page.items) >= PAGE_ITEMS:
@@ -719,6 +719,7 @@ class PagedList:
             self.s.page_raws(page).insert(k, first)
             self.s.touch(page, len(first) + 6)
             self.changed = True
+            keys.insert(spot, key)
         else:
             if not self.s.room(block, 10):
                 return None
@@ -730,7 +731,25 @@ class PagedList:
             page.items.insert(k, item)
             self.s.touch(page, 10)
             self.changed = True
+            keys.insert(spot, key)
         return page, item
+
+    def _keys(self) -> list:
+        """The entries' collation keys in list order, kept with the list and brought along
+        by ``insert``. Made again for every insert (all names of a town's list read each
+        time) they were most of Poland's destination entry (Dec 16)."""
+        kept = self._kept
+        if kept is None or kept[0] is not self.s.key or len(kept[1]) != sum(len(p.items) for p in self.pages):
+            kept = self._kept = (self.s.key, [self.s.key(e[0]) for e in self.entries()])
+        return kept[1]
+
+    def _place(self, spot: int) -> tuple:
+        """(page, place in it) of the list's entry number ``spot``."""
+        for p in self.pages:
+            if spot < len(p.items):
+                return p, spot
+            spot -= len(p.items)
+        raise LitError("a list has no entry %d" % spot)
 
     def _index(self) -> bool:
         """A letter index for a list that was one page and is full: the index becomes the
@@ -1793,12 +1812,183 @@ def same_content(lit, first: int, last: int, new_blocks: dict, remap: dict) -> d
     return dict(count)
 
 
+class _Before:
+    """What ``check_update`` compares a result with, taken from a session of the original
+    and kept in arrays: its entries (what each is), its communes' lists (were they in
+    order) and its street records (house numbers, crossings). The original and the
+    result are then never decoded together: a session of Germany's blocks takes about
+    10 GB, of France's 14 (Dec 16)."""
+
+    def __init__(self, old: Session, remap: dict):
+        # the entries in their order: (block, entry), the record's type, and what it is:
+        # -2 a record, -1 an item, else an item of a name page: its text's place in ``texts``
+        self.block, self.entry, self.kind, self.what, self.texts = array("I"), array("I"), array("i"), array("i"), []
+        # the street records: (block, entry), their house numbers (``numbered`` 0: in a form
+        # not rewritten) and the names they cross: (block, entry) of each crossing item
+        self.street_block, self.street_entry, self.numbered = array("I"), array("I"), array("b")
+        self.numbers_from, self.numbers = array("I", [0]), array("i")
+        self.crossings_from, self.crossing_block, self.crossing_entry = array("I", [0]), array("i"), array("i")
+        for (b, e), (record, item) in old.old.items():
+            self.block.append(b)
+            self.entry.append(e)
+            self.kind.append(record.type)
+            if item is None:
+                self.what.append(-2)
+            elif record.type == PAGE:
+                self.what.append(len(self.texts))
+                self.texts.append(old.name_text(record, item))
+            else:
+                self.what.append(-1)
+            if record.type == STREET and item is None:
+                self.street_block.append(b)
+                self.street_entry.append(e)
+                had = _numbers(record)
+                self.numbered.append(had is not None)
+                self.numbers.extend(sorted(had or ()))
+                self.numbers_from.append(len(self.numbers))
+                for it in record.items:
+                    if it[0].id == 86:
+                        self.crossing_block.append(it[0].value.block)
+                        self.crossing_entry.append(it[0].value.entry)
+                self.crossings_from.append(len(self.crossing_block))
+        found = {id(c.record): c for c in communes(old)}
+        self.key = key = choose_collation(old, list(found.values()))
+        self.communes = len(found)
+        at = {id(r): k for k, (r, item) in old.old.items() if item is None}
+        # was each commune's list in order, by where its record is after the update
+        self.was_fine = {now_at(remap, *at[i]): _in_order_by(key, c) for i, c in found.items() if i in at}
+
+    def __len__(self) -> int:
+        return len(self.block)
+
+    def sig(self, i: int) -> tuple:
+        what = self.what[i]
+        return self.kind[i], what == -2, self.texts[what] if what >= 0 else None
+
+    def streets(self):
+        """(block, entry, house numbers or None, [(block, entry) of the crossings])."""
+        for i in range(len(self.street_block)):
+            a, z = self.crossings_from[i], self.crossings_from[i + 1]
+            yield (self.street_block[i], self.street_entry[i],
+                   set(self.numbers[self.numbers_from[i]:self.numbers_from[i + 1]]) if self.numbered[i] else None,
+                   list(zip(self.crossing_block[a:z], self.crossing_entry[a:z])))
+
+
+def _in_order_by(key, c) -> bool:
+    """Is a commune's street list usable and in the order of ``key``?"""
+    keys = [key(n[0]) for n in c.names]
+    return c.usable and keys == sorted(keys)
+
+
 def check_update(lit, first: int, last: int, new_blocks: dict, remap: dict) -> dict:
     """Read an ``update_streets`` result back and compare it with the original: every old
     entry is the same thing at its new number, every reference in and into the country
     lands on an entry, the lists are in order with indexes that follow the rule, and no
     street lost a house number or a crossing. Raises ``LitError`` on a fault; returns
-    counts."""
+    counts. The original is decoded first and what the comparison needs of it kept
+    (``_Before``), then the result: one session in memory at a time."""
+    import gc
+    after_lit = Patched(lit, new_blocks)
+    before = _Before(Session(lit, first, last), remap)
+    gc.collect()
+    new = Session(after_lit, first, last)
+    count = Counter()
+
+    def sig(s: Session, record, item):
+        return (record.type, item is None, s.name_text(record, item) if record.type == PAGE and item is not None else None)
+
+    for i in range(len(before)):
+        b, e = before.block[i], before.entry[i]
+        at = now_at(remap, b, e)
+        hit = new.old.get(at)
+        if hit is None or before.sig(i) != sig(new, *hit):
+            raise LitError("entry %d:%d is not the same thing after the update" % (b, e))
+        count["old_entries_in_place"] += 1
+        count["old_entries_in_another_block"] += at[0] != b
+    outside = {}
+
+    def exists(ref) -> bool:
+        if first <= ref.block <= last:
+            return (ref.block, ref.entry) in new.old
+        if ref.block not in outside:
+            outside[ref.block] = after_lit.decode_block(ref.block)
+        return outside[ref.block].entry(ref.entry) is not None
+
+    for bi, b in new.blocks.items():
+        if b.entry_count != sum(1 + len(r.items) for r in b.records if r.type != END):
+            raise LitError("block %d: entry count" % bi)
+        for r in b.records:
+            for f in _all_refs(r):
+                if f.value:
+                    if not exists(f.value):
+                        raise LitError("block %d entry %d: reference %s leads nowhere" % (bi, r.entry, f.value))
+                    count["references_inside"] += 1
+    for bi in sorted(b for b in new_blocks if not first <= b <= last):
+        was, now = lit.decode_block(bi), after_lit.decode_block(bi)
+        refs_a = [f.value for r in was.records for f in _all_refs(r)]
+        refs_b = [f.value for r in now.records for f in _all_refs(r)]
+        if len(refs_a) != len(refs_b):
+            raise LitError("block %d: references lost" % bi)
+        for a, b in zip(refs_a, refs_b):
+            want = Ref(*now_at(remap, a.block, a.entry)) if a else a
+            if b != want:
+                raise LitError("block %d: reference %s became %s" % (bi, a, b))
+            count["references_from_outside"] += 1 if a and first <= a.block <= last else 0
+
+    after = communes(new)
+    new.key = before.key
+    # lists that the original has out of order or with another index (Belgium 33 of 657,
+    # the Netherlands about 100 of 393: neither collation fits all) need only stay as they were
+    at_new = {id(r): k for k, (r, item) in new.old.items() if item is None}
+    for c in after:
+        if not before.was_fine.get(at_new.get(id(c.record)), True):
+            count["lists_not_in_order_before"] += 1
+            continue
+        if not _in_order_by(new.key, c):
+            raise LitError("the street list of %s is out of order or its index does not follow the rule"
+                           % _commune_name(new, c))
+        if any(not n[3] for n in c.names if new.inside(n[2][-1].value)):
+            raise LitError("a street name without a street record")
+        for owner, lst in [(c.record, c.streets)] + list(c.localities):
+            if lst is None:
+                continue
+            last_page = lst.pages[-1]
+            if new.hit(owner.get(43, 7)) != (last_page, last_page.items[-1]):
+                raise LitError("a town's last-name reference is not the last name")
+            if lst.kind == SET:
+                members = [(f.value.block, f.value.entry) for p in lst.pages for f in lst.members(p)]
+                if members != sorted(members):
+                    raise LitError("a locality's streets are not in the order of the commune's list")
+        count["names"] += len(c.names)
+        count["street_records"] += len({id(r) for n in c.names for r in n[3]})
+        count["locality_sets"] += sum(1 for _, lst in c.localities if lst is not None)
+        count["names_in_locality_sets"] += sum(len(p.items) for _, lst in c.localities if lst is not None for p in lst.pages)
+    count["communes"] = len(after)
+    if len(after) != before.communes:
+        raise LitError("communes lost")
+    for b, e, had, was in before.streets():
+        now, _ = new.old[now_at(remap, b, e)]
+        has = _numbers(now)
+        if had is not None and (has is None or not had <= has):
+            raise LitError("street record %d:%d lost house numbers" % (b, e))
+        count["house_numbers"] += len(has or ())
+        count["house_numbers_before"] += len(had or ())
+        crossed = {new.hit(Ref(*now_at(remap, vb, ve)))[1] is not None and now_at(remap, vb, ve)
+                   for vb, ve in was if first <= vb <= last}
+        crosses = {(it[0].value.block, it[0].value.entry) for it in now.items if it[0].id == 86}
+        if not {x for x in crossed if x} <= crosses:
+            raise LitError("street record %d:%d lost a crossing" % (b, e))
+        order = [(it[0].value.block, it[0].value.entry) for it in now.items if it[0].id == 86]
+        if was == sorted(was) and order != sorted(order):
+            raise LitError("street record %d:%d: crossings out of order" % (b, e))
+    count["blocks"] = len(new_blocks)
+    count["largest_block"] = max((len(d) for d in new_blocks.values()), default=0)
+    return dict(count)
+
+
+def check_update_together(lit, first: int, last: int, new_blocks: dict, remap: dict) -> dict:
+    """``check_update`` with the original and the result decoded together, as it was
+    until Dec 16: the reference of the tests."""
     after_lit = Patched(lit, new_blocks)
     old, new = Session(lit, first, last), Session(after_lit, first, last)
     count = Counter()
