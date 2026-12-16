@@ -178,6 +178,9 @@ blocks:
 | Germany | 2,828 (59.4 MB) | 2,427,214 | 1,261,108 | about 10 GB, 10 min |
 | France | 4,317 (84.8 MB) | 3,368,029 | 2,386,690 | about 14 GB, 12 min |
 
+(Sessions as they were on Dec 15. After the changes under Done: Poland
+1.28 GB, Germany 5.61 GB measured, France then about 8 GB.)
+
 and `check_update` decoded two of them together. Of Poland's 2.65 GB:
 6.9 million lists 0.7 GB, 10.7 million `Field` objects 0.85 GB, the
 table of the old entries (a dict of tuples) 0.45 GB, 2.8 million `Ref`
@@ -410,6 +413,19 @@ SHA-256 `40eb8f0d…2145e`).
     gave, which holds its nodes three times as tuples: of the 2.1 GB the
     loop over Poland's streets added, 1.0 GB is left (the new records and
     their house numbers); a pass peaks at 4.1 GB where it peaked at 5.0,
+    with the same counts.
+  - equal house-number items are one list in a session
+    (`Session.shared`, for the disc's records as they are decoded and for
+    each structure `house_struct` makes). An item is field 139 = 0 and a
+    number: Poland's records have 2.28 million of them, 3,385 different,
+    and they were two fifths of a session's fields and a third of its
+    lists. Sessions measured with it: Poland 1.28 GB (1.81), Germany
+    5.61 GB (8.02; 11 min to decode). Nothing changes an item in place;
+  - `Session.finish` keeps, for every reference it renumbers, the field
+    alone (the field holds its target; the pair beside it was 0.7 GB for
+    Germany's 13 million references), and each entry's new place as one
+    number (block << 24 | entry) in place of a pair.
+    With these three a pass over Poland's streets peaks at 3.1 GB (4.1),
     with the same counts.
   A country whose new streets need more blocks is entered twice (in
   place, to learn how much room is missing, then in the blocks it moved

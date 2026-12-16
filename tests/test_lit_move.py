@@ -128,5 +128,36 @@ class MoveTests(unittest.TestCase):
         self.assertFalse(any(b > z for b in incoming))
 
 
+class SharedNumbersTests(unittest.TestCase):
+    """``Session.shared``: equal house-number items are one list in a session."""
+
+    def test_equal_items_are_one_list_and_read_the_same(self):
+        from types import SimpleNamespace
+        from ntg1.lit_country import house_struct
+        from ntg1.lit_records import Field, house_numbers
+        from ntg1.lit_update import Session, _numbers
+        session = SimpleNamespace(_numbers={})
+        a, b, c = house_struct({1, 2, 3, 7, 40}), house_struct({1, 2, 3, 7, 40}), house_struct({2, 3, 9})
+        plain = [list(house_numbers(x)) for x in (a, b, c)]
+        before = [[[(f.id, f.sub, f.value) for f in item] for item in x.items] for x in (a, b, c)]
+        for x in (a, b, c):
+            self.assertIs(Session.shared(session, x), x)
+        self.assertEqual([list(house_numbers(x)) for x in (a, b, c)], plain)
+        self.assertEqual([[[(f.id, f.sub, f.value) for f in item] for item in x.items] for x in (a, b, c)], before)
+        self.assertTrue(a.items and all(i is j for i, j in zip(a.items, b.items)))
+        self.assertIs(a.fields, b.fields)
+        ids = {id(item) for x in (a, b, c) for item in x.items}
+        self.assertEqual(len(ids), len({tuple(map(tuple, item)) for x in before for item in x}))
+        record = SimpleNamespace(get=lambda i, sub: a if (i, sub) == (52, 10) else None)
+        self.assertEqual(_numbers(record), {1, 2, 3, 7, 40})
+        self.assertIsNone(Session.shared(session, None))
+        # an item with a value that is no number stays the structure's own
+        odd = house_struct({5})
+        odd.items[0] = [Field(139, 0, 0), Field(515, 0, b"5a")]
+        own = odd.items[0]
+        Session.shared(session, odd)
+        self.assertIs(odd.items[0], own)
+
+
 if __name__ == "__main__":
     unittest.main()

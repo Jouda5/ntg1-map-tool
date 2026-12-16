@@ -201,7 +201,14 @@ class Session:
     def __init__(self, lit, first: int, last: int, budgets: Optional[dict] = None, spread: bool = True,
                  limit: Optional[int] = None):
         self.lit, self.first, self.last = lit, first, last
-        self.blocks = {i: lit.decode_block(i) for i in range(first, last + 1)}
+        self._numbers = {}              # the house-number items and fields of ``shared``
+        self.blocks = {}
+        for i in range(first, last + 1):
+            self.blocks[i] = b = lit.decode_block(i)
+            for r in b.records:
+                for f in r.fields:
+                    if f.id == 52 and f.sub == 10 and isinstance(f.value, Struct):
+                        self.shared(f.value)
         self.sizes = {i: len(lit.block(i)) for i in self.blocks}
         self.limit = limit or max(size for _, size in lit.blocks())    # no block larger than the file's largest
         self.budgets = budgets or {}
@@ -307,6 +314,26 @@ class Session:
         self.touch(record, grow)
 
     # -- writing --
+    def shared(self, numbers: Optional[Struct]) -> Optional[Struct]:
+        """A house-number structure (field 52.10 of a street record) with its items, and
+        its own fields, shared with the equal ones of the session. An item is field 139 = 0
+        and a number (``_numbers``), and a country's millions of items are a few thousand
+        different ones: Poland has 2.28 million, 3,385 different, and they were two fifths
+        of a session's fields and a third of its lists (Dec 16). Nothing changes such an
+        item in place: new numbers are a new structure (``lit_country.house_struct``),
+        which goes through here too."""
+        if numbers is None:
+            return None
+        seen = self._numbers
+        for k, item in enumerate(numbers.items):
+            key = tuple([(f.id, f.sub, f.value) for f in item])
+            if all(type(v) is int for _, _, v in key):
+                numbers.items[k] = seen.setdefault((1, key), item)
+        key = tuple([(f.id, f.sub, f.value) for f in numbers.fields])
+        if all(type(v) is int for _, _, v in key):
+            numbers.fields = seen.setdefault((0, key), numbers.fields)
+        return numbers
+
     def finish(self) -> tuple:
         """({block: bytes} of the blocks that changed, {block: {old entry: new entry, or
         (block, entry) for an entry that is in another block now}})."""
@@ -320,36 +347,44 @@ class Session:
         data, sizes, drawn = {}, {}, {}
         dirty = set(self.blocks)
         for _ in range(ROUNDS):
+            # where each record and item is now, as one number (block << 24 | entry): a pair
+            # for each of Germany's ten million entries was half a GB more
             place, item_place = {}, {}
             for bi, b in self.blocks.items():
-                e = 0
+                e, base = 0, bi << 24
                 for r in b.records:
-                    place[id(r)] = (bi, e)
+                    place[id(r)] = base | e
                     for k, item in enumerate(r.items):
-                        item_place[id(item)] = (bi, e + 1 + k)
+                        item_place[id(item)] = base | (e + 1 + k)
                     e += 1 + len(r.items)
+                if e >> 24:
+                    raise LitError("block %d has %d entries" % (bi, e))
             for bi, b in self.blocks.items():
                 refs = []
                 for r in b.records:
-                    for f, to in links[id(r)]:
+                    for f in links[id(r)]:
+                        to = f.value
                         at = place.get(id(to.record)) if to.item is None else item_place.get(id(to.item))
                         if at is None:
                             raise LitError("a reference points at an entry that is gone")
                         refs.append(at)
                 if bi not in dirty and drawn.get(bi) == refs:
                     continue                # nothing in it, and nothing it points at, has moved
-                at = iter(refs)
+                at, symbolic = iter(refs), []
                 for r in b.records:
-                    r.entry = place[id(r)][1]
-                    for f, to in links[id(r)]:
-                        f.value = Ref(*next(at))
+                    r.entry = place[id(r)] & 0xFFFFFF
+                    for f in links[id(r)]:
+                        symbolic.append(f.value)
+                        to = next(at)
+                        f.value = Ref(to >> 24, to & 0xFFFFFF)
                 b.entry_count = sum(1 + len(r.items) for r in b.records if r.type != END)
                 sizes[bi] = []
                 data[bi] = encode_block(schema, b, sizes[bi])
                 drawn[bi] = refs
+                back = iter(symbolic)
                 for r in b.records:
-                    for f, to in links[id(r)]:
-                        f.value = to
+                    for f in links[id(r)]:
+                        f.value = next(back)
             over = [bi for bi in sorted(data) if len(data[bi]) > self.limit]
             if not over:
                 break
@@ -363,13 +398,15 @@ class Session:
             at = place.get(id(record)) if item is None else item_place.get(id(item))
             if at is None:
                 raise LitError("entry %d:%d is gone" % (bi, old))
+            at = (at >> 24, at & 0xFFFFFF)
             if at != (bi, old):
                 remap[bi][old] = at[1] if at[0] == bi else at
         return {bi: d for bi, d in data.items() if d != self.lit.block(bi)}, dict(remap)
 
     def _symbolic(self) -> dict:
         """Every reference into the country's blocks as a ``_To``, so that it follows its
-        target wherever that ends up: {id(record): [(field, _To)]}."""
+        target wherever that ends up: {id(record): [the fields that hold one]} (a field and
+        its ``_To`` as a pair were 0.7 GB more for Germany's 13 million references)."""
         links = {}
         for b in self.blocks.values():
             for r in b.records:
@@ -384,7 +421,7 @@ class Session:
                             elif isinstance(v, _To) or (isinstance(v, Ref) and self.inside(v)):
                                 record, item = self.hit(v)
                                 f.value = _To(record, item)
-                                out.append((f, f.value))
+                                out.append(f)
                 walk(r)
                 links[id(r)] = out
         return links
@@ -1362,7 +1399,7 @@ def update_streets(lit, first: int, last: int, roads: list, addresses: list, inc
                 if not s.room(s.where[id(r)], 2 * len(more) + 4):
                     count["numbers_not_added"] += len(more)
                     continue
-                hs = house_struct(have[id(r)] | more)
+                hs = s.shared(house_struct(have[id(r)] | more))
                 r.fields = [f for f in r.fields if not (f.id == 52 and f.sub == 10)] + [Field(52, 10, hs)]
                 s.touch(r, 2 * len(more) + 4)
                 count["numbers_added"] += len(more)
@@ -1422,7 +1459,7 @@ def update_streets(lit, first: int, last: int, roads: list, addresses: list, inc
         block = s.where[id(spot_record)]
         position = s.stored(block, anchor)
         numbers = {n for _, n in st["numbers"] if n < 1 << 20}
-        hs = house_struct(numbers) if numbers else None
+        hs = s.shared(house_struct(numbers)) if numbers else None
         need = 10 + (2 * len(numbers) + 4 if hs else 0)
         if position is None:
             count["new_outside_the_block_area"] += 1
@@ -1480,7 +1517,7 @@ def update_streets(lit, first: int, last: int, roads: list, addresses: list, inc
         if not s.room(s.where[rid], 2 * len(more) + 4):
             count["numbers_not_added"] += len(more)
             continue
-        hs = house_struct(have | more)
+        hs = s.shared(house_struct(have | more))
         r.fields = [f for f in r.fields if not (f.id == 52 and f.sub == 10)] + [Field(52, 10, hs)]
         s.touch(r, 2 * len(more) + 4)
         count["place_numbers_added"] += len(more)
