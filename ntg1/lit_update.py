@@ -1020,6 +1020,16 @@ def update_streets(lit, first: int, last: int, roads: list, addresses: list, inc
     count["osm_streets"] = len(streets)
     all_roads = _Roads(roads)
 
+    # a commune's names as the loop below asks for them, made once and kept with the list
+    # (made again for every new street they took hours on Poland, Dec 16)
+    names_of = {}                       # id(commune) -> (texts, normalized names, collation keys)
+
+    def names(c) -> tuple:
+        got = names_of.get(id(c))
+        if got is None:
+            got = names_of[id(c)] = ({n[0] for n in c.names}, {normalize_name(n[0]) for n in c.names},
+                                     [s.key(n[0]) for n in c.names])
+        return got
     new_item = {}                       # (id(commune), key) -> _To of the new name
     numbered = set()                    # ids of the records that got house numbers
     added = []                          # (street, commune, name ref, record)
@@ -1087,11 +1097,11 @@ def update_streets(lit, first: int, last: int, roads: list, addresses: list, inc
         if not c.usable:
             count["new_list_not_usable"] += 1
             continue
-        if any(t == text or normalize_name(t) == st["key"] for t, _, _, _ in c.names):
+        texts, normalized, keys = names(c)
+        if text in texts or st["key"] in normalized:
             count["new_same_name_elsewhere_in_commune"] += 1
             continue
         # the street record: before the record of the next name in the list
-        keys = [s.key(n[0]) for n in c.names]
         at = bisect.bisect_right(keys, s.key(text))
         spot_record = None
         for text2, page2, item2, records2 in c.names[at:]:
@@ -1133,6 +1143,9 @@ def update_streets(lit, first: int, last: int, roads: list, addresses: list, inc
         recs = s.blocks[block].records
         s.insert_record(block, next(i for i, r in enumerate(recs) if r is spot_record) + after, record, need)
         c.names.insert(at, (text, name_page[0], name_page[1], [record]))
+        texts.add(text)
+        normalized.add(normalize_name(text))
+        keys.insert(at, s.key(text))
         new_item[(id(c), st["key"])] = name_ref = _To(*name_page)
         added.append((st, c, name_ref, record))
         count["added"] += 1
@@ -1178,17 +1191,28 @@ def update_streets(lit, first: int, last: int, roads: list, addresses: list, inc
         count["place_records_with_new_numbers"] += 1
 
     # crossings of the new streets, both ways
-    for st, c, name_ref, record in added:
+    named_of = {}                       # id(commune) -> {normalized name: [its names with records]}
+
+    def named(c) -> dict:               # the lists stay as they are from here on
+        got = named_of.get(id(c))
+        if got is None:
+            got = named_of[id(c)] = defaultdict(list)
+            for n in c.names:
+                if n[3]:
+                    got[normalize_name(n[0])].append(n)
+        return got
+    record_of = {id(ref): r for _, _, ref, r in added}      # a new name's record (not a search of
+    for st, c, name_ref, record in added:                   # ``added`` for every crossing: hours on Poland)
         for key in sorted(st["crossing"]):
             other = new_item.get((id(c), key))
             other_record = None
             if other is not None:
-                other_record = next(r for x, cc, ref, r in added if ref is other)
+                other_record = record_of[id(other)]
             else:
-                hits = [(i, n) for i, n in enumerate(c.names) if normalize_name(n[0]) == key and n[3]]
+                hits = named(c).get(key, ())
                 if len(hits) == 1:
-                    other = _To(hits[0][1][1], hits[0][1][2])
-                    other_record = min(hits[0][1][3], key=lambda r: _nearest(st["points"], s.native(r, r.get(34)))[0])
+                    other = _To(hits[0][1], hits[0][2])
+                    other_record = min(hits[0][3], key=lambda r: _nearest(st["points"], s.native(r, r.get(34)))[0])
             if other is None:
                 continue
             if _add_crossing(s, record, other):
