@@ -396,10 +396,15 @@ SHA-256 `40eb8f0d…2145e`).
     in memory where there were two. `check_update_together` is the old
     check; the tests compare the two on Luxembourg and Belgium (equal
     counts) and on three faulty results (the same fault);
-  - `Field`, `Struct`, `Record` and `Ref` have slots, and a session's
-    table of old entries is two lists a block (`_Entries`): Poland's
-    session 1.79 GB where it was 2.65 (Germany's then about 6.6 GB,
-    France's 9.5).
+  - `Field`, `Struct` and `Ref` have slots, and a session's table of old
+    entries is two lists a block (`_Entries`): Poland's session 1.81 GB
+    where it was 2.65 (Germany's then about 6.7 GB, France's 9.6).
+    `Record` has none: `subset_lit` and `lit_street` hang notes on
+    records, and only the whole suite showed it (a Luxembourg build cuts
+    no region out of the LIT).
+  - `TokenTable` keeps its tokens' expanded texts while its codes stay as
+    they are: `encode_text` expanded and sorted all of a block's tokens
+    for every name it wrote.
   The stage's count moves within a country (the street names done).
   Luxembourg gives the same image after each of these (`01fe020a…`).
 - **Where a silent stage is** (Dec 16). `NTG1_STACKS=<seconds>` makes the
