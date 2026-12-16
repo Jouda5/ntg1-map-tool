@@ -14,8 +14,9 @@ So:
   ``phys_footprint``, what Activity Monitor shows; Linux: resident + swapped);
 * ``available()`` is the memory still there without compressing or swapping: on macOS
   the physical memory less wired, anonymous and compressed pages *at their uncompressed
-  size*, so memory squeezed into the compressor counts as used, not as free; Linux
-  ``MemAvailable``;
+  size*, so memory squeezed into the compressor counts as used, not as free (and less
+  what this process freed and the system has not taken back, ``_darwin_reusable``);
+  Linux ``MemAvailable``;
 * ``run_forked`` runs jobs in forked processes, one process a job, starting a job only
   while the memory it is expected to need is available (an estimate from the jobs' own
   peaks so far, per byte of ``size``), and when memory runs short anyway it stops the job
@@ -62,7 +63,7 @@ def available() -> Optional[int]:
             vm = _darwin_vm()
             if vm is None:
                 return None
-            used = vm["wired"] + vm["anonymous"] + vm["compressed"]
+            used = vm["wired"] + vm["anonymous"] + vm["compressed"] - _darwin_reusable()
             return max(0, (total() or 0) - used)
         if os.path.exists("/proc/meminfo"):
             with open("/proc/meminfo") as f:
@@ -159,6 +160,28 @@ def _darwin_vm() -> Optional[dict]:
     return {"wired": st.wire_count * page, "anonymous": st.internal_page_count * page,
             "compressed": st.total_uncompressed_pages_in_compressor * page,
             "free": (st.free_count + st.speculative_count) * page, "file": st.external_page_count * page}
+
+
+def _darwin_reusable() -> int:
+    """Bytes this process has freed that the system has not taken back yet. A large block
+    stays mapped after ``free`` as "reusable" pages: they are not in the process's
+    footprint, the system takes them when it needs memory (nothing is compressed or
+    written), but until then it counts them among the anonymous pages. Germany's build
+    (Dec 16): the main process read 109 tiles' split lines, about 100 MB each, and with
+    a footprint of 1.6 GB had 14.2 GB of them; ``available`` said 7 GB where 21 GB were
+    to be had, and the next stage ran its 416 jobs one at a time."""
+    import ctypes
+    try:
+        libc = _libc()
+        info = (ctypes.c_uint64 * 64)()         # task_vm_info: reusable is its 11th 8 bytes
+        count = ctypes.c_uint32(len(info) * 2)
+        libc.mach_task_self.restype = ctypes.c_uint32
+        TASK_VM_INFO = 22
+        if libc.task_info(libc.mach_task_self(), TASK_VM_INFO, ctypes.byref(info), ctypes.byref(count)) != 0:
+            return 0
+        return int(info[10])
+    except (OSError, AttributeError, ValueError):
+        return 0
 
 
 def _windows_status():

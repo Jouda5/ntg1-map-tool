@@ -467,6 +467,14 @@ SHA-256 `40eb8f0d…2145e`).
   The main process: 2.9 GB at most before the assembly, 4.5 GB in it; all
   processes together 12.3 GB for a moment (the 13 jobs that read the
   built-up areas for the map).
+- **Freed memory counted as available** (Dec 16, macOS). A large block
+  stays mapped after `free` as "reusable" pages, outside the process's
+  footprint but among the system's anonymous pages until it takes them.
+  Germany's main process (footprint 1.6 GB) had 14.2 GB of them after
+  reading 109 tiles' split lines; `memory.available` said 7 GB where
+  21 GB were to be had, and the roads of the 416 split tiles were read one
+  job at a time (a tile a minute). `available` now adds the process's own
+  reusable bytes (`_darwin_reusable`, `task_info`).
 - **Where a silent stage is** (Dec 16). `NTG1_STACKS=<seconds>` makes the
   command line and every forked job write the Python stack of all
   threads to `<NTG1_STACKS_FILE>-<pid>.txt` every that many seconds

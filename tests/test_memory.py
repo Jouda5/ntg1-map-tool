@@ -67,6 +67,21 @@ class TestComputer(unittest.TestCase):
             self.assertGreater(own, 1 << 20)
             self.assertGreater(more, own + (150 << 20))
 
+    @unittest.skipUnless(sys.platform == "darwin", "macOS keeps freed large blocks as reusable pages")
+    def test_what_a_process_freed_is_available(self):
+        # in a process of its own: a large block freed stays mapped, and is not counted as used
+        import subprocess
+        code = ("import sys; sys.path.insert(0, %r); from ntg1 import memory as M; a = M._darwin_reusable(); "
+                "block = bytearray(b'\x01') * (300 << 20); b = M._darwin_reusable(); held = M.footprint(); "
+                "del block; print(a, b, M._darwin_reusable(), held, M.footprint())"
+                % os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+        before, holding, after, held, freed = map(int, subprocess.run(
+            [sys.executable, "-c", code], capture_output=True, text=True, check=True).stdout.split())
+        self.assertLess(before, 50 << 20)
+        self.assertLess(holding, 50 << 20)
+        self.assertGreater(after, 250 << 20)
+        self.assertGreater(held, freed + (250 << 20))
+
     def test_gone_process_has_no_footprint(self):
         self.assertIsNone(M.footprint(2 ** 22 + 12345))
 
