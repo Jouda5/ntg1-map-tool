@@ -2037,6 +2037,14 @@ class _GroupTile:
         self.links = {i: tile.links[i] for i in links}
         self.border = {n: list(tail) for n, tail in tile.border.items()}
 
+    def __setstate__(self, state):
+        # as it comes out of a job or the cache, every number is an object of its own: a
+        # link's id and its two nodes are made the keys they equal (a sixth of a tile)
+        self.__dict__.update(state)
+        same = {n: n for n in self.nodes}
+        for i, l in self.links.items():
+            l.id, l.a, l.b = i if l.id == i else l.id, same.get(l.a, l.a), same.get(l.b, l.b)
+
 
 def _graph_name(t, own: bool = False) -> str:
     """The cache name of the tile's graph: built with the roads agreed for its border

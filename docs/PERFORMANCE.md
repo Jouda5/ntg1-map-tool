@@ -475,6 +475,15 @@ SHA-256 `40eb8f0d…2145e`).
   21 GB were to be had, and the roads of the 416 split tiles were read one
   job at a time (a tile a minute). `available` now adds the process's own
   reusable bytes (`_darwin_reusable`, `task_info`).
+- **A tile's links for the searches over the group** (Dec 16).
+  `build_group` keeps of every tile its `_GroupTile` (for a half of a
+  split tile: all its links) until levels 3 and 4 are chosen; Germany's
+  416 split tiles took the main process from 2.7 to 7.6 GB, about 12 MB a
+  tile. `xac_tile.TileLink` has slots (each link's own dict was a third
+  of it; a cache's files from before are read as they are), and a
+  `_GroupTile` that comes out of a job has one object for a link's id and
+  nodes and the keys they equal: one of Germany's tiles 24 MB where it
+  was 35.
 - **Where a silent stage is** (Dec 16). `NTG1_STACKS=<seconds>` makes the
   command line and every forked job write the Python stack of all
   threads to `<NTG1_STACKS_FILE>-<pid>.txt` every that many seconds

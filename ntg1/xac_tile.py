@@ -41,7 +41,10 @@ class TooMuchData(InvalidError):
     """A tile's roads do not fit the blocks it may have (``MAX_TILE_BLOCKS`` at most)."""
 
 
-@dataclass
+# With slots: a country's tiles hold millions of links, and each one's own dict was a third
+# of what the main process keeps of a tile for the searches over the group (Germany's 416
+# split tiles: about 12 MB each, Dec 16).
+@dataclass(slots=True)
 class TileLink:
     id: object
     a: object
@@ -49,6 +52,14 @@ class TileLink:
     word: int                       # expanded attribute word (bits 31 and 15 clear)
     pair: tuple = ()                # pair words when bit 30 is set
     lst: tuple = ()                 # list words when bit 29 is set (raw, with bit 14 chaining)
+
+    def __getstate__(self):
+        return (self.id, self.a, self.b, self.word, self.pair, self.lst)
+
+    def __setstate__(self, state):
+        if isinstance(state, dict):         # a build cache's file from before the slots
+            state = (state["id"], state["a"], state["b"], state["word"], state.get("pair", ()), state.get("lst", ()))
+        self.id, self.a, self.b, self.word, self.pair, self.lst = state
 
 
 @dataclass
