@@ -64,3 +64,71 @@ class OpenLineTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class PackedTests(unittest.TestCase):
+    """The map's lines chained in arrays (a country's: ``Segments``, ``packed_chains``,
+    ``Lines``) are the lists' lines, one for one."""
+
+    def town(self, seed: int, n: int = 900) -> list:
+        """Streets on a grid of nodes with a few names, categories, one-ways, bridges,
+        roundabouts, double links and map-only pieces: forks and loops of every kind."""
+        import random
+        rnd = random.Random(seed)
+        node = lambda: (5000 + 40 * rnd.randrange(14), -3000 + 40 * rnd.randrange(14))
+        names = [None, None, "RUE A", "RUE B", "ALLEE C", "RING"]
+        numbers = [(), (), (), (("W", "N7"),), (("W", "N7"), ("V", "A1"))]
+        out = []
+        for _ in range(n):
+            a = node()
+            b = (a[0] + 40 * rnd.choice((-1, 0, 1)), a[1] + 40 * rnd.choice((-1, 0, 1)))
+            if a == b:
+                continue
+            extra = rnd.random() < 0.1
+            out.append((a, b, rnd.choice((0, 1, 2, 3, 4, 4, 6, 7)), rnd.choice((0, 0, 0, 0x800, 0x1000)),
+                        rnd.choice((0, 0, 1, -1)), rnd.choice(names), () if extra else rnd.choice(numbers),
+                        rnd.random() < 0.1, rnd.random() < 0.1, extra))
+        pts, more = ring()
+        return out + more + [seg(pts[k], (pts[k][0] + 300, pts[k][1]), "RING") for k in (0, 3)]
+
+    def test_segments_read_like_the_list(self):
+        segs = self.town(1)
+        packed = gc.Segments(segs)
+        self.assertEqual(len(packed), len(segs))
+        self.assertEqual(list(packed), segs)
+        self.assertEqual(packed[17], segs[17])
+
+    def test_even_categories(self):
+        segs = [s for s in self.town(2) if not s[9]]
+        packed = gc.Segments(segs)
+        packed.even_categories()
+        self.assertEqual(list(packed), gc._even_categories(segs))
+        self.assertNotEqual(list(packed), segs)
+
+    def test_chains_are_the_lists(self):
+        for seed in range(6):
+            segs = self.town(seed, 300 + 250 * seed)
+            for with_direction in (True, False):
+                want = gc.chains(segs, with_direction)
+                self.assertEqual(list(gc.packed_chains(gc.Segments(segs), with_direction=with_direction)), want)
+            some = [s for s in segs if s[2] <= 2]
+            plain = [s[:3] + (s[3] & ~0x1000, s[4], None) + s[6:] for s in some]
+            got = gc.packed_chains(gc.Segments(segs), 2, True, False)
+            self.assertEqual(list(got), gc.chains(plain, False))
+            for shortest, speck in ((0.0, 300.0), (60.0, 300.0), (200.0, 90.0)):
+                self.assertEqual(list(got.without_loose_ends(shortest, speck)),
+                                 gc._without_loose_ends(gc.chains(plain, False), shortest, speck))
+
+    def test_layer_lines_are_the_lists(self):
+        for seed in (3, 4):
+            segs = self.town(seed, 1200)
+            for layer, shift in enumerate((0, 3, 5, 7, 8)):
+                want = gc.layer_lines(segs, layer, shift)
+                got = gc.layer_lines(gc.Segments(segs), layer, shift)
+                self.assertIsInstance(got, gc.Lines)
+                self.assertEqual(list(got), want)
+                self.assertEqual((len(got), got.points()), (len(want), sum(len(l[2]) for l in want)))
+                a, b = gc._Index(want, 320), gc._Index(got, 320)
+                self.assertEqual(a.grid, b.grid)
+                self.assertEqual(a.in_box((5000, -3000, 5200, -2800)), b.in_box((5000, -3000, 5200, -2800)))
+            self.assertTrue(gc.layer_lines(gc.Segments(segs), 0, 0)[0])

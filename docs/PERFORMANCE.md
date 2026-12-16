@@ -421,6 +421,32 @@ SHA-256 `40eb8f0d…2145e`).
   (not the names: the first hundred are most of a country), the first
   pass and the later ones three tenths each.
   Luxembourg gives the same image after each of these (`01fe020a…`).
+- **The map's lines in arrays** (Dec 16). The map stage held a country's
+  built roads as a list, the segments made of them as tuples, and the
+  dictionaries `chains` joins them with: Poland's process stood at 5.2 GB
+  (6.3 million segments; on their own, with layer 0's lines: 5.7 GB at
+  most). Now `gdb_for_tiles` reads the roads a tile's list after another
+  into `gdb_country.Segments` (arrays, 29 bytes a segment), and
+  `layer_lines` of a `Segments` joins them by numbers (`packed_chains`:
+  a segment's kind and its two nodes are numbers, the ends at a node lie
+  together in one array, each end's partner is a place in another) and
+  gives the layer as `Lines` (8 bytes a point), which `_Index` reads like
+  the list. Poland: 0.26 GB for the segments and a layer's lines, 0.8 GB
+  at most. `segments`, `chains`, `_without_loose_ends` and the list path
+  of `layer_lines` stay as the references: all of Poland's lines are
+  equal on the five layers (1,391,882 on layer 0, with road numbers and
+  map-only pieces), and tests compare the two forms on random towns.
+  Luxembourg: the same image (`01fe020a…`). Layer 0's lines take 130 s
+  where the lists took 80; the stage's time is the tiles' (Poland 45 min,
+  39 of them layer 0).
+- **Poland, built** (Dec 16, from its cache, on the code before the two
+  entries above and the new streets kept slim): 2 h 49 min, an image of
+  1.43 GB (`--regions 6`), read back. Tile inputs and levels from the
+  cache 24 min, destination entry 77 min (its process 7.6 GB at most),
+  the map 45 min (5.2 GB), the assembly 18 min, the image under a minute.
+  The main process: 2.9 GB at most before the assembly, 4.5 GB in it; all
+  processes together 12.3 GB for a moment (the 13 jobs that read the
+  built-up areas for the map).
 - **Where a silent stage is** (Dec 16). `NTG1_STACKS=<seconds>` makes the
   command line and every forked job write the Python stack of all
   threads to `<NTG1_STACKS_FILE>-<pid>.txt` every that many seconds

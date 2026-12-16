@@ -25,6 +25,7 @@ from __future__ import annotations
 
 import bisect
 import math
+from array import array
 import re
 import unicodedata
 from collections import Counter, defaultdict
@@ -482,23 +483,361 @@ def _without_loose_ends(lines: list, shortest: float, speck: float) -> list:
     return out
 
 
-def layer_lines(segs: list, layer: int, shift: int) -> list:
-    """The lines of one layer in native units: [(attribute, label or None, [points], extra)]."""
+# -- the same in arrays, for a country ---------------------------------------------------------
+#
+# A country's segments as a list of tuples, and the dictionaries ``chains`` joins them with,
+# are most of what the map stage holds: 5 GB for Poland's 6.3 million built roads (Dec 16),
+# three to four times that for Germany. ``Segments`` keeps them in arrays, and
+# ``layer_lines`` of a ``Segments`` chains them by numbers (``packed_chains``) and gives its
+# lines as ``Lines``, in arrays too. The list forms above stay as they are: they are the
+# references the tests compare the packed forms with, line for line.
+
+_NX = 1 << 32                   # a point as one number: x * _NX + y + _NY
+_NY = 1 << 31
+
+
+class Segments:
+    """``segments``' list in arrays: 29 bytes a segment, where a tuple with its two points
+    takes about 380. It reads like the list (length, index, iteration give the same
+    tuples) and grows by ``append`` and ``extend``."""
+
+    def __init__(self, items=()):
+        self.ax, self.ay, self.bx, self.by = array("i"), array("i"), array("i"), array("i")
+        self.cat, self.sign, self.bits = array("b"), array("b"), array("H")
+        self.flags = array("B")                 # 1 roundabout, 2 ramp, 4 extra (the map's only)
+        self.name, self.numbers = array("I"), array("I")        # places in ``names``, ``number_sets``
+        self.names, self._names = [None], {None: 0}
+        self.number_sets, self._number_sets = [()], {(): 0}
+        self.extend(items)
+
+    def append(self, segment: tuple) -> None:
+        (ax, ay), (bx, by), cat, bits, sign, name, numbers, roundabout, ramp, extra = segment
+        n = self._names.get(name)
+        if n is None:
+            n = self._names[name] = len(self.names)
+            self.names.append(name)
+        numbers = tuple(numbers)
+        k = self._number_sets.get(numbers)
+        if k is None:
+            k = self._number_sets[numbers] = len(self.number_sets)
+            self.number_sets.append(numbers)
+        self.ax.append(ax)
+        self.ay.append(ay)
+        self.bx.append(bx)
+        self.by.append(by)
+        self.cat.append(cat)
+        self.sign.append(sign)
+        self.bits.append(bits)
+        self.flags.append((1 if roundabout else 0) | (2 if ramp else 0) | (4 if extra else 0))
+        self.name.append(n)
+        self.numbers.append(k)
+
+    def extend(self, segments) -> None:
+        for s in segments:
+            self.append(s)
+
+    def __len__(self) -> int:
+        return len(self.cat)
+
+    def __getitem__(self, i: int) -> tuple:
+        f = self.flags[i]
+        return ((self.ax[i], self.ay[i]), (self.bx[i], self.by[i]), self.cat[i], self.bits[i], self.sign[i],
+                self.names[self.name[i]], self.number_sets[self.numbers[i]], bool(f & 1), bool(f & 2), bool(f & 4))
+
+    def __iter__(self):
+        return (self[i] for i in range(len(self)))
+
+    def even_categories(self) -> None:
+        """``_even_categories``, in place."""
+        ax, ay, bx, by, cat, flags = self.ax, self.ay, self.bx, self.by, self.cat, self.flags
+        length = defaultdict(Counter)
+        for i, k in enumerate(self.numbers):
+            if k and not flags[i] & 2:
+                d = math.hypot(bx[i] - ax[i], by[i] - ay[i])
+                for n in self.number_sets[k]:
+                    length[n][cat[i]] += d
+        usual = {n: c.most_common(1)[0][0] for n, c in length.items()}
+        lowest = [min([8] + [usual[n] for n in numbers if n in usual]) for numbers in self.number_sets]
+        for i, k in enumerate(self.numbers):
+            if k and not flags[i] & 2 and lowest[k] < cat[i] != 7:
+                cat[i] = lowest[k]
+
+
+def packed_segments(roads, shields: dict) -> Segments:
+    """``segments`` of built roads as ``Segments``; the roads are read one after another
+    (an iterator will do: a country's are never one list)."""
+    out = Segments()
+    names, numbers = {}, {}
+    for a, b, word, pair, tags in roads:
+        if a == b:
+            continue
+        at = decode(word, pair)
+        cat = category(word, tags)
+        sign = {"forward": 1, "backward": -1}.get(at.direction, 0)
+        raw = tags.get("name") if tags else None
+        if raw not in names:
+            names[raw] = (display_text(raw) if raw else None) or None
+        ref = tags.get("ref") if tags else None
+        if ref not in numbers:
+            numbers[ref] = tuple(road_numbers(tags, shields))
+        ramp = bool(at.ramp) or str((tags or {}).get("highway", "")).endswith("_link")
+        out.append((a, b, cat, (0x800 if at.tunnel else 0) | (0x1000 if at.bridge else 0), sign, names[raw],
+                    numbers[ref], bool(at.roundabout), ramp, False))
+    out.even_categories()
+    return out
+
+
+class _Joins:
+    """The nodes where more than two segment ends meet, for ``open_lines``."""
+    __slots__ = ("first",)
+
+    def __init__(self, first):
+        self.first = first
+
+    def __contains__(self, n: int) -> bool:
+        return self.first[n + 1] - self.first[n] > 2
+
+
+class _Chains:
+    """``chains``' lines with their points as numbers of nodes: iterating gives the lines
+    as ``chains`` gives them."""
+
+    def __init__(self, segments: Segments, kinds: list, nodes):
+        self.segments, self.kinds, self.nodes = segments, kinds, nodes
+        self.kind, self.sign = array("I"), array("b")
+        self.end = array("Q", [0])              # line i: points[end[i]:end[i + 1]]
+        self.points = array("I")
+
+    def add(self, kind: int, sign: int, points) -> None:
+        self.kind.append(kind)
+        self.sign.append(sign)
+        self.points.extend(points)
+        self.end.append(len(self.points))
+
+    def __len__(self) -> int:
+        return len(self.kind)
+
+    def __iter__(self):
+        S, nodes, points, end = self.segments, self.nodes, self.points, self.end
+        for i, k in enumerate(self.kind):
+            cat, bits, name, numbers, extra = self.kinds[k]
+            pts = [(v >> 32, (v & 0xFFFFFFFF) - _NY) for v in map(nodes.__getitem__, points[end[i]:end[i + 1]])]
+            yield cat, bits, self.sign[i], S.names[name], S.number_sets[numbers], pts, bool(extra)
+
+    def without_loose_ends(self, shortest: float, speck: float) -> "_Chains":
+        """``_without_loose_ends``."""
+        nodes, points, end = self.nodes, self.points, self.end
+        used = array("I", bytes(4 * len(nodes)))
+        for i in range(len(self)):
+            for p in set(points[end[i]:end[i + 1]]):
+                used[p] += 1
+        out = _Chains(self.segments, self.kinds, nodes)
+        for i in range(len(self)):
+            ids = points[end[i]:end[i + 1]]
+            free = (used[ids[0]] == 1) + (used[ids[-1]] == 1)
+            if free:
+                pts = [(v >> 32, (v & 0xFFFFFFFF) - _NY) for v in map(nodes.__getitem__, ids)]
+                length = sum(math.hypot(b[0] - a[0], b[1] - a[1]) for a, b in zip(pts, pts[1:]))
+                if (free == 2 and length < speck) or length < shortest:
+                    continue
+            out.add(self.kind[i], self.sign[i], ids)
+        return out
+
+
+def packed_chains(S: Segments, limit: int = 127, plain: bool = False, with_direction: bool = True) -> _Chains:
+    """``chains`` of the segments of ``S`` with a category up to ``limit``; ``plain``:
+    without street names and bridges, as ``layer_lines`` chains the layers that write
+    none. The same lines in the same order, joined by numbers: a segment's kind and its
+    two nodes are numbers, the ends at a node lie together in one array, and each end's
+    partner is a place in another."""
+    ax, ay, bx, by, sign = S.ax, S.ay, S.bx, S.by, S.sign
+    sel = array("I", (i for i, c in enumerate(S.cat) if c <= limit))
+    m = len(sel)
+    kinds, kind_of, kind = [], {}, array("I")
+    for i in sel:
+        k = (S.cat[i], S.bits[i] & ~0x1000 if plain else S.bits[i], 0 if plain else S.name[i], S.numbers[i],
+             S.flags[i] & 4)
+        at = kind_of.get(k)
+        if at is None:
+            at = kind_of[k] = len(kinds)
+            kinds.append(k)
+        kind.append(at)
+    del kind_of
+    # the nodes, in the order of their numbers: sorted a slice of the range at a time
+    parts = defaultdict(lambda: array("q"))
+    for i in sel:
+        for v in (ax[i] * _NX + ay[i] + _NY, bx[i] * _NX + by[i] + _NY):
+            parts[v >> 42].append(v)
+    nodes = array("q")
+    for part in sorted(parts):
+        nodes.extend(sorted(set(parts.pop(part))))
+    del parts
+    A = array("I", (bisect.bisect_left(nodes, ax[i] * _NX + ay[i] + _NY) for i in sel))
+    B = array("I", (bisect.bisect_left(nodes, bx[i] * _NX + by[i] + _NY) for i in sel))
+    count = len(nodes)
+    first = array("I", bytes(4 * (count + 1)))      # node n: ends[first[n]:first[n + 1]], as they came
+    for n in A:
+        first[n + 1] += 1
+    for n in B:
+        first[n + 1] += 1
+    for n in range(count):
+        first[n + 1] += first[n]
+    fill, ends = array("I", first[:count]), array("I", bytes(8 * m))
+    for k in range(m):
+        for n in (A[k], B[k]):
+            ends[fill[n]] = k
+            fill[n] += 1
+    del fill
+    pa, pb = array("i", [-1]) * m, array("i", [-1]) * m        # the segment that continues k at its a, its b
+    for n in range(count):
+        lo, hi = first[n], first[n + 1]
+        if hi - lo < 2:
+            continue
+        groups = defaultdict(list)
+        for k in ends[lo:hi]:
+            groups[kind[k]].append(k)
+        for group in groups.values():
+            if len(group) < 2 or len(set(group)) != len(group):
+                continue
+
+            def agree(i, j):
+                # one runs into n, the other out of it: the signs agree when both run the same way
+                di = sign[sel[i]] if B[i] == n else -sign[sel[i]]
+                dj = sign[sel[j]] if A[j] == n else -sign[sel[j]]
+                return not with_direction or di == dj
+            if len(group) == 2:
+                pairs = [tuple(group)] if agree(*group) else []
+            else:
+                nx, ny = nodes[n] >> 32, (nodes[n] & 0xFFFFFFFF) - _NY
+
+                def away(i):            # unit vector from n along the segment
+                    v = nodes[B[i] if A[i] == n else A[i]]
+                    ox, oy = v >> 32, (v & 0xFFFFFFFF) - _NY
+                    d = math.hypot(ox - nx, oy - ny) or 1.0
+                    return (ox - nx) / d, (oy - ny) / d
+                dirs = {i: away(i) for i in group}
+                ranked = sorted((dirs[i][0] * dirs[j][0] + dirs[i][1] * dirs[j][1], i, j)
+                                for a, i in enumerate(group) for j in group[a + 1:] if agree(i, j))
+                pairs, taken = [], set()
+                for cos, i, j in ranked:
+                    if cos > -0.5:
+                        break
+                    if i not in taken and j not in taken:
+                        pairs.append((i, j))
+                        taken.update((i, j))
+            for i, j in pairs:
+                for k, other in ((i, j), (j, i)):
+                    if A[k] == n:
+                        pa[k] = other
+                    else:
+                        pb[k] = other
+    del ends
+
+    used = bytearray(m)
+    out = _Chains(S, kinds, nodes)
+    # no line passes a point twice: the original map has no closed road line and none that
+    # touches itself (a roundabout is two or more open lines between its arms)
+    joins = _Joins(first)
+
+    def walk(i, n):
+        pts, way = [n], None
+        while True:
+            used[i] = 1
+            along = A[i] == n
+            n = B[i] if along else A[i]
+            pts.append(n)
+            if way is None:
+                way = sign[sel[i]] if along else -sign[sel[i]]
+            j = pb[i] if along else pa[i]
+            if j < 0 or used[j]:
+                break
+            i = j
+        return pts, way
+
+    rings = []
+    for i in range(m):
+        if used[i]:
+            continue
+        for start, partner in ((A[i], pa[i]), (B[i], pb[i])):
+            if partner < 0:
+                pts, way = walk(i, start)
+                for piece in open_lines(pts, joins):
+                    out.add(kind[i], way if with_direction else 0, piece)
+                break
+        else:
+            rings.append(i)
+    for i in rings:                         # rings without an end
+        if not used[i]:
+            pts, way = walk(i, A[i])
+            for piece in open_lines(pts, joins):
+                out.add(kind[i], way if with_direction else 0, piece)
+    return out
+
+
+class Lines:
+    """A layer's lines, [(attribute, label or None, [points], extra)], in arrays: 8 bytes a
+    point. Reads like the list."""
+
+    def __init__(self, items=()):
+        self.attribute, self.text, self.extra = array("I"), array("I"), array("B")
+        self.end = array("Q", [0])              # line i: its points are flat[2 * end[i]:2 * end[i + 1]]
+        self.flat = array("i")
+        self.texts, self._texts = [None], {None: 0}
+        for item in items:
+            self.append(item)
+
+    def append(self, line: tuple) -> None:
+        attribute, text, points, extra = line
+        t = self._texts.get(text)
+        if t is None:
+            t = self._texts[text] = len(self.texts)
+            self.texts.append(text)
+        self.attribute.append(attribute)
+        self.text.append(t)
+        self.extra.append(1 if extra else 0)
+        for p in points:
+            self.flat.extend(p)
+        self.end.append(len(self.flat) // 2)
+
+    def __len__(self) -> int:
+        return len(self.attribute)
+
+    def __getitem__(self, i: int) -> tuple:
+        flat = self.flat[2 * self.end[i]:2 * self.end[i + 1]]
+        return (self.attribute[i], self.texts[self.text[i]], list(zip(flat[::2], flat[1::2])), bool(self.extra[i]))
+
+    def __iter__(self):
+        return (self[i] for i in range(len(self)))
+
+    def points(self) -> int:
+        return len(self.flat) // 2
+
+
+def layer_lines(segs, layer: int, shift: int):
+    """The lines of one layer in native units: [(attribute, label or None, [points], extra)].
+    Of ``Segments`` (a country's): the same lines as ``Lines``, chained in arrays."""
     limit = LAYER_CATEGORIES[layer]
-    segs = [s for s in segs if s[2] <= limit]
-    if layer not in NAME_LAYERS:        # no street names, no bridges
-        segs = [s[:3] + (s[3] & ~0x1000, s[4], None) + s[6:] for s in segs]
-    lines = chains(segs, with_direction=layer == 0)
-    if layer > 0:
-        lines = _without_loose_ends(lines, SHORTEST_STEPS * (1 << shift) if layer not in NAME_LAYERS else 0.0,
-                                    max(SPECK, 2 * SHORTEST_STEPS * (1 << shift)))
+    loose = (SHORTEST_STEPS * (1 << shift) if layer not in NAME_LAYERS else 0.0,
+             max(SPECK, 2 * SHORTEST_STEPS * (1 << shift)))
+    packed = isinstance(segs, Segments)
+    if packed:
+        lines = packed_chains(segs, limit, layer not in NAME_LAYERS, with_direction=layer == 0)
+        if layer > 0:
+            lines = lines.without_loose_ends(*loose)
+    else:
+        segs = [s for s in segs if s[2] <= limit]
+        if layer not in NAME_LAYERS:        # no street names, no bridges
+            segs = [s[:3] + (s[3] & ~0x1000, s[4], None) + s[6:] for s in segs]
+        lines = chains(segs, with_direction=layer == 0)
+        if layer > 0:
+            lines = _without_loose_ends(lines, *loose)
     length = defaultdict(float)
     for cat, bits, sign, name, numbers, pts, extra in lines:
         text = label_text(name, list(numbers))
         if text:
             length[text] += sum(distance_m(a, b) for a, b in zip(pts, pts[1:]))
     scale = max(1.0, (1 << shift) / 8.0)
-    out = []
+    out = Lines() if packed else []
     for cat, bits, sign, name, numbers, pts, extra in lines:
         text = label_text(name, list(numbers))
         priority = 0
@@ -932,7 +1271,8 @@ def rebuild_area(gdb, segs: list, area: Area, box, layers=(0, 1, 2, 3, 4), repor
         L = gdb.layer(layer)
         lines = layer_lines(segs, layer, L.shift)
         index = _Index(lines, max(L.cell_w, L.cell_h) * 2)
-        stats = Counter(lines=len(lines), points=sum(len(l[2]) for l in lines))
+        stats = Counter(lines=len(lines),
+                        points=lines.points() if isinstance(lines, Lines) else sum(len(l[2]) for l in lines))
         for ci in gdb.clusters_in(L, *box):
             entries, dictionary = gdb.cluster(L, ci)
             room = Room(cluster_room(gdb, L, ci)) if divide else None
@@ -989,11 +1329,13 @@ def gdb_for_tiles(gdb, report: dict, osm=None, progress=None, include=None, left
     area = report_area(report)
     box = area_box(area)
     shields = shield_letters(gdb, box, area)
-    segs = segments(built_roads(report), shields)
+    # in arrays, a tile's roads after another: a country's segments are never a list
+    segs = packed_segments((r for v in report.values() if isinstance(v, dict) and "roads" in v for r in v["roads"]),
+                           shields)
     if osm is not None:
         from .osm_tile import wanted
-        segs += left_out_segments(osm, area, wanted(include) if include is not None else None)
-    segs += left_out or []
+        segs.extend(left_out_segments(osm, area, wanted(include) if include is not None else None))
+    segs.extend(left_out or [])
     stats = report.setdefault("map", {})
     stats["shields"] = shields
     if land_use is not None and not isinstance(land_use, gdb_areas.LandUseIndex):
