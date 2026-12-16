@@ -202,9 +202,14 @@ _STACKS = None                  # the file ``watch_stacks`` writes (kept open)
 def watch_stacks() -> None:
     """With ``NTG1_STACKS=<seconds>`` in the environment: this process writes the Python
     stack of every thread to ``<NTG1_STACKS_FILE, default ntg1-stacks>-<pid>.txt`` every
-    that many seconds (``faulthandler``), so a stage that says nothing for hours shows
-    where it is. Called by the command line and by every forked job (a fork does not
-    keep the timer). Without the variable it does nothing."""
+    that many seconds, so a stage that says nothing for hours shows where it is. Called
+    by the command line and by every forked job (a fork does not keep the thread).
+    Without the variable it does nothing.
+
+    A thread of our own calls ``faulthandler.dump_traceback``; not
+    ``dump_traceback_later``, whose timer thread a forked process inherits as a lock
+    held by nobody: arming it again in the fork waits for that lock for ever (Dec 16:
+    every worker of a build stood still at its first line for three hours)."""
     global _STACKS
     try:
         every = float(os.environ.get("NTG1_STACKS", "0") or 0)
@@ -213,11 +218,23 @@ def watch_stacks() -> None:
     if every <= 0:
         return
     import faulthandler
+    import threading
     try:
-        _STACKS = open("%s-%d.txt" % (os.environ.get("NTG1_STACKS_FILE", "ntg1-stacks"), os.getpid()), "w")
-        faulthandler.dump_traceback_later(every, repeat=True, file=_STACKS)
-    except (OSError, ValueError, RuntimeError):
-        _STACKS = None
+        out = _STACKS = open("%s-%d.txt" % (os.environ.get("NTG1_STACKS_FILE", "ntg1-stacks"), os.getpid()), "w")
+    except OSError:
+        return
+
+    def watch():
+        while True:
+            time.sleep(every)
+            try:
+                out.write("--- %s\n" % time.strftime("%H:%M:%S"))
+                out.flush()
+                faulthandler.dump_traceback(out, all_threads=True)
+                out.flush()
+            except (OSError, ValueError):
+                return
+    threading.Thread(target=watch, name="ntg1-stacks", daemon=True).start()
 
 
 def _child(conn, fn, item, initializer) -> None:
