@@ -160,6 +160,29 @@ one per tile for the map, and one per split from the start; Germany's
 Germany has 20.75 million address points with a street (and 209,332 with
 a place only): 4.7 GB as tuples, read in 346 s on one core.
 
+**Dec 16: destination entry of a big country.** Poland's second build
+(Dec 15, from the cut) laid out all 149 tiles in 3 h 10 min with the main
+process at 2.7–2.9 GB (9.3 GB before the tile areas were packed), and
+then stood in destination entry for 8 h 44 min without ending: three
+loops that Luxembourg's 1,900 new streets never showed (see Done). Its
+entry process held 9.3 GB: the 6.3 million built roads as `build_group`'s
+list 2.0 GB, the streets made of them 1.4 GB, the road grid 1.5 GB, and
+the session of the country's LIT blocks. A session (`lit_update.Session`,
+the blocks decoded into records and fields) is about 170 times its
+blocks:
+
+| | LIT blocks | records | names | session |
+|---|---|---|---|---|
+| Luxembourg | | 26,000 | 7,846 | 0.11 GB |
+| Poland | 682 (14.8 MB) | 626,933 | 204,142 | 2.65 GB, 133 s |
+| Germany | 2,828 (59.4 MB) | 2,427,214 | 1,261,108 | about 10 GB, 10 min |
+| France | 4,317 (84.8 MB) | 3,368,029 | 2,386,690 | about 14 GB, 12 min |
+
+and `check_update` decoded two of them together. Of Poland's 2.65 GB:
+6.9 million lists 0.7 GB, 10.7 million `Field` objects 0.85 GB, the
+table of the old entries (a dict of tuples) 0.45 GB, 2.8 million `Ref`
+0.2 GB, numbers 0.13 GB.
+
 ## Done
 
 All give the same image byte for byte (`luxembourg-osm` v5 rebuilt,
@@ -349,6 +372,45 @@ SHA-256 `40eb8f0d…2145e`).
   `parse_links`), so a later step could copy the tables whose blocks and
   map tiles are unchanged without reading them; not done, the pairing of
   two blocks to a table shifts with every block count that changes.
+
+- **Destination entry of a big country** (Dec 16; found with
+  `NTG1_STACKS`, below). Three loops grew with the square of a country:
+  for every street the data lacks, `update_streets` normalised all names
+  of the commune and made their collation keys again; `PagedList.insert`
+  read every name of the list (token text) for each insert; and for every
+  crossing of a new street the list of all new streets was searched.
+  Luxembourg has 1,900 new streets in 106 communes; Poland's entry ran
+  8 h 44 min without ending. Now a commune's name sets and keys, and a
+  list's keys, are made once and kept with the list, and the new streets'
+  records are in a dict. Memory:
+  - `lit_update.Roads`: the roads' ends and names in arrays, read a
+    tile's list after another; `streets()` gives `osm_streets`' streets
+    in its order, one name's at a time (the names at a node and each
+    name's addresses are found in sorted arrays), `grid()` is `_Roads` in
+    two sorted arrays. Poland: 0.4 GB for the roads, the grid and the
+    streets as they pass, where the lists took 5.3 GB. `osm_streets` and
+    `_Roads` stay as the references: all 287,503 Polish streets (5.7
+    million addresses) and 200,000 grid answers are equal;
+  - `check_update` decodes the original, keeps what it compares in arrays
+    (`_Before`), lets the session go and decodes the result: one session
+    in memory where there were two. `check_update_together` is the old
+    check; the tests compare the two on Luxembourg and Belgium (equal
+    counts) and on three faulty results (the same fault);
+  - `Field`, `Struct`, `Record` and `Ref` have slots, and a session's
+    table of old entries is two lists a block (`_Entries`): Poland's
+    session 1.79 GB where it was 2.65 (Germany's then about 6.6 GB,
+    France's 9.5).
+  The stage's count moves within a country (the street names done).
+  Luxembourg gives the same image after each of these (`01fe020a…`).
+- **Where a silent stage is** (Dec 16). `NTG1_STACKS=<seconds>` makes the
+  command line and every forked job write the Python stack of all
+  threads to `<NTG1_STACKS_FILE>-<pid>.txt` every that many seconds
+  (`memory.watch_stacks`, a thread that calls `faulthandler.dump_traceback`).
+  Not `faulthandler.dump_traceback_later`: a forked process inherits its
+  timer's lock held by a thread that does not exist there, and arming it
+  again waits for ever (every worker of a build stood at its first line).
+  `sample <pid>` shows only the interpreter loop, and `sys.remote_exec`
+  needs root on macOS.
 
 ## Next, by gain
 

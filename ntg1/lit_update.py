@@ -141,6 +141,57 @@ def _write_names(page, raws: list) -> None:
     page.controls = controls_for(page)
 
 
+class _Entries:
+    """The entries of a session's blocks as they were decoded, read like the dict they
+    were: (block, entry) -> (record, item or None), in the blocks' and entries' order.
+    Two lists a block, 16 bytes an entry; as a dict of tuples they were a sixth of a
+    session (0.45 GB of Poland's 2.65 GB, Dec 16)."""
+
+    def __init__(self):
+        self._records, self._items = {}, {}     # block -> the record of each entry (None: no such entry), its item
+
+    def add(self, block: int, records: list) -> None:
+        recs, items = self._records.setdefault(block, []), self._items.setdefault(block, [])
+        for r in records:
+            for k in range(1 + len(r.items)):
+                e = r.entry + k
+                if e >= len(recs):
+                    recs.extend([None] * (e + 1 - len(recs)))
+                    items.extend([None] * (e + 1 - len(items)))
+                recs[e], items[e] = r, r.items[k - 1] if k else None
+
+    def get(self, key: tuple, default=None):
+        recs, e = self._records.get(key[0]), key[1]
+        if recs is None or not 0 <= e < len(recs) or recs[e] is None:
+            return default
+        return recs[e], self._items[key[0]][e]
+
+    def __getitem__(self, key: tuple) -> tuple:
+        found = self.get(key)
+        if found is None:
+            raise KeyError(key)
+        return found
+
+    def __contains__(self, key: tuple) -> bool:
+        return self.get(key) is not None
+
+    def __iter__(self):
+        for block, recs in self._records.items():
+            for e, r in enumerate(recs):
+                if r is not None:
+                    yield block, e
+
+    def __len__(self) -> int:
+        return sum(1 for _ in self)
+
+    def items(self):
+        for block, recs in self._records.items():
+            items = self._items[block]
+            for e, r in enumerate(recs):
+                if r is not None:
+                    yield (block, e), (r, items[e])
+
+
 class Session:
     """The decoded blocks of one country, open for changes. ``budgets``: {block: bytes}
     lower than the file's largest block, for blocks that came out too large before.
@@ -161,7 +212,7 @@ class Session:
         self.exact = {}                 # id(position field) -> its place before it changed block
         self.list_of = {}               # id(name page) -> id of the commune whose street list it is part of
         self.key = collation_key            # see choose_collation
-        self.old = {}                   # (block, old entry) -> (record, item or None)
+        self.old = _Entries()           # (block, old entry) -> (record, item or None)
         self.where = {}                 # id(record) -> block
         self.changed = {}               # id(record) -> record: controls to compute again
         self.raws = {}                  # id(name page) -> raw names
@@ -171,9 +222,7 @@ class Session:
         for bi, b in self.blocks.items():
             for r in b.records:
                 self.where[id(r)] = bi
-                self.old[(bi, r.entry)] = (r, None)
-                for k, item in enumerate(r.items):
-                    self.old[(bi, r.entry + 1 + k)] = (r, item)
+            self.old.add(bi, b.records)
         self.group_members = set()      # ids of the records that follow a group record
         for bi, b in self.blocks.items():
             for r in b.records:

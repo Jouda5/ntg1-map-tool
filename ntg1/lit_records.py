@@ -448,7 +448,9 @@ class Interpreter:
             return code, fid, sub, value, bool(w0 & 0x1000)
 
 
-@dataclass(frozen=True)
+# the four below with slots: a country's decoded blocks are tens of millions of them
+# (a session of Germany's about 10 GB, Dec 16), and a slotted object is a fifth smaller
+@dataclass(frozen=True, slots=True)
 class Ref:
     """Reference to an entry: ``block`` number and ``entry`` index in that block."""
     block: int
@@ -464,14 +466,14 @@ class Ref:
 Value = Union[int, Ref, tuple, bytes, "Struct"]
 
 
-@dataclass
+@dataclass(slots=True)
 class Field:
     id: int
     sub: int
     value: Value
 
 
-@dataclass
+@dataclass(slots=True)
 class Struct:
     """One structure: its type id, head fields and repeat items (lists of fields)."""
     type: int
@@ -489,7 +491,7 @@ class Struct:
                 if f.id == fid and (sub is None or f.sub == sub)]
 
 
-@dataclass
+@dataclass(slots=True)
 class Record(Struct):
     entry: int = 0       # entry index of the record; item i is entry + 1 + i
     offset: int = 0      # byte offset in the block
