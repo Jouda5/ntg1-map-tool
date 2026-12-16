@@ -983,6 +983,211 @@ def _nearest_on(segments: list, p) -> tuple:
     return distance_m(best[1], p), (round(best[1][0]), round(best[1][1]))
 
 
+def _in_order(keys, values, shift: int) -> tuple:
+    """``keys`` (64-bit numbers) and ``values`` as two arrays in the order of the keys,
+    equal keys in the order they came. Sorted one slice of the key range at a time
+    (``key >> shift``): a country's tens of millions of pairs are never a list of
+    Python numbers."""
+    parts = defaultdict(lambda: array("I"))
+    for i, k in enumerate(keys):
+        parts[k >> shift].append(i)
+    out_k, out_v = array("q"), array("I")
+    for part in sorted(parts):
+        order = sorted(parts[part], key=keys.__getitem__)
+        out_k.extend(map(keys.__getitem__, order))
+        out_v.extend(map(values.__getitem__, order))
+    return out_k, out_v
+
+
+_X = 1 << 32                    # a point or a cell as one number: x * _X + y + _Y
+_Y = 1 << 31
+
+
+class Roads:
+    """A country's built roads as destination entry reads them: the two ends and the name
+    of each, in arrays (20 bytes a road). ``streets`` gives what ``osm_streets`` gives of
+    the roads as a list, ``grid`` what ``_Roads`` does. Poland's 6.3 million roads took
+    2.0 GB as ``build_group``'s list, their streets 1.4 GB and their grid 1.5 GB more
+    (Dec 16); here they are 0.4 GB together, and the streets are made one name at a time."""
+
+    def __init__(self, roads=()):
+        self.ax, self.ay, self.bx, self.by = array("i"), array("i"), array("i"), array("i")
+        self.name = array("i")          # each road's name: its place in ``names``, -1 without one
+        self.names, self._index = [], {}
+        self._grid = self._keyed = None
+        self.extend(roads)
+
+    def extend(self, roads) -> None:
+        """More built roads: (a, b, word, pair, tags) each."""
+        ax, ay, bx, by, name, names, index = self.ax, self.ay, self.bx, self.by, self.name, self.names, self._index
+        for a, b, word, pair, tags in roads:
+            raw = tags.get("name") if tags else None
+            if raw:
+                i = index.get(raw)
+                if i is None:
+                    i = index[raw] = len(names)
+                    names.append(raw)
+            else:
+                i = -1
+            ax.append(a[0])
+            ay.append(a[1])
+            bx.append(b[0])
+            by.append(b[1])
+            name.append(i)
+        self._grid = self._keyed = None
+
+    def __len__(self) -> int:
+        return len(self.name)
+
+    def grid(self) -> "_RoadGrid":
+        if self._grid is None:
+            self._grid = _RoadGrid(self)
+        return self._grid
+
+    def _by_key(self) -> tuple:
+        """(the names' keys in the order the roads first have them, {key: its number},
+        where each key's roads start in the next, the named roads key after key, the
+        ends of the named roads in order, the key of each of those)."""
+        if self._keyed is None:
+            from .model_osm import normalize_name
+            key_of = [normalize_name(n) for n in self.names]
+            ax, ay, bx, by = self.ax, self.ay, self.bx, self.by
+            ids, keys, counts, which = {}, [], [], array("i")
+            for i, n in enumerate(self.name):
+                k = -1
+                if n >= 0 and (ax[i] != bx[i] or ay[i] != by[i]) and key_of[n]:
+                    k = ids.get(key_of[n])
+                    if k is None:
+                        k = ids[key_of[n]] = len(keys)
+                        keys.append(key_of[n])
+                        counts.append(0)
+                    counts[k] += 1
+                which.append(k)
+            start = array("I", [0])
+            for n in counts:
+                start.append(start[-1] + n)
+            fill, grouped = list(start[:-1]), array("I", bytes(4 * start[-1]))
+            ends, end_keys = array("q"), array("I")
+            for i, k in enumerate(which):
+                if k >= 0:
+                    grouped[fill[k]] = i
+                    fill[k] += 1
+                    ends.append(ax[i] * _X + ay[i] + _Y)
+                    end_keys.append(k)
+                    ends.append(bx[i] * _X + by[i] + _Y)
+                    end_keys.append(k)
+            self._keyed = (keys, ids, start, grouped) + _in_order(ends, end_keys, 40)
+        return self._keyed
+
+    def streets(self, addresses):
+        """The streets of the roads and ``addresses`` as ``osm_streets`` gives them, in
+        its order, one name's streets at a time (an iterator)."""
+        from .model_osm import normalize_name
+        keys, ids, start, grouped, ends, end_keys = self._by_key()
+        ax, ay, bx, by, name, names = self.ax, self.ay, self.bx, self.by, self.name, self.names
+        if not isinstance(addresses, Points):
+            addresses = Points(addresses)
+        # each name's addresses, in their order
+        key_of = [ids.get(normalize_name(n), -1) for n in addresses.names]
+        first = array("I", bytes(4 * (len(keys) + 1)))
+        for w in addresses.which:
+            if key_of[w] >= 0:
+                first[key_of[w] + 1] += 1
+        for k in range(len(keys)):
+            first[k + 1] += first[k]
+        fill, theirs = list(first[:-1]), array("I", bytes(4 * first[-1]))
+        for j, w in enumerate(addresses.which):
+            k = key_of[w]
+            if k >= 0:
+                theirs[fill[k]] = j
+                fill[k] += 1
+        del fill
+        xs, ys, numbers = addresses.xs, addresses.ys, addresses.numbers
+        cell, total = 400, len(ends)
+        for k, key in enumerate(keys):
+            segs = [((ax[i], ay[i]), (bx[i], by[i]), names[name[i]]) for i in grouped[start[k]:start[k + 1]]]
+            parent = {}
+
+            def find(x):
+                while parent.setdefault(x, x) != x:
+                    parent[x] = parent[parent[x]]
+                    x = parent[x]
+                return x
+            grid = defaultdict(list)
+            for a, b, _ in segs:
+                parent[find(a)] = find(b)
+                for p in (a, b):
+                    grid[(p[0] // cell, p[1] // cell)].append(p)
+            for (cx, cy), pts in grid.items():
+                for gx in (cx - 1, cx, cx + 1):
+                    for gy in (cy - 1, cy, cy + 1):
+                        for q in grid.get((gx, gy), ()):
+                            if find(q) != find(pts[0]) and any(distance_m(p, q) <= JOIN_M for p in pts):
+                                parent[find(q)] = find(pts[0])
+            groups = defaultdict(list)
+            for a, b, text in segs:
+                groups[find(a)].append((a, b, text))
+            out, where = [], defaultdict(list)
+            for members in groups.values():
+                nodes = {p for a, b, _ in members for p in (a, b)}
+                texts = Counter(text for _, _, text in members)
+                crossing = set()
+                for n in nodes:
+                    v = n[0] * _X + n[1] + _Y
+                    at = bisect.bisect_left(ends, v)
+                    while at < total and ends[at] == v:
+                        crossing.add(keys[end_keys[at]])
+                        at += 1
+                crossing.discard(key)
+                street = {"name": texts.most_common(1)[0][0], "key": key, "points": sorted(nodes), "nodes": nodes,
+                          "segments": [(a, b) for a, b, _ in members], "numbers": (), "crossing": crossing}
+                for p in nodes:
+                    where[(p[0] // cell, p[1] // cell)].append((p, len(out)))
+                out.append(street)
+            for j in theirs[first[k]:first[k + 1]]:
+                point = (xs[j], ys[j])
+                best = None
+                cx, cy = point[0] // cell, point[1] // cell
+                for gx in (cx - 1, cx, cx + 1):
+                    for gy in (cy - 1, cy, cy + 1):
+                        for p, i in where.get((gx, gy), ()):
+                            d = distance_m(point, p)
+                            if d <= JOIN_M and (best is None or d < best[0]):
+                                best = (d, i)
+                if best:
+                    street = out[best[1]]
+                    if not street["numbers"]:
+                        street["numbers"] = _Numbers()
+                    street["numbers"].append((point, numbers[j]))
+            yield from out
+
+
+class _RoadGrid:
+    """``_Roads`` of a ``Roads``: the cells and the roads in them as two arrays in the
+    cells' order (12 bytes for a road in a cell), read by bisection."""
+
+    def __init__(self, roads: Roads, cell: int = 128):
+        self.cell, self.roads = cell, roads
+        cells, which = array("q"), array("I")
+        for i, (x0, y0, x1, y1) in enumerate(zip(roads.ax, roads.ay, roads.bx, roads.by)):
+            for gx in range(min(x0, x1) // cell, max(x0, x1) // cell + 1):
+                for gy in range(min(y0, y1) // cell, max(y0, y1) // cell + 1):
+                    cells.append(gx * _X + gy + _Y)
+                    which.append(i)
+        self.cells, self.which = _in_order(cells, which, 32)
+
+    def near(self, p, metres: float) -> bool:
+        reach = int(metres // self.cell) + 1
+        cx, cy = p[0] // self.cell, p[1] // self.cell
+        r, cells, segments = self.roads, self.cells, []
+        for gx in range(cx - reach, cx + reach + 1):
+            lo = bisect.bisect_left(cells, gx * _X + cy - reach + _Y)
+            hi = bisect.bisect_right(cells, gx * _X + cy + reach + _Y, lo)
+            for i in self.which[lo:hi]:
+                segments.append(((r.ax[i], r.ay[i]), (r.bx[i], r.by[i])))
+        return bool(segments) and _nearest_on(segments, p)[0] <= metres
+
+
 def update_streets(lit, first: int, last: int, roads: list, addresses: list, incoming: dict,
                    report: Optional[dict] = None, places: list = (), budgets: Optional[dict] = None,
                    spread: bool = True) -> dict:
@@ -1016,9 +1221,10 @@ def update_streets(lit, first: int, last: int, roads: list, addresses: list, inc
                 grid[(pos[0] // cell, pos[1] // cell)].append((pos, c, r))
     count["communes"], count["lists_not_usable"] = len(all_communes), sum(1 for c in all_communes if not c.usable)
     count["street_names"] = sum(len(c.names) for c in all_communes)
-    streets = osm_streets(roads, addresses)
-    count["osm_streets"] = len(streets)
-    all_roads = _Roads(roads)
+    if not isinstance(roads, Roads):
+        roads = Roads(roads)
+    count["osm_streets"] = 0
+    all_roads = roads.grid()
 
     # a commune's names as the loop below asks for them, made once and kept with the list
     # (made again for every new street they took hours on Poland, Dec 16)
@@ -1033,7 +1239,8 @@ def update_streets(lit, first: int, last: int, roads: list, addresses: list, inc
     new_item = {}                       # (id(commune), key) -> _To of the new name
     numbered = set()                    # ids of the records that got house numbers
     added = []                          # (street, commune, name ref, record)
-    for st in streets:
+    for st in roads.streets(addresses):
+        count["osm_streets"] += 1
         near = [(d, c, i, r, pos) for c, i, r, pos in by_key.get(st["key"], ())
                 for d in [_nearest_on(st["segments"], pos)[0]] if d <= MATCH_M]
         if near:
@@ -1368,10 +1575,12 @@ def lit_for_tiles(lit, country: str, report: dict, osm, incoming: dict, points: 
 
 
 def _lit_for_tiles(lit, country: str, report: dict, osm, incoming: dict, points, move: bool) -> dict:
-    from .gdb_country import built_roads
     first, last = country_blocks(lit, country)
     addresses, places = points if points is not None else entry_points(osm)
-    roads = built_roads(report)
+    roads = Roads()                     # a tile's list after another (``gdb_country.built_roads``)
+    for v in report.values():
+        if isinstance(v, dict) and "roads" in v:
+            roads.extend(v["roads"])
 
     def update(L, first: int, last: int, incoming: dict) -> tuple:
         # a block that comes out larger than the file's largest is done again with a lower

@@ -189,6 +189,57 @@ class EntryRuleTests(unittest.TestCase):
         self.assertEqual([[n for _, n in s["numbers"]] for s in tests], [[7], [12]])
         self.assertEqual(len(tests[0]["crossing"]), 1)
 
+    @staticmethod
+    def _plain(streets) -> list:
+        return [dict(st, numbers=list(st["numbers"])) for st in streets]
+
+    def test_packed_roads_give_the_same_streets_and_grid(self):
+        # ``Roads`` (arrays, one name's streets at a time) against the list's ``osm_streets``
+        # and ``_Roads``: roads in clusters, names that repeat far apart, loops, unnamed
+        # roads, names without a key, addresses of both kinds of input
+        import random
+        rnd = random.Random(7)
+        names = ["Rue Nom%d" % i for i in range(40)] + ["rue nom3", "NOM7, RUE", "A", "Ab", None, None, ""]
+        roads = []
+        for _ in range(60):
+            cx, cy = rnd.randrange(-200000, 200000), rnd.randrange(4000000, 4200000)
+            p = (cx, cy)
+            for _ in range(rnd.randrange(1, 40)):
+                q = (p[0] + rnd.randrange(-300, 300), p[1] + rnd.randrange(-300, 300)) if rnd.random() < 0.95 else p
+                name = rnd.choice(names)
+                roads.append((p, q, 0, (), None if name is None and rnd.random() < 0.5 else {"name": name}))
+                if rnd.random() < 0.7:
+                    p = q
+        ends = [r[0] for r in roads]
+        addresses = [((x + rnd.randrange(-200, 200), y + rnd.randrange(-200, 200)), rnd.choice(names[:44]), rnd.randrange(1, 90))
+                     for x, y in (rnd.choice(ends) for _ in range(600))]
+        want = self._plain(lu.osm_streets(roads, addresses))
+        self.assertGreater(sum(1 for st in want if st["numbers"]), 20)
+        self.assertGreater(sum(1 for st in want if st["crossing"]), 20)
+        packed = lu.Roads(roads[:500])
+        packed.extend(roads[500:])
+        self.assertEqual(self._plain(packed.streets(addresses)), want)
+        self.assertEqual(self._plain(packed.streets(lu.Points(addresses))), want)       # and once more, from arrays
+        old, new = lu._Roads(roads), packed.grid()
+        asked = 0
+        for x, y in ends[::3]:
+            for metres in (5.0, 60.0, 400.0):
+                p = (x + rnd.randrange(-500, 500), y + rnd.randrange(-500, 500))
+                self.assertEqual(new.near(p, metres), old.near(p, metres))
+                asked += old.near(p, metres)
+        self.assertGreater(asked, 50)
+        self.assertEqual(self._plain(lu.Roads().streets([])), [])
+        self.assertFalse(lu.Roads().grid().near((0, 0), 60.0))
+
+    def test_pairs_in_order(self):
+        from array import array
+        import random
+        rnd = random.Random(3)
+        keys = array("q", [rnd.randrange(-1 << 40, 1 << 40) >> rnd.choice((0, 20)) for _ in range(5000)])
+        values = array("I", range(5000))
+        k, v = lu._in_order(keys, values, 30)
+        self.assertEqual(list(zip(k, v)), sorted(zip(keys, values)))
+
 
 class CollationTests(unittest.TestCase):
     def test_umlauts_as_two_letters_or_after_z(self):
