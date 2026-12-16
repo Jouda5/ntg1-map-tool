@@ -179,7 +179,8 @@ blocks:
 | France | 4,317 (84.8 MB) | 3,368,029 | 2,386,690 | about 14 GB, 12 min |
 
 (Sessions as they were on Dec 15. After the changes under Done: Poland
-1.28 GB, Germany 5.61 GB measured, France then about 8 GB.)
+1.18 GB, Germany 5.61 GB measured before the last of them, so about
+5.2 GB, France then about 7.5 GB.)
 
 and `check_update` decoded two of them together. Of Poland's 2.65 GB:
 6.9 million lists 0.7 GB, 10.7 million `Field` objects 0.85 GB, the
@@ -426,7 +427,10 @@ SHA-256 `40eb8f0d…2145e`).
     Germany's 13 million references), and each entry's new place as one
     number (block << 24 | entry) in place of a pair.
     With these three a pass over Poland's streets peaks at 3.1 GB (4.1),
-    with the same counts.
+    with the same counts;
+  - the decoder keeps one number object for each block and entry number
+    its references name (`lit_records._NUMBERS`; Germany's 12.9 million
+    references held 19 million of them, 0.5 GB): Poland's session 1.18 GB.
   A country whose new streets need more blocks is entered twice (in
   place, to learn how much room is missing, then in the blocks it moved
   to; `lit_move.move_country`), and checked: Poland 77 min in all on the

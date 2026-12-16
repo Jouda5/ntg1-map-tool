@@ -466,6 +466,11 @@ class Ref:
 
 Value = Union[int, Ref, tuple, bytes, "Struct"]
 
+# The block and entry numbers of decoded references, one object each: a country's millions
+# of references name a few thousand blocks and entries (Germany's 12.9 million: 19 million
+# numbers, 0.5 GB, Dec 16). No more of them than a file has blocks and a block has entries.
+_NUMBERS: dict = {}
+
 
 @dataclass(slots=True)
 class Field:
@@ -584,6 +589,7 @@ def decode_block(schema: Schema, data: bytes, index: int = 0) -> Block:
     offset = vm.p
     controls = vm.io.controls
     ctl_start = len(controls)
+    one = _NUMBERS.setdefault
     while True:
         vm.own[1] = entry
         ev, fid, sub, value, add = vm.step()
@@ -605,7 +611,8 @@ def decode_block(schema: Schema, data: bytes, index: int = 0) -> Block:
             last[fid] = value
             target.append(Field(fid, sub, value))
         elif ev == EV_REF:
-            target.append(Field(fid, sub, Ref(*value)))
+            b, e = value
+            target.append(Field(fid, sub, Ref(one(b, b), one(e, e))))
         elif ev in (EV_COORD, EV_BYTES, EV_TEXT, EV_STRING):
             target.append(Field(fid, sub, bytes(value) if ev != EV_COORD else value))
         elif ev == EV_REPEAT:
