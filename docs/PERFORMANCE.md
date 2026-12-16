@@ -404,8 +404,22 @@ SHA-256 `40eb8f0d…2145e`).
     no region out of the LIT).
   - `TokenTable` keeps its tokens' expanded texts while its codes stay as
     they are: `encode_text` expanded and sorted all of a block's tokens
-    for every name it wrote.
-  The stage's count moves within a country (the street names done).
+    for every name it wrote (a pass over Poland's streets: 27 min → 21).
+  - a new street waits for the crossings as `_NewStreet` (its points in
+    an array, the names it crosses), not as the street `Roads.streets`
+    gave, which holds its nodes three times as tuples: of the 2.1 GB the
+    loop over Poland's streets added, 1.0 GB is left (the new records and
+    their house numbers); a pass peaks at 4.1 GB where it peaked at 5.0,
+    with the same counts.
+  A country whose new streets need more blocks is entered twice (in
+  place, to learn how much room is missing, then in the blocks it moved
+  to; `lit_move.move_country`), and checked: Poland 77 min in all on the
+  code before the last two points, 7.6 GB at most (in the cache's build,
+  with the roads and addresses: 239,383 streets added, 219,393 with house
+  numbers, 384,441 crossings, the country 14.8 → 34.2 MB).
+  The stage's count moves within a country: the named road pieces done
+  (not the names: the first hundred are most of a country), the first
+  pass and the later ones three tenths each.
   Luxembourg gives the same image after each of these (`01fe020a…`).
 - **Where a silent stage is** (Dec 16). `NTG1_STACKS=<seconds>` makes the
   command line and every forked job write the Python stack of all

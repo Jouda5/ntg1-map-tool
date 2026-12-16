@@ -1013,6 +1013,22 @@ def osm_streets(roads: list, addresses: list) -> list:
     return out
 
 
+class _NewStreet:
+    """What the crossings need of a street that was added: its points, in an array, and the
+    names it crosses, in order. The street as ``Roads.streets`` gives it holds its nodes
+    three times as tuples, and all of a country's new streets wait for the crossings
+    (Poland's 239,383: 1.4 GB of the 2.1 GB that the loop over the streets added, Dec 16)."""
+    __slots__ = ("flat", "crossing")
+
+    def __init__(self, street: dict):
+        self.flat = array("i", [v for p in street["points"] for v in p])
+        self.crossing = tuple(sorted(street["crossing"]))
+
+    def points(self) -> list:
+        flat = self.flat
+        return [(flat[i], flat[i + 1]) for i in range(0, len(flat), 2)]
+
+
 def _nearest(points: list, p) -> tuple:
     best = min(points, key=lambda q: (q[0] - p[0]) ** 2 + (q[1] - p[1]) ** 2)
     return distance_m(best, p), best
@@ -1083,7 +1099,7 @@ class Roads:
         self.name = array("i")          # each road's name: its place in ``names``, -1 without one
         self.names, self._index = [], {}
         self._grid = self._keyed = None
-        self.done = (0, 0)              # ``streets``: (names done, names in all)
+        self.done = (0, 0)              # ``streets``: (named pieces done, named pieces in all)
         self.extend(roads)
 
     def extend(self, roads) -> None:
@@ -1174,7 +1190,7 @@ class Roads:
         xs, ys, numbers = addresses.xs, addresses.ys, addresses.numbers
         cell, total = 400, len(ends)
         for k, key in enumerate(keys):
-            self.done = (k, len(keys))
+            self.done = (start[k], start[-1])       # not the names: the first few are most of a country
             segs = [((ax[i], ay[i]), (bx[i], by[i]), names[name[i]]) for i in grouped[start[k]:start[k + 1]]]
             parent = {}
 
@@ -1269,7 +1285,7 @@ def update_streets(lit, first: int, last: int, roads: list, addresses: list, inc
     (``osm_house_numbers.place_points``); each number goes to the nearest street record
     named like its place, within ``PLACE_M`` (the disc's street for such a village).
     ``budgets``, ``spread``: see ``Session``. ``tell``: called now and then with (street
-    names done, of all), for progress."""
+    pieces done, of all), for progress."""
     from .model_osm import normalize_name
     from .street_names import disc_text
     report = report if report is not None else {}
@@ -1309,7 +1325,7 @@ def update_streets(lit, first: int, last: int, roads: list, addresses: list, inc
         return got
     new_item = {}                       # (id(commune), key) -> _To of the new name
     numbered = set()                    # ids of the records that got house numbers
-    added = []                          # (street, commune, name ref, record)
+    added = []                          # (the street as ``_NewStreet``, commune, name ref, record)
     for st in roads.streets(addresses):
         count["osm_streets"] += 1
         if tell is not None and count["osm_streets"] % 2000 == 0:
@@ -1427,7 +1443,7 @@ def update_streets(lit, first: int, last: int, roads: list, addresses: list, inc
         normalized.add(normalize_name(text))
         keys.insert(at, s.key(text))
         new_item[(id(c), st["key"])] = name_ref = _To(*name_page)
-        added.append((st, c, name_ref, record))
+        added.append((_NewStreet(st), c, name_ref, record))
         count["added"] += 1
         count["added_with_numbers"] += 1 if hs else 0
         _widen(s, c.record, anchor)
@@ -1483,7 +1499,8 @@ def update_streets(lit, first: int, last: int, roads: list, addresses: list, inc
         return got
     record_of = {id(ref): r for _, _, ref, r in added}      # a new name's record (not a search of
     for st, c, name_ref, record in added:                   # ``added`` for every crossing: hours on Poland)
-        for key in sorted(st["crossing"]):
+        points = None
+        for key in st.crossing:
             other = new_item.get((id(c), key))
             other_record = None
             if other is not None:
@@ -1492,7 +1509,8 @@ def update_streets(lit, first: int, last: int, roads: list, addresses: list, inc
                 hits = named(c).get(key, ())
                 if len(hits) == 1:
                     other = _To(hits[0][1], hits[0][2])
-                    other_record = min(hits[0][3], key=lambda r: _nearest(st["points"], s.native(r, r.get(34)))[0])
+                    points = points if points is not None else st.points()
+                    other_record = min(hits[0][3], key=lambda r: _nearest(points, s.native(r, r.get(34)))[0])
             if other is None:
                 continue
             if _add_crossing(s, record, other):
@@ -1642,7 +1660,8 @@ def lit_for_tiles(lit, country: str, report: dict, osm, incoming: dict, points: 
     Montenegro, North Macedonia: docs/LIT.md) moves to new blocks at the end of the file
     (``lit_move``, unless ``move`` is false) and is updated there; the new blocks are in
     the result, and ``incoming`` is brought up to the new numbering in place. ``tell``:
-    as for ``update_streets``."""
+    called now and then with (named road pieces done, of all, the pass: 0, and 1 or more
+    for a country that is entered again in the blocks it moved to), for progress."""
     from .latin import style_for
     with style_for(country if len(country) == 2 else ""):         # Cyrillic as the country writes it
         return _lit_for_tiles(lit, country, report, osm, incoming, points, move, tell)
@@ -1656,15 +1675,19 @@ def _lit_for_tiles(lit, country: str, report: dict, osm, incoming: dict, points,
         if isinstance(v, dict) and "roads" in v:
             roads.extend(v["roads"])
 
+    passes = []
+
     def update(L, first: int, last: int, incoming: dict) -> tuple:
         # a block that comes out larger than the file's largest is done again with a lower
         # budget, so that additions to it stop earlier (they are counted as not added)
         budgets = {}
+        passes.append(L)                # a country that needs more blocks is entered again where it moved
+        say = None if tell is None else lambda done, n=len(passes) - 1: tell((done[0], done[1], n))
         for attempt in range(8):
             stats = {}
             try:
                 blocks = update_streets(L, first, last, roads, addresses, incoming, stats, places=places,
-                                        budgets=budgets, tell=tell)
+                                        budgets=budgets, tell=say)
                 break
             except BlockTooLarge as e:
                 budgets[e.block] = budgets.get(e.block, e.limit) - (e.size - e.limit) - 256

@@ -860,10 +860,12 @@ def _entry(disc, report: dict, progress, taken, extracts: str, cut: Optional[str
                                 tell=say)
             return segments, new, own["entry"], incoming
 
-        def told(names, at=at):
-            # the streets' names done, of all: the count moves within the country (its lists
-            # are read before, its blocks written and checked after: a tenth, three tenths)
-            P.update(progress, "entry", at + 0.1 + 0.6 * names[0] / max(1, names[1]), countries)
+        def told(done, at=at):
+            # the named road pieces done, of all, and the pass (0, or 1 and more for a country
+            # entered again in the blocks it moved to): the count moves within the country.
+            # Its lists are read before, its blocks written and checked after: a tenth, three.
+            part = 0.3 * (min(done[2], 1) + done[0] / max(1, done[1]))
+            P.update(progress, "entry", at + 0.1 + part, countries)
         # in a process of its own: a country's addresses and its streets as destination
         # entry works on them (GBs) go back when it ends; the index comes back as the
         # country left it (a country that moves to new blocks renumbers it)
