@@ -317,6 +317,8 @@ def main(argv: list[str]) -> int:
         status = os.path.join(cache, "progress.json")
         print(f"progress: {status}  (python3 -m ntg1 progress --watch)", flush=True)
         tracker = Tracker(status_file=status, every=float(os.environ.get("NTG1_PROGRESS_EVERY", "60")))
+        from .memory import watch_stacks
+        watch_stacks()                  # NTG1_STACKS=<seconds>: where a silent stage is
         try:
             builder = build(disc, codes, regions, report, progress=tracker,
                             workers=int(opts.get("--workers", WORKERS)), cache=cache,
