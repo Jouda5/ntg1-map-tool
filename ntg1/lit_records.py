@@ -448,8 +448,9 @@ class Interpreter:
             return code, fid, sub, value, bool(w0 & 0x1000)
 
 
-# the four below with slots: a country's decoded blocks are tens of millions of them
-# (a session of Germany's about 10 GB, Dec 16), and a slotted object is a fifth smaller
+# Ref, Field and Struct with slots: a country's decoded blocks are tens of millions of them
+# (a session of Germany's about 10 GB, Dec 16), and a slotted object is a fifth smaller.
+# Record has none: writers hang notes on records (subset_lit ``_kept``, lit_street ``_old``).
 @dataclass(frozen=True, slots=True)
 class Ref:
     """Reference to an entry: ``block`` number and ``entry`` index in that block."""
@@ -491,7 +492,7 @@ class Struct:
                 if f.id == fid and (sub is None or f.sub == sub)]
 
 
-@dataclass(slots=True)
+@dataclass
 class Record(Struct):
     entry: int = 0       # entry index of the record; item i is entry + 1 + i
     offset: int = 0      # byte offset in the block
