@@ -564,6 +564,23 @@ class MonacoMapTests(unittest.TestCase):
         self.assertEqual([list(many[k].items()) for k in many], [list(one[k].items()) for k in one])
         self.assertTrue(any(l.startswith("memory: ") for l in lines), lines)   # the jobs ran apart
 
+    def test_shield_letters_from_clusters_in_processes_of_their_own(self):
+        import multiprocessing
+        from types import SimpleNamespace
+        from unittest import mock
+        if "fork" not in multiprocessing.get_all_start_methods():
+            self.skipTest("no fork here: the shields are read in one process")
+        x0, y0, x1, y1 = gc.area_box(self.area)
+        layer, wide = self.g.layer(0), 0
+        while len(self.g.clusters_in(layer, x0 - wide, y0, x1 + wide, y1)) < 3:     # a strip through Monaco
+            wide += 20000
+        box = (x0 - wide, y0, x1 + wide, y1)
+        everywhere = SimpleNamespace(inside=lambda p: True)
+        one = gc.shield_letters(self.g, box, everywhere)
+        self.assertTrue(one)                                    # the strip has numbered roads
+        with mock.patch.object(gc, "TILES_A_JOB", 1):           # every cluster a job
+            self.assertEqual(list(gc.shield_letters(self.g, box, everywhere, workers=3).items()), list(one.items()))
+
     def test_monaco_from_its_own_roads(self):
         from ntg1 import gdb as G
         from ntg1.model import distance_m

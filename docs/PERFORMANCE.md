@@ -627,6 +627,18 @@ SHA-256 `40eb8f0d…2145e`).
   (`_NameGrid`) and only those in the street's box, widened by `MATCH_M`,
   are measured. The same records in the same order
   (`tests/test_name_grid.py` against measuring all, at five latitudes).
+- **Assembly: the new tiles' link ends read in worker processes**
+  (Dec 18). The first half of the disc's assembly (`subset.builder`)
+  renumbers the members in one loop, and for every level-1 tile with new
+  links decodes its geometry to find where each link runs
+  (`gdb_refs.link_ends`, for the map's route reference tables): most of
+  that loop's 45 minutes for Germany's 443 tiles. The loop now only
+  collects those tiles; their link ends are read after it in forked
+  processes (`memory.run_forked`) and kept in the loop's order. The
+  map's preparation reads the road shields' letters from every finest
+  tile of the area (`gdb_country.shield_letters`, five minutes for
+  Germany): by clusters in forked processes too, the counts added in the
+  clusters' order. Luxembourg's image is the same with both.
 - **The map's tiles in worker processes** (Dec 17). The map stage rebuilt
   every map tile of the countries' area in one loop: Poland's finest
   layer 4,079 tiles in 30 of the map's 37 minutes, Germany's 10,291 in 81

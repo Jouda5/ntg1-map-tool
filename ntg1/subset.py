@@ -474,6 +474,9 @@ class Subset:
 GDB_MEMBER, LIT_MEMBER = "ED722_15_v32a.gdb", "ED722a.LIT"
 
 
+ENDS_WEIGHT = 20            # ``builder``'s progress: a tile whose links' ends are read counts as this many members
+
+
 def builder(disc, keep_regions=None, progress=None, gdb: bool = True, lit: bool = True,
             replaced: Optional[dict] = None, extra: Optional[dict] = None, added: Optional[dict] = None,
             cells: Optional[dict] = None, gdb_tiles: Optional[dict] = None, lit_blocks: Optional[dict] = None,
@@ -543,6 +546,13 @@ def builder(disc, keep_regions=None, progress=None, gdb: bool = True, lit: bool 
     layouts = {}                # tile -> per level-1 block: its links' places if they are the source disc's (link_layout)
     source_blocks: dict = {}    # the member SourceLayout read last
     ends = {}                   # tile -> per level-1 block: where its links run (gdb_refs.link_ends), for tiles with new links
+    # the tiles with new links, (tile, member, its bytes): their links' ends are read after
+    # the loop, in worker processes where there are any (each a whole tile's geometry
+    # decoded: most of this loop's 45 minutes for Germany's 443 tiles, Dec 17)
+    with_new_links = []
+    might = sum(1 for n in rewrite if n.endswith("_1.xac") and (n in added or n in replaced)) \
+        if new_references and gdb_tiles else 0
+    steps = len(rewrite) + ENDS_WEIGHT * might
     for i, name in enumerate(rewrite):
         if name in added:
             data, beside = added.pop(name)
@@ -550,7 +560,7 @@ def builder(disc, keep_regions=None, progress=None, gdb: bool = True, lit: bool 
             if new_references and name.endswith("_1.xac"):
                 layouts[number[name[6:10]]] = link_layout(data, None)
                 if gdb_tiles:
-                    ends[number[name[6:10]]] = gdb_refs.link_ends(view, name, data)
+                    with_new_links.append((number[name[6:10]], name, data))
             b.add_member(name, data, beside)
             changed += 1
             continue
@@ -565,12 +575,35 @@ def builder(disc, keep_regions=None, progress=None, gdb: bool = True, lit: bool 
             else:
                 layouts[number[name[6:10]]] = link_layout(data, original)
                 if gdb_tiles and None in layouts[number[name[6:10]]]:
-                    ends[number[name[6:10]]] = gdb_refs.link_ends(view, name, data)
+                    with_new_links.append((number[name[6:10]], name, data))
         if data != original:
             b.replace_member(name, data)
             changed += 1
         if progress:
-            progress("xac", i + 1, len(rewrite), name)
+            progress("xac", i + 1, steps, name)
+    read = [0]
+
+    def ends_of(job) -> list:
+        return gdb_refs.link_ends(view, job[1], job[2])
+
+    def ends_read(job, result=None):
+        read[0] += 1
+        if progress:
+            progress("xac", len(rewrite) + ENDS_WEIGHT * min(read[0], might), steps, job[1])
+    import multiprocessing
+    if workers > 1 and len(with_new_links) > 1 and "fork" in multiprocessing.get_all_start_methods():
+        from .memory import run_forked
+        found = run_forked(ends_of, with_new_links, workers, done=ends_read, size=lambda job: len(job[2]))
+    else:
+        found = []
+        for job in with_new_links:
+            found.append(ends_of(job))
+            ends_read(job)
+    for (tile, _, _), value in zip(with_new_links, found):     # in the loop's order
+        ends[tile] = value
+    del with_new_links, found
+    if progress and rewrite:
+        progress("xac", steps, steps, rewrite[-1])
     s.report["members_rewritten"] = changed
     for name in remove:
         demand(name not in replaced, "New data for %s, which the subset leaves out" % name)

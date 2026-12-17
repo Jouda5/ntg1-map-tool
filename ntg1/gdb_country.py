@@ -105,33 +105,61 @@ def label_text(name: Optional[str], numbers: list) -> Optional[str]:
     return "~".join(parts) if parts else None
 
 
-def shield_letters(gdb, box, area: "Area", layer: int = 0) -> dict:
+def _cluster_jobs(L, clusters: list, tiles_a_job: int) -> tuple:
+    """(spans of ``clusters`` of about ``tiles_a_job`` tiles each, the clusters' tile counts)."""
+    weight = [L.clusters[ci].tile_count for ci in clusters]
+    spans, start, held = [], 0, 0
+    for i, n in enumerate(weight):
+        held += n
+        if held >= tiles_a_job or i == len(weight) - 1:
+            spans.append((start, i + 1))
+            start, held = i + 1, 0
+    return spans, weight
+
+
+def shield_letters(gdb, box, area: "Area", layer: int = 0, workers: int = 1) -> dict:
     """{kind of road number ("A", "N", ...): shield letter} as the original writes them on
     the roads inside the area (the most frequent letter of each kind; the letters differ
-    from country to country)."""
+    from country to country). ``workers`` > 1: the clusters' tiles are read in that many
+    forked processes (Germany's 10,291 tiles: five minutes in one loop, Dec 17)."""
     L = gdb.layer(layer)
+    clusters = list(gdb.clusters_in(L, *box))
+
+    def some(span) -> dict:
+        seen = defaultdict(Counter)
+        for ci in clusters[span[0]:span[1]]:
+            entries, dictionary = gdb.cluster(L, ci)
+            for e in entries:
+                x0, y0, x1, y1 = gdb.tile_bounds(L, e)
+                if x1 < box[0] or x0 > box[2] or y1 < box[1] or y0 > box[3]:
+                    continue
+                data = gdb.read(e.offset, e.size)
+                raw = parse_tile_strings_raw(data)
+                origin = gdb.tile_origin(L, e)
+                for el in parse_tile_elements(data, e.bits):
+                    i = el.name_ref - TILE_STRING_BASE
+                    if not is_road(el) or not 0 <= i < len(raw):
+                        continue
+                    text = expand_tokens(raw[i], dictionary).decode("latin-1")
+                    if "§" not in text or not all(area.inside((origin[0] + (x << L.shift), origin[1] + (y << L.shift)))
+                                                  for x, y, _ in el.points):
+                        continue
+                    for part in text.split("~"):
+                        m = re.fullmatch(r"(.)§([A-Z]+)\d.*", part)
+                        if m:
+                            seen[m.group(2)][m.group(1)] += 1
+        return {kind: dict(c) for kind, c in seen.items()}
+    spans, weight = _cluster_jobs(L, clusters, TILES_A_JOB)
+    if workers > 1 and len(spans) > 1:
+        from .memory import run_forked
+        parts = run_forked(some, spans, workers, size=lambda span: sum(weight[span[0]:span[1]]) << 14)
+    else:
+        parts = [some((0, len(clusters)))]
     seen = defaultdict(Counter)
-    for ci in gdb.clusters_in(L, *box):
-        entries, dictionary = gdb.cluster(L, ci)
-        for e in entries:
-            x0, y0, x1, y1 = gdb.tile_bounds(L, e)
-            if x1 < box[0] or x0 > box[2] or y1 < box[1] or y0 > box[3]:
-                continue
-            data = gdb.read(e.offset, e.size)
-            raw = parse_tile_strings_raw(data)
-            origin = gdb.tile_origin(L, e)
-            for el in parse_tile_elements(data, e.bits):
-                i = el.name_ref - TILE_STRING_BASE
-                if not is_road(el) or not 0 <= i < len(raw):
-                    continue
-                text = expand_tokens(raw[i], dictionary).decode("latin-1")
-                if "§" not in text or not all(area.inside((origin[0] + (x << L.shift), origin[1] + (y << L.shift)))
-                                              for x, y, _ in el.points):
-                    continue
-                for part in text.split("~"):
-                    m = re.fullmatch(r"(.)§([A-Z]+)\d.*", part)
-                    if m:
-                        seen[m.group(2)][m.group(1)] += 1
+    for part in parts:                      # in the clusters' order: a letter counted first stays first
+        for kind, letters in part.items():
+            for letter, n in letters.items():
+                seen[kind][letter] += n
     return {kind: c.most_common(1)[0][0] for kind, c in seen.items()}
 
 
@@ -1307,13 +1335,7 @@ def rebuild_area(gdb, segs: list, area: Area, box, layers=(0, 1, 2, 3, 4), repor
                         count["bytes_new"] += sum(sizes)
             return new_tiles, count
 
-        weight = [L.clusters[ci].tile_count for ci in clusters]
-        spans, start, held = [], 0, 0
-        for i, n in enumerate(weight):
-            held += n
-            if held >= TILES_A_JOB or i == len(weight) - 1:
-                spans.append((start, i + 1))
-                start, held = i + 1, 0
+        spans, weight = _cluster_jobs(L, clusters, TILES_A_JOB)
         whole = sum(weight) or 1
 
         def done(span, result=None):
@@ -1370,7 +1392,7 @@ def gdb_for_tiles(gdb, report: dict, osm=None, progress=None, include=None, left
     ``workers``, ``part``: ``rebuild_area``'s). ``report["map"]`` gets the counts per layer."""
     area = report_area(report)
     box = area_box(area)
-    shields = shield_letters(gdb, box, area)
+    shields = shield_letters(gdb, box, area, workers=workers)
     # in arrays, a tile's roads after another: a country's segments are never a list
     segs = packed_segments((r for v in report.values() if isinstance(v, dict) and "roads" in v for r in v["roads"]),
                            shields)
