@@ -56,5 +56,48 @@ class NameGridTests(unittest.TestCase):
         self.assertEqual(lu._NameGrid([]).near([((0, 0), (5, 5))]), [])
 
 
+class RecordGridTests(unittest.TestCase):
+    def test_the_nearest_record_as_one_by_one(self):
+        """``_RecordGrid.nearest`` gives the record that measuring every record of the
+        nine cells gives: the same distance, commune and record, the first of equal
+        ones. Towns of records with places that repeat, streets short and long, near
+        records, far from them and across the cells' edges."""
+        rnd = random.Random(3)
+        found = far = ties = 0
+        for trial in range(120):
+            grid = lu._RecordGrid()
+            base = (rnd.randrange(-20000, 900000), rnd.randrange(4000000, 7000000))
+            towns = [(base[0] + rnd.randrange(-9000, 9000), base[1] + rnd.randrange(-9000, 9000))
+                     for _ in range(rnd.randrange(0, 5))]
+            places = []
+            for n in range(rnd.randrange(0, 400)):
+                if places and rnd.random() < 0.2:
+                    pos = rnd.choice(places)                # the same place again
+                else:
+                    town = rnd.choice(towns) if towns else base
+                    pos = (town[0] + int(rnd.gauss(0, 900)), town[1] + int(rnd.gauss(0, 900)))
+                places.append(pos)
+                grid.add(pos, "commune %d" % (n % 7), "record %d" % n)
+            for _ in range(25):
+                start = (base[0] + rnd.randrange(-9000, 9000), base[1] + rnd.randrange(-9000, 9000))
+                if places and rnd.random() < 0.5:
+                    near = rnd.choice(places)
+                    start = (near[0] + rnd.randrange(-700, 700), near[1] + rnd.randrange(-700, 700))
+                step = rnd.choice((30, 150, 1200))
+                points = [start]
+                for _ in range(rnd.randrange(0, 30)):
+                    points.append((points[-1][0] + rnd.randrange(-step, step + 1), points[-1][1] + rnd.randrange(-step, step + 1)))
+                centre = (sum(p[0] for p in points) / len(points), sum(p[1] for p in points) / len(points))
+                anchor = lu._nearest(points, centre)[1]
+                want = grid.nearest_one_by_one(points, anchor)
+                self.assertEqual(grid.nearest(points, anchor), want)
+                found += want is not None
+                far += want is None
+                ties += want is not None and sum(1 for p in places if p == places[int(want[2].split()[1])]) > 1
+        self.assertGreater(found, 800)
+        self.assertGreater(far, 300)
+        self.assertGreater(ties, 100)
+
+
 if __name__ == "__main__":
     unittest.main()

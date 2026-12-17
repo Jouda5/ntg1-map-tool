@@ -627,6 +627,21 @@ SHA-256 `40eb8f0d…2145e`).
   (`_NameGrid`) and only those in the street's box, widened by `MATCH_M`,
   are measured. The same records in the same order
   (`tests/test_name_grid.py` against measuring all, at five latitudes).
+- **Destination entry: a new street's nearest record found by place**
+  (Dec 17). After the names, the loop over the streets stood in the
+  streets the data lacks (Poland: 239,383 of 287,503): to find the
+  commune of a new street, every street record in the nine 2 km cells
+  around it was measured against every point of the street, a city's
+  thousands of records for each of its new streets, and the loop runs
+  twice when the country moves to new blocks (Poland: 20 minutes a
+  pass, three of three stack samples in that line). `_RecordGrid.nearest`
+  measures one record near the street first; no record farther than
+  that from the box of the street's points can be nearer, so only the
+  records in the box so widened are measured, in the order the old
+  search had them (of equal distances the first wins: records share
+  places). `nearest_one_by_one` is the old search, the reference of
+  `tests/test_name_grid.py`; a dense town of 20,000 records: 170 times
+  faster. Luxembourg's image is the same.
 - **Street links among the pieces of split tiles** (Dec 17). After the
   layouts `tile_split.link_streets` runs once for each split tile over
   the pieces of all the others, and read every name of each (`_names_of`)

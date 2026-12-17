@@ -1150,6 +1150,92 @@ class _NameGrid:
         return [self.records[n] for n in picked]
 
 
+class _RecordGrid:
+    """All street records by place, to find the record nearest to a street that the data
+    lacks: of the records in the nine cells around the street's anchor, the one whose
+    place is nearest to the street's points, within ``NEAR_M`` (of equal ones the first,
+    in the order of the cells and of the records in them).
+
+    ``nearest_one_by_one`` is the search as it was, the reference: every record of the
+    nine cells (four square kilometres each; a city's thousands of records) measured
+    against every point of the street. Poland's destination entry stood in it for most
+    of its loop over the streets (Dec 17). ``nearest`` gives the same record: one record
+    near the anchor is measured first, and no record farther than that one from the box
+    of the street's points can be nearer than it (a metre is at most 1 / 1.0018 units
+    north-south and 1 / (1.546 cos latitude) east-west, the latitude taken 0.1° beyond
+    the box), so only the records in the box so widened are measured, in their order."""
+
+    CELL = 2000             # native units: the cells the search is defined by
+    FINE = 250              # the cells the records are found in; divides CELL
+
+    def __init__(self):
+        self.cells = defaultdict(list)      # (gx, gy) -> [(place, commune, record)]
+        self.fine = defaultdict(list)       # fine cell -> [(gx, gy, index in its cell, place, commune, record)]
+
+    def add(self, pos, commune, record) -> None:
+        gx, gy = pos[0] // self.CELL, pos[1] // self.CELL
+        row = self.cells[(gx, gy)]
+        self.fine[(pos[0] // self.FINE, pos[1] // self.FINE)].append((gx, gy, len(row), pos, commune, record))
+        row.append((pos, commune, record))
+
+    def nearest_one_by_one(self, points: list, anchor) -> Optional[tuple]:
+        best = None
+        cx, cy = anchor[0] // self.CELL, anchor[1] // self.CELL
+        for gx in (cx - 1, cx, cx + 1):
+            for gy in (cy - 1, cy, cy + 1):
+                for pos, c, r in self.cells.get((gx, gy), ()):
+                    d = _nearest(points, pos)[0]
+                    if d <= NEAR_M and (best is None or d < best[0]):
+                        best = (d, c, r)
+        return best
+
+    def nearest(self, points: list, anchor) -> Optional[tuple]:
+        """(distance in metres, commune, record) or None, as ``nearest_one_by_one``."""
+        cell, fine, per = self.CELL, self.FINE, self.CELL // self.FINE
+        cx, cy = anchor[0] // cell, anchor[1] // cell
+        fx0, fx1, fy0, fy1 = (cx - 1) * per, (cx + 2) * per - 1, (cy - 1) * per, (cy + 2) * per - 1    # the nine cells
+        # one record near the anchor: the fine cells around it, ring by ring
+        ax, ay = int(anchor[0] // fine), int(anchor[1] // fine)
+        first = None
+        for ring in range(2 * per):
+            for fx in range(max(fx0, ax - ring), min(fx1, ax + ring) + 1):
+                if fx in (ax - ring, ax + ring):        # a side of the ring; else its two ends in this column
+                    ys = range(max(fy0, ay - ring), min(fy1, ay + ring) + 1)
+                else:
+                    ys = [y for y in (ay - ring, ay + ring) if fy0 <= y <= fy1]
+                for fy in ys:
+                    found = self.fine.get((fx, fy))
+                    if found:
+                        first = found[0]
+                        break
+                if first is not None:
+                    break
+            if first is not None:
+                break
+        if first is None:
+            return None
+        within = min(NEAR_M, _nearest(points, first[3])[0])
+        x0, x1 = min(p[0] for p in points), max(p[0] for p in points)
+        y0, y1 = min(p[1] for p in points), max(p[1] for p in points)
+        lat = min(89.0, max(abs(y0), abs(y1)) * 0.000009 + 0.1)
+        pad_x = int(within / (111320 / 72000 * math.cos(math.radians(lat))) * 1.02) + 2
+        pad_y = int(within / (0.000009 * 111320) * 1.02) + 2
+        x0, x1, y0, y1 = x0 - pad_x, x1 + pad_x, y0 - pad_y, y1 + pad_y
+        picked = []
+        for fx in range(max(fx0, int(x0 // fine)), min(fx1, int(x1 // fine)) + 1):
+            for fy in range(max(fy0, int(y0 // fine)), min(fy1, int(y1 // fine)) + 1):
+                for entry in self.fine.get((fx, fy), ()):
+                    if x0 <= entry[3][0] <= x1 and y0 <= entry[3][1] <= y1:
+                        picked.append(entry)
+        picked.sort(key=lambda e: e[:3])            # the order of the nine cells and of the records in them
+        best = None
+        for _, _, _, pos, c, r in picked:
+            d = _nearest(points, pos)[0]
+            if d <= NEAR_M and (best is None or d < best[0]):
+                best = (d, c, r)
+        return best
+
+
 def _in_order(keys, values, shift: int) -> tuple:
     """``keys`` (64-bit numbers) and ``values`` as two arrays in the order of the keys,
     equal keys in the order they came. Sorted one slice of the key range at a time
@@ -1381,14 +1467,13 @@ def update_streets(lit, first: int, last: int, roads: list, addresses: list, inc
     s.ordered = {id(c) for c in all_communes
                  if [s.key(n[0]) for n in c.names] == sorted(s.key(n[0]) for n in c.names)}
     by_key = defaultdict(list)          # normalized name -> [(commune, name entry index, record, native position)]
-    cell = 2000
-    grid = defaultdict(list)            # all street records by place
+    grid = _RecordGrid()                # all street records by place
     for c in all_communes:
         for i, (text, page, item, records) in enumerate(c.names):
             for r in records:
                 pos = s.native(r, r.get(34))
                 by_key[normalize_name(text)].append((c, i, r, pos))
-                grid[(pos[0] // cell, pos[1] // cell)].append((pos, c, r))
+                grid.add(pos, c, r)
     count["communes"], count["lists_not_usable"] = len(all_communes), sum(1 for c in all_communes if not c.usable)
     count["street_names"] = sum(len(c.names) for c in all_communes)
     if not isinstance(roads, Roads):
@@ -1459,14 +1544,7 @@ def update_streets(lit, first: int, last: int, roads: list, addresses: list, inc
         # a street the data lacks
         centre = (sum(p[0] for p in st["points"]) / len(st["points"]), sum(p[1] for p in st["points"]) / len(st["points"]))
         anchor = _nearest(st["points"], centre)[1]
-        best = None
-        cx, cy = anchor[0] // cell, anchor[1] // cell
-        for gx in (cx - 1, cx, cx + 1):
-            for gy in (cy - 1, cy, cy + 1):
-                for pos, c, r in grid.get((gx, gy), ()):
-                    d = _nearest(st["points"], pos)[0]
-                    if d <= NEAR_M and (best is None or d < best[0]):
-                        best = (d, c, r)
+        best = grid.nearest(st["points"], anchor)
         text = disc_text(st["name"])
         plain = text.replace(",", " ").split()
         if best is None:
