@@ -874,7 +874,8 @@ def _entry(disc, report: dict, progress, taken, extracts: str, cut: Optional[str
         done.update(new_paths)
         del segments
         blocks.update(new)
-        incoming = _with_references(incoming, Patched(lit, blocks), new)
+        if at + 1 < countries:          # for the next country; decoding Germany's new blocks takes 17 minutes
+            incoming = _with_references(incoming, Patched(lit, blocks), new)
         P.update(progress, "entry", at + 1, countries, "destination entry %s: %s"
                  % (code, {k: v for k, v in entry[code].items() if k != "renumbered"}))
     P.finish(progress, "entry")

@@ -627,6 +627,21 @@ SHA-256 `40eb8f0d…2145e`).
   (`_NameGrid`) and only those in the street's box, widened by `MATCH_M`,
   are measured. The same records in the same order
   (`tests/test_name_grid.py` against measuring all, at five latitudes).
+- **Destination entry: a country's records read twice, not four times**
+  (Dec 17). Decoding a country's street records is the slow part of
+  its entry (Germany: 13 to 17 minutes and 8 GB a time), and they were
+  decoded four times: for the update, twice for the final check (the
+  original, to compare with, and the result) and once more in the main
+  process for the index of references the next country needs.
+  `update_streets` now keeps what the check needs of the original
+  (`_Before`, from its own session before it changes anything, in a
+  temporary file until the check: `_Kept`); the check uses it when the
+  blocks it would decode are the same bytes, and decodes as before when
+  not (`tests/test_country_map_entry.py`, `tests/test_lit_move.py`: it
+  is what a session decoded for it gives, also for a moved country
+  that gave its empty last blocks back). The index of references is
+  not brought up to date after the last country. Luxembourg's image is
+  the same.
 - **Destination entry: a new street's nearest record found by place**
   (Dec 17). After the names, the loop over the streets stood in the
   streets the data lacks (Poland: 239,383 of 287,503): to find the

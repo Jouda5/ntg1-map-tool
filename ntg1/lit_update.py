@@ -29,6 +29,8 @@ from __future__ import annotations
 import bisect
 import functools
 import math
+import pickle
+import tempfile
 from array import array
 from collections import Counter, defaultdict
 from typing import Optional
@@ -1445,7 +1447,7 @@ class _RoadGrid:
 
 def update_streets(lit, first: int, last: int, roads: list, addresses: list, incoming: dict,
                    report: Optional[dict] = None, places: list = (), budgets: Optional[dict] = None,
-                   spread: bool = True, tell=None) -> dict:
+                   spread: bool = True, tell=None, keep: Optional[dict] = None) -> dict:
     """New bytes of every block that changes when the streets of ``roads`` (built roads:
     ``osm_xac.build_group``'s ``report[tile]["roads"]``) and the house numbers of
     ``addresses`` (``osm_house_numbers.address_points``) are brought into the country in
@@ -1454,7 +1456,8 @@ def update_streets(lit, first: int, last: int, roads: list, addresses: list, inc
     (``osm_house_numbers.place_points``); each number goes to the nearest street record
     named like its place, within ``PLACE_M`` (the disc's street for such a village).
     ``budgets``, ``spread``: see ``Session``. ``tell``: called now and then with (street
-    pieces done, of all), for progress."""
+    pieces done, of all), for progress. ``keep``: a dict that gets, as "before", what
+    ``check_update`` needs of the original (``_Kept``), unless it has one."""
     from .model_osm import normalize_name
     from .street_names import disc_text
     report = report if report is not None else {}
@@ -1462,6 +1465,8 @@ def update_streets(lit, first: int, last: int, roads: list, addresses: list, inc
     s = Session(lit, first, last, budgets, spread)
     all_communes = communes(s)
     choose_collation(s, all_communes)
+    if keep is not None and "before" not in keep:
+        keep["before"] = _Kept(lit, first, last, _Before(s, found=all_communes))
     # the lists in collation order: a crossing is put in its place by its name's key, which
     # is the list's order only there (Belgium and the Netherlands have lists out of order)
     s.ordered = {id(c) for c in all_communes
@@ -1845,13 +1850,17 @@ def _lit_for_tiles(lit, country: str, report: dict, osm, incoming: dict, points,
         # a block that comes out larger than the file's largest is done again with a lower
         # budget, so that additions to it stop earlier (they are counted as not added)
         budgets = {}
-        passes.append(L)                # a country that needs more blocks is entered again where it moved
+        for keep in passes:             # an earlier pass's original is not the one the check reads
+            if "before" in keep:
+                keep.pop("before").close()
+        keep = {}                       # "before": what the check needs of this pass's original
+        passes.append(keep)             # a country that needs more blocks is entered again where it moved
         say = None if tell is None else lambda done, n=len(passes) - 1: tell((done[0], done[1], n))
         for attempt in range(8):
             stats = {}
             try:
                 blocks = update_streets(L, first, last, roads, addresses, incoming, stats, places=places,
-                                        budgets=budgets, tell=say)
+                                        budgets=budgets, tell=say, keep=keep)
                 break
             except BlockTooLarge as e:
                 budgets[e.block] = budgets.get(e.block, e.limit) - (e.size - e.limit) - 256
@@ -1866,10 +1875,11 @@ def _lit_for_tiles(lit, country: str, report: dict, osm, incoming: dict, points,
         moved, blocks, (first, last), stats, now = move_country(lit, first, last, update, incoming, stats)
         incoming.clear()
         incoming.update(now)
-        stats["check"] = check_update(Patched(lit, moved), first, last, blocks, stats["renumbered"])
+        stats["check"] = check_update(Patched(lit, moved), first, last, blocks, stats["renumbered"],
+                                      passes[-1].get("before"))
         blocks = {**moved, **blocks}
     else:
-        stats["check"] = check_update(lit, first, last, blocks, stats["renumbered"])
+        stats["check"] = check_update(lit, first, last, blocks, stats["renumbered"], passes[-1].get("before"))
     report["entry"] = stats
     return blocks
 
@@ -2059,9 +2069,15 @@ class _Before:
     and kept in arrays: its entries (what each is), its communes' lists (were they in
     order) and its street records (house numbers, crossings). The original and the
     result are then never decoded together: a session of Germany's blocks takes about
-    10 GB, of France's 14 (Dec 16)."""
+    10 GB, of France's 14 (Dec 16).
 
-    def __init__(self, old: Session, remap: dict):
+    ``remap`` may come later (``place``), and ``found`` may be the session's communes
+    where they are known: so ``update_streets`` takes it from its own session before it
+    changes anything (``_Kept``), and the original is not decoded a second time for it.
+    The session is left as it was (its collation, its cache of raw names)."""
+
+    def __init__(self, old: Session, remap: Optional[dict] = None, found: Optional[list] = None):
+        key_was, raws_were = old.key, set(old.raws)
         # the entries in their order: (block, entry), the record's type, and what it is:
         # -2 a record, -1 an item, else an item of a name page: its text's place in ``texts``
         self.block, self.entry, self.kind, self.what, self.texts = array("I"), array("I"), array("i"), array("i"), []
@@ -2093,12 +2109,37 @@ class _Before:
                         self.crossing_block.append(it[0].value.block)
                         self.crossing_entry.append(it[0].value.entry)
                 self.crossings_from.append(len(self.crossing_block))
-        found = {id(c.record): c for c in communes(old)}
+        found = {id(c.record): c for c in (communes(old) if found is None else found)}
         self.key = key = choose_collation(old, list(found.values()))
         self.communes = len(found)
         at = {id(r): k for k, (r, item) in old.old.items() if item is None}
-        # was each commune's list in order, by where its record is after the update
-        self.was_fine = {now_at(remap, *at[i]): _in_order_by(key, c) for i, c in found.items() if i in at}
+        # was each commune's list in order: by where its record is, and (``place``) by
+        # where it is after the update
+        self.fine_at = [(at[i], _in_order_by(key, c)) for i, c in found.items() if i in at]
+        self.was_fine = None
+        if remap is not None:
+            self.place(remap)
+        old.key = key_was
+        for k in [k for k in old.raws if k not in raws_were]:
+            del old.raws[k]
+
+    def place(self, remap: dict) -> None:
+        self.was_fine = {now_at(remap, *at): fine for at, fine in self.fine_at}
+
+    def upto(self, last: int) -> bool:
+        """Leave out the blocks after ``last`` (a country that moved gives its empty last
+        blocks back, ``lit_move.trim``). False, and nothing done, if those blocks hold
+        more than their end markers."""
+        keep = len(self.block)
+        while keep and self.block[keep - 1] > last:
+            keep -= 1
+        if (any(self.kind[i] != END or self.what[i] != -2 for i in range(keep, len(self.block)))
+                or any(b > last for b in self.block[:keep]) or any(b > last for b in self.street_block)
+                or any(at[0] > last for at, _ in self.fine_at)):
+            return False
+        for a in (self.block, self.entry, self.kind, self.what):
+            del a[keep:]
+        return True
 
     def __len__(self) -> int:
         return len(self.block)
@@ -2122,16 +2163,50 @@ def _in_order_by(key, c) -> bool:
     return c.usable and keys == sorted(keys)
 
 
-def check_update(lit, first: int, last: int, new_blocks: dict, remap: dict) -> dict:
+class _Kept:
+    """The ``_Before`` of an update's own session, taken before the update changed
+    anything and kept in a temporary file until the check (not in memory: the update's
+    session is the largest thing of a country's build). Decoding a country's blocks is
+    a third of its destination entry's time, and the check decoded the original once
+    more only for this (Germany: 17 minutes of a session of 8 GB, Dec 17)."""
+
+    def __init__(self, lit, first: int, last: int, before: _Before):
+        self.lit, self.first, self.last = lit, first, last
+        self.file = tempfile.TemporaryFile()
+        pickle.dump(before, self.file, pickle.HIGHEST_PROTOCOL)
+
+    def before(self, lit, first: int, last: int) -> Optional[_Before]:
+        """It, if it is what ``_Before(Session(lit, first, last))`` would be: the blocks
+        are the same bytes, and the blocks the update's session had after ``last`` held
+        only their end markers. Else None: the original is decoded again."""
+        if first != self.first or last > self.last:
+            return None
+        if lit is not self.lit and any(lit.block(i) != self.lit.block(i) for i in range(first, last + 1)):
+            return None
+        self.file.seek(0)
+        before = pickle.load(self.file)
+        return before if before.upto(last) else None
+
+    def close(self) -> None:
+        self.file.close()
+
+
+def check_update(lit, first: int, last: int, new_blocks: dict, remap: dict, kept: Optional[_Kept] = None) -> dict:
     """Read an ``update_streets`` result back and compare it with the original: every old
     entry is the same thing at its new number, every reference in and into the country
     lands on an entry, the lists are in order with indexes that follow the rule, and no
     street lost a house number or a crossing. Raises ``LitError`` on a fault; returns
     counts. The original is decoded first and what the comparison needs of it kept
-    (``_Before``), then the result: one session in memory at a time."""
+    (``_Before``), then the result: one session in memory at a time. ``kept``: what the
+    update kept of its own session of the original (``update_streets``'s ``keep``), in
+    place of decoding it once more."""
     import gc
     after_lit = Patched(lit, new_blocks)
-    before = _Before(Session(lit, first, last), remap)
+    before = kept.before(lit, first, last) if kept is not None else None
+    if before is None:
+        before = _Before(Session(lit, first, last), remap)
+    else:
+        before.place(remap)
     gc.collect()
     new = Session(after_lit, first, last)
     count = Counter()

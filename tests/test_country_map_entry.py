@@ -318,6 +318,56 @@ class LuxembourgEntryTests(unittest.TestCase):
         old = next(n for n in bech.names if n[0] == text)
         self.assertIn(missing, lu._numbers(old[3][0]))
 
+    def same_before(self, a, b):
+        """Two ``_Before`` hold the same."""
+        self.assertEqual(sorted(vars(a)), sorted(vars(b)))
+        for name in vars(a):
+            x, y = getattr(a, name), getattr(b, name)
+            if name == "key":
+                x, y = (getattr(x, "func", x), getattr(x, "keywords", {})), (getattr(y, "func", y), getattr(y, "keywords", {}))
+            self.assertEqual(x, y, name)
+            self.assertIs(type(x), type(y), name)
+
+    def test_the_update_keeps_what_the_check_needs_of_the_original(self):
+        """``update_streets``'s ``keep``: taken from the update's own session before it
+        changed anything, it is what the check takes from a session decoded for it, and
+        the check counts the same with it. Another range or other bytes: not used."""
+        s = lu.Session(self.lit, self.first, self.last)
+        commune = next(c for c in lu.communes(s) if s.name_text(*s.hit(c.record.get(102))) == "BECH")
+        text, _, _, records = next(n for n in commune.names if n[3] and lu._numbers(n[3][0]))
+        x, y = s.native(records[0], records[0].get(34))
+        missing = next(n for n in range(1, 400) if n not in lu._numbers(records[0]))
+        roads = [((x + 300, y + 300), (x + 500, y + 300), 0, (), {"name": "Rue de l'Essai NTG"}),
+                 ((x - 30, y), (x + 30, y), 0, (), {"name": text.title()})]
+        addresses = [((x + 400, y + 320), "Rue de l'Essai NTG", 7), ((x, y + 15), text.title(), missing)]
+        report, keep, plain = {}, {}, {}
+        blocks = lu.update_streets(self.lit, self.first, self.last, roads, addresses, self.incoming, report, keep=keep)
+        self.assertEqual(blocks, lu.update_streets(self.lit, self.first, self.last, roads, addresses, self.incoming, plain))
+        self.assertEqual(report, plain)                                 # keeping it changes nothing of the update
+        kept = keep["before"]
+        again = dict(keep)
+        lu.update_streets(self.lit, self.first, self.last, roads, addresses, self.incoming, {}, keep=again)
+        self.assertIs(again["before"], kept)                            # a second attempt keeps the first's
+        remap = report["renumbered"]
+        fresh = lu._Before(lu.Session(self.lit, self.first, self.last), remap)
+        mine = kept.before(self.lit, self.first, self.last)
+        self.assertIsNone(mine.was_fine)
+        mine.place(remap)
+        self.same_before(mine, fresh)
+        self.assertGreater(len(mine), 20000)
+        self.assertEqual(lu.check_update(self.lit, self.first, self.last, blocks, remap, kept),
+                         lu.check_update(self.lit, self.first, self.last, blocks, remap))
+        # the same blocks through another view: used; one byte of a block changed, or
+        # another run of blocks: not used
+        self.assertIsNotNone(kept.before(lu.Patched(self.lit, {}), self.first, self.last))
+        other = bytearray(self.lit.block(self.first + 3))
+        other[-1] ^= 1
+        self.assertIsNone(kept.before(lu.Patched(self.lit, {self.first + 3: bytes(other)}), self.first, self.last))
+        self.assertIsNone(kept.before(self.lit, self.first + 1, self.last))
+        self.assertIsNone(kept.before(self.lit, self.first, self.last + 1))
+        self.assertIsNone(kept.before(self.lit, self.first, self.last - 1))       # its last block holds records
+        kept.close()
+
     def test_a_block_budget_holds_additions_back(self):
         s = lu.Session(self.lit, self.first, self.last)
         commune = next(c for c in lu.communes(s) if s.name_text(*s.hit(c.record.get(102))) == "BECH")

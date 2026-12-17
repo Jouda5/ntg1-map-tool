@@ -95,6 +95,28 @@ class MoveTests(unittest.TestCase):
                 refs = [f.value for r in blk.records for f in lu._all_refs(r)]
                 self.assertFalse(any(self.first <= v.block <= self.last for v in refs if v), src)
 
+    def test_what_the_update_kept_fits_the_country_without_its_empty_last_blocks(self):
+        """A moved country gets empty blocks at its end, the update's session holds them,
+        and those it left empty are given back before the check: what the update kept of
+        its session (``_Kept``) is then what a session of the blocks that stay gives."""
+        moved, (a, z), _ = lm.relocate(self.lit, self.first, self.last, 3, self.incoming)
+        there = lu.Patched(self.lit, moved)
+        self.assertEqual(z - a, self.last - self.first + 3)
+        session = lu.Session(there, a, z)
+        kept = lu._Kept(there, a, z, lu._Before(session, found=lu.communes(session)))
+        for gone in (0, 1, 3):
+            for b in range(z - gone + 1, z + 1):
+                moved.pop(b, None)                                      # as ``trim`` does
+            fresh = lu._Before(lu.Session(lu.Patched(self.lit, moved), a, z - gone), {})
+            mine = kept.before(lu.Patched(self.lit, moved), a, z - gone)
+            mine.place({})
+            for name in vars(fresh):
+                if name != "key":
+                    self.assertEqual(getattr(mine, name), getattr(fresh, name), (gone, name))
+            self.assertIs(mine.key, fresh.key)
+        self.assertIsNone(kept.before(lu.Patched(self.lit, moved), a, z - 4))    # a block with records left out
+        kept.close()
+
     def test_the_update_spreads_into_the_new_blocks_and_the_rest_is_trimmed(self):
         sizes = [len(self.lit.block(b)) for b in range(self.first, self.last + 1)]
         n, limit = len(sizes), sum(sizes) // (len(sizes) + 4) + 2 * lu.MARGIN    # the old blocks are too few
