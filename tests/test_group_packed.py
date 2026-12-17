@@ -257,11 +257,14 @@ class RefreshTests(unittest.TestCase):
         import tempfile
         from unittest import mock
         with tempfile.TemporaryDirectory() as d:
-            lib, src = os.path.join(d, "lib.so"), os.path.join(d, "route_search.c")
+            lib, src, other = os.path.join(d, "lib.so"), os.path.join(d, "route_search.c"), os.path.join(d, "more.c")
             built = []
             with mock.patch.object(native, "library_path", lambda directory=None: lib), \
-                    mock.patch.object(native, "SOURCE", src), mock.patch.object(native, "build", lambda: built.append(1)):
+                    mock.patch.object(native, "SOURCE", src), mock.patch.object(native, "MORE_SOURCES", [other]), \
+                    mock.patch.object(native, "build", lambda: built.append(1)):
                 open(src, "w").close()
+                open(other, "w").close()
+                os.utime(other, (500, 500))
                 self.assertIsNone(native.refresh())                 # no library: left without
                 open(lib, "w").close()
                 os.utime(lib, (2000, 2000))
@@ -273,6 +276,11 @@ class RefreshTests(unittest.TestCase):
                 self.assertEqual(built, [])
                 self.assertIn("compiled again", native.refresh())
                 self.assertEqual(built, [1])
+                os.utime(src, (1000, 1000))
+                self.assertIsNone(native.refresh())
+                os.utime(other, (3000, 3000))                       # any of its sources
+                self.assertIn("compiled again", native.refresh())
+                self.assertEqual(built, [1, 1])
 
                 def fails():
                     raise RuntimeError("no compiler")

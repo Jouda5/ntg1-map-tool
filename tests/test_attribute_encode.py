@@ -348,6 +348,59 @@ def _match_reference(segments, decoded, max_m=10.0):
     return out
 
 
+class CompiledPassesTests(unittest.TestCase):
+    """``connect_directed`` with its passes over the network in the compiled library
+    gives what it gives in Python: the classes that change and the report."""
+
+    @staticmethod
+    def network(rnd):
+        """A town grid with a few through roads: classes and one-ways at random, lengths
+        that repeat (equal costs), some roads closed, some ends abroad."""
+        side = rnd.randrange(3, 9)
+        nodes = [(i, j) for i in range(side) for j in range(side)]
+        pieces = {}
+        for (i, j) in nodes:
+            for di, dj in ((1, 0), (0, 1)):
+                if i + di < side and j + dj < side and rnd.random() < 0.9:
+                    through = i % 3 == 0 and dj or j % 3 == 0 and di
+                    cls = rnd.choice((0, 0, 1, 2) if through else (2, 3, 4, 4, 5))
+                    main = rnd.choice((None, cls, cls, max(0, cls - 1), min(5, cls + 1))) if cls < 5 else None
+                    ends = ((i, j), (i + di, j + dj)) if rnd.random() < 0.5 else ((i + di, j + dj), (i, j))
+                    pieces[len(pieces)] = ends + (rnd.choice((0.0, 100.0, 100.0, 250.0, 1000.0, 4000.5)), cls,
+                                                  rnd.choice((0, 0, 0, 1, 1, -1, 2)), main)
+        for _ in range(rnd.randrange(0, 4)):            # a second road between two nodes, a loop
+            a = rnd.choice(nodes)
+            pieces[len(pieces)] = (a, rnd.choice((a, rnd.choice(nodes))), 100.0, rnd.choice((0, 1, 3)), 0, None)
+        border = rnd.sample(nodes, rnd.randrange(0, 4))
+        anchors = {x: rnd.choice(("west", "east")) for x in border} if rnd.random() < 0.5 else set(border)
+        return pieces, anchors
+
+    def test_as_in_python(self):
+        import random
+        from ntg1 import native
+        if native.class_network() is None:
+            self.skipTest("the compiled library is not built (python3 -m ntg1 build-native)")
+        rnd = random.Random(11)
+        changed = 0
+        for trial in range(400):
+            pieces, anchors = self.network(rnd)
+            more = dict(share=rnd.choice((0.5, 2.0)), most=rnd.choice((40000.0, 900.0)),
+                        sink_share=rnd.choice((0.1, 0.9)))
+            want_report, got_report = {}, {}
+            want = ae.connect_directed(pieces, anchors, report=want_report, compiled=False, **more)
+            got = ae.connect_directed(pieces, anchors, report=got_report, compiled=True, **more)
+            self.assertEqual(got, want, trial)
+            self.assertEqual(got_report, want_report, trial)
+            changed += bool(want)
+        self.assertGreater(changed, 200)                # the networks are not all in order as they come
+        self.assertEqual(ae.connect_directed({}, compiled=None), {})
+        # classes the passes cannot take stay in Python
+        odd = {"a": (1, 2, 10.0, 300, 0, None), "b": (2, 1, 10.0, 0, 0, 0)}
+        self.assertEqual(ae.connect_directed(odd), ae.connect_directed(odd, compiled=False))
+        with self.assertRaises(Exception):
+            ae.connect_directed(odd, compiled=True)
+
+
 class MatchTests(unittest.TestCase):
     def test_same_links_as_the_first_version(self):
         """Random roads (short and long, many ends shared, so that two links are often

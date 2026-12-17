@@ -424,9 +424,28 @@ RISE_OWN = 0.05             # what a metre costs on a road that is of the level'
 RISE_ROUNDS = 400
 
 
+class _Reached:
+    """What ``connect_directed``'s ``reach`` gives, over the arrays of the compiled one:
+    as the cost of a node (``get``; infinity where no way is) or as the link and the node
+    it was reached from (``in``, ``[]``)."""
+    __slots__ = ("cost", "piece", "node")
+
+    def __init__(self, cost, piece, node):
+        self.cost, self.piece, self.node = cost, piece, node
+
+    def get(self, x, default):
+        return self.cost[x]
+
+    def __contains__(self, x):
+        return self.piece[x] >= 0
+
+    def __getitem__(self, x):
+        return self.piece[x], self.node[x]
+
+
 def connect_directed(pieces: dict, anchors=(), levels=LEVELS, report: Optional[dict] = None, share: float = RISE_SHARE,
                      floor: float = RISE_FLOOR_M, most: float = RISE_MOST_M, sink_share: float = SINK_SHARE,
-                     own: float = RISE_OWN) -> dict:
+                     own: float = RISE_OWN, compiled: Optional[bool] = None) -> dict:
     """Routing classes that make the network of every class one piece **in the direction
     of travel**: from any link of class <= k every other is reached over links of class
     <= k, one-ways respected.
@@ -463,7 +482,12 @@ def connect_directed(pieces: dict, anchors=(), levels=LEVELS, report: Optional[d
 
     Returns {id: new class} for the pieces that change; ``report`` gets per level the
     pieces raised and sunk and the stranded parts left (``left``: (length, a piece's id,
-    leads outside) each)."""
+    leads outside) each).
+
+    The three passes over the whole network (``core_of``, ``reach``, ``stranded_parts``)
+    run in the compiled library when it has them (``native.class_network``,
+    ``class_network.c``), with the same result link for link; ``compiled`` False keeps
+    them in Python (the reference; tests), True demands the library."""
     import heapq
     index = {}                                      # node or outside place -> number
     anchors = anchors if isinstance(anchors, dict) else {x: x for x in anchors}
@@ -590,6 +614,68 @@ def connect_directed(pieces: dict, anchors=(), levels=LEVELS, report: Optional[d
         for p in parent:
             groups[find(p)].append(p)
         return [sorted(g) for g in sorted(groups.values(), key=min)]
+
+    from . import native
+    from .core import demand
+    passes = None if compiled is False or not ids or not n else native.class_network()
+    demand(compiled is not True or passes is not None, "The compiled passes of the class networks are not there")
+    if passes is not None and all(isinstance(c, int) and 0 <= c < 256 for c in cls) \
+            and all(m is None or (isinstance(m, int) and 0 <= m < 127) for m in main):
+        import array
+        import ctypes
+        demand(array.array("i").itemsize == 4, "Arrays of 32-bit numbers expected")
+        cls = bytearray(cls)                        # the passes read the classes as they change
+
+        def given(kind, values, ctype):
+            a = array.array(kind, values) if kind else values
+            return a, (ctype * len(a)).from_buffer(a)
+
+        def rows(adj):                              # each node's links in a row, in their order
+            start, to, piece = array.array("i", [0]), array.array("i"), array.array("i")
+            for row in adj:
+                for v, p in row:
+                    to.append(v)
+                    piece.append(p)
+                start.append(len(to))
+            if not to:                              # no link can be driven: room for a pointer
+                to.append(0)
+                piece.append(0)
+            return [given(None, a, ctypes.c_int32) for a in (start, to, piece)]
+        held = {id(fwd): rows(fwd), id(bwd): rows(bwd)}
+        c_cls = given(None, cls, ctypes.c_uint8)
+        c_a, c_b = (given("i", [e[i] for e in ends], ctypes.c_int32) for i in (0, 1))
+        c_length = given("d", length, ctypes.c_double)
+        c_main = given("b", [-1 if m is None else m for m in main], ctypes.c_int8)
+        c_drivable = given(None, bytearray(drivable), ctypes.c_uint8)
+        c_piece, c_part = (given("i", bytes(4 * len(ids)), ctypes.c_int32) for _ in (0, 1))
+        lib_core, lib_reach, lib_stranded = passes
+
+        def core_of(k) -> tuple:                    # noqa: F811  (the nodes as a byte each)
+            core, size = bytearray(n), ctypes.c_double()
+            demand(lib_core(n, len(ids), *(c for _, c in held[id(fwd)]), c_a[1], c_b[1], c_length[1], c_cls[1],
+                            c_drivable[1], k, (ctypes.c_uint8 * n).from_buffer(core), ctypes.byref(size)) == 0,
+                   "No memory for the class networks")
+            return core, size.value
+
+        def reach(core, k: int, adj: list) -> tuple:        # noqa: F811
+            cost = given("d", bytes(8 * n), ctypes.c_double)
+            came = [given("i", bytes(4 * n), ctypes.c_int32) for _ in (0, 1)]
+            demand(lib_reach(n, *(c for _, c in held[id(adj)]), c_length[1], c_cls[1], c_main[1], k, own, most,
+                             (ctypes.c_uint8 * n).from_buffer(core), cost[1], came[0][1], came[1][1]) == 0,
+                   "No memory for the class networks")
+            found = _Reached(cost[0], came[0][0], came[1][0])
+            return found, found
+
+        def stranded_parts(core, k: int) -> list:           # noqa: F811
+            count = lib_stranded(n, len(ids), c_a[1], c_b[1], c_cls[1], c_drivable[1], k,
+                                 (ctypes.c_uint8 * n).from_buffer(core), c_piece[1], c_part[1])
+            demand(count >= 0, "No memory for the class networks")
+            groups = {}
+            for p, part in zip(c_piece[0][:count], c_part[0][:count]):
+                groups.setdefault(part, []).append(p)
+            return [groups[part] for part in sorted(groups)]
+    else:
+        demand(compiled is not True, "The compiled passes of the class networks cannot take these classes")
 
     inf = float("inf")
     for k in levels:

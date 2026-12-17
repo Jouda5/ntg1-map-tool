@@ -11,7 +11,10 @@ processor, so one checkout can serve several computers. ``NTG1_NATIVE=0`` turns 
 a library built before serves the searches as before (``through_kept`` is None).
 
 The library also holds the member checksum (``fldb_crc.c``, used by ``fldb_crc.update``
-when the library has it: one built before Dec 15 does not, and still serves the search).
+when the library has it: one built before Dec 15 does not, and still serves the search)
+and the passes over the whole network of ``attribute_encode.connect_directed``
+(``class_network.c``, Dec 17). A library older than any of its sources is compiled again
+by ``refresh``, at the start of a build.
 """
 from __future__ import annotations
 
@@ -22,7 +25,8 @@ from typing import Optional
 
 SOURCE = os.path.join(os.path.dirname(os.path.abspath(__file__)), "route_search.c")
 # compiled into the same library; each function of these is looked up by a numbered name
-MORE_SOURCES = [os.path.join(os.path.dirname(os.path.abspath(__file__)), "fldb_crc.c")]
+MORE_SOURCES = [os.path.join(os.path.dirname(os.path.abspath(__file__)), name)
+                for name in ("fldb_crc.c", "class_network.c")]
 _LIB = None
 _TRIED = False
 
@@ -113,6 +117,14 @@ def refresh() -> Optional[str]:
     return "the compiled route search was older than its source: compiled again"
 
 
+def class_network():
+    """(core, reach, stranded) of the library (``class_network.c``: the passes of
+    ``attribute_encode.connect_directed`` over the whole network), or None when the
+    library is not built, is turned off or was built without them."""
+    lib = library()
+    return getattr(lib, "_ntg1_class_network", None) if lib is not None else None
+
+
 def through_kept():
     """``ntg1_through_kept`` of the library (the search in a part of a network given as a
     mask of its links), or None when the library is not built, is turned off or was built
@@ -157,16 +169,32 @@ def library():
         crc.restype = ctypes.c_uint32
         crc.argtypes = [ctypes.c_uint32, ctypes.c_char_p, ctypes.c_size_t]
     lib._ntg1_checksum = crc
+    u8, i8, i32v = ctypes.POINTER(ctypes.c_uint8), ctypes.POINTER(ctypes.c_int8), ctypes.c_int32
+    try:
+        core, reach, stranded = lib.ntg1_class_core_1, lib.ntg1_class_reach_1, lib.ntg1_class_stranded_1
+    except AttributeError:                                      # built before they were there
+        lib._ntg1_class_network = None
+    else:
+        core.restype = reach.restype = ctypes.c_int
+        core.argtypes = [i32v, i32v, i32, i32, i32, i32, i32, dbl, u8, u8, i32v, u8, dbl]
+        reach.argtypes = [i32v, i32, i32, i32, dbl, u8, i8, i32v, ctypes.c_double, ctypes.c_double, u8, dbl, i32, i32]
+        stranded.restype = i32v
+        stranded.argtypes = [i32v, i32v, i32, i32, u8, u8, i32v, u8, i32, i32]
+        lib._ntg1_class_network = (core, reach, stranded)
     _LIB = lib
     return lib
 
 
 def _source_time() -> float:
-    """The source's time, 0 when it is not there (a packaged app carries only the library)."""
-    try:
-        return os.path.getmtime(SOURCE)
-    except OSError:
-        return 0.0
+    """The time of the newest source, 0 when none is there (a packaged app carries only
+    the library)."""
+    newest = 0.0
+    for path in [SOURCE] + MORE_SOURCES:
+        try:
+            newest = max(newest, os.path.getmtime(path))
+        except OSError:
+            pass
+    return newest
 
 
 def reset() -> None:

@@ -319,7 +319,19 @@ def group_classes(views: dict, pairs=(), report: Optional[dict] = None) -> dict:
             pieces[(t, lid)] = tuple(joined.get((t, n), (t, n)) for n in piece[:2]) + tuple(piece[2:])
     levels = {}
     out = collections.defaultdict(dict)
-    for (t, lid), cls in ae.connect_directed(pieces, anchors, report=levels).items():
+    # NTG1_CLASSES: "python" keeps the passes over the network in Python (the reference),
+    # "both" runs them both ways and demands the same classes and report
+    import time
+    mode, began = os.environ.get("NTG1_CLASSES", ""), time.time()
+    found = ae.connect_directed(pieces, anchors, report=levels, compiled=False if mode in ("python", "both") else None)
+    if mode == "both":
+        again, took, began = {}, time.time() - began, time.time()
+        demand(ae.connect_directed(pieces, anchors, report=again, compiled=True) == found and again == levels,
+               "The compiled passes of the class networks give other classes than Python's")
+        if report is not None:
+            report["both"] = "the class networks in Python (%d s) and compiled (%d s): the same classes and report" % (
+                took, time.time() - began)
+    for (t, lid), cls in found.items():
         out[t][lid] = cls
     if report is not None:
         report.update(levels=levels, links=sum(map(len, out.values())), tiles=len(out), main_road_links=len(pieces),
@@ -2779,6 +2791,8 @@ def build_group(disc, tiles: list, osm, include=None, simplify_m: Optional[float
                 with open(kept + ".%d" % os.getpid(), "wb") as f:
                     pickle.dump((classes, report["classes_driven"]), f, protocol=pickle.HIGHEST_PROTOCOL)
                 os.replace(kept + ".%d" % os.getpid(), kept)
+        if progress and report["classes_driven"].get("both"):
+            progress(report["classes_driven"]["both"])
         if progress:
             progress("classes over the group: %d of %d main-road links in %d tiles changed (%s)" % (
                 report["classes_driven"]["links"], report["classes_driven"]["main_road_links"],

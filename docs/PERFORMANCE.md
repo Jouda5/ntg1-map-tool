@@ -598,6 +598,24 @@ SHA-256 `40eb8f0d…2145e`).
   splits. Its result is kept as `classes-<key>.pkl`, named by the tiles'
   own inputs and the new border pairs (all it is given); with it and the
   inputs in the cache neither the views nor the search run.
+- **The class networks' passes in C** (Dec 17). A build without the
+  cache still searched: `attribute_encode.connect_directed` over all the
+  main-road links of the group, in Python, once for every round of tile
+  splits (Germany, 3.9 million links: 20 minutes a round, three rounds;
+  its stack samples: the cheapest ways from the core half of the time,
+  the strongly connected parts a quarter). Its three passes over the
+  whole network are now also in `ntg1/class_network.c`, in the library
+  of the route search (`native.class_network`): the largest strongly
+  connected part of a class's links, the cheapest ways from it, and the
+  stranded links in parts. The rounds, the choice of a way for a part and
+  the sinking stay in Python, over the arrays the passes fill. Poland
+  (1.55 million links, in a build): 508 s in Python, 47 s compiled, the
+  same classes and report. Checked with 30,000 random networks built to
+  have equal costs (`CompiledPassesTests` holds 400), Luxembourg (the
+  image) and Poland; `NTG1_CLASSES=both` makes a build search both ways
+  and demand the same, `NTG1_CLASSES=python` keeps the passes in Python.
+  The library is compiled again when any of its sources is newer
+  (`native.refresh`; before, only `route_search.c` counted).
 - **Destination entry: one name's records found by place** (Dec 17).
   `lit_update.update_streets` matched each OSM street to the records of
   its name by measuring every one of them (`_nearest_on` over the
@@ -792,7 +810,10 @@ keep the old version as a reference in the tests and compare on random
 input built to have ties (see `MatchTests` in
 `tests/test_attribute_encode.py` and
 `test_compiled_search_is_the_python_search` in
-`tests/test_higher_levels.py`).
+`tests/test_higher_levels.py`). A build can check itself on a whole
+country: `NTG1_LAYOUTS=both` lays the tiles out at the same time and one
+after another and compares every member, `NTG1_CLASSES=both` searches the
+class networks compiled and in Python.
 
 **Profiling.** cProfile around `osm_xac.build_group` for one or two
 tiles, `workers=1`, `cache=None`, with the tiles' clips from a build
