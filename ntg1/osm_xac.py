@@ -1541,31 +1541,76 @@ def _shared(disc, state: dict, out: dict, report: dict, pois: dict, named=None, 
     return out
 
 
-def numbers_due(tiles: list, spare: list, given: dict, took: dict) -> tuple:
-    """Which tiles have to be laid out once more for their extra block numbers: ({tile:
-    the spare numbers to give it}, the tile that stops the build or None).
+def numbers_in_turn(tiles: list, spare: list, took: dict) -> tuple:
+    """({tile: the extra block numbers it takes one after another}, the tile that stops
+    the build or None), from what each took when it was given all the spare numbers
+    (``took[t]``; None: too much data even so).
 
-    One after another, a tile is given the spare block numbers that the tiles before it
-    left and takes the first of them that it needs. At the same time, each was given
-    ``given[t]`` and took ``took[t]`` (None: too much data for the blocks it may have).
-    A tile that took none is right whatever it was given. One that took some is right
-    only if it was given what is its own; else it is due, and the tiles after it are
-    judged as if it took as many again (the next round finds out). The first tile with
-    too much data stops the build, as it would one after another: once it was given no
-    fewer numbers than its own, and no tile before it is due."""
-    left, due = list(spare), {}
+    One after another, a tile is given the spare numbers that the tiles before it left
+    and takes the first of them that it needs: at level 1, then at level 2. How many it
+    needs follows from its data alone (``xac_tile.build_blocks``: the count is not a
+    matter of the numbers, only whether there are enough), so each tile takes as many
+    as it took here, from where the tiles before it ended. The build stops at the first
+    tile that has too much data or finds fewer numbers left than it needs."""
+    left, out = list(spare), {}
     for t in tiles:
-        if took[t] is None:
-            if len(given[t]) < len(left):
-                due[t] = list(left)
-            return due, None if due else t
-        if took[t] and given[t] != left:
-            due[t] = list(left)
-            left = left[len(took[t]):]
-        else:
-            used = set(took[t])
-            left = [i for i in left if i not in used]
-    return due, None
+        if took[t] is None or len(took[t]) > len(left):
+            return out, t
+        out[t], left = left[:len(took[t])], left[len(took[t]):]
+    return out, None
+
+
+def with_numbers(laid: tuple, numbers: dict) -> tuple:
+    """A tile's layout (its own members, state, report from ``build(..., own_only=True)``)
+    with its extra block numbers exchanged: ``numbers`` {the number it took: the number
+    it has}. The values are changed in place; the result is the three again.
+
+    A tile laid out from the disc as it was holds a number it took in the header of that
+    block, in ``state`` where the members of others are given its blocks (the block
+    numbers of each level in ``remaps``, the global POIs' blocks) and in its report;
+    border tails that name such a block are looked for too (in its own blocks and in its
+    units of levels 3 and 4). Everything else addresses a block by its place among the
+    tile's blocks or in the member, which is why the final renumbering
+    (``subset.patch_tile``) changes no more than this in a tile either."""
+    from .subset import _sections_of as sections
+    own, state, rep = laid
+    numbers = {a: b for a, b in numbers.items() if a != b}
+    if not numbers:
+        return laid
+
+    def block(payload: bytes) -> bytes:
+        out = bytearray(payload)
+        for at in (32, 34):             # the block's number, its level's first
+            i = unpack_from(">H", payload, at)[0]
+            if i in numbers:
+                pack_into(">H", out, at, numbers[i])
+        for at, tail in xv.border_tails(payload):
+            new = list(tail)
+            for k in range(4):
+                if tail[1 + 2 * k] in numbers:
+                    new[1 + 2 * k] = numbers[tail[1 + 2 * k]]
+            if new != list(tail):
+                pack_into(">9H", out, at, *new)
+        return bytes(out)
+
+    def ids(numbered: list) -> list:
+        return [numbers.get(i, i) for i in numbered]
+    for name, data in list(own.items()):
+        out = bytearray(data)
+        for section, at, size in sections(data):
+            if section == "VEKTORBLOCK":
+                out[at + 20:at + size] = block(data[at + 20:at + size])
+        own[name] = bytes(out)
+    state["new1"], state["new2"] = own[state["m1"]], own[state["m2"]]
+    state["remaps"] = [(src, remap, ids(new_ids)) for src, remap, new_ids in state["remaps"]]
+    for unit in state["units"].values():
+        unit["new"] = unit["new"][:20] + block(unit["new"][20:])
+    state["pois"] = {member: {at: {k: (numbers.get(b, b), offset) for k, (b, offset) in changes.items()}
+                              for at, changes in found.items()} for member, found in state["pois"].items()}
+    rep["blocks_added"] = ids(rep["blocks_added"])
+    rep["extra_blocks"] = {key: ids(v) for key, v in rep["extra_blocks"].items()}
+    rep["level_ids"] = {lv: ids(v) for lv, v in rep["level_ids"].items()}
+    return own, state, rep
 
 
 def _merge_layouts(disc, tiles: list, laid: dict, done=None) -> dict:
@@ -2984,67 +3029,58 @@ def build_group(disc, tiles: list, osm, include=None, simplify_m: Optional[float
         """({member: new bytes}, {(tile number, level): extra block numbers}) of the
         tiles, laid out in the workers. A tile that takes spare block numbers takes the
         first of those the tiles before it left, and how many a tile takes is known only
-        when it is laid out: so every tile is first given all of them, and those that
-        took some and were not the first to are laid out once more with what is theirs
-        (a quarter of Germany's tiles)."""
-        numbers = {t: list(spare) for t in tiles}
-        laid, took, why, todo, rounds = {}, {}, {}, list(tiles), 0
+        when it is laid out: so every tile is given all of them, and the numbers it took
+        are exchanged for those it has in its turn (``numbers_in_turn``, ``with_numbers``;
+        nine of ten Polish tiles take some, a quarter of Germany's)."""
+        laid, took, why = {}, {}, {}
 
-        def load(t, name):              # from the cache: the roads stay in their file until they are read
+        def have(t):                    # in the cache already
+            name = own_name(t, spare)
+            if not os.path.exists(os.path.join(cache, name + "-roads.pkl")) and os.path.exists(os.path.join(cache, name + ".pkl")):
+                os.remove(os.path.join(cache, name + ".pkl"))       # the roads' file went without it
+            return os.path.exists(os.path.join(cache, name + ".pkl"))
+
+        def load(t, numbers):           # from the cache: the roads stay in their file until they are read
+            name = own_name(t, spare)
             own, state, rep = _cached(name, None, cache)
             roads = KeptRoads(os.path.join(cache, name + "-roads.pkl"), rep["roads"])
             roads.touch()
             mine = report.setdefault(t, {})
             mine.update(rep, roads=roads)
-            return own, state, mine
-
-        def have(t):                    # in the cache already
-            name = own_name(t, numbers[t])
-            if not os.path.exists(os.path.join(cache, name + "-roads.pkl")) and os.path.exists(os.path.join(cache, name + ".pkl")):
-                os.remove(os.path.join(cache, name + ".pkl"))       # the roads' file went without it
-            return os.path.exists(os.path.join(cache, name + ".pkl"))
+            return with_numbers((own, state, mine), numbers)
         P.plan_units(progress, "layout", {t: size(t) / 1e6 for t in tiles}, workers=workers,
                      cached=None if cache is None else [t for t in tiles if have(t)])
         P.start(progress, "layout", len(tiles))
-        while todo:
-            rounds += 1
-            demand(rounds <= 8, "The tiles' extra block numbers do not settle")
-            first = rounds == 1
-            jobs = [(t, numbers[t]) for t in todo if cache is None or not have(t)]
-
-            def done(job, result):
-                if first:
-                    P.advance(progress, "layout", 1, "%s laid out" % job[0])
-            results = dict(zip((t for t, _ in jobs), _run(lay_out_own, jobs, workers, lambda job: weight(job[0]),
-                                                          size=lambda job: size(job[0]), report=progress, done=done)))
-            if first:
-                for t in todo:
-                    if t not in results:
-                        P.advance(progress, "layout", 1, "%s laid out (from the cache)" % t)
-            for t in todo:
-                name = own_name(t, numbers[t])
-                r = results[t] if t in results else numbers_in(_cached(name, None, cache)[2])
-                if isinstance(r, str):  # too much data
-                    laid[t], took[t], why[t] = None, None, r
-                elif isinstance(r, list):
-                    laid[t], took[t] = (lambda t=t, name=name: load(t, name)), r
-                else:
-                    laid[t], took[t] = r, numbers_in(r[2])
-            due, stops = numbers_due(tiles, spare, numbers, took)
-            if stops is not None:
-                raise TileTooLarge([stops], "%s: %s" % (stops, why[stops]))
-            numbers.update(due)
-            todo = list(due)
-            if todo and progress:
-                progress("%d tiles laid out once more, with the block numbers the tiles before them leave" % len(todo))
+        jobs = [(t, spare) for t in tiles if cache is None or not have(t)]
+        results = dict(zip((t for t, _ in jobs), _run(
+            lay_out_own, jobs, workers, lambda job: weight(job[0]), size=lambda job: size(job[0]), report=progress,
+            done=lambda job, result: P.advance(progress, "layout", 1, "%s laid out" % job[0]))))
+        for t in tiles:
+            if t not in results:
+                P.advance(progress, "layout", 1, "%s laid out (from the cache)" % t)
+            r = results[t] if t in results else numbers_in(_cached(own_name(t, spare), None, cache)[2])
+            if isinstance(r, str):      # too much data
+                took[t], why[t] = None, r
+            elif isinstance(r, list):
+                took[t] = r
+            else:
+                laid[t], took[t] = r, numbers_in(r[2])
+        theirs, stops = numbers_in_turn(tiles, spare, took)
+        if stops is not None:
+            raise TileTooLarge([stops], "%s: %s" % (stops, why.get(stops) or "no block numbers left for its %d more blocks" % len(took[stops])))
         if progress:
-            progress("putting the layouts of %d tiles together" % len(tiles))
-        if cache is None:
-            for t in tiles:
+            progress("putting the layouts of %d tiles together (%d with extra blocks, %d blocks)" % (
+                len(tiles), sum(1 for t in tiles if took[t]), sum(len(took[t]) for t in tiles)))
+        for t in tiles:
+            numbers = dict(zip(took[t], theirs[t]))
+            if cache is None:
                 inputs.pop(t, None)
-                rep = report.setdefault(t, {})
-                rep.update(laid[t][2])
-                laid[t] = laid[t][:2] + (rep,)
+                own, state, rep = laid[t]
+                mine = report.setdefault(t, {})
+                mine.update(rep)
+                laid[t] = with_numbers((own, state, mine), numbers)
+            else:
+                laid[t] = lambda t=t, numbers=numbers: load(t, numbers)
         merged = _merge_layouts(disc, tiles, laid)
         return merged, {k: v for t in tiles for k, v in report[t]["extra_blocks"].items()}
 

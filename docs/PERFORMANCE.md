@@ -572,9 +572,14 @@ SHA-256 `40eb8f0d…2145e`).
     are read once each (their named blocks by digest).
   - Extra block numbers: a tile takes the first spare numbers that the
     tiles before it left, and how many is known only after its layout.
-    Every tile is first given all of them; those that took some and
-    were not the first to are laid out once more with their own
-    (`numbers_due`; a quarter of Germany's tiles take extra blocks).
+    Every tile is given all of them, and the numbers it took are then
+    exchanged for those it has in its turn (`numbers_in_turn`,
+    `with_numbers`): how many a tile takes follows from its data alone,
+    and a tile holds a block's number only in that block's header, in
+    what it gives the members of others and in its report; all else
+    addresses a block by its place. (The first version laid such tiles
+    out a second time with their numbers: 123 of Poland's 149 tiles,
+    18 minutes after the 20 of the first pass.)
   A tile's state (its remaps, megabytes as objects) is read from the
   cache for its turn of the merge and dropped after it; of the tiles
   still to come only the members and units wait, as bytes.

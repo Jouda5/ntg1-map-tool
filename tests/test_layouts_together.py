@@ -16,69 +16,33 @@ OSM = os.path.expanduser("~/.cache/ntg1/osm/monaco-latest.osm.pbf")
 SLOW = bool(os.environ.get("NTG1_SLOW_TESTS"))         # the pair of tiles takes about eight minutes
 
 
-def serial(tiles, given, counts, limit=34):
-    """The numbers each tile takes one after another: the first ``counts[t]`` of what the
-    tiles before it left; None from the first tile that would need more than there are."""
-    left, took = list(given), {}
-    for i, t in enumerate(tiles):
-        if counts[t] > len(left):
-            return took, t
-        took[t] = left[:counts[t]]
-        left = left[counts[t]:]
-    return took, None
-
-
 class NumbersTests(unittest.TestCase):
     def test_extra_block_numbers_as_one_after_another(self):
-        """Rounds of ``numbers_due`` end with every tile holding the numbers the serial
-        loop would have handed it, whatever the tiles take; the tile that stops the
-        serial loop stops the rounds."""
+        """``numbers_in_turn`` hands each tile the numbers the serial loop would: the
+        first of what the tiles before it left, as many as it took of the whole list;
+        the tile that stops the serial loop stops it."""
         rnd = random.Random(7)
         for trial in range(300):
             tiles = ["T%02d" % i for i in range(rnd.randrange(1, 12))]
             spare = rnd.sample(range(100, 400), rnd.randrange(0, 14))
             counts = {t: rnd.choice((0, 0, 0, 1, 2, 5)) for t in tiles}
-            want, stops = serial(tiles, spare, counts)
-            given = {t: list(spare) for t in tiles}
-
-            def lay_out(t):             # as build does: the first of what it is given, or too much data
-                return None if counts[t] > len(given[t]) else given[t][:counts[t]]
-            took = {t: lay_out(t) for t in tiles}
-            for rounds in range(20):
-                due, stopped = ox.numbers_due(tiles, spare, given, took)
-                if stopped is not None or not due:
+            if trial % 7 == 0:
+                counts[rnd.choice(tiles)] = 99          # too much data whatever it is given
+            # one after another: the first counts[t] of what is left, or the build stops
+            left, want, stops = list(spare), {}, None
+            for t in tiles:
+                if counts[t] > len(left):
+                    stops = t
                     break
-                given.update(due)
-                for t in due:
-                    took[t] = lay_out(t)
-            self.assertLess(rounds, 12)
+                want[t], left = left[:counts[t]], left[counts[t]:]
+            # at the same time: each is given all of them
+            took = {t: None if counts[t] > len(spare) else spare[:counts[t]] for t in tiles}
+            got, stopped = ox.numbers_in_turn(tiles, spare, took)
             self.assertEqual(stopped, stops, (trial, counts, spare))
             if stops is None:
-                self.assertEqual(took, want)
-                self.assertLessEqual(rounds, 1)         # one more round at most when the counts do not change
-
-    def test_a_count_that_changes_with_what_is_given(self):
-        """A tile whose need shrinks when it is given fewer numbers (the room for extra
-        blocks is part of how the bands are cut): the rounds still end as the serial
-        loop does."""
-        tiles, spare = ["A", "B", "C"], [7, 8, 9, 10]
-
-        def count(t, numbers):          # B takes all it is given, up to 3
-            return {"A": 2, "B": min(3, len(numbers)), "C": 1}[t]
-        left, want = list(spare), {}
-        for t in tiles:
-            want[t] = left[:count(t, left)]
-            left = left[len(want[t]):]
-        given = {t: list(spare) for t in tiles}
-        took = {t: given[t][:count(t, given[t])] for t in tiles}
-        for _ in range(6):
-            due, stopped = ox.numbers_due(tiles, spare, given, took)
-            self.assertIsNone(stopped)
-            if not due:
-                break
-            given.update(due)
-            took.update({t: given[t][:count(t, given[t])] for t in due})
-        self.assertEqual(took, want)
+                self.assertEqual(got, want)
+            else:
+                self.assertEqual(got, {t: want[t] for t in tiles[:tiles.index(stops)]})
 
 
 class LiveTests(unittest.TestCase):
@@ -161,6 +125,37 @@ class MergeTests(unittest.TestCase):
         for t in order:
             self.assertEqual(laid[t][2], reports[t])
         return got
+
+    def test_numbers_exchanged_are_the_numbers_given(self):
+        """A tile that takes extra blocks, laid out with one list of spare numbers and
+        its numbers exchanged for those of another list (``with_numbers``), is the tile
+        laid out with the other list: its members, what it gives the members of others,
+        its report."""
+        from unittest import mock
+        from ntg1 import xac_tile
+        t = "ED722_MO00"
+        sides = ox.tile_sides(self.disc, t)
+
+        def lay_out(numbers):
+            rep = {}
+            with mock.patch.object(xac_tile, "BLOCK_BYTES", 12000):       # small blocks: Monaco needs six
+                own, state = ox.build(self.disc, t, self.osm, sides, report=rep, spare=numbers, own_only=True)
+            return own, state, rep
+        first = lay_out(self.spare)
+        took = [i for ids in first[2]["extra_blocks"].values() for i in ids]
+        self.assertGreaterEqual(len(took), 2)
+        self.assertEqual(took, self.spare[:len(took)])
+        other = self.spare[5:6] + self.spare[40:]           # not in a row, and one of them a number the first took
+        second = lay_out(other)
+        self.assertNotEqual(second[0], first[0])
+        got = ox.with_numbers(pickle.loads(pickle.dumps(first)), dict(zip(took, other)))
+        self.assertEqual(got[2]["blocks_added"], other[:len(took)])
+        self.assertEqual(sorted(got[0]), sorted(second[0]))
+        self.assertEqual([n for n in got[0] if got[0][n] != second[0][n]], [])
+        self.assertEqual(sorted(got[1]), sorted(second[1]))
+        self.assertEqual([k for k in got[1] if got[1][k] != second[1][k]], [])
+        self.assertEqual(got[2], second[2])
+        self.assertIs(ox.with_numbers(first, {}), first)            # nothing to exchange
 
     def test_one_tile(self):
         """Laid out from the disc and put together alone, a tile is the tile ``build``
