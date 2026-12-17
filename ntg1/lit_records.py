@@ -448,9 +448,11 @@ class Interpreter:
             return code, fid, sub, value, bool(w0 & 0x1000)
 
 
-# Ref, Field and Struct with slots: a country's decoded blocks are tens of millions of them
-# (a session of Germany's about 10 GB, Dec 16), and a slotted object is a fifth smaller.
-# Record has none: writers hang notes on records (subset_lit ``_kept``, lit_street ``_old``).
+# Ref, Field, Struct and Record with slots: a country's decoded blocks are tens of millions
+# of them (a session of Germany's about 10 GB, Dec 16), and a slotted object is a fifth
+# smaller. Record has slots for the notes writers hang on records too (subset_lit
+# ``_kept`` and ``_index``, lit_street ``_old``): a record with a dict of its own took
+# 160 bytes, 6% of a session; it takes 104 (Dec 17).
 @dataclass(frozen=True, slots=True)
 class Ref:
     """Reference to an entry: ``block`` number and ``entry`` index in that block."""
@@ -470,6 +472,40 @@ Value = Union[int, Ref, tuple, bytes, "Struct"]
 # of references name a few thousand blocks and entries (Germany's 12.9 million: 19 million
 # numbers, 0.5 GB, Dec 16). No more of them than a file has blocks and a block has entries.
 _NUMBERS: dict = {}
+
+# While a country's blocks are decoded to stay in memory together (``sharing``): its
+# equal references are one object, its equal numbers are one object (those of its
+# positions too), and its lists are as long as what they hold. Luxembourg's 120,590
+# references name 51,343 entries, its 40,721 numbers above 256 are 4,265 values, and its
+# 67,119 items have room for 154,470 fields more than they hold (a list that grew by one
+# has room for four): a seventh of a session together (Dec 17; Germany's session: 8 GB).
+# References are frozen and numbers are numbers, so nothing can tell; the tables go when
+# the blocks are decoded.
+_SHARED: Optional[tuple] = None         # ({block: {entry: Ref}}, {number: number}) while sharing
+
+
+class sharing:
+    """``with sharing():`` the blocks decoded inside share their equal references and
+    numbers and have lists without spare room (see ``_SHARED``)."""
+
+    def __enter__(self):
+        global _SHARED
+        self.was = _SHARED
+        if _SHARED is None:
+            _SHARED = ({}, {})
+        return self
+
+    def __exit__(self, *exc):
+        global _SHARED
+        _SHARED = self.was
+        return False
+
+
+def _exact(s: "Struct") -> None:
+    """The structure's lists without spare room."""
+    s.fields = list(s.fields)
+    if s.items:
+        s.items = list(tuple(list(item) for item in s.items))
 
 
 @dataclass(slots=True)
@@ -497,14 +533,21 @@ class Struct:
                 if f.id == fid and (sub is None or f.sub == sub)]
 
 
-@dataclass
-class Record(Struct):
+@dataclass(slots=True)
+class _Record(Struct):
     entry: int = 0       # entry index of the record; item i is entry + 1 + i
     offset: int = 0      # byte offset in the block
     # Values read without a field id, in reading order, starting with the type
     # byte: flags, counts and lengths. The writer needs them to re-encode the
     # record; a generator computes them (lit_writer).
     controls: list = field(default_factory=list)
+
+
+class Record(_Record):
+    """A record: a structure with its entry number, its place and its control values.
+    The three more slots are the notes writers hang on records while they work (they
+    are not fields: unset until a writer sets one, not compared, not copied)."""
+    __slots__ = ("_old", "_kept", "_index")
 
 
 @dataclass
@@ -590,6 +633,8 @@ def decode_block(schema: Schema, data: bytes, index: int = 0) -> Block:
     controls = vm.io.controls
     ctl_start = len(controls)
     one = _NUMBERS.setdefault
+    shared = _SHARED
+    refs, same = (shared[0], shared[1].setdefault) if shared is not None else (None, None)
     while True:
         vm.own[1] = entry
         ev, fid, sub, value, add = vm.step()
@@ -609,12 +654,27 @@ def decode_block(schema: Schema, data: bytes, index: int = 0) -> Block:
             if add:
                 value += last.get(fid, 0)
             last[fid] = value
+            if same is not None and not -5 <= value <= 256:
+                value = same(value, value)
             target.append(Field(fid, sub, value))
         elif ev == EV_REF:
             b, e = value
-            target.append(Field(fid, sub, Ref(one(b, b), one(e, e))))
+            if refs is None:
+                ref = Ref(one(b, b), one(e, e))
+            else:
+                to = refs.get(b)
+                if to is None:
+                    to = refs[one(b, b)] = {}
+                ref = to.get(e)
+                if ref is None:
+                    ref = to[one(e, e)] = Ref(one(b, b), one(e, e))
+            target.append(Field(fid, sub, ref))
         elif ev in (EV_COORD, EV_BYTES, EV_TEXT, EV_STRING):
-            target.append(Field(fid, sub, bytes(value) if ev != EV_COORD else value))
+            if ev != EV_COORD:
+                value = bytes(value)
+            elif same is not None:      # a position's two numbers
+                value = tuple([same(v, v) for v in value])
+            target.append(Field(fid, sub, value))
         elif ev == EV_REPEAT:
             if vm.level != len(stack) - 1:
                 raise LitError("repeat outside its structure")
@@ -623,7 +683,9 @@ def decode_block(schema: Schema, data: bytes, index: int = 0) -> Block:
         elif ev == EV_CALL:
             pending = (fid, sub)
         elif ev == EV_RETURN:
-            stack.pop()
+            child = stack.pop()
+            if shared is not None:
+                _exact(child)
             last = lasts.pop()
             target = stack[-1].items[-1] if stack[-1].items else stack[-1].fields
         elif ev == EV_JUMP:                        # back to the dispatcher: the record is complete
@@ -631,8 +693,12 @@ def decode_block(schema: Schema, data: bytes, index: int = 0) -> Block:
             offset = vm.p
             stack[0].controls = controls[ctl_start:]
             ctl_start = len(controls)
+            if shared is not None:
+                _exact(stack[0])
         elif ev == EV_END:
             stack[0].controls = controls[ctl_start:]
+            if shared is not None:
+                _exact(stack[0])
             break
     if vm.p != len(data):
         raise LitError(f"block {index}: records end at {vm.p}, block has {len(data)} bytes")

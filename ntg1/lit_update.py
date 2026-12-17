@@ -38,7 +38,7 @@ from typing import Optional
 from .lit import LitError
 from .lit_build import controls_for
 from .lit_country import _TYPE_WORDS, _all_refs, house_struct
-from .lit_records import Field, Record, Ref, Struct, decode_block, house_numbers
+from .lit_records import Field, Record, Ref, Struct, decode_block, house_numbers, sharing
 from .lit_writer import encode_block, encode_text, set_page_names
 from .model import distance_m
 
@@ -206,12 +206,13 @@ class Session:
         self.lit, self.first, self.last = lit, first, last
         self._numbers = {}              # the house-number items and fields of ``shared``
         self.blocks = {}
-        for i in range(first, last + 1):
-            self.blocks[i] = b = lit.decode_block(i)
-            for r in b.records:
-                for f in r.fields:
-                    if f.id == 52 and f.sub == 10 and isinstance(f.value, Struct):
-                        self.shared(f.value)
+        with sharing():                 # a country in memory: equal references and numbers once
+            for i in range(first, last + 1):
+                self.blocks[i] = b = lit.decode_block(i)
+                for r in b.records:
+                    for f in r.fields:
+                        if f.id == 52 and f.sub == 10 and isinstance(f.value, Struct):
+                            self.shared(f.value)
         self.sizes = {i: len(lit.block(i)) for i in self.blocks}
         self.limit = limit or max(size for _, size in lit.blocks())    # no block larger than the file's largest
         self.budgets = budgets or {}

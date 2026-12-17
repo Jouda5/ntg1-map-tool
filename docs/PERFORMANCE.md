@@ -627,6 +627,22 @@ SHA-256 `40eb8f0d…2145e`).
   (`_NameGrid`) and only those in the street's box, widened by `MATCH_M`,
   are measured. The same records in the same order
   (`tests/test_name_grid.py` against measuring all, at five latitudes).
+- **Destination entry: a country's decoded records a tenth smaller**
+  (Dec 17). The entry of a country holds all its street records
+  decoded (`lit_update.Session`; Germany 8 GB, and 11 GB at the
+  update's end beside 3 GB in the main process: the largest of a
+  build). What they are made of (Luxembourg): lists 35% (six a
+  record), fields 31%, references 14%, the records' own objects and
+  their dicts 10%; streets a third, locality sets and name pages a
+  fifth each: nothing large that the update never reads. Decoded for a
+  session (`lit_records.sharing`), equal references are one object
+  (Luxembourg: 120,590 references to 51,343 entries), equal numbers
+  one, lists have no spare room, and `Record` has slots (with three
+  for the notes writers hang on records). Luxembourg's records: 39 MB
+  to 32 MB; Poland's session 1.17 GB to 1.05 GB, decoded in 144 s
+  instead of 137. Nothing can tell the difference (references are
+  frozen); the images are the same. More than that needs another form
+  of the records than objects and lists.
 - **Destination entry: a country's records read twice, not four times**
   (Dec 17). Decoding a country's street records is the slow part of
   its entry (Germany: 13 to 17 minutes and 8 GB a time), and they were
