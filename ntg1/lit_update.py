@@ -29,6 +29,7 @@ from __future__ import annotations
 import bisect
 import functools
 import math
+import os
 import pickle
 import tempfile
 from array import array
@@ -38,7 +39,7 @@ from typing import Optional
 from .lit import LitError
 from .lit_build import controls_for
 from .lit_country import _TYPE_WORDS, _all_refs, house_struct
-from .lit_records import Field, Record, Ref, Struct, decode_block, house_numbers, sharing
+from .lit_records import Field, Record, Ref, Struct, decode_block, from_plain, house_numbers, plain, sharing
 from .lit_writer import encode_block, encode_text, set_page_names
 from .model import distance_m
 
@@ -195,6 +196,57 @@ class _Entries:
                     yield (block, e), (r, items[e])
 
 
+# A country's blocks are decoded and encoded one by one, each by itself: with ``WORKERS``
+# > 1 in that many forked processes (``memory.run_forked``) where there are
+# ``PARALLEL_FROM`` blocks or more, ``BLOCKS_A_JOB`` or more together (a job is a fork of
+# a process that holds a country: no more than ``JOBS_A_WORKER`` for each worker).
+# Germany's 4,000 blocks took 17 minutes each time they were decoded and as long to
+# encode (Dec 17). Decoded blocks come back in plain form (``lit_records.plain``), encoded
+# ones as their bytes. The build sets ``WORKERS`` in the process that works on a country
+# (``osm_country._entry``); ``NTG1_LIT_WORKERS`` sets it from outside (the tests with
+# worker processes).
+WORKERS = int(os.environ.get("NTG1_LIT_WORKERS") or 1)
+BLOCKS_A_JOB = 8
+JOBS_A_WORKER = 8
+PARALLEL_FROM = 16
+
+
+def _forked(count: int) -> bool:
+    """Whether ``count`` blocks are worth worker processes here."""
+    import multiprocessing
+    return (WORKERS > 1 and count >= PARALLEL_FROM and "fork" in multiprocessing.get_all_start_methods()
+            and not multiprocessing.current_process().daemon)
+
+
+def _in_jobs(fn, blocks: list, done=None, weight=None) -> list:
+    """[``fn(some of blocks)``] in forked processes, the blocks in their order
+    (``memory.run_forked``); ``weight``: {block: what its job's memory grows with}."""
+    from .memory import run_forked
+    per = max(BLOCKS_A_JOB, -(-len(blocks) // (WORKERS * JOBS_A_WORKER)))
+    spans = [blocks[k:k + per] for k in range(0, len(blocks), per)]
+    return run_forked(fn, spans, WORKERS, done=done,
+                      size=(lambda span: sum(weight.get(i, 0) for i in span)) if weight else None)
+
+
+def decoded_blocks(lit, first: int, last: int) -> dict:
+    """{block: ``lit.decode_block(block)``} of the blocks first..last, in their order."""
+    indices = list(range(first, last + 1))
+    if not _forked(len(indices)):
+        return {i: lit.decode_block(i) for i in indices}
+    sizes = dict(enumerate(size for _, size in lit.blocks()))
+    got = {}
+
+    def some(span):
+        return [plain(lit.decode_block(i)) for i in span]
+
+    def done(span, result):
+        for data in result:
+            got[data[0]] = from_plain(data)
+        result.clear()                  # the plain form of a country is not kept beside its blocks
+    _in_jobs(some, indices, done, sizes)
+    return {i: got[i] for i in indices}
+
+
 class Session:
     """The decoded blocks of one country, open for changes. ``budgets``: {block: bytes}
     lower than the file's largest block, for blocks that came out too large before.
@@ -205,14 +257,13 @@ class Session:
                  limit: Optional[int] = None):
         self.lit, self.first, self.last = lit, first, last
         self._numbers = {}              # the house-number items and fields of ``shared``
-        self.blocks = {}
         with sharing():                 # a country in memory: equal references and numbers once
-            for i in range(first, last + 1):
-                self.blocks[i] = b = lit.decode_block(i)
-                for r in b.records:
-                    for f in r.fields:
-                        if f.id == 52 and f.sub == 10 and isinstance(f.value, Struct):
-                            self.shared(f.value)
+            self.blocks = decoded_blocks(lit, first, last)
+        for b in self.blocks.values():
+            for r in b.records:
+                for f in r.fields:
+                    if f.id == 52 and f.sub == 10 and isinstance(f.value, Struct):
+                        self.shared(f.value)
         self.sizes = {i: len(lit.block(i)) for i in self.blocks}
         self.limit = limit or max(size for _, size in lit.blocks())    # no block larger than the file's largest
         self.budgets = budgets or {}
@@ -363,6 +414,7 @@ class Session:
                     e += 1 + len(r.items)
                 if e >> 24:
                     raise LitError("block %d has %d entries" % (bi, e))
+            todo = {}                       # block -> the places its references point at
             for bi, b in self.blocks.items():
                 refs = []
                 for r in b.records:
@@ -374,21 +426,40 @@ class Session:
                         refs.append(at)
                 if bi not in dirty and drawn.get(bi) == refs:
                     continue                # nothing in it, and nothing it points at, has moved
-                at, symbolic = iter(refs), []
                 for r in b.records:
                     r.entry = place[id(r)] & 0xFFFFFF
-                    for f in links[id(r)]:
-                        symbolic.append(f.value)
-                        to = next(at)
-                        f.value = Ref(to >> 24, to & 0xFFFFFF)
                 b.entry_count = sum(1 + len(r.items) for r in b.records if r.type != END)
-                sizes[bi] = []
-                data[bi] = encode_block(schema, b, sizes[bi])
-                drawn[bi] = refs
-                back = iter(symbolic)
-                for r in b.records:
-                    for f in links[id(r)]:
-                        f.value = next(back)
+                todo[bi] = refs
+
+            def encode(span) -> list:
+                """[(block, its bytes, its records' sizes)] of the blocks ``span``."""
+                out = []
+                for bi in span:
+                    b = self.blocks[bi]
+                    at, symbolic = iter(todo[bi]), []
+                    for r in b.records:
+                        for f in links[id(r)]:
+                            symbolic.append(f.value)
+                            to = next(at)
+                            f.value = Ref(to >> 24, to & 0xFFFFFF)
+                    try:
+                        size = []
+                        out.append((bi, encode_block(schema, b, size), size))
+                    finally:
+                        back = iter(symbolic)
+                        for r in b.records:
+                            for f in links[id(r)]:
+                                f.value = next(back)
+                return out
+            order = list(todo)
+            if _forked(len(order)):
+                parts = _in_jobs(encode, order, weight={bi: self.sizes.get(bi, 0) for bi in order})
+            else:
+                parts = [encode([bi]) for bi in order]
+            for part in parts:
+                for bi, encoded, size in part:
+                    data[bi], sizes[bi] = encoded, size
+                    drawn[bi] = todo[bi]
             over = [bi for bi in sorted(data) if len(data[bi]) > self.limit]
             if not over:
                 break

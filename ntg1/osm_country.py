@@ -757,7 +757,7 @@ def prune_cache(cache: str, started: float, days: Optional[float] = None) -> tup
 
 def map_and_entry(disc, report: dict, progress=None, include=roads, extracts: str = EXTRACT_DIR,
                   built_up: bool = True, cache: Optional[str] = None, key: Optional[str] = None,
-                  cut: Optional[str] = None) -> tuple:
+                  cut: Optional[str] = None, workers: int = 1) -> tuple:
     """({map tile: bytes} for ``gdb_writer.build_gdb``, {LIT block: bytes}) with the roads
     of a ``build_routing`` report: the map's road layers 0-4 of all the countries' area
     (with the roads the tiles leave out and the map draws, from each extract once; with
@@ -769,7 +769,8 @@ def map_and_entry(disc, report: dict, progress=None, include=roads, extracts: st
     the two stages is kept there (``entry-KEY``, ``map-KEY``), so a restart after a
     crash in the map or the assembly does not repeat destination entry (Balkans, Dec 12:
     27 min) or the map (27 min). ``cut``: the directory of the build's parts, for
-    ``_country_entry_input``."""
+    ``_country_entry_input``. ``workers``: processes for the map's tiles
+    (``gdb_country.rebuild_area``)."""
     from .gdb import GdbFile
     from .gdb_country import gdb_for_tiles
     from .osm_tile import wanted
@@ -784,7 +785,7 @@ def map_and_entry(disc, report: dict, progress=None, include=roads, extracts: st
     for stage in ("entry", "map"):
         P.plan(progress, stage, 0.0 if is_cached(stage) else mb, mb if is_cached(stage) else 0.0)
     (blocks, entry, left), from_cache = _stage_cached(cache, "entry-%s" % key, lambda: _entry(
-        disc, report, progress, taken, extracts, cut))
+        disc, report, progress, taken, extracts, cut, workers))
     report["entry"] = entry
     if from_cache:
         for stage in ("index", "entry"):           # the index is read for destination entry only
@@ -799,19 +800,34 @@ def map_and_entry(disc, report: dict, progress=None, include=roads, extracts: st
     def make_map():
         from .memory import apart
         P.start(progress, "map", 5)                     # the map's road layers 0-4
-        step = (lambda line: P.advance(progress, "map", 1, line)) if isinstance(progress, P.Tracker) else progress
+        told = [0.0]                                    # of the layer being built: the share done
+
+        def step(said):
+            if isinstance(said, float):                 # some more clusters of the layer
+                told[0] += said
+                if isinstance(progress, P.Tracker):
+                    P.advance(progress, "map", said)
+            elif isinstance(progress, P.Tracker):
+                if said.startswith("map layer "):       # the layer's counts: it is done
+                    P.advance(progress, "map", max(0.0, 1.0 - told[0]), said)
+                    told[0] = 0.0
+                else:                                   # a note (jobs held back for memory)
+                    progress(said)
+            elif progress:
+                progress(said)
 
         def work(say):
             land = []
             if built_up:
                 for path in dict.fromkeys(p for code in report["country_tiles"] for p in country(code).extracts):
                     land += land_use_extract(extract_file(path, extracts))
-            tiles = gdb_for_tiles(GdbFile.from_disc(disc), report, None, say if step else None, include,
-                                  left_out=left, land_use=land if built_up else None)
+            tiles = gdb_for_tiles(GdbFile.from_disc(disc), report, None, say if progress else None, include,
+                                  left_out=left, land_use=land if built_up else None, workers=workers,
+                                  part=(lambda share: say(float(share))) if progress else None)
             return tiles, report.get("map")
         # in a process of its own: all the roads as the map's lines, layer by layer (8 GB
         # on Benelux), go back when it ends and never stay under the disc's assembly
-        tiles, report["map"] = apart(work, step or (lambda line: None))
+        tiles, report["map"] = apart(work, step)
         P.finish(progress, "map")
         return tiles, report["map"]
     (tiles, stats), from_cache = _stage_cached(cache, "map-%s" % key, make_map)
@@ -823,9 +839,10 @@ def map_and_entry(disc, report: dict, progress=None, include=roads, extracts: st
     return tiles, blocks
 
 
-def _entry(disc, report: dict, progress, taken, extracts: str, cut: Optional[str] = None) -> tuple:
+def _entry(disc, report: dict, progress, taken, extracts: str, cut: Optional[str] = None, workers: int = 1) -> tuple:
     """Destination entry of ``map_and_entry``: (LIT blocks, {code: counts}, the road
-    segments the tiles leave out and the map draws)."""
+    segments the tiles leave out and the map draws). ``workers``: processes that decode
+    and encode a country's blocks (``lit_update.WORKERS``)."""
     from .lit import LitFile
     from .lit_country import default_index_cache, incoming_index
     from .lit_update import Patched, lit_for_tiles
@@ -851,6 +868,8 @@ def _entry(disc, report: dict, progress, taken, extracts: str, cut: Optional[str
         new_paths = [p for p in country(code).extracts if p not in done]
 
         def one(say, code=code, tiles=tiles, new_paths=new_paths):
+            from . import lit_update
+            lit_update.WORKERS = workers            # in this process: the country's own
             # the tiles' area is made where it is asked (the map makes its own)
             points, segments = _country_entry_input(code, new_paths, report_area(report), taken, extracts, cut)
             own = {t: v for t, v in report.items() if t in set(tiles)}
@@ -923,7 +942,7 @@ def build(disc, codes, keep_regions=None, report: Optional[dict] = None, progres
     key = stage_key(replaced, added, report, extracts, sorted(keep_regions or ()), getattr(disc, "path", None))
     report["stage_key"] = key
     tiles, blocks = map_and_entry(view, report, progress, extracts=extracts, cache=cache, key=key,
-                                  cut=os.path.join(cache, "clips"))
+                                  cut=os.path.join(cache, "clips"), workers=workers)
     P.start(progress, "assemble", None, "assembling the disc")
     # the subset builder's phases: the routing members, the map, destination entry
     share = {"xac": (0.0, 0.5), "gdb": (0.5, 0.45), "lit": (0.95, 0.05)}

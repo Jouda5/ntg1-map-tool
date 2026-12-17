@@ -627,6 +627,36 @@ SHA-256 `40eb8f0d…2145e`).
   (`_NameGrid`) and only those in the street's box, widened by `MATCH_M`,
   are measured. The same records in the same order
   (`tests/test_name_grid.py` against measuring all, at five latitudes).
+- **The map's tiles in worker processes** (Dec 17). The map stage rebuilt
+  every map tile of the countries' area in one loop: Poland's finest
+  layer 4,079 tiles in 30 of the map's 37 minutes, Germany's 10,291 in 81
+  of 127. A tile depends on nothing outside its cluster (a cluster's
+  tiles share its room for divided tiles), so
+  `gdb_country.rebuild_area(workers=)` gives whole clusters, about
+  `TILES_A_JOB` tiles together, to forked processes
+  (`memory.run_forked`) and puts the results together in the clusters'
+  order; the stage's progress now moves inside a layer. Poland's map
+  with 11 workers beside two other builds: 15 minutes in all (7 of
+  preparation, which is still serial: land use, shields, the roads as
+  lines and their index; layer 0 in 5.5, of which 3 with one job alone
+  for memory), all 4,904 changed tiles and every count equal to the
+  serial loop's, in the same order. A test builds a strip through
+  Monaco both ways.
+- **Destination entry: a country's blocks decoded and encoded in worker
+  processes** (Dec 17). Each block is decoded and encoded by itself
+  (Germany's 4,000: 17 minutes to decode, each time, and as long to
+  encode). With `lit_update.WORKERS` > 1 (the build sets it in the
+  country's process; `NTG1_LIT_WORKERS` for the tests) a session's
+  blocks are decoded in forked processes and come back in a plain form
+  (`lit_records.plain`: nested tuples of numbers and bytes, which pickle
+  fast; a block's objects pickled as they are took half as long to read
+  back as to decode), the blocks to write are encoded in forked
+  processes and come back as bytes, and so are the copy of a country
+  that moves and its check (`lit_move`). Luxembourg's 24 blocks: decoded
+  here in 4.5 s; from the plain form 1.4 s in this process, the rest in
+  the workers. A forked job freezes its collector's view of what it
+  inherited (`memory._child`), so a job of a process that holds a
+  country copies none of it.
 - **Destination entry: a country's decoded records a tenth smaller**
   (Dec 17). The entry of a country holds all its street records
   decoded (`lit_update.Session`; Germany 8 GB, and 11 GB at the

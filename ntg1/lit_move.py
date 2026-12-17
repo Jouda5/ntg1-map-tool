@@ -81,6 +81,19 @@ def patch_country_table(block, first: int, new_first: int) -> int:
     return n
 
 
+def _each_by_itself(lit, fn, blocks: list, weight: Optional[dict] = None) -> list:
+    """[``fn(some of blocks)``], the blocks in their order: in worker processes where
+    ``lit_update`` has them (``lit_update.WORKERS``), else ``[fn(blocks)]``. For work
+    that takes each block by itself and gives back bytes or counts."""
+    from . import lit_update
+    if not lit_update._forked(len(blocks)):
+        return [fn(blocks)]
+    if weight is None:
+        sizes = [size for _, size in lit.blocks()]
+        weight = {b: sizes[b] for b in blocks if b < len(sizes)}
+    return lit_update._in_jobs(fn, blocks, weight=weight)
+
+
 def relocate(lit, first: int, last: int, extra: int, incoming: dict) -> tuple:
     """The country in blocks ``first`` ... ``last`` of ``lit`` copied to the blocks after the
     last one, with ``extra`` empty blocks after it. Returns ({block: bytes} of the new
@@ -92,12 +105,21 @@ def relocate(lit, first: int, last: int, extra: int, incoming: dict) -> tuple:
     n = last - first + 1
     move = _moved(first, last, at)
     out, entries = {}, {}
-    for b in range(first, last + 1):
-        blk = lit.decode_block(b)
-        entries[b] = blk.entry_count
-        _move_refs(blk, move)
-        blk.index = move(b)
-        out[blk.index] = encode_block(schema, blk)
+
+    def copies(blocks) -> list:
+        """[(block, its entries, the bytes of its copy)]"""
+        done = []
+        for b in blocks:
+            blk = lit.decode_block(b)
+            count = blk.entry_count
+            _move_refs(blk, move)
+            blk.index = move(b)
+            done.append((b, count, encode_block(schema, blk)))
+        return done
+    for part in _each_by_itself(lit, copies, list(range(first, last + 1))):
+        for b, count, data in part:
+            entries[b] = count
+            out[move(b)] = data
     tail = decode_block(schema, out[at + n - 1], at + n - 1)
     for k in range(extra):
         out[at + n + k] = encode_block(schema, empty_block(tail, at + n + k))
@@ -134,20 +156,28 @@ def check_relocated(lit, first: int, last: int, at: int, blocks: dict) -> dict:
     n = last - first + 1
     back = lambda b: first + b - at if at <= b < at + n else b
     count = {"blocks_copied": 0, "blocks_outside": 0, "empty_blocks": 0}
-    for b, data in sorted(blocks.items()):
-        blk = decode_block(schema, data, b)
-        if b >= at + n:
-            if blk.entry_count:
-                raise LitError("block %d after the copy is not empty" % b)
-            count["empty_blocks"] += 1
-            continue
-        _move_refs(blk, back)
-        if b == 1:
-            patch_country_table(blk, at, first)
-        blk.index = back(b)
-        if encode_block(schema, blk) != lit.block(blk.index):
-            raise LitError("block %d is not block %d with its references moved" % (b, blk.index))
-        count["blocks_copied" if b >= at else "blocks_outside"] += 1
+
+    def read_back(some) -> list:
+        """What each of the blocks ``some`` is: a key of ``count``."""
+        kinds = []
+        for b in some:
+            blk = decode_block(schema, blocks[b], b)
+            if b >= at + n:
+                if blk.entry_count:
+                    raise LitError("block %d after the copy is not empty" % b)
+                kinds.append("empty_blocks")
+                continue
+            _move_refs(blk, back)
+            if b == 1:
+                patch_country_table(blk, at, first)
+            blk.index = back(b)
+            if encode_block(schema, blk) != lit.block(blk.index):
+                raise LitError("block %d is not block %d with its references moved" % (b, blk.index))
+            kinds.append("blocks_copied" if b >= at else "blocks_outside")
+        return kinds
+    for part in _each_by_itself(lit, read_back, sorted(blocks), {b: len(data) for b, data in blocks.items()}):
+        for kind in part:
+            count[kind] += 1
     if count["blocks_copied"] != n:
         raise LitError("%d of %d blocks copied" % (count["blocks_copied"], n))
     return count

@@ -476,6 +476,52 @@ class LuxembourgEntryTests(unittest.TestCase):
         self.assertEqual(check, lu.check_update_together(self.lit, first, last, blocks, remap))
 
 
+class BlocksInProcessesTests(unittest.TestCase):
+    """A country's blocks decoded and encoded in worker processes (``lit_update.WORKERS``)."""
+
+    @classmethod
+    def setUpClass(cls):
+        from tests.support import disc, require_iso
+        from ntg1.lit import LitFile
+        require_iso()
+        cls.lit = LitFile.from_disc(disc())
+
+    def test_the_plain_form_gives_the_block_back(self):
+        from ntg1.lit_records import from_plain, plain, sharing
+        first, last = lu.country_blocks(self.lit, "LUXEMBOURG")
+        for i in (first, last):
+            block = self.lit.decode_block(i)
+            back = from_plain(pickle.loads(pickle.dumps(plain(block))))
+            self.assertEqual(back, block)
+            self.assertEqual([type(r) for r in back.records], [type(r) for r in block.records])
+        with sharing():                                 # shared as the decoder shares
+            a, b = self.lit.decode_block(first), from_plain(plain(self.lit.decode_block(first)))
+        refs = lambda blk: [f.value for r in blk.records for it in [r.fields] + r.items for f in it
+                            if isinstance(f.value, lu.Ref)]
+        self.assertGreater(len(refs(a)), len({id(v) for v in refs(a)}))
+        self.assertEqual({id(v) for v in refs(a)}, {id(v) for v in refs(b)})
+
+    def test_blocks_from_worker_processes_are_the_same(self):
+        import multiprocessing
+        from unittest import mock
+        if "fork" not in multiprocessing.get_all_start_methods():
+            self.skipTest("no fork here: the blocks are decoded and encoded in one process")
+        first, last = lu.country_blocks(self.lit, "LUXEMBOURG")
+        one = lu.Session(self.lit, first, last)
+        forked = []
+        real = lu._in_jobs
+        with mock.patch.object(lu, "WORKERS", 3), \
+                mock.patch.object(lu, "_in_jobs", lambda *a, **k: forked.append(len(a[1])) or real(*a, **k)):
+            many = lu.Session(self.lit, first, last)
+            self.assertEqual(list(many.blocks), list(one.blocks))
+            for i in one.blocks:
+                self.assertEqual(many.blocks[i], one.blocks[i])
+            # every block encoded in a worker is the original's bytes: nothing changed
+            self.assertEqual(many.finish(), ({}, {}))
+        self.assertEqual(forked, [last - first + 1] * 2)        # decoded and encoded apart
+        self.assertEqual(one.finish(), ({}, {}))
+
+
 class MonacoMapTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
@@ -494,6 +540,29 @@ class MonacoMapTests(unittest.TestCase):
         model = from_xac(disc(), ["ED722_MO00_1.xac"])
         cls.roads = [(model.nodes[l.start], model.nodes[l.end], l.source["word"], tuple(l.source["pair"] or ()), None)
                      for l in model.links.values()]
+
+    def test_clusters_in_processes_of_their_own_give_the_same_tiles(self):
+        import multiprocessing
+        from unittest import mock
+        if "fork" not in multiprocessing.get_all_start_methods():
+            self.skipTest("no fork here: the map's tiles are built in one process")
+        x0, y0, x1, y1 = gc.area_box(self.area)
+        layer, wide = self.g.layer(0), 0
+        while len(self.g.clusters_in(layer, x0 - wide, y0, x1 + wide, y1)) < 3:     # a strip through Monaco
+            wide += 20000
+        box = (x0 - wide, y0, x1 + wide, y1)
+        segs = gc.segments(self.roads, {})
+        one, shares = {}, []
+        tiles = gc.rebuild_area(self.g, segs, self.area, box, layers=(0, 1), report=one, part=shares.append)
+        self.assertAlmostEqual(sum(shares), 2.0)                # each layer's clusters: all of it
+        with mock.patch.object(gc, "TILES_A_JOB", 1):           # every cluster a job
+            many, lines = {}, []
+            apart = gc.rebuild_area(self.g, segs, self.area, box, layers=(0, 1), report=many, workers=3,
+                                    progress=lines.append)
+        self.assertGreaterEqual(one[0]["tiles"], 3)
+        self.assertEqual(list(apart.items()), list(tiles.items()))      # the same tiles in the same order
+        self.assertEqual([list(many[k].items()) for k in many], [list(one[k].items()) for k in one])
+        self.assertTrue(any(l.startswith("memory: ") for l in lines), lines)   # the jobs ran apart
 
     def test_monaco_from_its_own_roads(self):
         from ntg1 import gdb as G

@@ -261,6 +261,12 @@ def watch_stacks() -> None:
 
 
 def _child(conn, fn, item, initializer) -> None:
+    import gc
+    # what the job inherited is not its collector's: a collection here would write into
+    # every object of the process it was forked from, and so copy that process's memory.
+    # (Freezing there instead, and unfreezing after, would hand a process that was forked
+    # itself the objects its own parent froze for it: ``apart``.)
+    gc.freeze()
     watch_stacks()
     try:
         if initializer:

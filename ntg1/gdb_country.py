@@ -1256,15 +1256,25 @@ class Oversize:
         return self.size
 
 
+# A job of ``rebuild_area`` in a process of its own: whole clusters (a cluster's tiles
+# share its room for divided tiles) of about this many tiles together. Poland's layer 0
+# has 4,079 tiles, a third of a second each in one loop (30 of the map's 37 minutes,
+# Dec 17); a layer-0 cluster holds up to 490.
+TILES_A_JOB = 128
+_MOST = ("largest", "most_elements")       # counts that are the largest of the tiles', not their sum
+
+
 def rebuild_area(gdb, segs: list, area: Area, box, layers=(0, 1, 2, 3, 4), report: Optional[dict] = None,
-                 progress=None, land_use=None, divide: bool = True) -> dict:
+                 progress=None, land_use=None, divide: bool = True, workers: int = 1, part=None) -> dict:
     """Replacement tiles (``gdb_writer.build_gdb``'s ``replace``) for every tile of the
     layers that touches ``box`` (native: min x, min y, max x, max y) and changes.
     ``segs``: ``segments(...)`` of the built roads, with ``left_out_segments`` if wanted;
     ``land_use``: a ``gdb_areas.LandUseIndex`` for the built-up areas OSM adds;
     ``divide``: a tile whose content does not fit is divided into smaller tiles while its
     cluster has room for them (a list of tiles in the result), before any road is left
-    out."""
+    out. ``workers`` > 1: a layer's clusters in that many forked processes
+    (``memory.run_forked``), with the same result as one after another; ``part(share)``
+    is called with the share of a layer that some more clusters were."""
     out = {}
     report = report if report is not None else {}
     for layer in layers:
@@ -1273,23 +1283,55 @@ def rebuild_area(gdb, segs: list, area: Area, box, layers=(0, 1, 2, 3, 4), repor
         index = _Index(lines, max(L.cell_w, L.cell_h) * 2)
         stats = Counter(lines=len(lines),
                         points=lines.points() if isinstance(lines, Lines) else sum(len(l[2]) for l in lines))
-        for ci in gdb.clusters_in(L, *box):
-            entries, dictionary = gdb.cluster(L, ci)
-            room = Room(cluster_room(gdb, L, ci)) if divide else None
-            for e in entries:
-                x0, y0, x1, y1 = gdb.tile_bounds(L, e)
-                if x1 < box[0] or x0 > box[2] or y1 < box[1] or y0 > box[3]:
-                    continue
-                old = gdb.read(e.offset, e.size)
-                new = rebuild_tile(gdb, layer, e, dictionary, index, area, stats, land_use, room)
-                stats["tiles"] += 1
-                sizes = [len(new)] if isinstance(new, bytes) else [len(data) for _, data in new]
-                stats["largest"] = max(stats["largest"], *sizes)
-                if new != old:
-                    out[(layer, ci, e.key)] = new
-                    stats["changed"] += 1
-                    stats["bytes_old"] += len(old)
-                    stats["bytes_new"] += sum(sizes)
+        clusters = list(gdb.clusters_in(L, *box))
+
+        def some(span) -> tuple:
+            """({tile: new}, counts) of the clusters ``span`` of the layer."""
+            new_tiles, count = {}, Counter()
+            for ci in clusters[span[0]:span[1]]:
+                entries, dictionary = gdb.cluster(L, ci)
+                room = Room(cluster_room(gdb, L, ci)) if divide else None
+                for e in entries:
+                    x0, y0, x1, y1 = gdb.tile_bounds(L, e)
+                    if x1 < box[0] or x0 > box[2] or y1 < box[1] or y0 > box[3]:
+                        continue
+                    old = gdb.read(e.offset, e.size)
+                    new = rebuild_tile(gdb, layer, e, dictionary, index, area, count, land_use, room)
+                    count["tiles"] += 1
+                    sizes = [len(new)] if isinstance(new, bytes) else [len(data) for _, data in new]
+                    count["largest"] = max(count["largest"], *sizes)
+                    if new != old:
+                        new_tiles[(layer, ci, e.key)] = new
+                        count["changed"] += 1
+                        count["bytes_old"] += len(old)
+                        count["bytes_new"] += sum(sizes)
+            return new_tiles, count
+
+        weight = [L.clusters[ci].tile_count for ci in clusters]
+        spans, start, held = [], 0, 0
+        for i, n in enumerate(weight):
+            held += n
+            if held >= TILES_A_JOB or i == len(weight) - 1:
+                spans.append((start, i + 1))
+                start, held = i + 1, 0
+        whole = sum(weight) or 1
+
+        def done(span, result=None):
+            if part:
+                part(sum(weight[span[0]:span[1]]) / whole)
+        if workers > 1 and len(spans) > 1:
+            from .memory import run_forked
+            results = run_forked(some, spans, workers, done=done, report=progress,     # a tile: about 16 kB
+                                 size=lambda span: sum(weight[span[0]:span[1]]) << 14)
+        else:
+            results = []
+            for span in spans:
+                results.append(some(span))
+                done(span)
+        for new_tiles, count in results:       # in the clusters' order, as one loop gives them
+            out.update(new_tiles)
+            for k, v in count.items():
+                stats[k] = max(stats[k], v) if k in _MOST else stats[k] + v
         report[layer] = dict(stats)
         if progress:
             progress("map layer %d: %s" % (layer, dict(stats)))
@@ -1319,13 +1361,13 @@ def report_area(report: dict) -> Area:
 
 
 def gdb_for_tiles(gdb, report: dict, osm=None, progress=None, include=None, left_out: Optional[list] = None,
-                  land_use=None) -> dict:
+                  land_use=None, workers: int = 1, part=None) -> dict:
     """Replacement map tiles for the area of the tiles of a ``build_group`` report
     (``osm``: the extract, for the roads the tiles leave out and the map draws:
     ``left_out_segments``; ``include``: the selection the tiles were built with;
     ``left_out``: those segments already found, from several extracts for example;
-    ``land_use``: ``gdb_areas.land_use`` items or a ``LandUseIndex``, for built-up areas).
-    ``report["map"]`` gets the counts per layer."""
+    ``land_use``: ``gdb_areas.land_use`` items or a ``LandUseIndex``, for built-up areas;
+    ``workers``, ``part``: ``rebuild_area``'s). ``report["map"]`` gets the counts per layer."""
     area = report_area(report)
     box = area_box(area)
     shields = shield_letters(gdb, box, area)
@@ -1340,4 +1382,5 @@ def gdb_for_tiles(gdb, report: dict, osm=None, progress=None, include=None, left
     stats["shields"] = shields
     if land_use is not None and not isinstance(land_use, gdb_areas.LandUseIndex):
         land_use = gdb_areas.LandUseIndex(land_use)
-    return rebuild_area(gdb, segs, area, box, report=stats, progress=progress, land_use=land_use)
+    return rebuild_area(gdb, segs, area, box, report=stats, progress=progress, land_use=land_use,
+                        workers=workers, part=part)

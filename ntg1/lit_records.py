@@ -705,6 +705,74 @@ def decode_block(schema: Schema, data: bytes, index: int = 0) -> Block:
     return block
 
 
+
+# -- a decoded block in plain form: across processes --
+# Blocks decoded in worker processes come back to the process that works on them. Pickled
+# as they are, a block's objects take half as long to read back as to decode (each object
+# through its class's own pickling); as nested tuples of numbers and bytes they pickle
+# fast, and the objects are made from them here (Luxembourg's 24 blocks, Dec 17: decoded
+# in 4.4 s, pickled back in 2.3 s; from the plain form in a tenth of that).
+# A field (id, sub, value); a value: a number, bytes or a position's tuple as they are, a
+# reference (None, block, entry), a structure [type, fields, items].
+def plain(block: "Block") -> tuple:
+    """``block`` as nested tuples and lists of numbers and bytes (``from_plain``)."""
+    def value(v):
+        t = type(v)
+        if t is int or t is bytes or t is tuple:
+            return v
+        if t is Ref:
+            return (None, v.block, v.entry)
+        if t is Struct:
+            return [v.type, fields(v.fields), [fields(item) for item in v.items]]
+        raise LitError("a value of type %s in a decoded block" % t.__name__)
+
+    def fields(fs):
+        return [(f.id, f.sub, value(f.value)) for f in fs]
+    records = [(r.type, fields(r.fields), [fields(item) for item in r.items], r.entry, r.offset, r.controls)
+               for r in block.records]
+    return (block.index, block.entry_count, block.shift, block.coord_bits, block.x0, block.y0, block.tokens, records)
+
+
+def from_plain(data: tuple) -> "Block":
+    """The block of ``plain(block)``: equal to it, and inside ``sharing()`` with the
+    references and numbers shared as ``decode_block`` shares them."""
+    one = _NUMBERS.setdefault
+    shared = _SHARED
+    refs, same = (shared[0], shared[1].setdefault) if shared is not None else (None, None)
+
+    def field_of(f):
+        fid, sub, v = f
+        t = type(v)
+        if t is int:
+            if same is not None and not -5 <= v <= 256:
+                v = same(v, v)
+        elif t is tuple:
+            if v[0] is None:
+                b, e = v[1], v[2]
+                if refs is None:
+                    v = Ref(one(b, b), one(e, e))
+                else:
+                    to = refs.get(b)
+                    if to is None:
+                        to = refs[one(b, b)] = {}
+                    v = to.get(e)
+                    if v is None:
+                        v = to[one(e, e)] = Ref(one(b, b), one(e, e))
+            elif same is not None:
+                v = tuple([same(x, x) for x in v])
+        elif t is list:
+            v = Struct(v[0], fields_of(v[1]), list(tuple(map(fields_of, v[2]))))
+        return Field(fid, sub, v)
+
+    def fields_of(fs):
+        return list(tuple(map(field_of, fs)))       # a list from a tuple has no spare room
+    index, entry_count, shift, coord_bits, x0, y0, tokens, records = data
+    block = Block(index, entry_count, shift, coord_bits, x0, y0, tokens, [])
+    for rtype, fs, items, entry, offset, controls in records:
+        block.records.append(Record(rtype, fields_of(fs), list(tuple(map(fields_of, items))), entry=entry,
+                                    offset=offset, controls=controls[:]))
+    return block
+
 def house_numbers(numbers: Struct, suffix_bits: int = 0) -> list[tuple[int, int, int]]:
     """House-number ranges of a structure of type 4098 as ``(first, last, step)``.
 
