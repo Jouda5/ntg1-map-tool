@@ -109,15 +109,14 @@ static double bend(double rate, double h, double hj) {
  * sources: the nodes to search from; border: the targets (a source is skipped as its
  *   own target). used_links[link] is set to 1 for each link on a traced route.
  * Returns 0, or -1 when memory runs out. */
-EXPORT int ntg1_through(int32_t n_nodes, int32_t n_states,
-                        const int32_t *st_link, const int32_t *st_exit, const double *st_head,
-                        const double *st_rate,
-                        const int32_t *en_ptr, const int32_t *en_state, const double *en_cost,
-                        const int32_t *ar_ptr, const int32_t *ar_state,
-                        const int32_t *sources, int32_t n_sources,
-                        const int32_t *border, int32_t n_border,
-                        uint8_t *used_links) {
-    (void)n_nodes;
+static int through(int32_t n_states,
+                   const int32_t *st_link, const int32_t *st_exit, const double *st_head,
+                   const double *st_rate,
+                   const int32_t *en_ptr, const int32_t *en_state, const double *en_cost,
+                   const int32_t *ar_ptr, const int32_t *ar_state,
+                   const int32_t *sources, int32_t n_sources,
+                   const int32_t *border, int32_t n_border,
+                   const uint8_t *kept, uint8_t *used_links) {
     int rc = 0;
     double *dist = (double *)malloc((size_t)(n_states ? n_states : 1) * sizeof(double));
     int32_t *prev = (int32_t *)malloc((size_t)(n_states ? n_states : 1) * sizeof(int32_t));
@@ -134,6 +133,8 @@ EXPORT int ntg1_through(int32_t n_nodes, int32_t n_states,
         heap.size = 0;
         for (int32_t k = en_ptr[source]; k < en_ptr[source + 1]; k++) {
             int32_t s = en_state[k];
+            if (kept && !kept[st_link[s]])
+                continue;
             dist[s] = en_cost[k];
             prev[s] = -1;
             seen[s] = stamp;
@@ -151,7 +152,7 @@ EXPORT int ntg1_through(int32_t n_nodes, int32_t n_states,
             double h = st_head[s], rate = st_rate[s];
             for (int32_t k = en_ptr[node]; k < en_ptr[node + 1]; k++) {
                 int32_t t = en_state[k];
-                if (st_link[t] == link)
+                if (st_link[t] == link || (kept && !kept[st_link[t]]))
                     continue;
                 double nd = it.d + en_cost[k];
                 nd = nd + bend(rate, h, st_head[t]);
@@ -173,6 +174,8 @@ EXPORT int ntg1_through(int32_t n_nodes, int32_t n_states,
             int32_t best = -1;
             for (int32_t k = ar_ptr[target]; k < ar_ptr[target + 1]; k++) {
                 int32_t s = ar_state[k];
+                if (kept && !kept[st_link[s]])
+                    continue;
                 if (seen[s] == stamp && (best < 0 || dist[s] < dist[best]))
                     best = s;
             }
@@ -190,4 +193,34 @@ done:
     free(traced);
     free(heap.items);
     return rc;
+}
+
+EXPORT int ntg1_through(int32_t n_nodes, int32_t n_states,
+                        const int32_t *st_link, const int32_t *st_exit, const double *st_head,
+                        const double *st_rate,
+                        const int32_t *en_ptr, const int32_t *en_state, const double *en_cost,
+                        const int32_t *ar_ptr, const int32_t *ar_state,
+                        const int32_t *sources, int32_t n_sources,
+                        const int32_t *border, int32_t n_border,
+                        uint8_t *used_links) {
+    (void)n_nodes;
+    return through(n_states, st_link, st_exit, st_head, st_rate, en_ptr, en_state, en_cost, ar_ptr, ar_state,
+                   sources, n_sources, border, n_border, NULL, used_links);
+}
+
+/* The same search in a part of the network: kept[link] is 0 for a link that is not
+ * there (its states are passed over wherever they are listed, so what is left is the
+ * network of the kept links, each node's states in their order). One set of arrays then
+ * serves every part of a network (higher_levels.transit_marks). */
+EXPORT int ntg1_through_kept(int32_t n_nodes, int32_t n_states,
+                             const int32_t *st_link, const int32_t *st_exit, const double *st_head,
+                             const double *st_rate,
+                             const int32_t *en_ptr, const int32_t *en_state, const double *en_cost,
+                             const int32_t *ar_ptr, const int32_t *ar_state,
+                             const int32_t *sources, int32_t n_sources,
+                             const int32_t *border, int32_t n_border,
+                             const uint8_t *kept, uint8_t *used_links) {
+    (void)n_nodes;
+    return through(n_states, st_link, st_exit, st_head, st_rate, en_ptr, en_state, en_cost, ar_ptr, ar_state,
+                   sources, n_sources, border, n_border, kept, used_links);
 }

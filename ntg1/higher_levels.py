@@ -22,6 +22,7 @@ Every tile exists at four levels: the detailed ``_1.xac``, the sparse
 from __future__ import annotations
 
 import heapq
+import math
 from dataclasses import dataclass, field
 from struct import unpack_from
 
@@ -391,6 +392,169 @@ def transit_links(graph: Graph, tables: CostTables, levels=(7,), avoid=()) -> se
         part.border = {n for n in graph.border if n in part.at}
         used |= _through_routes(part, cost, tables.auxiliaryValues)
     return used
+
+
+class PackedGraph:
+    """A network for ``transit_marks``: its links and nodes as arrays, no object a link.
+    As a ``Graph`` of ``GLink`` a country's level took about 1,700 bytes a link while it
+    was searched (the links, their lists at each node, a copy of both for each of the up
+    to 16 parts searched, the compiled search's lookup tables): Germany's level 3 added
+    7 GB to the main process (Dec 17). Here it is about 100.
+
+    ``node()`` gives a new node's number; ``place(node, x, y)`` sets where it is, in
+    metres (the last call for a node counts, as with ``Graph.xy``); ``link(a, b, word,
+    tunnel)`` adds a link between two nodes, in the order a ``Graph``'s dict would have
+    them. ``border``: {name: node} of the outer border nodes (the name as the object
+    form has it: the searches start from them in the order of ``str(name)``)."""
+
+    def __init__(self):
+        from array import array
+        self.a, self.b, self.word = array("i"), array("i"), array("I")
+        self.tunnel = bytearray()
+        self.x, self.y = array("d"), array("d")
+        self.border = {}
+
+    def node(self) -> int:
+        self.x.append(0.0)
+        self.y.append(0.0)
+        return len(self.x) - 1
+
+    def place(self, node: int, x: float, y: float) -> None:
+        self.x[node], self.y[node] = x, y
+
+    def link(self, a: int, b: int, word: int, tunnel: bool = False) -> int:
+        self.a.append(a)
+        self.b.append(b)
+        self.word.append(word)
+        self.tunnel.append(1 if tunnel else 0)
+        return len(self.a) - 1
+
+    def __len__(self) -> int:
+        return len(self.a)
+
+
+def transit_marks(net: PackedGraph, tables: CostTables, levels=(7,), avoid_tunnels: bool = False) -> bytes:
+    """``transit_links`` on a ``PackedGraph`` with the compiled search: a byte a link, 1
+    where a cheapest legal route between two border nodes uses it. ``avoid_tunnels``:
+    ``transit_links``' ``avoid=(is_tunnel,)``. Needs ``native.through_kept()``.
+
+    The arrays of the compiled search are made once, for the whole network; each part
+    (the links of a class and below, with or without the tunnels) is a mask of its links
+    there. A part's links stand in the network's order (``transit_links`` takes them out
+    of a frozenset, in an order that changes from run to run with the hashes of the
+    tiles' names; the routes are the same unless two of them cost the same to the last
+    bit)."""
+    import ctypes
+    from array import array
+    from . import native
+    through = native.through_kept()
+    demand(through is not None, "The compiled route search is not built (python3 -m ntg1 build-native)")
+    n_links, n_nodes = len(net), len(net.x)
+    a, b, word, x, y = net.a, net.b, net.word, net.x, net.y
+    primary, bend = tables.primaryValues, tables.auxiliaryValues
+    # the states (link, entry end) that may be driven, and each node's lists: the states
+    # entered there and the states that arrive there, in the links' order (Graph.at)
+    st_link, st_exit, st_head, st_rate = array("i"), array("i"), array("d"), array("d")
+    cost = array("d")
+    state = array("i", bytes(8 * n_links))          # the state of (link, end), -1 without one
+    en_n, ar_n = array("i", bytes(4 * (n_nodes + 1))), array("i", bytes(4 * (n_nodes + 1)))
+    hypot, atan2, degrees = math.hypot, math.atan2, math.degrees
+    for k in range(n_links):
+        ka, kb, w = a[k], b[k], word[k]
+        dx, dy = x[kb] - x[ka], y[kb] - y[ka]
+        cost.append(max(hypot(dx, dy), 0.5) * primary[CostTables.primary_index(w)])
+        for e in (0, 1):
+            if travel(w, e) in (0, 1):
+                state[2 * k + e] = len(st_link)
+                st_link.append(k)
+                st_exit.append(ka if e else kb)
+                st_head.append(degrees(atan2(-dx, -dy) if e else atan2(dx, dy)))
+                st_rate.append(bend[w & 7])
+                en_n[(kb if e else ka) + 1] += 1        # entered at the node of its entry end
+            else:
+                state[2 * k + e] = -1
+            if travel(w, 1 - e) in (0, 1):
+                ar_n[(kb if e else ka) + 1] += 1        # the state of the other end arrives here
+    for n in range(n_nodes):
+        en_n[n + 1] += en_n[n]
+        ar_n[n + 1] += ar_n[n]
+    en_ptr, ar_ptr = en_n, ar_n
+    en_state, en_cost = array("i", bytes(4 * en_ptr[n_nodes])), array("d", bytes(8 * en_ptr[n_nodes]))
+    ar_state = array("i", bytes(4 * ar_ptr[n_nodes]))
+    en_at, ar_at = array("i", en_ptr[:n_nodes]), array("i", ar_ptr[:n_nodes])
+    for k in range(n_links):
+        c = cost[k]
+        for e, n in ((0, a[k]), (1, b[k])):
+            s = state[2 * k + e]
+            if s >= 0:
+                en_state[en_at[n]], en_cost[en_at[n]] = s, c
+                en_at[n] += 1
+            s = state[2 * k + 1 - e]
+            if s >= 0:
+                ar_state[ar_at[n]] = s
+                ar_at[n] += 1
+    del en_at, ar_at, state, cost
+    # the parts: what transit_links makes of its levels and its tests, one mask each. Two
+    # parts are the same links when they take the same of the kinds (class, tunnel or not)
+    kind = bytes((w & 7) | (t << 3) for w, t in zip(word, net.tunnel))
+    kinds = set(kind)
+    parts, done = [], set()
+    for skip in ((False, True) if avoid_tunnels else (False,)):
+        for level in levels:
+            table = bytes(1 if (c & 7) <= level and not (skip and c & 8) else 0 for c in range(256))
+            taken = frozenset(c for c in kinds if table[c])
+            if not taken or taken in done:
+                continue
+            done.add(taken)
+            parts.append(table)
+    # a border node's links, to know the parts it is a node of
+    at_border = {n: [] for n in net.border.values()}
+    for k in range(n_links):
+        if a[k] in at_border:
+            at_border[a[k]].append(k)
+        if b[k] in at_border:
+            at_border[b[k]].append(k)
+    borders = [sorted((name for name, n in net.border.items() if any(table[kind[k]] for k in at_border[n])),
+                      key=str) for table in parts]
+    if PROGRESS is not None:                    # the searches to do, one per source node
+        PROGRESS(added=sum(map(len, borders)))
+    i32, dbl, u8 = ctypes.c_int32, ctypes.c_double, ctypes.c_uint8
+
+    def ptr(values, kind):
+        return ctypes.cast((kind * max(1, len(values))).from_buffer(values) if len(values) else (kind * 1)(),
+                           ctypes.POINTER(kind))
+    fixed = (n_nodes, len(st_link), ptr(st_link, i32), ptr(st_exit, i32), ptr(st_head, dbl), ptr(st_rate, dbl),
+             ptr(en_ptr, i32), ptr(en_state, i32), ptr(en_cost, dbl), ptr(ar_ptr, i32), ptr(ar_state, i32))
+    used = 0
+    for table, border in zip(parts, borders):
+        kept = bytearray(kind.translate(table))
+        kept_ptr = ptr(kept, u8)
+        targets = array("i", [net.border[name] for name in border])
+
+        def search(sources, kept_ptr=kept_ptr, targets=targets) -> bytes:
+            srcs = array("i", [net.border[name] for name in sources])
+            marks = (u8 * max(1, n_links))()
+            rc = through(*fixed, ptr(srcs, i32), len(srcs), ptr(targets, i32), len(targets), kept_ptr, marks)
+            demand(rc == 0, "The route search ran out of memory")
+            return bytes(marks)
+        parts_per_worker = 4 if PROGRESS is None else 32
+        if WORKERS <= 1 or len(border) < 2 * WORKERS:
+            n = 1 if PROGRESS is None or len(border) < 64 else parts_per_worker
+            for c in (border[k::n] for k in range(n)):
+                if c or n == 1:
+                    used |= int.from_bytes(search(c), "little")
+                    _count(len(c))
+            continue
+        from concurrent.futures import ThreadPoolExecutor, as_completed
+        n = WORKERS * parts_per_worker
+        with ThreadPoolExecutor(WORKERS) as pool:
+            # a part's result is let go as soon as it is counted in
+            futures = {pool.submit(search, c): len(c) for c in (border[k::n] for k in range(n)) if c}
+            for f in as_completed(futures):
+                used |= int.from_bytes(f.result(), "little")
+                _count(futures.pop(f))
+                del f
+    return used.to_bytes(max(1, n_links), "little")[:n_links]
 
 
 ALL_LEVELS = (7, 6, 5, 4, 3, 2, 1, 0)

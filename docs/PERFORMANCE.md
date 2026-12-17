@@ -484,6 +484,44 @@ SHA-256 `40eb8f0d…2145e`).
   `_GroupTile` that comes out of a job has one object for a link's id and
   nodes and the keys they equal: one of Germany's tiles 24 MB where it
   was 35.
+- **Levels 3 and 4 over the group in arrays** (Dec 17). Germany's level 3
+  (832 pieces of 416 split tiles, 17,739 searches) took the main process
+  from 7.6 GB to 14 GB, with peaks of 18 to 19 GB, and ran over two
+  hours. Replayed on 60 of the pieces: 1,670 bytes a level-2 link, the
+  same with the search itself left out. It was the network, not the
+  search: a `GLink` and a key tuple a link, the `Graph`'s lists at each
+  node, then for each of the up to 16 parts (`transit_links`: a class and
+  below, with and without tunnels) a frozenset of its links, a `Graph` of
+  them and the compiled search's lookup dicts (`_NativeSearch`), most of
+  the time spent making these. Now `group_selection` makes a
+  `higher_levels.PackedGraph` (arrays: a link's two node numbers, word
+  and tunnel bit; a node's place; names only for the border nodes and the
+  places tiles share) and `transit_marks` makes the search's arrays once
+  for the whole network. A part is a mask of its links
+  (`ntg1_through_kept` in `route_search.c`: a state of a link that is not
+  kept is passed over wherever it is listed). On the 60 pieces: the same
+  153,676 links chosen, 60 MB where 654 MB, 10 s where 173 s. The object
+  form stays (`group_selection(packed=False)`, used without the library
+  or with one built before) and `tests/test_group_packed.py` compares the
+  two on random groups of tiles.
+  The order of a part's links is now the network's. The object form
+  takes them out of a frozenset of (tile, link), whose order changes
+  from run to run with the hashes of the tiles' names; it matters only
+  between two routes of exactly the same cost (two links of one class
+  between the same two nodes), where the object form's choice depends on
+  the run and the arrays' does not.
+  `route_search.c` changed, so a library built before is older than its
+  source and `native.library()` does not load it: `build_group` now
+  compiles it again first (`native.refresh`, only where a library is
+  there) and says so, in place of searching in Python without a word.
+  Tried and left out: a tile's `_GroupTile` dropping the links a chosen
+  level no longer needs (four fifths of a half's links after level 2).
+  The objects that stay lie among the freed ones, and Python's allocator
+  gives a block back only when it is empty: of 131 MB for eight pieces,
+  7 MB came back, also when what stays was made anew. Holding each
+  tile's group data packed (its pickle, 3 MB where the objects are 13 to
+  23 MB) and opening it for the tile at hand would give it back; not
+  done.
 - **Where a silent stage is** (Dec 16). `NTG1_STACKS=<seconds>` makes the
   command line and every forked job write the Python stack of all
   threads to `<NTG1_STACKS_FILE>-<pid>.txt` every that many seconds

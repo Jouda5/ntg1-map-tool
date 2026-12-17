@@ -7,6 +7,9 @@ run in Python otherwise, with the same result link for link (docs/COUNTRIES.md, 
 time and memory"). The library sits beside this module, named for the platform and the
 processor, so one checkout can serve several computers. ``NTG1_NATIVE=0`` turns it off.
 
+``ntg1_through_kept`` (Dec 17) searches a part of a network given as a mask of its links;
+a library built before serves the searches as before (``through_kept`` is None).
+
 The library also holds the member checksum (``fldb_crc.c``, used by ``fldb_crc.update``
 when the library has it: one built before Dec 15 does not, and still serves the search).
 """
@@ -92,6 +95,32 @@ def checksum():
     return getattr(lib, "_ntg1_checksum", None) if lib is not None else None
 
 
+def refresh() -> Optional[str]:
+    """Compile the library again when it is there but older than its source (a checkout
+    updated since ``build-native``): ``library()`` does not load such a library, and the
+    searches would run in Python, some hundred times slower, without a word. Returns what
+    to tell: None when nothing was to do, else a line. A computer without the library is
+    left without (it is optional). To be called before any job is forked."""
+    path = library_path()
+    if os.environ.get("NTG1_NATIVE", "1") == "0" or not os.path.exists(path) \
+            or os.path.getmtime(path) >= _source_time():
+        return None
+    try:
+        build()
+    except Exception as e:                                      # no compiler here any more, or it failed
+        return ("the compiled route search is older than its source and could not be compiled again (%s): "
+                "the searches run in Python (python3 -m ntg1 build-native)" % (str(e).splitlines() or [type(e).__name__])[0])
+    return "the compiled route search was older than its source: compiled again"
+
+
+def through_kept():
+    """``ntg1_through_kept`` of the library (the search in a part of a network given as a
+    mask of its links), or None when the library is not built, is turned off or was built
+    before it was there."""
+    lib = library()
+    return getattr(lib, "_ntg1_through_kept", None) if lib is not None else None
+
+
 def library():
     """The loaded library (ctypes), or None when it is not built or turned off."""
     global _LIB, _TRIED
@@ -112,6 +141,14 @@ def library():
     lib.ntg1_through.restype = ctypes.c_int
     lib.ntg1_through.argtypes = [ctypes.c_int32, ctypes.c_int32, i32, i32, dbl, dbl, i32, i32, dbl, i32, i32,
                                  i32, ctypes.c_int32, i32, ctypes.c_int32, ctypes.POINTER(ctypes.c_uint8)]
+    try:
+        kept = lib.ntg1_through_kept
+    except AttributeError:                                      # built before Dec 17: the search as it was
+        kept = None
+    else:
+        kept.restype = ctypes.c_int
+        kept.argtypes = lib.ntg1_through.argtypes[:-1] + [ctypes.POINTER(ctypes.c_uint8)] * 2
+    lib._ntg1_through_kept = kept
     try:
         crc = lib.ntg1_fldb_crc_1
     except AttributeError:                                      # built before the checksum was there

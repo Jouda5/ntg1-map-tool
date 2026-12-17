@@ -377,7 +377,8 @@ def level2_selection(tile, tables) -> tuple:
     return level_selection(tile, tables, 2)
 
 
-def group_selection(tiles: dict, tables, level: int, within: dict, joins=(), also=()) -> dict:
+def group_selection(tiles: dict, tables, level: int, within: dict, joins=(), also=(),
+                    packed: Optional[bool] = None) -> dict:
     """{tile: transit links} at level 3 or 4 for tiles built together (``tiles``: name ->
     TileInput, ``within``: name -> the links of the level below). The disc chooses these
     levels over a group of tiles, a country or several (docs/XAC-ROUTING.md): the tiles are
@@ -389,7 +390,11 @@ def group_selection(tiles: dict, tables, level: int, within: dict, joins=(), als
     road that crosses where the disc has no border node; at level 2 only between the
     halves of a split tile, which is searched as the whole it was). ``also``: (tile,
     node) that are outer border nodes of the level without a slot for it (at level 2 a
-    half's new border nodes towards other tiles)."""
+    half's new border nodes towards other tiles).
+
+    With the compiled search (``native.through_kept``) the network is made as arrays
+    (``_group_selection_packed``); ``packed=False`` makes it of objects as before, the
+    tests' reference and the form for a computer without the library."""
     from math import cos, radians
     from . import higher_levels as hl
     from .local_records import GLink, Graph
@@ -405,6 +410,11 @@ def group_selection(tiles: dict, tables, level: int, within: dict, joins=(), als
             inner.update((a, b))
     lat0 = next(iter(next(iter(tiles.values())).nodes.values()))[1] * 0.000009
     kx, ky = 111195.0 / 72000.0 * cos(radians(lat0)), 0.000009 * 111195.0
+    if packed is None:
+        from . import native
+        packed = native.through_kept() is not None
+    if packed:
+        return _group_selection_packed(tiles, tables, level, within, at, joined, inner, also, kx, ky)
     links, xy = {}, {}
     for t, tile in tiles.items():
         for i in within[t]:
@@ -423,6 +433,64 @@ def group_selection(tiles: dict, tables, level: int, within: dict, joins=(), als
     out = {t: set() for t in tiles}
     for t, i in used:
         out[t].add(i)
+    return out
+
+
+def _group_selection_packed(tiles: dict, tables, level: int, within: dict, at: dict, joined: dict, inner: set,
+                            also, kx: float, ky: float) -> dict:
+    """``group_selection``'s network as arrays (``higher_levels.PackedGraph``) and its
+    search on them: the same links in the same order, each with its two nodes' numbers.
+    Only the nodes that may be asked for by name (the places two tiles share and the
+    border nodes) have their name kept."""
+    from . import higher_levels as hl
+    from .local_records import PAIR_TUNNEL
+    names_of = collections.defaultdict(dict)        # tile -> {node: its name where it is not (tile, node)}
+    for (t, n), name in joined.items():
+        names_of[t][n] = name
+    asked = collections.defaultdict(set)            # tile -> the nodes that may be border nodes
+    for group in at.values():
+        for t, n in group:
+            asked[t].add(n)
+    also = [tuple(tn) for tn in also]
+    for t, n in also:
+        asked[t].add(n)
+    net = hl.PackedGraph()
+    named = {}                                      # name -> node, of the nodes above
+    for t, tile in tiles.items():
+        names, may, nodes = names_of.get(t, {}), asked.get(t, ()), tile.nodes
+        local = {}
+        for i in within[t]:
+            l = tile.links[i]
+            ends = []
+            for n in (l.a, l.b):
+                k = local.get(n)
+                if k is None:
+                    name = names.get(n)
+                    if name is None and n in may:
+                        name = (t, n)
+                    if name is None:
+                        k = net.node()
+                    else:
+                        k = named.get(name)
+                        if k is None:
+                            k = named[name] = net.node()
+                    local[n] = k
+                    net.place(k, nodes[n][0] * kx, nodes[n][1] * ky)
+                elif n in names:                    # a shared place is where its last link has it
+                    net.place(k, nodes[n][0] * kx, nodes[n][1] * ky)
+                ends.append(k)
+            net.link(ends[0], ends[1], l.word, bool(l.pair and l.pair[0] & PAIR_TUNNEL))
+    border = [tn for group in at.values() if len(group) == 1 for tn in group if tn in named and tn not in inner]
+    border += [tn for tn in also if tn[0] in tiles and tn in named and tn not in inner]
+    net.border = {tn: named[tn] for tn in border}
+    marks = hl.transit_marks(net, tables, hl.ALL_LEVELS, avoid_tunnels=level < 4)
+    out, k = {}, 0
+    for t in tiles:
+        chosen = out[t] = set()
+        for i in within[t]:
+            if marks[k]:
+                chosen.add(i)
+            k += 1
     return out
 
 
@@ -2331,6 +2399,10 @@ def build_group(disc, tiles: list, osm, include=None, simplify_m: Optional[float
     options = {"include": include} if include else {}
     if simplify_m is not None:
         options["simplify_m"] = simplify_m
+    from . import native
+    told = native.refresh()             # before any job: a library left behind by an update
+    if told and progress is not None:
+        progress(told)
     scratch = None
     if clips is None and (workers > 1 or cache is not None):
         import tempfile
