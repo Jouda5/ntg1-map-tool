@@ -34,38 +34,44 @@ def block_ids(disc, member) -> list:
             for s in _sections(disc, member) if s.name == "VEKTORBLOCK"]
 
 
+def names_blocks(disc, m, wanted: set) -> bool:
+    """Whether a border tail in the member names a node of the blocks ``wanted``."""
+    from . import xac_vector as xv
+    for s in _sections(disc, m):
+        if s.name != "VEKTORBLOCK":
+            continue
+        raw = disc.read(m.offset + s.offset + 20, s.size - 20)
+        origin = unpack_from(">2i", raw, 20)
+        for g in xv.parse_block(raw).groups:
+            for rn in g.nodes:
+                f = xv.node_fields(rn.words, origin)
+                if f.tail and any(f.tail[1 + 2 * k] in wanted for k in range(4)):
+                    return True
+    return False
+
+
+NEIGHBOUR_PAD = 20000       # how far apart the boxes of two detailed tiles that share a border node may be
+
+
+def beside(box, m_box) -> bool:
+    """Whether a detailed tile's box (its header's, +84) is near enough to ``box`` for the
+    two to share a border node (``neighbours``)."""
+    pad = NEIGHBOUR_PAD
+    return not (m_box[0] > box[2] + pad or m_box[2] < box[0] - pad or m_box[1] > box[3] + pad or m_box[3] < box[1] - pad)
+
+
 def neighbours(disc, member, ids) -> list:
     """Members (any level) whose border tails name a node of these block ids."""
-    from . import xac_vector as xv
     found = []
     header = disc.read(member.offset, 100)
     box = unpack_from(">4i", header, 84)
-    pad = 20000
     wanted = set(ids)
     for m in disc.members:
         if m is member or not (m.name.endswith(".xac") or m.name.endswith(".b")):
             continue
-        if m.name.endswith(".xac"):
-            b = unpack_from(">4i", disc.read(m.offset, 100), 84)
-            if b[0] > box[2] + pad or b[2] < box[0] - pad or b[1] > box[3] + pad or b[3] < box[1] - pad:
-                continue
-        hit = False
-        for s in _sections(disc, m):
-            if s.name != "VEKTORBLOCK":
-                continue
-            raw = disc.read(m.offset + s.offset + 20, s.size - 20)
-            origin = unpack_from(">2i", raw, 20)
-            for g in xv.parse_block(raw).groups:
-                for rn in g.nodes:
-                    f = xv.node_fields(rn.words, origin)
-                    if f.tail and any(f.tail[1 + 2 * k] in wanted for k in range(4)):
-                        hit = True
-                        break
-                if hit:
-                    break
-            if hit:
-                break
-        if hit:
+        if m.name.endswith(".xac") and not beside(box, unpack_from(">4i", disc.read(m.offset, 100), 84)):
+            continue
+        if names_blocks(disc, m, wanted):
             found.append(m)
     return found
 
@@ -233,6 +239,51 @@ def overlay(disc, replaced: dict, added: Optional[dict] = None):
     view.read = read
     view.missing = lambda start, length: 0 if start >= base else disc.missing(start, length)
     return view
+
+
+class Live:
+    """A Disc view (``view``) whose members are replaced one at a time (``put``): the disc
+    as a row of changes has left it so far. ``overlay`` makes a new view with a copy of
+    all the new bytes for every state; this one takes the changes as they come (the
+    layouts of a country's tiles change a few members each, hundreds of times)."""
+
+    def __init__(self, disc):
+        from .core import Disc
+        view = Disc.__new__(Disc)
+        view.__dict__.update(disc.__dict__)
+        self.view = view
+        base = self._base = getattr(disc, "overlay_end", disc.size)   # a view of a view puts its bytes behind
+        view.overlay_end = base
+        view.members = list(disc.members)
+        self._at = {m.name: i for i, m in enumerate(view.members)}
+        self._starts, self._blobs, self._slot = [], [], {}
+        starts, blobs = self._starts, self._blobs
+
+        def read(start, count, _read=disc.read):
+            if start >= base:
+                import bisect
+                i = bisect.bisect_right(starts, start) - 1
+                return blobs[i][start - starts[i]:start - starts[i] + count]
+            return _read(start, count)
+        view.read = read
+        view.missing = lambda start, length: 0 if start >= base else disc.missing(start, length)
+
+    def member(self, name: str):
+        return self.view.members[self._at[name]]
+
+    def put(self, name: str, data: bytes) -> None:
+        """The member has these bytes from now on."""
+        import copy
+        i = self._at[name]
+        if name in self._slot:
+            self._blobs[self._slot[name]] = b""         # its bytes before are read no more
+        m = copy.copy(self.view.members[i])
+        m.offset, m.size = self.view.overlay_end, len(data)
+        self._slot[name] = len(self._blobs)
+        self._starts.append(m.offset)
+        self._blobs.append(data)
+        self.view.overlay_end += max(len(data), 1)
+        self.view.members[i] = m
 
 
 def resolved(disc, tile: str, global_poi_members=()) -> dict:

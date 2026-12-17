@@ -64,6 +64,27 @@ class RuleTests(unittest.TestCase):
             for x, y in probes:
                 self.assertEqual(grid.nearest(x, y, squared), _nearest_reference(grid, x, y, squared), (trial, x, y))
 
+    def test_nearest_spot_is_the_first_of_the_nearest(self):
+        """A new name's nearest old named link (``build``): the grid over the links'
+        middles with the measure 1.25 dx² + dy² gives what ``min`` over all of them gives,
+        the first of equally near ones (middles that coincide, and equal measures)."""
+        import random
+        from ntg1.osm_xac import _LinkGrid, _Spot
+        rng = random.Random(11)
+        for trial in range(8):
+            ox, oy = rng.randrange(-400000, 900000), rng.randrange(-400000, 900000)
+            spots = [(ox + rng.randrange(0, 30000) // 256 * 256, oy + rng.randrange(0, 50000) // 256 * 256) for _ in range(300)]
+            spots += rng.sample(spots, 40)              # the same place twice
+            grid = _LinkGrid({k: _Spot(k, k) for k in range(len(spots))}, spots)
+
+            def measure(k, x, y):
+                return (spots[k][0] - x) ** 2 * 1.25 + (spots[k][1] - y) ** 2
+            probes = [(ox + rng.randrange(-9000, 40000), oy + rng.randrange(-9000, 60000)) for _ in range(150)]
+            probes += spots[::25] + [(ox - 300000, oy), (ox, oy + 700000), (0, 0)]
+            for x, y in probes:
+                want = min(range(len(spots)), key=lambda k: measure(k, x, y))
+                self.assertEqual(grid.nearest(x, y, measure), want, (trial, x, y))
+
     def test_simplify_keeps_corners_and_junctions(self):
         pts = [(0, 0), (1000, 1), (2000, 0), (2000, 2000), (2001, 4000)]
         idx = osm_tile._simplify(pts, {1}, 2.0, osm_tile._metres(43.7))

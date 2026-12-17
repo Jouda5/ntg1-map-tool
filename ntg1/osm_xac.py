@@ -878,6 +878,9 @@ def _ordinals(header: bytes, sizes: list) -> tuple:
     return [starts.index(c) for c in cuts], [starts.index(c) for c in subs]
 
 
+_Spot = collections.namedtuple("_Spot", "a b")      # a point as a link for ``_LinkGrid``
+
+
 class _LinkGrid:
     """The link nearest to a point, as a scan of all links in order finds it (the first of
     equally near ones), from a grid of the links' boxes instead of a scan."""
@@ -933,7 +936,8 @@ class _LinkGrid:
 
 def build(disc, tile: str, osm, sides, include=None, report: Optional[dict] = None,
           simplify_m: Optional[float] = None, spare: Optional[list] = None, graph=None,
-          prepared: Optional[tuple] = None, half: Optional[dict] = None, sizes_only: bool = False):
+          prepared: Optional[tuple] = None, half: Optional[dict] = None, sizes_only: bool = False,
+          own_only: bool = False):
     """New member bytes for the tile from OSM and for the members that refer to it.
     ``include`` (highway values) and ``simplify_m`` (shape tolerance) trade detail for size
     when the OSM roads don't fit the tile's blocks. ``spare``: block numbers no tile uses
@@ -954,7 +958,12 @@ def build(disc, tile: str, osm, sides, include=None, report: Optional[dict] = No
     slots and the global POIs that name them are moved to this tile's blocks.
 
     ``sizes_only``: return only (the tile's blocks, the estimated bytes of each band) as
-    ``xac_tile.build_blocks`` would lay them out (``osm`` is not needed then)."""
+    ``xac_tile.build_blocks`` would lay them out (``osm`` is not needed then).
+
+    ``own_only``: return (the tile's own two members, what ``_shared`` needs to make the
+    changes in the members of others) and leave those to the caller: ``build_group`` lays
+    its tiles out at the same time, each from the disc as it was, and makes the changes
+    in the tiles' order afterwards (``_merge_layouts``)."""
     from .attributes import AttributeDictionary
     from .costs import CostTables
     from .geometry import GeometryDecoder
@@ -1101,13 +1110,20 @@ def build(disc, tile: str, osm, sides, include=None, report: Optional[dict] = No
     else:
         mmi, old_recs = None, []
     named_old = [(e, e.nameIDs[0]) for e in old.edges if e.nameIDs]
+    spots = [old_xy[e.recordOffset] for e, _ in named_old]
+    # the nearest by a grid: ``min`` over all old named links for each new name was 8 % of a
+    # Luxembourg tile's layout. (The measure is no less than the squared distance, which is
+    # what the grid's rings are bounded by; the first of equally near ones, as ``min``.)
+    spot_grid = _LinkGrid({k: _Spot(k, k) for k in range(len(spots))}, spots)
+
+    def spot_measure(k, x, y):
+        return (spots[k][0] - x) ** 2 * 1.25 + (spots[k][1] - y) ** 2
     additions = []
     for text in sorted(wanted):
         lid = wanted[text][0]
         (ax, ay), (bx, by) = pts[nt.tile.links[lid].a], pts[nt.tile.links[lid].b]
         x, y = (ax + bx) // 2, (ay + by) // 2
-        near = min(named_old, key=lambda en: (old_xy[en[0].recordOffset][0] - x) ** 2 * 1.25
-                   + (old_xy[en[0].recordOffset][1] - y) ** 2)[1] if named_old else 0
+        near = named_old[spot_grid.nearest(x, y, spot_measure)][1] if named_old else 0
         additions.append(name_order.NameRecord(text, old_recs[near].row, False, None, old_recs[near].trailer,
                                                old_recs[near].parent))
     first_new = len(old_recs)
@@ -1292,7 +1308,6 @@ def build(disc, tile: str, osm, sides, include=None, report: Optional[dict] = No
     old2 = _sections_of(disc, m2)
     g2 = GeometryDecoder.decode(disc, m2)
     old_vec2 = [d for n, d in old2 if n == "VEKTORBLOCK"]
-    back = xac_tile.read_back(payloads, dictionary)
     offs = [o for n, o, s in layout1 if n == "VEKTORBLOCK"]
     back = _read_back_at(payloads, dictionary, offs)
     address_of = {lid: offs[bi] + 2 * w for lid, (bi, w) in link_of.items()}
@@ -1399,55 +1414,6 @@ def build(disc, tile: str, osm, sides, include=None, report: Optional[dict] = No
     for level in emptied:
         del units[level]
     report["levels_emptied"] = sorted(emptied) if not empty2 else [2] + sorted(emptied)
-    for m in neighbours(disc, m1, src1 + src2 + [i for ids, _, _ in higher for i in ids]):
-        rep = {}
-        for s in disc.inspect(m).sections:
-            if s.name == "VEKTORBLOCK":
-                raw = disc.read(m.offset + s.offset, s.size)
-                new = xac_refs.remap_border_tails(raw[20:], src1, remap1, new_ids1)
-                new = xac_refs.remap_border_tails(new, src2, remap2, new_ids2)
-                for ids, remap, new_ids in higher:
-                    new = xac_refs.remap_border_tails(new, ids, remap, new_ids)
-                if new != raw[20:]:
-                    rep[s.offset] = raw[:20] + new
-            elif s.name == "ZE-NAMEN-MMI" and not half:
-                # the same street in our tile, by our (renumbered) name ID (for the halves
-                # of a split tile, tile_split.link_streets does it once both are built)
-                raw = disc.read(m.offset + s.offset, s.size)
-                new = name_order.remap_neighbour_mmi(raw[20:], tile_number, perm)
-                if new != raw[20:]:
-                    rep[s.offset] = raw[:20] + new
-                    report["neighbour_name_refs"] = report.get("neighbour_name_refs", 0) + 1
-        if rep:
-            from .xac_relayout import _rebuild
-            out[m.name] = _rebuild(disc, m, rep)
-
-    # global POIs pointing into the tile: nearest new link (same widths)
-    for m in disc.members:
-        if not m.name.endswith(".poi"):
-            continue
-        for s in disc.inspect(m).sections:
-            if s.name != "GLOBAL POIS":
-                continue
-            raw = disc.read(m.offset + s.offset, s.size)
-            payload = raw[20:]
-            gp = PoiDecoder.decode(payload, global_references=True)
-            changes = {}                # reference number -> (global block, byte offset)
-            k = 0
-            for p in gp:
-                for r in [p] + list((p["referenceExtension"] or {}).get("references", [])):
-                    if r["linkPrefix"] in src1 and (region is None or region((p["x"], p["y"]))):
-                        bi, off = link_ref(nearest_link(p["x"], p["y"]))
-                        changes[k] = (new_ids1[bi], off)
-                    k += 1
-            if changes:
-                # a reference whose new offset needs a wider field widens it (the
-                # section grows: it is the member's only one)
-                new = xac_refs.rewrite_global_pois(payload, changes)
-                report["global_pois_widened"] = report.get("global_pois_widened", 0) + (len(new) != len(payload))
-                from .xac_relayout import _rebuild
-                out[m.name] = _rebuild(disc, m, {s.offset: raw[:16] + pack(">I", len(new)) + new})
-
     # where the new border nodes are at each level, and each level's blocks (build_group
     # fills their slots when both tiles are laid out)
     report["new_border"] = {key: {lv: v for lv, v in at.items() if isinstance(v, tuple)} for key, at in border_at.items()}
@@ -1455,6 +1421,105 @@ def build(disc, tile: str, osm, sides, include=None, report: Optional[dict] = No
     report["level_ids"] = {1: new_ids1, 2: new_ids2}
     report["level_ids"].update({lv: [u["id"]] for lv, u in units.items()})
     report["unit_containers"] = {lv: u["b"] for lv, u in units.items()}
+
+    def global_pois(disc) -> dict:
+        """{``.poi`` member: {section offset: {reference number: (global block, byte
+        offset)}}}: the global POIs that point into the tile, at the nearest new link."""
+        found = {}
+        for m in disc.members:
+            if not m.name.endswith(".poi"):
+                continue
+            for s in disc.inspect(m).sections:
+                if s.name != "GLOBAL POIS":
+                    continue
+                gp = PoiDecoder.decode(disc.read(m.offset + s.offset + 20, s.size - 20), global_references=True)
+                changes = {}
+                k = 0
+                for p in gp:
+                    for r in [p] + list((p["referenceExtension"] or {}).get("references", [])):
+                        if r["linkPrefix"] in src1 and (region is None or region((p["x"], p["y"]))):
+                            bi, off = link_ref(nearest_link(p["x"], p["y"]))
+                            changes[k] = (new_ids1[bi], off)
+                        k += 1
+                if changes:
+                    found.setdefault(m.name, {})[s.offset] = changes
+        return found
+
+    # what the tile's layout changes in the members of others (``_shared``)
+    state = {"m1": m1.name, "m2": m2.name, "half": bool(half), "number": number, "perm": perm,
+             "remaps": [(src1, remap1, new_ids1), (src2, remap2, new_ids2)] + higher,
+             "units": units, "emptied": emptied, "header1": old1[0][1], "new1": new1, "layout1": layout1,
+             "new2": new2, "layout2": layout2, "refs": refs, "empty2": empty2, "empty_row_tail": table.empty_row_tail}
+    if own_only:
+        state["neighbours"] = [m.name for m in neighbours(disc, m1, [i for ids, _, _ in state["remaps"] for i in ids])]
+        state["pois"] = global_pois(disc)
+        return out, state
+    return _shared(disc, state, out, report, global_pois(disc))
+
+
+def _follow(disc, m, state: dict, report: dict, names=None) -> Optional[bytes]:
+    """A member that names a tile laid out anew (``state``, from ``build``), with its
+    border slots at the tile's new node addresses and its street links at the tile's new
+    name IDs; None when nothing in it changes. ``names(payload)``: whether a vector block
+    names any of the tile's old blocks (None: every block is read)."""
+    from . import name_order, xac_refs
+    from .xac_relayout import _rebuild
+    rep = {}
+    for s in disc.inspect(m).sections:
+        if s.name == "VEKTORBLOCK":
+            raw = disc.read(m.offset + s.offset, s.size)
+            new = raw[20:]
+            if names is not None and not names(new):
+                continue
+            for ids, remap, new_ids in state["remaps"]:
+                new = xac_refs.remap_border_tails(new, ids, remap, new_ids)
+            if new != raw[20:]:
+                rep[s.offset] = raw[:20] + new
+        elif s.name == "ZE-NAMEN-MMI" and not state["half"]:
+            # the same street in our tile, by our (renumbered) name ID (for the halves
+            # of a split tile, tile_split.link_streets does it once both are built)
+            raw = disc.read(m.offset + s.offset, s.size)
+            new = name_order.remap_neighbour_mmi(raw[20:], state["number"], state["perm"])
+            if new != raw[20:]:
+                rep[s.offset] = raw[:20] + new
+                report["neighbour_name_refs"] = report.get("neighbour_name_refs", 0) + 1
+    return _rebuild(disc, m, rep) if rep else None
+
+
+def _shared(disc, state: dict, out: dict, report: dict, pois: dict, named=None, names=None) -> dict:
+    """The second part of ``build``: what a tile's layout changes outside its own two
+    members. ``state``: what ``build`` knows of the tile by then; ``out``: its new members,
+    which the other members changed here join (the result). ``disc`` is the disc as the
+    tiles laid out before have left it.
+
+    * the members whose border slots name the tile (``xac_relayout.neighbours``, or
+      ``named`` when the caller knows them) follow its nodes and names (``_follow``);
+    * the global POIs that point into it (``pois``, from ``build``) take their new links;
+    * its level-3/4 units go into their containers, its rows into ``ED722.xah``."""
+    from . import xac_refs
+    from .xac_relayout import _rebuild, neighbours
+    members = {m.name: m for m in disc.members}
+    number, units, emptied = state["number"], state["units"], state["emptied"]
+    if named is None:
+        named = neighbours(disc, members[state["m1"]], [i for ids, _, _ in state["remaps"] for i in ids])
+    for m in named:
+        new = _follow(disc, m, state, report, names)
+        if new is not None:
+            out[m.name] = new
+
+    # global POIs pointing into the tile: nearest new link (same widths)
+    for name, sections in pois.items():
+        m = members[name]
+        for offset, changes in sections.items():
+            raw = disc.read(m.offset + offset, unpack_from(">I", disc.read(m.offset + offset + 16, 4))[0] + 20)
+            demand(raw[:11] == b"GLOBAL POIS", "The global POIs are not where they were")
+            payload = raw[20:]
+            # a reference whose new offset needs a wider field widens it (the
+            # section grows: it is the member's only one)
+            new = xac_refs.rewrite_global_pois(payload, changes)
+            report["global_pois_widened"] = report.get("global_pois_widened", 0) + (len(new) != len(payload))
+            out[m.name] = _rebuild(disc, m, {offset: raw[:16] + pack(">I", len(new)) + new})
+
     # the level-3/4 containers: our unit, after the neighbours' units in them were patched
     for level, unit in units.items():
         for name in unit["b"]:
@@ -1469,9 +1534,126 @@ def build(disc, tile: str, osm, sides, include=None, report: Optional[dict] = No
             out[name] = empty_unit(raw, number, name.endswith(".b"))
 
     # ED722.xah: the tile row and the level rows
-    xah = _patch_xah(disc, members["ED722.xah"], old1[0][1], new1, layout1, new2, layout2, refs)
+    xah = _patch_xah(disc, members["ED722.xah"], state["header1"], state["new1"], state["layout1"], state["new2"],
+                     state["layout2"], state["refs"])
     xah = _patch_xah_units(disc, members["ED722.xah"], xah, number, units)
-    out["ED722.xah"] = _empty_xah_rows(xah, number, ([2] if empty2 else []) + sorted(emptied), table.empty_row_tail)
+    out["ED722.xah"] = _empty_xah_rows(xah, number, ([2] if state["empty2"] else []) + sorted(emptied), state["empty_row_tail"])
+    return out
+
+
+def numbers_due(tiles: list, spare: list, given: dict, took: dict) -> tuple:
+    """Which tiles have to be laid out once more for their extra block numbers: ({tile:
+    the spare numbers to give it}, the tile that stops the build or None).
+
+    One after another, a tile is given the spare block numbers that the tiles before it
+    left and takes the first of them that it needs. At the same time, each was given
+    ``given[t]`` and took ``took[t]`` (None: too much data for the blocks it may have).
+    A tile that took none is right whatever it was given. One that took some is right
+    only if it was given what is its own; else it is due, and the tiles after it are
+    judged as if it took as many again (the next round finds out). The first tile with
+    too much data stops the build, as it would one after another: once it was given no
+    fewer numbers than its own, and no tile before it is due."""
+    left, due = list(spare), {}
+    for t in tiles:
+        if took[t] is None:
+            if len(given[t]) < len(left):
+                due[t] = list(left)
+            return due, None if due else t
+        if took[t] and given[t] != left:
+            due[t] = list(left)
+            left = left[len(took[t]):]
+        else:
+            used = set(took[t])
+            left = [i for i in left if i not in used]
+    return due, None
+
+
+def _merge_layouts(disc, tiles: list, laid: dict, done=None) -> dict:
+    """The new members of a group of tiles that were each laid out from the disc as it
+    was (``laid[t]``: (its own members, state, report) from ``build(..., own_only=True)``),
+    as laying them out one after another in the order of ``tiles`` gives them: byte for
+    byte what the serial loop of ``build_group`` returns, which stays as the reference.
+
+    One after another, a tile's layout does two things with the tiles around it. It
+    reads its own old members as the tiles before it left them: the border slots that
+    name their nodes and the street links that name their streets have their new values.
+    And it writes into the members of others (``_shared``). The values a tile reads so
+    are carried into its new members as they are, slot for slot, so here they are set
+    afterwards: a tile's new members wait (``ahead``) and follow each earlier tile as its
+    old ones would have (``_follow``), its level-3/4 units too, until its turn comes.
+    Everything else is ``_shared`` in the tiles' order on the disc as the tiles so far
+    have left it (``live``), with the members to look at from the scan each tile's
+    layout made of the disc as it was: of those, one that a tile before has laid out
+    anew counts only if it still names this tile, as ``xac_relayout.neighbours`` would
+    find on the changed disc. ``done(tile)`` after each.
+
+    ``laid[t]`` may be a function that gives the three (a file of the build cache read
+    then): a tile's state is in memory only while its turn lasts; what waits of the tiles
+    still to come is their members and units as bytes."""
+    import hashlib
+    from . import xac_refs
+    from .xac_relayout import Live, beside, names_blocks
+
+    def get(t):
+        return laid[t]() if callable(laid[t]) else laid[t]
+    live, ahead = Live(disc), Live(disc)
+    waiting = {}                        # the own members of the tiles still to come, as they stand
+    pending = {}                        # (tile, level) -> its new level-3/4 unit, as it stands
+    for t in tiles:
+        own, state, _ = get(t)
+        for name, data in own.items():
+            demand(name not in waiting, "Two tiles with the member %s" % name)
+            waiting[name] = data
+            ahead.put(name, data)
+        for lv, unit in state["units"].items():
+            pending[(t, lv)] = unit["new"]
+        del own, state
+    seen = {}                           # digest of a vector block -> the blocks its border tails name
+
+    def named_by(payload) -> frozenset:
+        key = hashlib.blake2b(payload, digest_size=16).digest()
+        if key not in seen:
+            seen[key] = frozenset(tail[1 + 2 * k] for _, tail in xv.border_tails(payload) for k in range(4))
+        return seen[key]
+    units = {key: named_by(unit[20:]) for key, unit in pending.items()}
+    out = {}
+    for t in tiles:
+        own, state, rep = get(t)
+        wanted = {i for ids, _, _ in state["remaps"] for i in ids}
+        new = {name: waiting.pop(name) for name in own}
+        for lv in state["units"]:
+            del units[(t, lv)]
+            state["units"][lv]["new"] = pending.pop((t, lv))
+        box = unpack_from(">4i", live.view.read(live.member(state["m1"]).offset, 100), 84)
+        named = []
+        for name in state["neighbours"]:
+            demand(name not in new, "%s names its own blocks" % name)
+            if name in waiting:         # of a tile still to come: its new member follows, as its old one would have
+                changed = _follow(ahead.view, ahead.member(name), state, rep)
+                if changed is not None:
+                    waiting[name] = changed
+                    ahead.put(name, changed)
+            elif name.endswith(".b"):
+                named.append(live.member(name))
+            else:
+                m = live.member(name)
+                if beside(box, unpack_from(">4i", live.view.read(m.offset, 100), 84)) and names_blocks(live.view, m, wanted):
+                    named.append(m)
+        for (u, lv), ids in units.items():      # ... and the units of the tiles still to come
+            if wanted.isdisjoint(ids):
+                continue
+            payload = pending[(u, lv)][20:]
+            for src, remap, new_ids in state["remaps"]:
+                payload = xac_refs.remap_border_tails(payload, src, remap, new_ids)
+            pending[(u, lv)] = pending[(u, lv)][:20] + payload
+            units[(u, lv)] = named_by(payload)
+        _shared(live.view, state, new, rep, state["pois"], named=named,
+                names=lambda payload, wanted=wanted: not wanted.isdisjoint(named_by(payload)))
+        out.update(new)
+        for name, data in new.items():
+            live.put(name, data)
+        if done:
+            done(t)
     return out
 
 
@@ -2526,17 +2708,32 @@ def build_group(disc, tiles: list, osm, include=None, simplify_m: Optional[float
             t for t in tiles if os.path.exists(os.path.join(cache, _base_name(
                 t, graphs[t].new_border, getattr(graphs[t], "moved", None)) + ".pkl"))])
         P.start(progress, "input", 2 * len(tiles))
-        views = {}
-        for t, result in zip(tiles, _run(_base_job, tiles, workers, weight, size=size, report=progress,
-                                         done=lambda t, r: P.advance(progress, "input", 1))):
-            if cache is None:
-                inputs[t], views[t] = result
-            else:
-                views[t] = result
-        # the classes over all the tiles: every class network can be driven both ways
-        report["classes_driven"] = {}
-        classes = _JOB["classes"] = group_classes(views, pairs, report["classes_driven"])
-        del views
+        # the classes over all the tiles: every class network can be driven both ways. With a
+        # cache they are kept, named by the tiles' own inputs and the new border pairs (what
+        # ``group_classes`` is given): building Germany again from its cache read 443 inputs
+        # for their views and searched 17 minutes at 7.6 GB, in each round of splits.
+        bases = {t: _base_name(t, graphs[t].new_border, getattr(graphs[t], "moved", None)) for t in tiles} if cache is not None else {}
+        kept = cache and os.path.join(cache, "classes-%s.pkl" % _stamp(CACHE_VERSION, sorted(bases.items()), pairs))
+        if kept and os.path.exists(kept) and all(os.path.exists(os.path.join(cache, name + ".pkl")) for name in bases.values()):
+            classes, report["classes_driven"] = _load(os.path.basename(kept)[:-4], cache)
+            _JOB["classes"] = classes
+            P.advance(progress, "input", len(tiles))
+        else:
+            views = {}
+            for t, result in zip(tiles, _run(_base_job, tiles, workers, weight, size=size, report=progress,
+                                             done=lambda t, r: P.advance(progress, "input", 1))):
+                if cache is None:
+                    inputs[t], views[t] = result
+                else:
+                    views[t] = result
+            report["classes_driven"] = {}
+            classes = _JOB["classes"] = group_classes(views, pairs, report["classes_driven"])
+            del views
+            if kept:
+                import pickle
+                with open(kept + ".%d" % os.getpid(), "wb") as f:
+                    pickle.dump((classes, report["classes_driven"]), f, protocol=pickle.HIGHEST_PROTOCOL)
+                os.replace(kept + ".%d" % os.getpid(), kept)
         if progress:
             progress("classes over the group: %d of %d main-road links in %d tiles changed (%s)" % (
                 report["classes_driven"]["links"], report["classes_driven"]["main_road_links"],
@@ -2730,10 +2927,144 @@ def build_group(disc, tiles: list, osm, include=None, simplify_m: Optional[float
         for t in tiles:
             chain = chains[t] = _stamp(chain, t, input_name(t), sorted((lv, sorted(map(repr, v))) for lv, v in chosen[t].items()),
                                        marks_of(t), bool(halves.get(t)))
-    P.plan_units(progress, "layout", {t: size(t) / 1e6 for t in tiles}, cached=None if cache is None else [
-        t for t in tiles if os.path.exists(os.path.join(cache, "%s-%s-layout.pkl" % (t, chains[t])))])
-    P.start(progress, "layout", len(tiles))
-    for t in tiles:
+    # The tiles are laid out at the same time, each from the disc as it was, and put
+    # together in their order afterwards (``_merge_layouts``); one after another, each on
+    # the disc the tiles before it left (the loop below: the reference, and what
+    # ``NTG1_LAYOUTS=serial`` asks for), a country took a minute a tile on one core.
+    # ``NTG1_LAYOUTS=both`` does both and stops the build unless they give the same.
+    mode = os.environ.get("NTG1_LAYOUTS", "")
+    together = workers > 1 and len(tiles) > 1 and mode != "serial"
+    both = None
+    group_key = cache and _stamp(CACHE_VERSION, LAYOUT_VERSION, include_key, simplify_m, disc.path, tiles, sorted(
+        (t, h.get("parent"), h["sides"].stamp() if h.get("sides") is not None else None, sorted((h.get("takes_over") or {}).items()))
+        for t, h in halves.items()))
+
+    def own_name(t, numbers):
+        return "%s-%s-own" % (t, _stamp(group_key, t, input_name(t), sorted((lv, sorted(map(repr, v))) for lv, v in chosen[t].items()),
+                                        marks_of(t), numbers))
+
+    def numbers_in(rep):
+        return [i for ids in rep["extra_blocks"].values() for i in ids]
+
+    def lay_out_own(job):
+        """A worker's job: the tile from the disc as it was, with these spare block numbers
+        to take from. (Its own members, state, report); with a cache they are kept there
+        and the job gives the list of the numbers it took. Why not, as text, when the
+        tile has too much data."""
+        t, numbers = job
+        h = halves.get(t)
+
+        def make():
+            from .latin import style_for
+            rep = dict(report.get(t, {}))
+            with style_for(h["parent"] if h and h.get("parent") else t[6:]):    # Cyrillic as the country writes it
+                tile_osm = osm
+                if osm_of:
+                    from .osm_pbf import load_part
+                    tile_osm = load_part(osm_of[t])
+                own, state = build(disc, t, tile_osm, sides[t], include, rep, simplify_m, numbers,
+                                   prepared=(input_of(t, keep=True), chosen[t]),
+                                   half={"region": regions[t], "takes_over": h.get("takes_over")} if h else None,
+                                   own_only=True)
+            return own, state, rep
+        try:
+            if cache is None:
+                return make()
+            name = own_name(t, numbers)
+            roads = KeptRoads(os.path.join(cache, name + "-roads.pkl"))
+
+            def kept():
+                own, state, rep = make()
+                return own, state, dict(rep, roads=roads.keep(rep["roads"]))
+            return numbers_in(_cached(name, kept, cache)[2])
+        except xac_tile.TooMuchData as e:
+            return str(e)
+
+    def lay_out_together():
+        """({member: new bytes}, {(tile number, level): extra block numbers}) of the
+        tiles, laid out in the workers. A tile that takes spare block numbers takes the
+        first of those the tiles before it left, and how many a tile takes is known only
+        when it is laid out: so every tile is first given all of them, and those that
+        took some and were not the first to are laid out once more with what is theirs
+        (a quarter of Germany's tiles)."""
+        numbers = {t: list(spare) for t in tiles}
+        laid, took, why, todo, rounds = {}, {}, {}, list(tiles), 0
+
+        def load(t, name):              # from the cache: the roads stay in their file until they are read
+            own, state, rep = _cached(name, None, cache)
+            roads = KeptRoads(os.path.join(cache, name + "-roads.pkl"), rep["roads"])
+            roads.touch()
+            mine = report.setdefault(t, {})
+            mine.update(rep, roads=roads)
+            return own, state, mine
+
+        def have(t):                    # in the cache already
+            name = own_name(t, numbers[t])
+            if not os.path.exists(os.path.join(cache, name + "-roads.pkl")) and os.path.exists(os.path.join(cache, name + ".pkl")):
+                os.remove(os.path.join(cache, name + ".pkl"))       # the roads' file went without it
+            return os.path.exists(os.path.join(cache, name + ".pkl"))
+        P.plan_units(progress, "layout", {t: size(t) / 1e6 for t in tiles}, workers=workers,
+                     cached=None if cache is None else [t for t in tiles if have(t)])
+        P.start(progress, "layout", len(tiles))
+        while todo:
+            rounds += 1
+            demand(rounds <= 8, "The tiles' extra block numbers do not settle")
+            first = rounds == 1
+            jobs = [(t, numbers[t]) for t in todo if cache is None or not have(t)]
+
+            def done(job, result):
+                if first:
+                    P.advance(progress, "layout", 1, "%s laid out" % job[0])
+            results = dict(zip((t for t, _ in jobs), _run(lay_out_own, jobs, workers, lambda job: weight(job[0]),
+                                                          size=lambda job: size(job[0]), report=progress, done=done)))
+            if first:
+                for t in todo:
+                    if t not in results:
+                        P.advance(progress, "layout", 1, "%s laid out (from the cache)" % t)
+            for t in todo:
+                name = own_name(t, numbers[t])
+                r = results[t] if t in results else numbers_in(_cached(name, None, cache)[2])
+                if isinstance(r, str):  # too much data
+                    laid[t], took[t], why[t] = None, None, r
+                elif isinstance(r, list):
+                    laid[t], took[t] = (lambda t=t, name=name: load(t, name)), r
+                else:
+                    laid[t], took[t] = r, numbers_in(r[2])
+            due, stops = numbers_due(tiles, spare, numbers, took)
+            if stops is not None:
+                raise TileTooLarge([stops], "%s: %s" % (stops, why[stops]))
+            numbers.update(due)
+            todo = list(due)
+            if todo and progress:
+                progress("%d tiles laid out once more, with the block numbers the tiles before them leave" % len(todo))
+        if progress:
+            progress("putting the layouts of %d tiles together" % len(tiles))
+        if cache is None:
+            for t in tiles:
+                inputs.pop(t, None)
+                rep = report.setdefault(t, {})
+                rep.update(laid[t][2])
+                laid[t] = laid[t][:2] + (rep,)
+        merged = _merge_layouts(disc, tiles, laid)
+        return merged, {k: v for t in tiles for k, v in report[t]["extra_blocks"].items()}
+
+    if together:
+        before = {t: dict(report.get(t, {})) for t in tiles} if mode == "both" else None
+        out, extra = lay_out_together()
+        if mode == "both":
+            both = out, extra, {t: {k: v for k, v in report[t].items() if k != "roads"} for t in tiles}, {
+                t: report[t]["roads"] for t in tiles}
+            out, extra = {}, {}
+            for t in tiles:             # the reports as they were, for the second way
+                report[t].clear()
+                report[t].update(before[t])
+            if progress:
+                progress("the same layouts one after another, to compare")
+    else:
+        P.plan_units(progress, "layout", {t: size(t) / 1e6 for t in tiles}, cached=None if cache is None else [
+            t for t in tiles if os.path.exists(os.path.join(cache, "%s-%s-layout.pkl" % (t, chains[t])))])
+        P.start(progress, "layout", len(tiles))
+    for t in () if together and both is None else tiles:
         rep = report.setdefault(t, {})
         h = halves.get(t)
 
@@ -2782,9 +3113,17 @@ def build_group(disc, tiles: list, osm, include=None, simplify_m: Optional[float
         spare = [i for i in spare if i not in used]
         P.advance(progress, "layout", 1, "%s: %d blocks" % (t, len(rep["blocks"])))
     P.finish(progress, "layout")
-    if scratch:
-        import shutil
-        shutil.rmtree(scratch, ignore_errors=True)
+    if both is not None:
+        differ = sorted(n for n in set(out) | set(both[0]) if out.get(n) != both[0].get(n))
+        reports = sorted((t, k) for t in tiles for k in set(report[t]) | set(both[2][t])
+                         if k != "roads" and report[t].get(k) != both[2][t].get(k))
+        reports += [(t, "roads") for t in tiles if list(report[t]["roads"]) != list(both[3][t])]
+        if progress:
+            progress("layouts at the same time and one after another: %d members, %d of them differ%s; %d report entries differ%s" % (
+                len(set(out) | set(both[0])), len(differ), ": " + ", ".join(differ[:12]) if differ else "",
+                len(reports), ": " + ", ".join("%s %s" % r for r in reports[:12]) if reports else ""))
+        demand(not differ and not reports and extra == both[1], "The layouts at the same time are not the layouts one after another")
+        both = None
     # the new border nodes name each other, at every level both have
     changes = collections.defaultdict(dict)         # (tile, level) -> {(block ordinal, word): slots}
     gained = {(t, n) for t, n, _ in marks}

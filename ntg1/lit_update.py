@@ -28,6 +28,7 @@ from __future__ import annotations
 
 import bisect
 import functools
+import math
 from array import array
 from collections import Counter, defaultdict
 from typing import Optional
@@ -1104,6 +1105,51 @@ def _nearest_on(segments: list, p) -> tuple:
     return distance_m(best[1], p), (round(best[1][0]), round(best[1][1]))
 
 
+NAME_CELL = 4096            # native units: the grid of one name's records (``_NameGrid``)
+
+
+class _NameGrid:
+    """The street records of one name by place, to find those that can lie within
+    ``MATCH_M`` of a street. A common name ("Hauptstraße": thousands of records, and as
+    many streets in OSM) had every record measured against every street of the name;
+    Germany's destination entry stood in that for hours.
+
+    ``near(segments)`` gives the records in their order, those left out farther than
+    ``MATCH_M`` from every point of the segments: within it, a record is no more than
+    ``MATCH_M`` metres north or south and east or west of the street's nearest point,
+    which lies in the segments' box; a metre is at most 1 / 1.0018 units north-south
+    and 1 / (1.546 cos latitude) east-west (``distance_m``), with the latitude taken
+    0.1° beyond the box (the record's own is that of a point 400 m away at most)."""
+
+    FEW = 24                # so few records are measured as they are
+
+    def __init__(self, records: list):
+        self.records = records
+        self.cells = None
+        if len(records) > self.FEW:
+            self.cells = defaultdict(list)
+            for n, rec in enumerate(records):
+                self.cells[(int(rec[3][0]) // NAME_CELL, int(rec[3][1]) // NAME_CELL)].append(n)
+
+    def near(self, segments: list) -> list:
+        if self.cells is None:
+            return self.records
+        xs = [p[0] for sg in segments for p in sg[:2]]
+        ys = [p[1] for sg in segments for p in sg[:2]]
+        x0, x1, y0, y1 = min(xs), max(xs), min(ys), max(ys)
+        lat = min(89.0, max(abs(y0), abs(y1)) * 0.000009 + 0.1)
+        pad_x = int(MATCH_M / (111320 / 72000 * math.cos(math.radians(lat))) * 1.02) + 2
+        pad_y = int(MATCH_M / (0.000009 * 111320) * 1.02) + 2
+        gx0, gx1 = int(x0 - pad_x) // NAME_CELL, int(x1 + pad_x) // NAME_CELL
+        gy0, gy1 = int(y0 - pad_y) // NAME_CELL, int(y1 + pad_y) // NAME_CELL
+        if (gx1 - gx0 + 1) * (gy1 - gy0 + 1) >= len(self.cells):     # a long road: every cell that has records
+            picked = [n for (gx, gy), ns in self.cells.items() if gx0 <= gx <= gx1 and gy0 <= gy <= gy1 for n in ns]
+        else:
+            picked = [n for gx in range(gx0, gx1 + 1) for gy in range(gy0, gy1 + 1) for n in self.cells.get((gx, gy), ())]
+        picked.sort()
+        return [self.records[n] for n in picked]
+
+
 def _in_order(keys, values, shift: int) -> tuple:
     """``keys`` (64-bit numbers) and ``values`` as two arrays in the order of the keys,
     equal keys in the order they came. Sorted one slice of the key range at a time
@@ -1363,11 +1409,14 @@ def update_streets(lit, first: int, last: int, roads: list, addresses: list, inc
     new_item = {}                       # (id(commune), key) -> _To of the new name
     numbered = set()                    # ids of the records that got house numbers
     added = []                          # (the street as ``_NewStreet``, commune, name ref, record)
+    named = (None, None)                # (a name's key, its records as ``_NameGrid``)
     for st in roads.streets(addresses):
         count["osm_streets"] += 1
         if tell is not None and count["osm_streets"] % 2000 == 0:
             tell(roads.done)
-        near = [(d, c, i, r, pos) for c, i, r, pos in by_key.get(st["key"], ())
+        if st["key"] != named[0]:       # the streets come one name at a time
+            named = (st["key"], _NameGrid(by_key.get(st["key"], [])))
+        near = [(d, c, i, r, pos) for c, i, r, pos in named[1].near(st["segments"])
                 for d in [_nearest_on(st["segments"], pos)[0]] if d <= MATCH_M]
         if near:
             count["matched"] += 1

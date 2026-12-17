@@ -190,9 +190,11 @@ def link_streets(parent: int, parent_mmi: bytes, halves: dict, others: dict) -> 
         out[t] = _with_section(member, "ZE-NAMEN-MMI", name_order.with_aux(payloads[t], rows))
     # the tiles around: a value that names the parent's name names its pieces now
     for t, member in others.items():
-        if not any(name == "ZE-NAMEN-MMI" for name, _, _ in _sections_of(member)):
+        # (only its ZE-NAMEN-MMI is read: with ``_names_of``, which also reads every name,
+        # Germany's 70 split tiles with all their pieces around each took 15 minutes here)
+        mmi = next((member[at + 20:at + size] for name, at, size in _sections_of(member) if name == "ZE-NAMEN-MMI"), None)
+        if mmi is None:
             continue                    # a tile without street names (CS0U, 37 tiles of V19 with roads)
-        _, _, mmi = _names_of(member)
         rows, changed = [], False
         for k, flags, vals in name_order.aux_table(mmi):
             new = set()

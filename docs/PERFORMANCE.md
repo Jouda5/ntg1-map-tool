@@ -542,6 +542,75 @@ SHA-256 `40eb8f0d…2145e`).
   `sample <pid>` shows only the interpreter loop, and `sys.remote_exec`
   needs root on macOS.
 
+- **Tiles laid out at the same time** (Dec 17). The layout loop of
+  `build_group` was serial, a minute a tile on one core: 6.5 h of
+  Germany's 11 h from the cache, with the other cores idle. One after
+  another, a tile's layout (`osm_xac.build`) does two things with the
+  tiles around it. It reads its own old members as the tiles before it
+  left them: the border slots that name their nodes and the street links
+  (`ZE-NAMEN-MMI`) that name their streets have their new values by then.
+  And it writes into members of others: the neighbours' border slots and
+  street links, the level-3/4 containers, the global POIs, `ED722.xah`.
+  What it reads so it carries into its new members as it is, slot for
+  slot (nine fixed words a border tail, four bytes a street link), so the
+  same values can be set afterwards. Now:
+  - `build(..., own_only=True)` lays a tile out from the disc as it was
+    and returns its own two members with what the rest needs (`state`:
+    the node remaps of each level, the name permutation, the units, the
+    global POI changes, the members that name the tile). The tiles run
+    in forked workers (`_run`, as many as the memory holds), each
+    result in the cache as `<tile>-<key>-own.pkl` (not chained to the
+    tiles before it: a changed tile no longer lays out all that follow).
+  - `_merge_layouts` puts them together in the tiles' order in the main
+    process: the rest of `build` (`_shared`) on a view of the disc that
+    takes each change as it comes (`xac_relayout.Live`; `overlay` copies
+    every new byte for every state), while the new members of the tiles
+    still to come wait and follow each earlier tile as their old members
+    would have (`_follow`). A member that an earlier tile laid out anew
+    counts as a neighbour only if it still names the tile, as the scan
+    of the changed disc would find; the vector blocks of the containers
+    are read once each (their named blocks by digest).
+  - Extra block numbers: a tile takes the first spare numbers that the
+    tiles before it left, and how many is known only after its layout.
+    Every tile is first given all of them; those that took some and
+    were not the first to are laid out once more with their own
+    (`numbers_due`; a quarter of Germany's tiles take extra blocks).
+  A tile's state (its remaps, megabytes as objects) is read from the
+  cache for its turn of the merge and dropped after it; of the tiles
+  still to come only the members and units wait, as bytes.
+  The serial loop stays: it is the reference of the tests, what one
+  worker or `NTG1_LAYOUTS=serial` runs, and `NTG1_LAYOUTS=both` runs
+  both and stops the build unless every member, every report entry and
+  every tile's roads are the same. Checked: Luxembourg with its two split tiles gives the
+  identical image; Monaco's tile and the French tile around it, put
+  together in both orders, are what one after another gives
+  (`tests/test_layouts_together.py`).
+- **The classes over the group kept in the cache** (Dec 17).
+  `group_classes` (every class network driven both ways over all the
+  tiles) was the one stage of `build_group` that a build from its cache
+  did again: all the tiles' inputs read for their views, then the search
+  in the main process, 17 minutes at 7.6 GB for Germany in each round of
+  splits. Its result is kept as `classes-<key>.pkl`, named by the tiles'
+  own inputs and the new border pairs (all it is given); with it and the
+  inputs in the cache neither the views nor the search run.
+- **Destination entry: one name's records found by place** (Dec 17).
+  `lit_update.update_streets` matched each OSM street to the records of
+  its name by measuring every one of them (`_nearest_on` over the
+  street's segments): thousands of records by thousands of streets for
+  a name like "Hauptstraße". Poland's entry took 78 minutes with it;
+  Germany's showed a tenth done after 19 minutes and nothing more in the
+  next 20, with ten hours forecast, when it was stopped. The streets
+  come one name at a time: the name's records go into a grid
+  (`_NameGrid`) and only those in the street's box, widened by `MATCH_M`,
+  are measured. The same records in the same order
+  (`tests/test_name_grid.py` against measuring all, at five latitudes).
+- **Street links among the pieces of split tiles** (Dec 17). After the
+  layouts `tile_split.link_streets` runs once for each split tile over
+  the pieces of all the others, and read every name of each (`_names_of`)
+  for the one section it uses. With Germany's 70 split tiles that stage
+  stood for 15 minutes without a word; it reads the `ZE-NAMEN-MMI`
+  section alone now.
+
 ## Next, by gain
 
 ### 0. What the main process carries into entry and the map (Benelux)
@@ -569,27 +638,17 @@ it (now patched in place, above). `tile_sides` does not run in the layout
 tile's geometry decoded twice (`GeometryDecoder.decode`, levels 1 and 2,
 plus `geometry.block`/`topology`), `nearest_link` for house numbers and
 POIs, `read_back`, `build_blocks`, the POI rebuild. No single large piece;
-1b is the next real gain. Under Python 3.14 cProfile also records other
+1b was the real gain (done, below). Under Python 3.14 cProfile also records other
 threads (the progress heartbeat): profile one function's calls with its own
 `cProfile.Profile` enabled around it, or set `NTG1_PROGRESS_EVERY=0`.
+Measured again on a Luxembourg tile (Dec 17, 110 s under the profiler):
+house numbers 14 s (`osm_house_numbers.place`), the old tile decoded
+13 s, the scan for neighbours 12 s, `build_blocks` 11 s, the neighbours'
+border tails 9 s, `xac_tile.read_back` 9 s and `_read_back_at` 9 s (the
+first one's result is not used: 8 % for nothing), `min` over the old
+named links for each new name 9 s (quadratic), name folding 9 s.
 
-**1b. Tiles laid out at the same time** (medium). The loop is serial
-only because:
-- new block numbers come from one list (`spare`), handed out in tile
-  order, and
-- each tile is built on `overlay(disc, out)`, the members of the tiles
-  before it.
-
-Plan: give each tile a private range of placeholder numbers, lay the
-tiles out in the workers (`_run`, as for the inputs), then map the
-placeholders to the numbers the serial loop would have handed out (first
-fit in tile order) and patch them into the members (as `subset.patch_block`
-does). First check what `build` reads from `overlay(disc, out)`: if it is
-only the tile's own members, the order does not matter; the border slots
-between new tiles are already set after the loop ("the new border nodes
-name each other"). The layout cache (`<tile>-<chain>-layout.pkl`) chains
-each tile's key on the tiles before it; that chain has to follow the new
-numbering. Expected with 11 workers: 2 h 19 min → 15–20 min.
+**1b. Tiles laid out at the same time** (done Dec 17, see "Done").
 
 ### 2. Map and destination entry beside levels 3/4 and layout (about 70 min)
 
@@ -699,8 +758,8 @@ measured. As planned:
 
 ### Suggested order
 
-1a and 3 first (small, safe, about 1.5 h less on Benelux), then 2, then
-1b; Benelux would then take about 2 h. Profile 4 along the way. 5 when the
+1a and 3 first (small, safe, about 1.5 h less on Benelux), then 2 (1b is
+done); Benelux would then take about 2 h. Profile 4 along the way. 5 when the
 app has to run on small computers.
 
 ## Checking a change
