@@ -354,6 +354,7 @@ def run_forked(fn, items: list, workers: int, order: Optional[list] = None,
     calm_after = 0.0                    # no second stop before this (the memory comes back) unless very low
     fewest = workers + 1                # the fewest jobs at once reported so far
     died = set()                        # jobs whose process ended without a result once
+    most, held, looked = 0, 0.0, time.time()    # the most at once; seconds with jobs held back for memory
 
     def sizes(i):
         return size(items[i]) if size else None
@@ -425,6 +426,10 @@ def run_forked(fn, items: list, workers: int, order: Optional[list] = None,
                         break
                 queue.pop(0)
                 start(i)
+            most = max(most, len(running))
+            if queue and len(running) < cap:
+                held += time.time() - looked
+            looked = time.time()
             if not running:
                 continue
             ready = wait([j.conn for j in running.values()] + [j.proc.sentinel for j in running.values()],
@@ -453,7 +458,24 @@ def run_forked(fn, items: list, workers: int, order: Optional[list] = None,
     finally:
         for job in list(running.values()):
             stop(job, again=False)
+    if report and budget.peaks:
+        report(told(budget, most, held))
     return out
+
+
+def told(budget: Budget, most: int, held: float) -> str:
+    """What a run's jobs took, for the log: the numbers the next estimate of such jobs
+    can start from (a stage's first jobs run on a guess, ``Budget``'s priors)."""
+    peaks = [p for _, p in budget.peaks]
+    sized = [(s, p) for s, p in budget.peaks if s]
+    text = "memory: %d jobs took %.2f to %.2f GB each, up to %d at once" % (len(peaks), min(peaks) / GB, max(peaks) / GB, most)
+    if sized:
+        largest = max(sized)
+        text += "; the largest (%.0f MB of input) %.2f GB; estimate %.2f GB + %.1f per byte" % (
+            largest[0] / 1e6, largest[1] / GB, budget.base / GB, budget.per_size)
+    if held >= 1:
+        text += "; %d s with jobs held back for memory" % held
+    return text
 
 
 def apart(fn, tell=None):

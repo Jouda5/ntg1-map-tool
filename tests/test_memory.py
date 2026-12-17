@@ -144,6 +144,19 @@ class TestRunForked(unittest.TestCase):
             self.assertLessEqual(a1, b0 + 0.05)
         self.assertTrue(any("1 at once" in n for n in notes))
 
+    def test_what_the_jobs_took_is_told_at_the_end(self):
+        # each job 3 GB whatever its size; three fit beside each other
+        probe = {"available": lambda: 1000 * GB, "total": lambda: 1000 * GB, "footprint": lambda pid: 3 * GB}
+        notes = []
+        M.run_forked(_span, list(range(3)), 3, size=lambda x: (x + 1) * 10 ** 6, probe=probe, report=notes.append)
+        self.assertEqual(len(notes), 1)             # (a job that ended before it was looked at is not counted)
+        self.assertRegex(notes[0], r"^memory: [123] jobs took 3\.00 to 3\.00 GB each, up to 3 at once; the largest "
+                                   r"\([123] MB of input\) 3\.00 GB; estimate 3\.45 GB \+ 0\.0 per byte$")
+        budget = M.Budget()
+        budget.saw(2 * GB, None, finished=True)
+        self.assertEqual(M.told(budget, 1, 75.4), "memory: 1 jobs took 2.00 to 2.00 GB each, up to 1 at once; "
+                                                  "75 s with jobs held back for memory")
+
     def test_all_at_once_when_there_is_room(self):
         spans = M.run_forked(_span, list(range(3)), 3, probe=self.roomy())
         starts = [a for a, _ in spans]
@@ -167,7 +180,7 @@ class TestRunForked(unittest.TestCase):
             out = M.run_forked(_dies_once, [os.path.join(d, "a"), os.path.join(d, "b")], 2,
                                probe=self.roomy(), report=notes.append)
             self.assertEqual(out, ["again", "again"])
-            self.assertEqual(len(notes), 2)
+            self.assertEqual(len([n for n in notes if "ended without a result" in n]), 2)
         with self.assertRaises(M.WorkerDied):
             M.run_forked(_always_dies, [0, 1], 2, probe=self.roomy())
 
