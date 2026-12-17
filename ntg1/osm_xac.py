@@ -1684,7 +1684,15 @@ def _merge_layouts(disc, tiles: list, laid: dict, done=None) -> dict:
         box = unpack_from(">4i", live.view.read(live.member(state["m1"]).offset, 100), 84)
         named = []
         for name in state["neighbours"]:
-            demand(name not in new, "%s names its own blocks" % name)
+            if name in new:
+                # its own level 2 as it was: found by the scan when an unused slot of its
+                # border tails reads as one of the tile's blocks (a slot left at zero and
+                # the tile that holds block 0: a piece of Germany's first tile, Dec 17).
+                # One after another it is looked at as any member is, and nothing in it
+                # changes: the tile's new member stays
+                demand(_follow(live.view, live.member(name), state, {}) is None,
+                       "%s as it was follows its own tile's new layout" % name)
+                continue
             if name in waiting:         # of a tile still to come: its new member follows, as its old one would have
                 changed = _follow(ahead.view, ahead.member(name), state, rep)
                 if changed is not None:

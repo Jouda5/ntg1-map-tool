@@ -164,6 +164,20 @@ class MergeTests(unittest.TestCase):
         for name in ("ED722_MO00_1.xac", "ED722_MO00_2.xac", "ED722_FR9E_1.xac", "ED722_0.poi", "ED722.xah"):
             self.assertIn(name, got)
 
+    def test_its_own_old_member_among_those_that_name_it(self):
+        """The scan for the members that name a tile's blocks can find the tile's own
+        level 2 as it was (an unused slot left at zero, and the tile that holds block 0:
+        a piece of Germany's first tile). One after another nothing in it changes and
+        the new member stays; put together likewise."""
+        t = "ED722_MO00"
+        own, state, rep = pickle.loads(pickle.dumps(self.own(t)))
+        self.assertNotIn(t + "_2.xac", state["neighbours"])
+        state["neighbours"] = state["neighbours"] + [t + "_2.xac"]
+        want, _ = self.one_after_another([t])
+        got = ox._merge_layouts(self.disc, [t], {t: (own, state, rep)})
+        self.assertEqual(sorted(got), sorted(want))
+        self.assertEqual([n for n in want if got[n] != want[n]], [])
+
     @unittest.skipUnless(SLOW, "set NTG1_SLOW_TESTS=1 (about eight minutes)")
     def test_two_neighbours_in_either_order(self):
         """Two tiles that share old border nodes and street links: the one laid out
