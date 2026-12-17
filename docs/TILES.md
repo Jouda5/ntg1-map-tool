@@ -307,6 +307,16 @@ lists 2. Only a half may be written so (a whole tile without level 2 is
 still refused), and only when no new border node of the half is at level 2.
 A unit test compares the member with `DE4W`'s.
 
+**A tile the disc has without level 2 (Dec 17).** Germany's build was the
+first to replace such tiles (`DE4W`, `DE8H`, `DE8I`: a few roads at level 1,
+no through route) and stopped in the layout of `DE4W`, which read the old
+level-2 vector block that is not there. Such a tile now stays without
+level 2: its `_2.xac` comes out as the disc has it (`empty_level2` from its
+own header gives the member byte for byte, tested for all 44). If its new
+roads did have a through route or a crossing at level 2 the layout refuses
+it by name: a level where the disc has none (blocks, row, references) is
+not made.
+
 ## More pieces (Dec 11)
 
 A dense tile may not fit in two halves. `split_tiles` takes pairs whose

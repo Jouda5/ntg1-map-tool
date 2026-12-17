@@ -673,6 +673,13 @@ class DiscTests(unittest.TestCase):
         native = self.disc.read(native.offset, native.size)
         identity = set(range(24, 28)) | set(range(34, 38)) | set(range(53, 58)) | set(range(76, 80)) \
             | {81, 181} | set(range(108, 112))
+        # a tile that is without level 2 on the disc and stays so (DE4W in Germany's build):
+        # from its own header the member is the disc's, byte for byte
+        for t in empty:
+            m = members["ED722_%s_2.xac" % table.codes[t]]
+            own = osm_xac._sections_of(self.disc, m)
+            self.assertEqual([n for n, _ in own], ["XAC HEADER", "ZF-NAMEN"])
+            self.assertEqual(osm_xac.empty_level2(own[0][1], names)[0], self.disc.read(m.offset, m.size), table.codes[t])
         for code in ("LU00", "CZ0A", "DE4V"):
             m = members.get("ED722_%s_2.xac" % code)
             if m is None:

@@ -1292,7 +1292,6 @@ def build(disc, tile: str, osm, sides, include=None, report: Optional[dict] = No
     old2 = _sections_of(disc, m2)
     g2 = GeometryDecoder.decode(disc, m2)
     old_vec2 = [d for n, d in old2 if n == "VEKTORBLOCK"]
-    raw2 = old_vec2[0][20:]
     back = xac_tile.read_back(payloads, dictionary)
     offs = [o for n, o, s in layout1 if n == "VEKTORBLOCK"]
     back = _read_back_at(payloads, dictionary, offs)
@@ -1304,15 +1303,23 @@ def build(disc, tile: str, osm, sides, include=None, report: Optional[dict] = No
         return {n: tail for n, tail in nt.tile.border.items() if len(tail) == 9 and (
             _has_slot(tail, level) if n in nt.new_border else _placeholder(tail, level) or (n, level) in wanted)}
     tails2 = new_tails(2)
-    level2 = level2_tile(nt.tile, runs, graph, tables, (g2, raw2), dictionary,
-                         headers=[v[20:76] for v in old_vec2],
-                         spare=[i for i in spare or () if i not in banding["added"]], layout=lay2,
-                         region=region, new_tails=tails2, shrink=bool(half))
+    if old_vec2:
+        level2 = level2_tile(nt.tile, runs, graph, tables, (g2, old_vec2[0][20:]), dictionary,
+                             headers=[v[20:76] for v in old_vec2],
+                             spare=[i for i in spare or () if i not in banding["added"]], layout=lay2,
+                             region=region, new_tails=tails2, shrink=bool(half))
+    else:
+        # the disc's own tile is without level 2 (19 tiles with level 1: DE4W in Germany's
+        # build, FI1X, NO1V…): the new one stays so, its member as the disc has it. A level
+        # where the disc has none (its blocks, its row, its references) is not made.
+        demand(not runs and not tails2, "%s has no level 2 on the disc, and its new roads have one "
+               "(%d runs, %d crossings): a level is not made where the disc has none" % (tile, len(runs), len(tails2)))
+        level2 = None
     # a half of a split tile can have nothing at level 2 (no road of the level on its side
     # and no crossing of the parent's): it is written as the disc's 44 tiles without
     # level 2 are (docs/TILES.md "A half without level 2")
     empty2 = level2 is None
-    demand(not empty2 or (bool(half) and not tails2),
+    demand(not empty2 or ((bool(half) or not old_vec2) and not tails2),
            "%s has no road and no crossing at level 2: only the half of a split tile is written without level 2" % tile)
     pays2, addr2, nodes2, links2 = ([], {}, {}, {}) if empty2 else level2
     lay2.setdefault("added", [])
