@@ -514,14 +514,24 @@ SHA-256 `40eb8f0d…2145e`).
   source and `native.library()` does not load it: `build_group` now
   compiles it again first (`native.refresh`, only where a library is
   there) and says so, in place of searching in Python without a word.
-  Tried and left out: a tile's `_GroupTile` dropping the links a chosen
-  level no longer needs (four fifths of a half's links after level 2).
-  The objects that stay lie among the freed ones, and Python's allocator
-  gives a block back only when it is empty: of 131 MB for eight pieces,
-  7 MB came back, also when what stays was made anew. Holding each
-  tile's group data packed (its pickle, 3 MB where the objects are 13 to
-  23 MB) and opening it for the tile at hand would give it back; not
-  done.
+  Measured on Germany (Dec 17, 416 tiles, 17,739 searches): level 3 in
+  43 min with the main process at 6.2 GB at most, level 4 in a minute.
+- **A tile's group data held packed** (Dec 17). With the levels in
+  arrays, what the main process held from the inputs to the levels was
+  the tiles' `_GroupTile` objects: 5.2 GB for Germany. And after `del
+  group` the process stayed at 5.9 GB through the layouts where 2.7 GB
+  went in: Python's allocator gives a block of memory back only when it
+  is empty, and what the build keeps (the chosen links, the marks) lay
+  among the tiles' objects. For the same reason dropping the links a
+  chosen level no longer needs gave nothing back (7 MB of 131 MB on eight
+  pieces, also with what stays made anew). Now a `_GroupTile` holds the
+  pickles of its nodes and links, and a reader makes them anew for the
+  tile at hand (`nodes = tile.nodes`, once a tile, then lets them go);
+  only the border nodes' tails, which the search marks, stay objects.
+  `keep(links)` packs a chosen level's links alone, after level 2 and
+  after level 3. On 43 of Germany's pieces: 77 MB where the objects were
+  530 MB (1.8 MB a tile where 12.3), the same links chosen at level 3.
+  Luxembourg, searched anew: the same level results, the identical image.
 - **Where a silent stage is** (Dec 16). `NTG1_STACKS=<seconds>` makes the
   command line and every forked job write the Python stack of all
   threads to `<NTG1_STACKS_FILE>-<pid>.txt` every that many seconds

@@ -204,6 +204,51 @@ class GroupSelectionTests(unittest.TestCase):
             native.reset()
 
 
+class GroupTileTests(unittest.TestCase):
+    def test_packed_and_opened(self):
+        """A tile's group data is its border nodes and the pickles of its nodes and
+        links: read, they are the tile's; ``keep`` leaves a level's links, their nodes,
+        the border nodes and the first node; a job hands it on as it is."""
+        import pickle
+        rnd = random.Random(3)
+        group, within = tiles(rnd)
+        tile, links = group["T1"], within["T1"]
+        g = ox._GroupTile(tile, set(tile.links))
+        self.assertEqual(g.count, len(tile.links))
+        self.assertEqual(list(g.links), list(tile.links))
+        self.assertEqual({i: (l.a, l.b, l.word, l.pair) for i, l in g.links.items()},
+                         {i: (l.a, l.b, l.word, l.pair) for i, l in tile.links.items()})
+        self.assertEqual(list(g.nodes.items()), list(tile.nodes.items()))
+        self.assertEqual(g.border, tile.border)
+        self.assertIsNot(g.border[next(iter(g.border))], tile.border[next(iter(tile.border))])
+        g.border[next(iter(g.border))][4] |= 1                  # the search marks a tail: it stays
+        sent = pickle.loads(pickle.dumps(g))
+        self.assertEqual((sent.border, sent.packed_nodes, sent.packed_links), (g.border, g.packed_nodes, g.packed_links))
+        some = set(sorted(links)[::4])
+        g.keep(some)
+        self.assertEqual(list(g.links), [i for i in tile.links if i in some])
+        need = {n for i in some for n in (tile.links[i].a, tile.links[i].b)} | set(tile.border) | {next(iter(tile.nodes))}
+        self.assertEqual(list(g.nodes.items()), [(n, xy) for n, xy in tile.nodes.items() if n in need])
+        self.assertEqual(next(iter(g.nodes)), next(iter(tile.nodes)))
+        before = g.packed_links
+        g.keep(set(tile.links))                                 # not fewer: as it is
+        self.assertIs(g.packed_links, before)
+
+    def test_the_search_over_packed_tiles_is_the_search_over_the_tiles(self):
+        needs_library(self)
+        for seed in (1, 2, 3):
+            rnd = random.Random(seed)
+            group, within = tiles(rnd)
+            t = tables(rnd)
+            packed_tiles = {k: ox._GroupTile(tile, set(tile.links)) for k, tile in group.items()}
+            for form in (True, False):
+                want = ox.group_selection(group, t, 3, within, packed=form)
+                self.assertEqual(ox.group_selection(packed_tiles, t, 3, within, packed=form), want)
+            for k, tile in packed_tiles.items():
+                tile.keep(want[k])
+            self.assertEqual(ox.group_selection(packed_tiles, t, 4, want), ox.group_selection(group, t, 4, want))
+
+
 class RefreshTests(unittest.TestCase):
     def test_a_library_older_than_its_source_is_compiled_again(self):
         """Only the decision is tested (the build is replaced): nothing to do without a

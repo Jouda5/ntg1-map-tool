@@ -400,8 +400,10 @@ def group_selection(tiles: dict, tables, level: int, within: dict, joins=(), als
     from .local_records import GLink, Graph
     at = collections.defaultdict(list)              # place -> [(tile, border node of the level)]
     for t, tile in tiles.items():
+        nodes = tile.nodes                          # once a tile: a _GroupTile makes them anew each time
         for n in level_border(tile, level):
-            at[tile.nodes[n]].append((t, n))
+            at[nodes[n]].append((t, n))
+    del nodes
     joined = {tn: group[0] for group in at.values() if len(group) > 1 for tn in group}
     inner = set()
     for a, b in joins:
@@ -417,12 +419,13 @@ def group_selection(tiles: dict, tables, level: int, within: dict, joins=(), als
         return _group_selection_packed(tiles, tables, level, within, at, joined, inner, also, kx, ky)
     links, xy = {}, {}
     for t, tile in tiles.items():
+        tile_links, nodes = tile.links, tile.nodes
         for i in within[t]:
-            l = tile.links[i]
+            l = tile_links[i]
             ends = []
             for n in (l.a, l.b):
                 node = joined.get((t, n), (t, n))
-                xy[node] = (tile.nodes[n][0] * kx, tile.nodes[n][1] * ky)
+                xy[node] = (nodes[n][0] * kx, nodes[n][1] * ky)
                 ends.append(node)
             links[(t, i)] = GLink((t, i), ends[0], ends[1], l.word, tuple(l.pair))
     graph = Graph(links, xy)
@@ -457,10 +460,10 @@ def _group_selection_packed(tiles: dict, tables, level: int, within: dict, at: d
     net = hl.PackedGraph()
     named = {}                                      # name -> node, of the nodes above
     for t, tile in tiles.items():
-        names, may, nodes = names_of.get(t, {}), asked.get(t, ()), tile.nodes
+        names, may, nodes, links = names_of.get(t, {}), asked.get(t, ()), tile.nodes, tile.links
         local = {}
         for i in within[t]:
-            l = tile.links[i]
+            l = links[i]
             ends = []
             for n in (l.a, l.b):
                 k = local.get(n)
@@ -2096,22 +2099,47 @@ def _pair_ends(graphs: dict, tiles: list) -> list:
 class _GroupTile:
     """What the search over a group needs of a tile: its border nodes with their tails,
     the links of a level's network (``links``) and their nodes. The tile's first node
-    stays first (``group_selection`` takes its latitude)."""
+    stays first (``group_selection`` takes its latitude).
+
+    The nodes and the links are held packed (their pickle) and made anew each time they
+    are read, so a reader takes them once (``nodes = tile.nodes``) and lets them go with
+    the tile. As objects, Germany's 443 tiles were 5 GB in the main process from the
+    inputs to the levels (a half of a split tile comes with all its links), and what was
+    left of them between the build's lasting data kept 3 GB from going back afterwards
+    (Dec 17). ``border`` is held as it is: the search marks the tails (``mark``)."""
 
     def __init__(self, tile, links: set):
         need = {n for i in links for n in (tile.links[i].a, tile.links[i].b)} | set(tile.border)
         first = next(iter(tile.nodes))
-        self.nodes = {n: xy for n, xy in tile.nodes.items() if n in need or n == first}
-        self.links = {i: tile.links[i] for i in links}
         self.border = {n: list(tail) for n, tail in tile.border.items()}
+        self._pack({n: xy for n, xy in tile.nodes.items() if n in need or n == first},
+                   {i: tile.links[i] for i in links})
 
-    def __setstate__(self, state):
-        # as it comes out of a job or the cache, every number is an object of its own: a
-        # link's id and its two nodes are made the keys they equal (a sixth of a tile)
-        self.__dict__.update(state)
-        same = {n: n for n in self.nodes}
-        for i, l in self.links.items():
-            l.id, l.a, l.b = i if l.id == i else l.id, same.get(l.a, l.a), same.get(l.b, l.b)
+    def _pack(self, nodes: dict, links: dict) -> None:
+        import pickle
+        self.count = len(links)
+        self.packed_nodes = pickle.dumps(nodes, pickle.HIGHEST_PROTOCOL)
+        self.packed_links = pickle.dumps(links, pickle.HIGHEST_PROTOCOL)
+
+    @property
+    def nodes(self) -> dict:
+        import pickle
+        return pickle.loads(self.packed_nodes)
+
+    @property
+    def links(self) -> dict:
+        import pickle
+        return pickle.loads(self.packed_links)
+
+    def keep(self, links) -> None:
+        """Only these links from here on, with their nodes and the border nodes: a level's
+        network once it is chosen (the search of the next level reads no other link)."""
+        if len(links) >= self.count:
+            return
+        nodes, kept = self.nodes, {i: l for i, l in self.links.items() if i in links}
+        need = {n for l in kept.values() for n in (l.a, l.b)}
+        first = next(iter(nodes))
+        self._pack({n: xy for n, xy in nodes.items() if n in need or n in self.border or n == first}, kept)
 
 
 def _graph_name(t, own: bool = False) -> str:
@@ -2546,9 +2574,11 @@ def build_group(disc, tiles: list, osm, include=None, simplify_m: Optional[float
         # main roads between towns among it: docs/LONG-ROUTES.md.)
         places = collections.defaultdict(list)
         for t in tiles:
+            nodes = group[t].nodes
             for n in group[t].border:
                 if n not in new_border[t]:
-                    places[group[t].nodes[n]].append((t, n))
+                    places[nodes[n]].append((t, n))
+        del nodes
         old_pairs = [tuple(v) for v in places.values() if len(v) == 2 and v[0][0] != v[1][0]
                      and any(n in changed[t] for t, n in v)]
         report["old_border_pairs_changed"] = len(old_pairs)
@@ -2584,6 +2614,9 @@ def build_group(disc, tiles: list, osm, include=None, simplify_m: Optional[float
                     within[t] = level2[t]
                 chosen[t][2] = within[t]
             mark(2, within)
+            for t in tiles:                     # levels 3 and 4 are searched within level 2
+                if isinstance(group[t], _GroupTile):        # without a cache: the tile's input itself
+                    group[t].keep(within[t])
 
             # the disc chooses levels 3 and 4 per region (L3 GRUPPEN in ED722.xah are the 16
             # regions): tiles of different regions are searched apart, so a crossing between
@@ -2602,6 +2635,9 @@ def build_group(disc, tiles: list, osm, include=None, simplify_m: Optional[float
                             chosen_level.update(group_selection({t: group[t] for t in part}, tables, level,
                                                                 {t: within[t] for t in part}, every + old_pairs))
                         within = chosen_level
+                        for t in tiles:
+                            if isinstance(group[t], _GroupTile):
+                                group[t].keep(within[t])
                     finally:
                         hl.PROGRESS = saved_hook
                     levels[level] = within
