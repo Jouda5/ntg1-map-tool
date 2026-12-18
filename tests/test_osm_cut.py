@@ -139,6 +139,18 @@ class CutTests(unittest.TestCase):
         self.assertLess(os.path.getsize(new), os.path.getsize(old))
 
 
+class ReadersTests(unittest.TestCase):
+    def test_as_many_readers_as_the_free_memory_holds(self):
+        from ntg1 import osm_cut
+        GB = 1 << 30
+        self.assertEqual(osm_cut.readers_now(17, 100, available=18 * GB, reserve=4 * GB), 17)
+        self.assertEqual(osm_cut.readers_now(17, 5, available=18 * GB, reserve=4 * GB), 5)
+        # a 16 GB computer in Germany's later phases: 10 GB free less the 4.9 GB table
+        self.assertEqual(osm_cut.readers_now(13, 100, available=int(5.1 * GB), reserve=2 * GB), 4)
+        self.assertEqual(osm_cut.readers_now(13, 100, available=1 * GB, reserve=2 * GB), 1)
+        self.assertGreaterEqual(osm_cut.readers_now(3, 100), 1)         # this computer's own numbers
+
+
 @unittest.skipUnless(os.environ.get("NTG1_SLOW_TESTS"), "set NTG1_SLOW_TESTS=1 (a minute or two)")
 class LuxembourgCutTests(CutTests):
     path = os.path.expanduser("~/.cache/ntg1/osm/luxembourg-latest.osm.pbf")

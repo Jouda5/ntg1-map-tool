@@ -135,6 +135,25 @@ def compact(part: OsmData, point: Optional[Callable] = None) -> OsmData:
 
 # -- running a phase -------------------------------------------------------------------------------
 
+READER_BYTES = 3 << 28          # what a reader process is given (0.75 GB; about 0.5 GB measured)
+
+
+def readers_now(workers: int, tasks: int, available: Optional[int] = None, reserve: Optional[int] = None) -> int:
+    """How many of ``workers`` reader processes a phase starts: as many as the memory
+    that is free at this moment holds beside the reserve (``memory.reserve``), one at
+    least. The later phases find the node table in this process (Germany: 4.9 GB with
+    the bitmap), which the count for the whole cut (``osm_country.reader_workers``, from
+    the computer's memory alone) does not know: on 16 GB, thirteen readers beside it."""
+    from . import memory
+    if available is None:
+        available = memory.available()
+    if available is None:
+        return max(1, min(workers, tasks))
+    if reserve is None:
+        reserve = memory.reserve()
+    return int(max(1, min(workers, tasks, (available - reserve) // READER_BYTES)))
+
+
 def _each(fn, tasks: list, workers: int) -> Iterator:
     """fn(task) of each task in order: in ``workers`` forked processes (which see
     ``_JOB`` as it is now), or here. No more than a few results wait at a time, so a
@@ -147,8 +166,9 @@ def _each(fn, tasks: list, workers: int) -> Iterator:
     import multiprocessing
     gc.collect()
     gc.freeze()                         # the workers' collector leaves this process's objects alone
+    workers = readers_now(workers, len(tasks))
     try:
-        with multiprocessing.get_context("fork").Pool(min(workers, len(tasks))) as pool:
+        with multiprocessing.get_context("fork").Pool(workers) as pool:
             waiting = collections.deque()
             for t in tasks:
                 waiting.append(pool.apply_async(fn, (t,)))

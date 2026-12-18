@@ -868,6 +868,15 @@ SHA-256 `40eb8f0d…2145e`).
   took; the line at a run's end tells that run's jobs only. The first
   guess is 24 per byte (the steepest line seen was 21.5, a tile's input
   before its index was made small).
+- **The cut's readers by the memory free at each phase** (Dec 18). The
+  cut ran every phase with `osm_country.reader_workers` processes,
+  counted from the computer's memory alone (16 GB: 13). Its later
+  phases have the node table and the bitmap in the main process
+  (Poland 3.1 GB, Germany 4.9 GB), and a reader takes about 0.5 GB of
+  its own: on 16 GB, more than is free. `osm_cut.readers_now` starts a
+  phase with as many readers as the memory free at that moment holds
+  beside the reserve (0.75 GB each; that computer, Germany: 4). The
+  parts do not depend on the count (`tests/test_osm_cut.py`).
 
 ## Next, by gain
 
