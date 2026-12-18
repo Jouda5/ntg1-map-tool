@@ -709,6 +709,16 @@ SHA-256 `40eb8f0d…2145e`).
   64 bits of each name now (`_name_mark`), reads a page's names once and
   lets them go, and asks for the place of the communes' records only
   (`_decoded_at`).
+- **A smaller computer's numbers on a large one** (Dec 18):
+  `NTG1_PRETEND_MEMORY_GB=16` makes `memory.total()` 16 GB and takes a
+  fixed amount off `memory.available()`: what was available at the
+  start, less the 11 GB such a computer has with 5 GB in use by the rest
+  (`NTG1_PRETEND_OTHER_GB`). The worker counts (2 build workers and 13
+  readers instead of 11 and 16 on the Mac Pro) and the scheduler then
+  act as there, and the "free" of the build's lines is the memory left
+  there: where it reaches zero, that computer would compress or swap.
+  The processes keep the real memory, so nothing slows down or fails;
+  start such a run on a quiet computer.
 - **A job's memory estimate: the lowest line over the peaks** (Dec 18).
   `memory.Budget` took the smallest peak as its base and the steepest
   rise above it per byte of input as its slope. Germany's assembly read

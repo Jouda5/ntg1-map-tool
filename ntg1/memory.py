@@ -43,8 +43,7 @@ TICK = 0.5                      # seconds between looks at the memory
 
 # -- the computer ------------------------------------------------------------------------------
 
-def total() -> Optional[int]:
-    """The computer's memory in bytes, None if unknown."""
+def _real_total() -> Optional[int]:
     try:
         return os.sysconf("SC_PAGE_SIZE") * os.sysconf("SC_PHYS_PAGES")
     except (AttributeError, ValueError, OSError):
@@ -55,16 +54,14 @@ def total() -> Optional[int]:
     return None
 
 
-def available() -> Optional[int]:
-    """Bytes that can still be had without compressing or swapping (module notes), None
-    where unknown."""
+def _real_available() -> Optional[int]:
     try:
         if sys.platform == "darwin":
             vm = _darwin_vm()
             if vm is None:
                 return None
             used = vm["wired"] + vm["anonymous"] + vm["compressed"] - _darwin_reusable()
-            return max(0, (total() or 0) - used)
+            return max(0, (_real_total() or 0) - used)
         if os.path.exists("/proc/meminfo"):
             with open("/proc/meminfo") as f:
                 for line in f:
@@ -77,6 +74,54 @@ def available() -> Optional[int]:
     except (OSError, ValueError):
         pass
     return None
+
+
+# NTG1_PRETEND_MEMORY_GB=16: take this computer for one with that much memory, to see on
+# a large one what a build does on a small one. ``total`` is that much, and ``available``
+# is what is available here less a fixed amount: what was available when it was first
+# asked, less what such a computer has to give with ``PRETEND_OTHER_GB`` in use by the
+# rest (NTG1_PRETEND_OTHER_GB overrides). So the worker counts and the scheduler act as
+# there, and the build's lines show the memory left there: a build whose "free" reaches
+# zero would compress or swap. (The processes still have this computer's real memory:
+# nothing gets slow or fails here.)
+PRETEND_OTHER_GB = 5.0
+_PRETEND: list = []             # [(total, bytes of the available that do not exist) or None]
+
+
+def _pretended(want_gb, other_gb, real: Optional[int], free: Optional[int]) -> Optional[tuple]:
+    """(total, held back) for a pretended computer of ``want_gb`` GB with ``other_gb`` in
+    use by the rest, on one with ``real`` bytes of which ``free`` are available now; None
+    for none, or one no smaller than this."""
+    try:
+        want = int(float(want_gb or 0) * GB)
+        other = int(float(other_gb if other_gb not in (None, "") else PRETEND_OTHER_GB) * GB)
+    except ValueError:
+        return None
+    if want <= 0 or not real or want >= real or free is None:
+        return None
+    return want, max(0, free - max(0, want - other))
+
+
+def _pretend() -> Optional[tuple]:
+    if not _PRETEND:            # once, in the first process that asks: its forks take it over
+        gb = os.environ.get("NTG1_PRETEND_MEMORY_GB")
+        _PRETEND.append(_pretended(gb, os.environ.get("NTG1_PRETEND_OTHER_GB"), _real_total(), _real_available())
+                        if gb else None)
+    return _PRETEND[0]
+
+
+def total() -> Optional[int]:
+    """The computer's memory in bytes, None if unknown."""
+    p = _pretend()
+    return p[0] if p else _real_total()
+
+
+def available() -> Optional[int]:
+    """Bytes that can still be had without compressing or swapping (module notes), None
+    where unknown."""
+    free = _real_available()
+    p = _pretend()
+    return max(0, free - p[1]) if p and free is not None else free
 
 
 def footprint(pid: Optional[int] = None) -> Optional[int]:

@@ -92,6 +92,44 @@ class TestComputer(unittest.TestCase):
         self.assertLess(M.critical(48 * GB), M.reserve(48 * GB))
 
 
+class TestPretend(unittest.TestCase):
+    """NTG1_PRETEND_MEMORY_GB: a smaller computer's numbers on this one."""
+
+    def test_a_smaller_computer(self):
+        # 48 GB with 20 available; pretended: 16 GB with 5 in use, so 11 available: 9 held back
+        self.assertEqual(M._pretended("16", None, 48 * GB, 20 * GB), (16 * GB, 9 * GB))
+        self.assertEqual(M._pretended("16", "4", 48 * GB, 20 * GB), (16 * GB, 8 * GB))
+        # less available here than there: nothing held back
+        self.assertEqual(M._pretended("16", None, 48 * GB, 6 * GB), (16 * GB, 0))
+
+    def test_none_for_no_smaller_computer(self):
+        self.assertIsNone(M._pretended("64", None, 48 * GB, 20 * GB))
+        self.assertIsNone(M._pretended("", None, 48 * GB, 20 * GB))
+        self.assertIsNone(M._pretended("x", None, 48 * GB, 20 * GB))
+        self.assertIsNone(M._pretended("16", None, None, 20 * GB))
+        self.assertIsNone(M._pretended("16", None, 48 * GB, None))
+
+    def test_total_and_available_follow_it(self):
+        from unittest import mock
+        with mock.patch.object(M, "_PRETEND", [(16 * GB, 9 * GB)]), \
+                mock.patch.object(M, "_real_available", lambda: 20 * GB):
+            self.assertEqual(M.total(), 16 * GB)
+            self.assertEqual(M.available(), 11 * GB)
+            self.assertEqual(M.reserve(), 2 * GB)
+        with mock.patch.object(M, "_PRETEND", [(16 * GB, 9 * GB)]), \
+                mock.patch.object(M, "_real_available", lambda: 4 * GB):
+            self.assertEqual(M.available(), 0)
+        with mock.patch.object(M, "_PRETEND", [None]), mock.patch.object(M, "_real_available", lambda: 4 * GB):
+            self.assertEqual(M.available(), 4 * GB)
+            self.assertEqual(M.total(), M._real_total())
+
+    def test_the_worker_counts_of_such_a_computer(self):
+        from ntg1 import osm_country as oc
+        self.assertLess(oc.default_workers(memory=16 * GB, cores=24, fork=True),
+                        oc.default_workers(memory=48 * GB, cores=24, fork=True))
+        self.assertLess(oc.reader_workers(memory=16 * GB, cores=24), oc.reader_workers(memory=48 * GB, cores=24))
+
+
 class TestBudget(unittest.TestCase):
     def test_prior_then_learned_from_the_peaks(self):
         b = M.Budget(base=1 * GB, per_size=40.0)
