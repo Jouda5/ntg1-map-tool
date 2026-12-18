@@ -2340,8 +2340,12 @@ class _Before:
     def __init__(self, old: Session, remap: Optional[dict] = None, found: Optional[list] = None):
         key_was, raws_were = old.key, set(old.raws)
         # the entries in their order: (block, entry), the record's type, and what it is:
-        # -2 a record, -1 an item, else an item of a name page: its text's place in ``texts``
-        self.block, self.entry, self.kind, self.what, self.texts = array("I"), array("I"), array("i"), array("i"), []
+        # -2 a record, -1 an item, else an item of a name page: its text's place in
+        # ``names``, which holds a mark of each text (``_name_mark``; the texts themselves,
+        # with the pages' raw names read for them and a table of every record's place,
+        # were 1.9 GB beside Germany's session, Dec 18)
+        self.block, self.entry, self.kind, self.what, self.names = array("I"), array("I"), array("i"), array("i"), array("Q")
+        page, marks = None, {}              # the name page whose items are being read: {id(item): its mark}
         # the street records: (block, entry), their house numbers (``numbered`` 0: in a form
         # not rewritten) and the names they cross: (block, entry) of each crossing item
         self.street_block, self.street_entry, self.numbered = array("I"), array("I"), array("b")
@@ -2354,8 +2358,15 @@ class _Before:
             if item is None:
                 self.what.append(-2)
             elif record.type == PAGE:
-                self.what.append(len(self.texts))
-                self.texts.append(old.name_text(record, item))
+                if record is not page:
+                    known = id(record) in old.raws
+                    text = old.blocks[old.where[id(record)]].text
+                    page, marks = record, {id(it): _name_mark(text(raw))
+                                           for it, raw in zip(record.items, old.page_raws(record))}
+                    if not known:
+                        del old.raws[id(record)]
+                self.what.append(len(self.names))
+                self.names.append(marks[id(item)])
             else:
                 self.what.append(-1)
             if record.type == STREET and item is None:
@@ -2406,8 +2417,9 @@ class _Before:
         return len(self.block)
 
     def sig(self, i: int) -> tuple:
+        """(type, is it a record, the mark of its text for a name) of entry ``i``."""
         what = self.what[i]
-        return self.kind[i], what == -2, self.texts[what] if what >= 0 else None
+        return self.kind[i], what == -2, self.names[what] if what >= 0 else None
 
     def streets(self):
         """(block, entry, house numbers or None, [(block, entry) of the crossings])."""
@@ -2416,6 +2428,13 @@ class _Before:
             yield (self.street_block[i], self.street_entry[i],
                    set(self.numbers[self.numbers_from[i]:self.numbers_from[i + 1]]) if self.numbered[i] else None,
                    list(zip(self.crossing_block[a:z], self.crossing_entry[a:z])))
+
+
+def _name_mark(text: str) -> int:
+    """64 bits that stand for a name where ``check_update`` asks whether an entry still
+    reads the same (the same in every process, unlike ``hash``)."""
+    import hashlib
+    return int.from_bytes(hashlib.blake2b(text.encode("utf-8", "surrogatepass"), digest_size=8).digest(), "big")
 
 
 def _decoded_at(s: Session, record) -> Optional[tuple]:
@@ -2500,7 +2519,8 @@ def check_update(lit, first: int, last: int, new_blocks: dict, remap: dict, kept
     count = Counter()
 
     def sig(s: Session, record, item):
-        return (record.type, item is None, s.name_text(record, item) if record.type == PAGE and item is not None else None)
+        return (record.type, item is None,
+                _name_mark(s.name_text(record, item)) if record.type == PAGE and item is not None else None)
 
     for i in range(len(before)):
         b, e = before.block[i], before.entry[i]

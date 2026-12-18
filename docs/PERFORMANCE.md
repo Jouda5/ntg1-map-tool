@@ -699,6 +699,16 @@ SHA-256 `40eb8f0d…2145e`).
   exception. A process that `apart` forked stays frozen when it forks
   again (`memory._APART`): thawing would hand its collector everything
   it got from its parent.
+- **Destination entry: what the check keeps of the original, small**
+  (Dec 18). Since Dec 17 the update takes what its check compares with
+  (`_Before`) from its own session, which saves decoding the original a
+  second time (17 minutes for Germany). Built beside the session it was
+  1.9 GB for Germany: the text of every name, the raw names of every
+  page read for them, a table of every record's place; the entry's
+  process stood at 12.5 GB in the pass of Dec 18 (11.0 before). It keeps
+  64 bits of each name now (`_name_mark`), reads a page's names once and
+  lets them go, and asks for the place of the communes' records only
+  (`_decoded_at`).
 - **Cutting the extract: the parts put together only as the free memory
   holds** (Dec 18). The last step of `osm_cut.cut` holds a whole tile's
   part in each worker; a pool of twelve took 10 GB for Poland whatever
