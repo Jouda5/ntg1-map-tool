@@ -709,6 +709,14 @@ SHA-256 `40eb8f0d…2145e`).
   64 bits of each name now (`_name_mark`), reads a page's names once and
   lets them go, and asks for the place of the communes' records only
   (`_decoded_at`).
+- **The tiles' areas in a file while destination entry and the map run**
+  (Dec 18). The main process only waits then, and what it holds lies
+  under the build's largest processes (Germany: 3.0 to 3.6 GB beside the
+  entry's 11 to 12.5). A third of it on Poland (0.45 of 1.5 GB) was
+  `report["sides"]`, which only the entry's and the map's own processes
+  read (`gdb_country.report_area`). `osm_country.map_and_entry` puts it
+  in a file meanwhile (`_Aside`, `aside.pkl` in the build cache) and
+  gives it back when the two stages are done.
 - **Cutting the extract: the parts put together only as the free memory
   holds** (Dec 18). The last step of `osm_cut.cut` holds a whole tile's
   part in each worker; a pool of twelve took 10 GB for Poland whatever

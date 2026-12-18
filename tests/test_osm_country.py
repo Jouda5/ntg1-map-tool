@@ -60,6 +60,69 @@ class WorkerTests(unittest.TestCase):
         self.assertGreater(oc.physical_memory() or 1, 0)
 
 
+class AsideTests(unittest.TestCase):
+    """The tiles' areas wait in a file while destination entry and the map run."""
+
+    def test_the_areas_are_in_a_file_meanwhile_and_back_after(self):
+        from unittest import mock
+        from ntg1 import gdb_country
+        sides = {"ED722_LU00": ("a", 1), "ED722_LU01": ("b", 2)}
+        report = {"sides": sides}
+        seen = {}
+
+        def inner(disc, rep, *args):
+            aside = rep["sides"]
+            seen["type"], seen["path"] = type(aside), aside.path
+            seen["there"] = os.path.exists(aside.path)
+            seen["values"] = list(aside.values())           # what ``report_area`` asks for
+            with mock.patch.object(gdb_country, "Area", list):
+                seen["area"] = gdb_country.report_area(rep)
+            return "tiles", "blocks"
+
+        with mock.patch.object(oc, "_map_and_entry", inner):
+            self.assertEqual(oc.map_and_entry(None, report), ("tiles", "blocks"))
+        self.assertIs(seen["type"], oc._Aside)
+        self.assertTrue(seen["there"])
+        self.assertEqual(seen["values"], list(sides.values()))
+        self.assertEqual(seen["area"], list(sides.values()))
+        self.assertEqual(report["sides"], sides)
+        self.assertEqual(list(report["sides"]), list(sides))    # in the tiles' order
+        self.assertFalse(os.path.exists(seen["path"]))
+
+    def test_they_are_back_after_a_failure_too(self):
+        from unittest import mock
+        report = {"sides": {"t": 1}}
+        paths = []
+
+        def inner(disc, rep, *args):
+            paths.append(rep["sides"].path)
+            raise ValueError("stopped")
+
+        with mock.patch.object(oc, "_map_and_entry", inner):
+            with self.assertRaises(ValueError):
+                oc.map_and_entry(None, report)
+        self.assertEqual(report["sides"], {"t": 1})
+        self.assertFalse(os.path.exists(paths[0]))
+
+    def test_with_a_build_cache_the_file_is_there_under_one_name(self):
+        from unittest import mock
+        report = {"sides": {"t": 1}}
+        with tempfile.TemporaryDirectory() as cache:
+            def inner(disc, rep, *args):
+                return os.listdir(cache), list(rep["sides"].values())
+            with mock.patch.object(oc, "_map_and_entry", inner):
+                self.assertEqual(oc.map_and_entry(None, report, cache=cache), (["aside.pkl"], [1]))
+            self.assertEqual(os.listdir(cache), [])
+        self.assertEqual(report["sides"], {"t": 1})
+
+    def test_a_report_without_areas_is_left_as_it_is(self):
+        from unittest import mock
+        report = {}
+        with mock.patch.object(oc, "_map_and_entry", lambda disc, rep, *args: (rep.get("sides"), None)):
+            self.assertEqual(oc.map_and_entry(None, report), (None, None))
+        self.assertEqual(report, {})
+
+
 class EntryReferenceTests(unittest.TestCase):
     """The reverse index carried from one country's destination entry to the next."""
 

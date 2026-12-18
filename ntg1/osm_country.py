@@ -755,9 +755,62 @@ def prune_cache(cache: str, started: float, days: Optional[float] = None) -> tup
     return count, size
 
 
+class _Aside:
+    """A part of the build's report in a file while the process that holds the report
+    only waits for others: ``values()`` reads it (for ``gdb_country.report_area``), and
+    ``back()`` gives it again and removes the file. The tiles' areas (``report["sides"]``)
+    are read by destination entry for its input and by the map, each in its own process;
+    under them, in the main process, they were a third of what it held beside a
+    country's destination entry, the build's peak (Poland 0.45 of 1.5 GB, Dec 17)."""
+
+    def __init__(self, value, folder: Optional[str] = None):
+        import pickle
+        import tempfile
+        if folder is not None:          # in the build's cache under one name: a build that
+            self.path = os.path.join(folder, "aside.pkl")   # was stopped leaves one file at most
+            f = open(self.path, "wb")
+        else:
+            fd, self.path = tempfile.mkstemp(prefix="ntg1-aside-", suffix=".pkl")
+            f = os.fdopen(fd, "wb")
+        with f:
+            pickle.dump(value, f, protocol=pickle.HIGHEST_PROTOCOL)
+
+    def back(self):
+        import pickle
+        with open(self.path, "rb") as f:
+            value = pickle.load(f)
+        return value
+
+    def values(self):
+        return self.back().values()
+
+    def close(self) -> None:
+        try:
+            os.remove(self.path)
+        except OSError:
+            pass
+
+
 def map_and_entry(disc, report: dict, progress=None, include=roads, extracts: str = EXTRACT_DIR,
                   built_up: bool = True, cache: Optional[str] = None, key: Optional[str] = None,
                   cut: Optional[str] = None, workers: int = 1) -> tuple:
+    """``_map_and_entry`` with the tiles' areas (``report["sides"]``) in a file meanwhile
+    (``_Aside``): they are back in the report when it returns."""
+    aside = _Aside(report["sides"], cache if cache and os.path.isdir(cache) else None) \
+        if isinstance(report.get("sides"), dict) else None
+    if aside is not None:
+        report["sides"] = aside
+    try:
+        return _map_and_entry(disc, report, progress, include, extracts, built_up, cache, key, cut, workers)
+    finally:
+        if aside is not None:
+            report["sides"] = aside.back()
+            aside.close()
+
+
+def _map_and_entry(disc, report: dict, progress=None, include=roads, extracts: str = EXTRACT_DIR,
+                   built_up: bool = True, cache: Optional[str] = None, key: Optional[str] = None,
+                   cut: Optional[str] = None, workers: int = 1) -> tuple:
     """({map tile: bytes} for ``gdb_writer.build_gdb``, {LIT block: bytes}) with the roads
     of a ``build_routing`` report: the map's road layers 0-4 of all the countries' area
     (with the roads the tiles leave out and the map draws, from each extract once; with
