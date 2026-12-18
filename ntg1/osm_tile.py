@@ -787,6 +787,53 @@ def _tile_graph_from_osm(osm, sides: Sides, old_border: dict,
     return g
 
 
+def _set_order(keys) -> list:
+    """The whole numbers of ``keys`` in the order CPython's set has them when ``keys`` are
+    added to it one after the other (its table of 8 slots and more, a number's slot from
+    its value, nine slots tried in a row and then a jump, the table four times the
+    count when it is three fifths full). What is not a whole number counts for the
+    table's size and has no place in it.
+
+    ``_ways_to_main_part`` looked through a piece's nodes in the order of such a set, and
+    which of two chains of ways as short joins the piece follows from that order. For
+    OSM's node ids the order is one in every run, and the graphs of every build so far
+    were made with it; a border or cut node in the set (a tuple with a text, hashed
+    anew each run) sat in some slot and now and then pushed a number to another one
+    (Poland's ``PL1A``: one run in six). Here it never does: the order the set had
+    whenever those nodes were not in a number's way, on every Python."""
+    mask, table, count = 7, [None] * 8, 0
+
+    def put(key):
+        h = hash(key)
+        i, jump = h & mask, h & 0xFFFFFFFFFFFFFFFF
+        while table[i] is not None:
+            if i + 9 <= mask:
+                for j in range(i + 1, i + 10):
+                    if table[j] is None:
+                        table[j] = key
+                        return
+            jump >>= 5
+            i = (i * 5 + 1 + jump) & mask
+        table[i] = key
+    seen = set()
+    for key in keys:
+        if key in seen:
+            continue
+        seen.add(key)
+        count += 1
+        if type(key) is int:
+            put(key)
+        if count * 5 >= mask * 3:
+            size = 8
+            while size <= (count * 2 if count > 50000 else count * 4):
+                size <<= 1
+            old, mask, table = table, size - 1, [None] * size
+            for k in old:
+                if k is not None:
+                    put(k)
+    return [k for k in table if k is not None]
+
+
 def _ways_to_main_part(osm, g: OsmTileGraph, include, have: set) -> set:
     """Left-out vehicle ways that join the pieces holding a border node to the largest
     connected part of the graph: the shortest chain of such ways (at most ``JOIN_WAYS``
@@ -798,19 +845,21 @@ def _ways_to_main_part(osm, g: OsmTileGraph, include, have: set) -> set:
     for _, a, b, _, _ in g.links:
         near.setdefault(a, []).append(b)
         near.setdefault(b, []).append(a)
-    part_of, parts = {}, []
+    part_of, parts, added = {}, [], []
     for start in g.nodes:
         if start in part_of:
             continue
-        part, stack = {start}, [start]
+        part, stack, order = {start}, [start], [start]
         while stack:
             for n in near.get(stack.pop(), ()):
                 if n not in part:
                     part.add(n)
                     stack.append(n)
+                    order.append(n)
         for n in part:
             part_of[n] = len(parts)
         parts.append(part)
+        added.append(order)
     main = max(range(len(parts)), key=lambda i: len(parts[i]))
     loose = {part_of[n] for n in g.border} - {main}
     if not loose:
@@ -823,12 +872,18 @@ def _ways_to_main_part(osm, g: OsmTileGraph, include, have: set) -> set:
             at_node.setdefault(n, []).append(wid)
     add = set()
     for i in loose:
-        # the ways at the piece, in the order of their ids: not in the order of the piece's
-        # nodes, a set that holds border and cut nodes (tuples with a text) beside OSM's
-        # ids, so its order changes with the hash seed of the run, and with it the way
-        # found first among those as near (Poland's PL1A: one run in six took another)
-        queue = sorted({wid for n in parts[i] for wid in at_node.get(n, ())})
-        came, goal = dict.fromkeys(queue), None
+        # the ways at the piece's nodes, the nodes in the order a set of them has: as it
+        # always was, but for the border and cut nodes in that set (tuples with a text,
+        # so in another slot each run), which could push a node to another place and so
+        # change the way found first among those as near (``_set_order``). Any other
+        # order, the ways' ids for one, joins a quarter of Germany's graphs otherwise
+        # than every build before (Dec 18)
+        came, queue, goal = {}, [], None
+        for n in _set_order(added[i]):
+            for wid in at_node.get(n, ()):
+                if wid not in came:
+                    came[wid] = None
+                    queue.append(wid)
         while queue and goal is None and len(came) <= JOIN_WAYS:
             wid = queue.pop(0)
             if any(part_of.get(n) == main for n in others[wid]):

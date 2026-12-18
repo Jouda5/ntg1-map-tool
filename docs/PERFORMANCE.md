@@ -26,7 +26,8 @@ Rules for every change here:
   and `("cut", n)`), comes in another order each time. Nothing that
   shows in the image may follow such an order: sort, or walk a list or a
   dictionary filled in a fixed order (see "The same graph in every run"
-  under Done). A build from the cache does not show such a mistake, only
+  under Done; where an old result followed a set of numbers, keep that
+  order, it is the same every run). A build from the cache does not show such a mistake, only
   one from nothing does, and only sometimes.
 - **Works without extras.** Compiled code is optional and has a Python
   path with the same result; no new runtime dependency.
@@ -896,15 +897,34 @@ SHA-256 `40eb8f0d…2145e`).
   roads at a border node to the rest by the shortest chain of left-out
   ways, and started from the ways at the piece's nodes in the order of
   a set of these nodes. The set holds border and cut nodes beside OSM's
-  ids, so its order depends on the run's hash seed, and with it the way
-  found first among those as near: with `PYTHONHASHSEED` 1 to 6 that
-  graph came out as the reference's five times and once as the fresh
-  build's. The search starts from the ways in the order of their ids
-  now (`tests/test_join_order.py`); that gives the reference's graph for
-  `PL1A` under every seed. `CACHE_VERSION` is 10: a cache from before
-  can hold a graph of the other kind. The builds that gave the same
-  image before had all taken their graphs from a cache (so does the
-  check below, as it is written), which is why this never showed.
+  ids. The ids stand in a set in one order every run; a border or cut
+  node (a tuple with a text) sits in another slot each run and now and
+  then pushes an id to another place, and with it another way is found
+  first among those as near: with `PYTHONHASHSEED` 1 to 6 that graph
+  came out as the reference's five times and once as the fresh
+  build's.
+  The first fix (`7bb86c3`, the ways in the order of their ids) gave
+  `PL1A` as the reference has it, and was checked on nothing else: a
+  build of Germany from nothing then had 274 of 1,022 graphs other than
+  the old cache's, because the ids' order in a set is not the order of
+  the ways' ids, on any tile with two chains as short. The fix that
+  stands: the piece's nodes in the order a set of their ids has, worked
+  out by `osm_tile._set_order` (CPython's table: a slot from the value,
+  nine slots in a row and then a jump, four times the count when three
+  fifths full) and not read off a set, the border and cut nodes
+  counting for the table's size alone. That is the order every build so
+  far was made with whenever those nodes were in no id's way, the same
+  in every run and on every Python (`tests/test_join_order.py`: the
+  worked-out order against real sets of numbers). With it five of
+  Germany's changed tiles come out as the old cache has them, and
+  `PL1A` as the reference under eight seeds. `CACHE_VERSION` is 12
+  (10 and 11 hold graphs of the first fix). The builds that gave the
+  same image before had all taken their graphs from a cache (so does
+  the check below, as it is written), which is why this never showed.
+  The lesson for a fix of this kind: it must give the old result
+  wherever the old result was steady, and that is checked on a whole
+  country's graphs against a kept cache (digests: the scratch script
+  `graph_digests.py`), not on the one case that showed the fault.
   To find such a thing: compare the caches of two builds file by file
   (same names: the keys hold what went in), the first stage whose
   files differ, then that job again under several `PYTHONHASHSEED`.
@@ -945,7 +965,7 @@ SHA-256 `40eb8f0d…2145e`).
     inputs so far were chosen with it.
   A tile's new border nodes are walked in sorted order too where its
   data is made (`new_tile_input`; a set of `("cut", n)`).
-  `CACHE_VERSION` is 11. Luxembourg from its parts alone gives the same
+  `CACHE_VERSION` was 11 with this. Luxembourg from its parts alone gives the same
   image under `PYTHONHASHSEED` 1 and 2, with the same content in every
   file of the two caches. A build from nothing is the same in every run
   from here, and differs from an image made before in such twins alone
