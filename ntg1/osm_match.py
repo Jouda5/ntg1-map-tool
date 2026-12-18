@@ -17,11 +17,68 @@ import math
 from .geometry import GeometryDecoder
 
 M_LAT=111320.0
+class _Grid:
+    """``build_index``'s index: each segment once (``segs``), and its number under the
+    cells its box touches. ``get(cell)`` gives the segments of the nine cells around
+    ``cell`` in the order they were added: what the index held under ``cell`` when each
+    segment was filed under every cell around its box (``build_index_wide``)."""
+
+    def __init__(self):
+        self.cells = {}                 # (cx, cy) -> array of segment numbers, rising
+        self.segs = []                  # number -> (way, its segment, a, b)
+
+    def get(self, key, default=()):
+        cx, cy = key
+        cells = self.cells
+        found = [c for c in (cells.get((x, y)) for x in (cx - 1, cx, cx + 1) for y in (cy - 1, cy, cy + 1)) if c]
+        if not found:
+            return default
+        segs = self.segs
+        if len(found) == 1:
+            return [segs[n] for n in found[0]]
+        return [segs[n] for n in sorted(set().union(*found))]
+
+
 def build_index(osm, cell=0.0005):
+    """Grid index (cells of ``cell`` degrees) of the segments of the ways with a
+    ``highway`` tag, for ``near``: ``get((cx, cy), ())`` gives the segments whose box
+    comes within a cell of that cell, in the ways' order.
+
+    (Until Dec 18 a dict with each segment under every cell around its box, nine or
+    more: 3 GB and 50 of the 74 seconds of a large Polish tile's input,
+    ``build_index_wide``. This one holds a segment once and looks into nine cells.)"""
+    from array import array
+    grid = _Grid()
+    cells, segs = grid.cells, grid.segs
+    for wid, (tags, refs) in osm.ways.items():
+        if "highway" not in tags:
+            continue
+        for i in range(len(refs) - 1):
+            a = osm.nodes.get(refs[i])
+            b = osm.nodes.get(refs[i + 1])
+            if not a or not b:
+                continue
+            x0, x1 = sorted((a[0], b[0]))
+            y0, y1 = sorted((a[1], b[1]))
+            number = len(segs)
+            segs.append((wid, i, a, b))
+            for cx in range(int(x0 / cell), int(x1 / cell) + 1):
+                for cy in range(int(y0 / cell), int(y1 / cell) + 1):
+                    c = cells.get((cx, cy))
+                    if c is None:
+                        c = cells[(cx, cy)] = array("I")
+                    c.append(number)
+    return grid, cell
+
+
+def build_index_wide(osm, cell=0.0005):
     """Grid index (cells of ``cell`` degrees) of the segments of the ways with a
     ``highway`` tag. (Until Dec 14 every way of ``osm`` was in it, the outlines of
     buildings with an address too: a link beside a house was matched to the house and
-    then not used, 3 % of Luxembourg's links, and the outlines were most of the index.)"""
+    then not used, 3 % of Luxembourg's links, and the outlines were most of the index.)
+
+    The index as a dict with each segment under every cell around its box, as it was
+    until Dec 18: the tests' reference for ``build_index``."""
     idx=collections.defaultdict(list)
     for wid,(tags,refs) in osm.ways.items():
         if "highway" not in tags: continue
