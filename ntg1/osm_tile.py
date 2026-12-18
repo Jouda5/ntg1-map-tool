@@ -106,7 +106,54 @@ def _metres(lat: float):
 
 
 def _simplify(points: list, keep: set, tol: float, k: tuple) -> list:
-    """Douglas-Peucker on native points, never dropping indices in ``keep``."""
+    """Douglas-Peucker on native points, never dropping indices in ``keep``.
+
+    (The distance of ``_simplify_plain`` written into the loop, a span's own numbers
+    taken once: a large tile's roads are five million distances, a quarter of its graph's
+    time as calls.)"""
+    kx, ky = k
+    hypot = math.hypot
+    out = {0, len(points) - 1} | set(keep)
+    stack = []
+    marks = sorted(out)
+    for i, j in zip(marks, marks[1:]):
+        stack.append((i, j))
+    while stack:
+        i, j = stack.pop()
+        if j - i < 2:
+            continue
+        a, b = points[i], points[j]
+        a0, a1 = a
+        dx, dy = (b[0] - a0) * kx, (b[1] - a1) * ky
+        L = dx * dx + dy * dy
+        best, bi = -1.0, None
+        if L == 0:
+            for m in range(i + 1, j):
+                p = points[m]
+                d = hypot((p[0] - a0) * kx, (p[1] - a1) * ky)
+                if d > best:
+                    best, bi = d, m
+        else:
+            for m in range(i + 1, j):
+                p = points[m]
+                ax, ay = (p[0] - a0) * kx, (p[1] - a1) * ky
+                t = (ax * dx + ay * dy) / L
+                if t < 0.0:
+                    t = 0.0
+                elif t > 1.0:
+                    t = 1.0
+                d = hypot(ax - t * dx, ay - t * dy)
+                if d > best:
+                    best, bi = d, m
+        if best > tol:
+            out.add(bi)
+            stack += [(i, bi), (bi, j)]
+    return sorted(out)
+
+
+def _simplify_plain(points: list, keep: set, tol: float, k: tuple) -> list:
+    """``_simplify`` as it was until Dec 18, the distance as a function: the tests'
+    reference."""
     kx, ky = k
 
     def dist(p, a, b):
@@ -195,6 +242,8 @@ def _crossing(a, b, rings):
 
 
 _BIAS = 1 << 30                 # added to a cell's column and row in its packed key
+_RINGS = 240                    # rings of cells around a place in which ``Sides.inside`` looks for old points
+_WHOLE = 1 << 40                # coordinates below this go to the compiled side test (exact as doubles)
 _HOT_POINTS = 6_000_000         # unpacked points held by all the ``Sides`` of a process, at most
 _HOT = {"points": 0, "holders": []}
 
@@ -291,8 +340,10 @@ class Sides:
         if not whole:                   # (tests: other cells, fractions) the cells as they are
             self._plain = self._all = {(int(gx), int(gy)): grid[(gx, gy)] for gx, gy in cells}
             self.starts = self.dx = self.dy = self.own = None
+            self._c = None
             return
         self._plain = self._all = None
+        self._c = None
         self.starts = array("I", [0])
         dx, dy, own = bytearray(), bytearray(), bytearray()
         for gx, gy in cells:
@@ -305,7 +356,7 @@ class Sides:
         self.dx, self.dy, self.own = bytes(dx), bytes(dy), bytes(own)
 
     def __getstate__(self) -> dict:
-        return {k: v for k, v in self.__dict__.items() if k not in ("_hot", "_all")}
+        return {k: v for k, v in self.__dict__.items() if k not in ("_hot", "_all", "_c")}
 
     def __setstate__(self, state: dict) -> None:
         if "grid" in state:             # as the build caches of earlier versions hold it
@@ -313,17 +364,41 @@ class Sides:
             self._pack(state["grid"])
             return
         self.__dict__.update(state)
-        self._hot, self._all = {}, self._plain
+        self._hot, self._all, self._c = {}, self._plain, None
+
+    def _compiled(self):
+        """(the compiled side test, its arguments for the packed cells), False when the
+        library is not there, the cells are not packed (tests) or ``NTG1_SIDES=python``;
+        with ``NTG1_SIDES=both`` every answer is checked against the Python loop."""
+        import ctypes
+        import os
+        from . import native
+        mode = os.environ.get("NTG1_SIDES", "")
+        fn = native.side_test() if mode != "python" else None
+        if fn is None or self._plain is not None or self.keys.itemsize != 8 or self.starts.itemsize != 4:
+            return False
+        u8 = ctypes.POINTER(ctypes.c_uint8)
+        n = len(self.keys)
+        keys = (ctypes.c_int64 * max(1, n)).from_buffer(self.keys) if n else (ctypes.c_int64 * 1)()
+        starts = (ctypes.c_uint32 * len(self.starts)).from_buffer(self.starts)
+        packed = [ctypes.cast(ctypes.c_char_p(b), u8) for b in (self.dx, self.dy, self.own)]
+        return fn, (keys, n, starts) + tuple(packed) + (self.cell,), mode == "both"
 
     def open(self) -> bool:
         """Unpack every cell, for a job that asks about places all over the tile (its
         roads from OSM: millions of questions, many far from any old road, where looking
         a cell up in the packed form costs twice the time). False when it was open
         already; ``close`` packs it again."""
-        if self._all is not None:
-            return False
+        if self._all is not None or self._native():
+            return False                # (the compiled side test reads the packed cells)
         self._all = dict(self.grid.items())
         return True
+
+    def _native(self):
+        c = getattr(self, "_c", None)
+        if c is None:
+            c = self._c = self._compiled()
+        return c
 
     def close(self) -> None:
         self._all = self._plain
@@ -361,11 +436,30 @@ class Sides:
         return pts
 
     def inside(self, p) -> bool:
+        """Whether the old road nearest to ``p`` is the tile's own: compiled
+        (``side_test.c``) where the library is built, else ``inside_plain``; the same
+        answer."""
+        c = getattr(self, "_c", None)
+        if c is None:
+            c = self._c = self._compiled()
+        if c:
+            x, y = p
+            tx, ty = type(x), type(y)
+            if (tx is int or tx is float) and (ty is int or ty is float) \
+                    and -_WHOLE < x < _WHOLE and -_WHOLE < y < _WHOLE:
+                cell = self.cell
+                got = c[0](*c[1], x, y, tx is int, ty is int, int(x // cell), int(y // cell), _RINGS) == 1
+                if c[2] and got != self.inside_plain(p):
+                    raise AssertionError("the compiled side test and Python's differ at %r" % (p,))
+                return got
+        return self.inside_plain(p)
+
+    def inside_plain(self, p) -> bool:
         x, y = p
         cx, cy = int(x // self.cell), int(y // self.cell)
         best, found_at = None, None
         hot, cell_of, grid = self._hot, self._cell, self._all
-        for r in range(0, 240):
+        for r in range(0, _RINGS):
             # the cells of ring r (at distance r in either axis), in the order of a scan
             # of the whole square, column by column; only the ring, so that a point far
             # from the old roads (the Balkans: NAVTEQ had few) costs O(r) per ring, not O(r^2)
@@ -817,10 +911,12 @@ def _graph_once(osm, sides: Sides, old_border: dict, include, simplify_m: float,
     def chains_of(ways, uses):
         """(way id, tags, node ids, positions) per way, simplified."""
         out = []
+        place_of = osm.nodes.__getitem__
         for wid, (tags, refs) in ways.items():
             if len(refs) < 2:
                 continue
-            pts = [node_xy(n) for n in refs]
+            # (``node_xy`` of each, written out: five million nodes for a large tile)
+            pts = [(round(p[0] * 72000), round(p[1] / 0.000009)) for p in map(place_of, refs)]
             keep = {i for i, n in enumerate(refs) if uses[n] > 1}
             idx = _simplify(pts, keep, simplify_m, k)
             out.append((wid, tags, [refs[i] for i in idx], [pts[i] for i in idx]))

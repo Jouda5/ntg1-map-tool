@@ -806,6 +806,56 @@ SHA-256 `40eb8f0d…2145e`).
   for the one section it uses. With Germany's 70 split tiles that stage
   stood for 15 minutes without a word; it reads the `ZE-NAMEN-MMI`
   section alone now.
+- **A tile's input: the matcher's index holds a segment once** (Dec 18).
+  In a build from nothing "tile input" was the slowest stage of the
+  routing (Poland: 143 jobs in 34 minutes, 0.5 to 4.9 GB each, five at
+  once at most and held back for memory most of the time). On Poland's
+  largest tile (`PL24`, 2.6 million road segments) the job took 74 s and
+  4.6 GB at its peak, 50 s and 3 GB of it in `osm_match.build_index` for
+  `learn_templates`: each segment was filed under every grid cell around
+  its box, nine or more. The index files a segment under the cells its
+  box touches, as a number, and `get` looks into the nine cells around
+  the one asked for: the same segments in the same order
+  (`build_index_wide` is the old index, the reference of
+  `tests/test_osm_match_index.py`). The job: 58 s and 2.2 GB, its
+  result the same bytes; Luxembourg's image built from its parts alone
+  is the same. What is left of the 2.2 GB is the tile's part itself
+  (1.2 GB as Python objects, 2.9 million nodes and a million ways).
+- **A tile's area: each old tile read once, and plainly** (Dec 18).
+  `tile_sides` decoded the tile and its neighbours (eight for an inner
+  tile) in full, with attributes, names, places and house numbers, for
+  their nodes' places and the points along their links: 55 of the 146 s
+  of `PL24`'s graph job, and every tile was decoded again for each of
+  its neighbours. `GeometryDecoder.decode(..., plain=True)` stops after
+  the nodes and links, `osm_xac.side_points` is what one tile gives,
+  and a build keeps it in its cache (`side_points_name`,
+  `tile_sides(kept=...)`; the split's line search too), so a tile is
+  read once. `old_border_nodes` reads plainly as well, and
+  `osm_country.roads` no longer imports and subtracts two sets on each
+  of a tile's three million calls. `PL24`'s graph job: 122 s with
+  nothing kept, 85 s with its neighbours' points kept, the same graph
+  byte for byte (`tile_sides_whole` is the old form,
+  `tests/test_tile_sides_kept.py`).
+- **The side test in C** (Dec 18). Samples of the stack of what was left
+  of `PL24`'s graph job (cProfile misleads here: it charges the small
+  functions several times their share): 35 % in `Sides.inside`, the
+  nearest old point to each of 272,000 nodes, some 300 points measured
+  for each. `side_test.c` (in the library of the route search,
+  `native.side_test`) does the rings over the packed cells as they are,
+  in Python's order and with Python's arithmetic (a float's square is
+  the C library's `pow` as in CPython, a whole number's is exact; of
+  equal distances the first wins), so `Sides.open` has nothing to
+  unpack either. `Sides.inside_plain` is the Python loop, used without
+  the library, for cells that are not packed and for numbers that are
+  neither int nor float; `tests/test_side_compiled.py` compares the two
+  on places made to have equal distances, `NTG1_SIDES=both` checks every
+  answer of a build and `NTG1_SIDES=python` turns the compiled test
+  off. The shape simplifier (`_simplify`, 17 %) has its distance written
+  into its loop, a span's numbers taken once (`_simplify_plain` is the
+  reference, `tests/test_simplify_same.py`). `PL24`'s graph job: 67 s
+  (146 s before the day's changes) and 1.7 GB at its peak instead of
+  1.9, the same graph byte for byte. The map's area test
+  (`gdb_country.Area`) asks the same `Sides`.
 
 ## Next, by gain
 
@@ -916,7 +966,16 @@ Where: `osm_xac._graph_job` → `osm_tile.tile_graph_from_osm`. Not
 profiled per tile yet. It may hide another slow search like the road
 matching did. Profile one dense tile (`NL0X`) with cProfile first. Partly
 done Dec 12: the side test (`Sides.inside`) was one such search (see
-Done); a profile of a dense tile after that fix is still to do.
+Done). Poland's largest tile (Dec 18, `PL24`), after the tile's area,
+the side test and the simplifier were dealt with (see Done): 67 s, 8 s
+to load the part, 8 s for the tile's kept points and border nodes,
+about 50 s in `tile_graph_from_osm`. By samples of the stack that is
+`chains_of` (a third: every road of the part and every left-out way is
+made a chain and simplified, up to five times over the two passes of
+`_graph_once`, for a tile that keeps a tenth of them), `_border_splits`,
+the ways' filter over the part's million ways four times, and the
+uses' count. No single search is left; the next gain is chains made
+once and kept between the passes, and only for the ways near the tile.
 
 ### 5. Less memory and disk (for 8 GB laptops and large regions)
 

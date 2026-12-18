@@ -13,7 +13,8 @@ a library built before serves the searches as before (``through_kept`` is None).
 The library also holds the member checksum (``fldb_crc.c``, used by ``fldb_crc.update``
 when the library has it: one built before Dec 15 does not, and still serves the search)
 and the passes over the whole network of ``attribute_encode.connect_directed``
-(``class_network.c``, Dec 17). A library older than any of its sources is compiled again
+(``class_network.c``, Dec 17), and the side test of ``osm_tile.Sides.inside``
+(``side_test.c``, Dec 18). A library older than any of its sources is compiled again
 by ``refresh``, at the start of a build.
 """
 from __future__ import annotations
@@ -26,7 +27,7 @@ from typing import Optional
 SOURCE = os.path.join(os.path.dirname(os.path.abspath(__file__)), "route_search.c")
 # compiled into the same library; each function of these is looked up by a numbered name
 MORE_SOURCES = [os.path.join(os.path.dirname(os.path.abspath(__file__)), name)
-                for name in ("fldb_crc.c", "class_network.c")]
+                for name in ("fldb_crc.c", "class_network.c", "side_test.c")]
 _LIB = None
 _TRIED = False
 
@@ -125,6 +126,14 @@ def class_network():
     return getattr(lib, "_ntg1_class_network", None) if lib is not None else None
 
 
+def side_test():
+    """``ntg1_side_nearest_1`` of the library (``side_test.c``: the nearest old point
+    of ``osm_tile.Sides.inside``), or None when the library is not built, is turned off
+    or was built before it was there."""
+    lib = library()
+    return getattr(lib, "_ntg1_side_nearest", None) if lib is not None else None
+
+
 def through_kept():
     """``ntg1_through_kept`` of the library (the search in a part of a network given as a
     mask of its links), or None when the library is not built, is turned off or was built
@@ -181,6 +190,15 @@ def library():
         stranded.restype = i32v
         stranded.argtypes = [i32v, i32v, i32, i32, u8, u8, i32v, u8, i32, i32]
         lib._ntg1_class_network = (core, reach, stranded)
+    try:
+        side = lib.ntg1_side_nearest_1
+    except AttributeError:                                      # built before it was there
+        side = None
+    else:
+        side.restype = ctypes.c_int
+        side.argtypes = [ctypes.POINTER(ctypes.c_int64), i32v, ctypes.POINTER(ctypes.c_uint32), u8, u8, u8, i32v,
+                         ctypes.c_double, ctypes.c_double, i32v, i32v, ctypes.c_int64, ctypes.c_int64, i32v]
+    lib._ntg1_side_nearest = side
     _LIB = lib
     return lib
 

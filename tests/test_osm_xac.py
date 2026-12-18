@@ -133,7 +133,19 @@ class RuleTests(unittest.TestCase):
         # before, {cell: [(x, y, own)]}: the same cells, the same answers (ties included:
         # points given twice, own and other at one place), also from a pickle, from the
         # state the build caches of earlier versions hold, and when the unpacked cells
-        # are dropped all the time
+        # are dropped all the time. In Python (``NTG1_SIDES=python``): unpacking is for
+        # its loop; then the compiled side test's answers, where the library is built.
+        from unittest import mock
+        with mock.patch.dict(os.environ, {"NTG1_SIDES": "python"}):
+            inside, outside, asked, want = self._sides_packed_are_the_sides_as_lists()
+        from ntg1 import native
+        if native.side_test() is not None:
+            s = osm_tile.Sides(inside, outside)
+            self.assertFalse(s.open())                  # the compiled test reads the packed cells
+            self.assertTrue(s._native())
+            self.assertEqual([s.inside(p) for p in asked], want)
+
+    def _sides_packed_are_the_sides_as_lists(self):
         import pickle
         import random
 
@@ -208,6 +220,7 @@ class RuleTests(unittest.TestCase):
         self.assertEqual((odd.inside((100, 0)), odd.inside((2900, 5))), (True, False))
         self.assertEqual(dict(pickle.loads(pickle.dumps(odd)).grid.items()), {(0, 0): [(0.5, 0, True)],
                                                                              (1, 0): [(700, 10, True)], (7, 0): [(3000, 0, False)]})
+        return inside, outside, asked, want
 
     def test_road_is_cut_at_the_old_border_node(self):
         # a road along x (its shape points go, the junction at x=600 stays); the old tile's nodes end at x=300 and the
