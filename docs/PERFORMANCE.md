@@ -974,6 +974,23 @@ SHA-256 `40eb8f0d…2145e`).
   (`*-level2.pkl`, `group-*.pkl`: sets of link numbers by tile) and
   look at the links that differ: twins have the same two nodes.
 
+- **A forked worker that could not end** (Dec 19). A build of Germany
+  from its cache stood still after twelve minutes: one worker had done
+  its job and hung at its last step, where `multiprocessing` flushes the
+  standard streams. It had been forked in the second the main process's
+  heartbeat thread wrote its line, so its copy of `sys.stdout` had the
+  stream's lock held, by a thread that does not exist in the copy. Any
+  build could have stopped so: with a fork for each tile's job and one
+  heartbeat line a minute it was only unlikely. `progress.py` now takes
+  every tracker's lock before a fork (`os.register_at_fork`), so no
+  line of ours is being written while the process is copied, and a
+  forked worker gets new objects for its standard streams, whatever
+  another thread did to the old ones (`tests/test_fork_streams.py`: a
+  fork waits for a slow line; a worker forked while a thread is stuck
+  in a write to a full pipe still flushes and ends, where the old code
+  hangs). A reminder for all code here that forks: a thread that holds
+  a lock at the fork leaves it held in the child.
+
 ## Next, by gain
 
 ### 0. What the main process carries into entry and the map (Benelux)

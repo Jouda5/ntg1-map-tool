@@ -558,16 +558,62 @@ def _count(x) -> str:
     return "{:,}".format(int(round(x))) if x >= 100 or x == int(x) else "%.1f" % x
 
 
+_FORKING = threading.local()
+_OLD_STREAMS = []
+
+
+def _before_fork() -> None:
+    # No thread of ours may be inside a line's write while the process is copied. The copy
+    # has the stream's lock as it was, held by a thread that does not exist there, and the
+    # forked worker then waits for ever at its next flush of that stream: multiprocessing
+    # flushes both standard streams when a worker ends. A build of Germany stood so for
+    # twenty minutes (Dec 19): a job was forked in the second the heartbeat wrote its line.
+    # Every line of a tracker is written under its lock, so the fork takes the locks first.
+    held = []
+    for t in list(_ACTIVE):
+        t._lock.acquire()
+        held.append(t._lock)
+    _FORKING.held = held
+
+
+def _after_fork_in_parent() -> None:
+    held, _FORKING.held = getattr(_FORKING, "held", ()), []
+    for lock in reversed(held):
+        lock.release()
+
+
+def _fresh_std_streams() -> None:
+    """In a forked worker: new objects for the standard streams. Whatever thread of the
+    parent wrote to one of them at the fork (a warning, a print outside a tracker), the old
+    object's lock may be held for ever and its buffer holds text that is the parent's to
+    write. Only the process's own streams are replaced; one that a caller put in their
+    place (a test, the app) is left alone."""
+    for name, fd in (("stdout", 1), ("stderr", 2)):
+        old = getattr(sys, name, None)
+        if old is None or old is not getattr(sys, "__%s__" % name, None):
+            continue
+        try:
+            new = open(fd, "w", buffering=1, encoding=old.encoding, errors=old.errors, closefd=False)
+        except (OSError, ValueError, AttributeError, LookupError):
+            continue
+        _OLD_STREAMS.append(old)                # never closed: closing would wait for its lock
+        setattr(sys, name, new)
+        setattr(sys, "__%s__" % name, new)
+
+
 def _after_fork_in_child() -> None:
     # a forked worker must not print the parent's progress or write its status file
     for t in _ACTIVE:
         t._alive = False
         t._lock = threading.RLock()
     del _ACTIVE[:]
+    _FORKING.held = []
+    _fresh_std_streams()
 
 
 if hasattr(os, "register_at_fork"):
-    os.register_at_fork(after_in_child=_after_fork_in_child)
+    os.register_at_fork(before=_before_fork, after_in_parent=_after_fork_in_parent,
+                        after_in_child=_after_fork_in_child)
 
 
 # -- for the build code: any progress callable, a Tracker or None ------------------------------
