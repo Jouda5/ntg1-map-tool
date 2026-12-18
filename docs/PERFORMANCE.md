@@ -856,6 +856,18 @@ SHA-256 `40eb8f0d…2145e`).
   (146 s before the day's changes) and 1.7 GB at its peak instead of
   1.9, the same graph byte for byte. The map's area test
   (`gdb_country.Area`) asks the same `Sides`.
+- **A kind of job's memory estimate lasts for the build** (Dec 18).
+  Every run of the scheduler started on the first guess (1 GB + 40 per
+  byte of input), on which a stage's largest job, started first, takes
+  all the room: "1 at once" until it ends, a minute or two. A build
+  from nothing runs the tiles' graphs in the first round, again with the
+  border nodes' roads agreed and again for the halves of every round of
+  splits (Poland: a dozen such starts in its routing). `osm_xac._run`
+  now gives the jobs of one function one `memory.Budget` for the whole
+  build (`_budget_of`), so a later run starts on what the earlier ones
+  took; the line at a run's end tells that run's jobs only. The first
+  guess is 24 per byte (the steepest line seen was 21.5, a tile's input
+  before its index was made small).
 
 ## Next, by gain
 
@@ -1010,6 +1022,20 @@ measured. As planned:
    files it did not read or write go (Benelux 32 → 18.6 GB).
 6. **The app checks** free disk and memory against the country's extract
    size before it starts, and says what is needed.
+7. **A tile's part smaller in memory** (measured Dec 18, not done). What
+   a tile's graph and input jobs hold is mostly the part itself: Poland's
+   largest (`PL24`, 72 MB on disk) is 1.2 GB as Python objects, 0.57 GB
+   of it the nodes' dictionary (2.9 million entries of an id, a tuple
+   and two floats) and most of the rest the ways' tags and node lists.
+   The same nodes as three arrays take 70 MB, but a lookup by bisection
+   in Python costs seven times a dictionary's (25 s more for that
+   tile's graph), so a packed form needs its lookups in C or the ways'
+   node lists as positions. Half of the part's highway ways (footways,
+   paths, steps, cycleways: 280,000 ways and a third of the nodes) are
+   used only where the old links are matched (`osm_match.build_index`),
+   where they take links away from the roads; leaving them out of the
+   cut would change the templates learned, so it is not a memory-only
+   change.
 
 ### Suggested order
 

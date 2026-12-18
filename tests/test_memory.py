@@ -242,6 +242,29 @@ class TestRunForked(unittest.TestCase):
         self.assertEqual(M.told(budget, 1, 75.4), "memory: 1 jobs took 2.00 to 2.00 GB each, up to 1 at once; "
                                                   "75 s with jobs held back for memory")
 
+    def test_a_budget_from_an_earlier_run_starts_the_next_one(self):
+        # 20 GB available, 8 GB kept free: on the first guess (4 GB a job without a size)
+        # three fit; the jobs take 1 GB, and a second run with the same budget starts
+        # all of its jobs at once and tells its own jobs only
+        probe = {"available": lambda: 20 * GB, "total": lambda: 100 * GB, "footprint": lambda pid: 1 * GB}
+        budget, notes = M.Budget(), []
+        M.run_forked(_span, list(range(8)), 8, probe=probe, report=notes.append, budget=budget)
+        self.assertTrue(any("3 at once" in n for n in notes), notes)
+        first = len(budget.peaks)
+        self.assertGreater(first, 0)
+        notes.clear()
+        spans = M.run_forked(_span, list(range(8)), 8, probe=probe, report=notes.append, budget=budget)
+        self.assertLess(max(a for a, _ in spans), min(b for _, b in spans))
+        self.assertEqual(len(notes), 1, notes)
+        told = len(budget.peaks) - first
+        self.assertRegex(notes[0], r"^memory: %d jobs took 1\.00 to 1\.00 GB each, up to 8 at once$" % told)
+
+    def test_one_budget_for_a_kind_of_job_of_a_build(self):
+        from ntg1 import osm_xac
+        self.assertIs(osm_xac._budget_of(_span), osm_xac._budget_of(_span))
+        self.assertIsNot(osm_xac._budget_of(_span), osm_xac._budget_of(_square))
+        self.assertIsNone(osm_xac._budget_of(lambda x: x))
+
     def test_all_at_once_when_there_is_room(self):
         spans = M.run_forked(_span, list(range(3)), 3, probe=self.roomy())
         starts = [a for a, _ in spans]

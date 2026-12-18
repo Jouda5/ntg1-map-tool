@@ -2012,9 +2012,25 @@ def _run(fn, items: list, workers: int, weight=None, done=None, size=None, repor
     gc.freeze()                         # the workers' collector leaves this process's objects alone
     try:
         return run_forked(fn, items, workers, order=order, done=done, size=size or weight,
-                          initializer=_in_worker, report=report)
+                          initializer=_in_worker, report=report, budget=_budget_of(fn))
     finally:
         gc.unfreeze()
+
+
+_BUDGETS: dict = {}                     # a kind of job -> what its jobs took so far in this process
+
+
+def _budget_of(fn):
+    """The memory estimate (``memory.Budget``) for the jobs of ``fn``, one for all the
+    runs of a build: a tile's graph is made in the first round, again with the border
+    nodes' roads agreed and again for the halves of every round of splits, and each run
+    started on the first guess, its largest job alone until it ended (Poland: a dozen
+    such starts, a minute or two each). None for a function without a name of its own."""
+    from .memory import Budget
+    key = (getattr(fn, "__module__", None), getattr(fn, "__qualname__", None))
+    if None in key or "<lambda>" in key[1]:
+        return None
+    return _BUDGETS.setdefault(key, Budget())
 
 
 def _in_worker():

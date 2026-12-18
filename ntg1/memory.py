@@ -37,7 +37,9 @@ RESERVE_BYTES, RESERVE_FRACTION = 2 * GB, 0.08
 CRITICAL_BYTES, CRITICAL_FRACTION = 1 * GB, 0.04
 # a job's estimate before any job has finished: this many bytes per byte of its size, or
 # ``DEFAULT_JOB_BYTES`` for a job without a size; then the largest peak seen per byte, plus
-PRIOR_PER_SIZE, DEFAULT_JOB_BYTES, MARGIN = 40.0, 4 * GB, 1.15
+# (the prior: the steepest line a build's jobs have shown is 21.5 per byte, a tile's input
+# before Dec 18; at 40 a stage's largest job ran alone until it ended, minutes of a stage)
+PRIOR_PER_SIZE, DEFAULT_JOB_BYTES, MARGIN = 24.0, 4 * GB, 1.15
 TICK = 0.5                      # seconds between looks at the memory
 
 
@@ -441,6 +443,7 @@ def run_forked(fn, items: list, workers: int, order: Optional[list] = None,
     memory = probe["total"]() if "total" in probe else total()
     keep, low = reserve(memory), critical(memory)
     budget = budget or Budget()
+    before = len(budget.peaks)          # a budget that comes with the peaks of earlier runs
     ctx = multiprocessing.get_context("fork")
     queue = list(order if order is not None else range(len(items)))
     out = [None] * len(items)
@@ -554,16 +557,18 @@ def run_forked(fn, items: list, workers: int, order: Optional[list] = None,
     finally:
         for job in list(running.values()):
             stop(job, again=False)
-    if report and budget.peaks:
-        report(told(budget, most, held))
+    if report and len(budget.peaks) > before:
+        report(told(budget, most, held, before))
     return out
 
 
-def told(budget: Budget, most: int, held: float) -> str:
+def told(budget: Budget, most: int, held: float, since: int = 0) -> str:
     """What a run's jobs took, for the log: the numbers the next estimate of such jobs
-    can start from (a stage's first jobs run on a guess, ``Budget``'s priors)."""
-    peaks = [p for _, p in budget.peaks]
-    sized = [(s, p) for s, p in budget.peaks if s]
+    can start from (a stage's first jobs run on a guess, ``Budget``'s priors, unless the
+    budget comes from an earlier run of such jobs: then the jobs from ``since`` on are
+    this run's)."""
+    peaks = [p for _, p in budget.peaks[since:]]
+    sized = [(s, p) for s, p in budget.peaks[since:] if s]
     text = "memory: %d jobs took %.2f to %.2f GB each, up to %d at once" % (len(peaks), min(peaks) / GB, max(peaks) / GB, most)
     if sized:
         largest = max(sized)
