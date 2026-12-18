@@ -669,6 +669,53 @@ SHA-256 `40eb8f0d…2145e`).
   the workers. A forked job freezes its collector's view of what it
   inherited (`memory._child`), so a job of a process that holds a
   country copies none of it.
+- **Destination entry: a country's blocks written without tables of
+  every record and reference** (Dec 18). `Session.finish` turned each
+  of a country's references into an object that names its target
+  (`_To`), listed the fields that hold one for every record, and built
+  two tables in each round: every record's and every item's new number
+  by `id`. For Germany's five million records and 13 million references
+  that was about 2 GB on top of a session of 8 GB, the peak of the whole
+  build (11.0 GB in the entry's process, Dec 17). Now a reference stays
+  as it is until its block is written: an old one names its target
+  through the entries as they were decoded (`_Entries`, with each
+  entry's number among its record's items), and the target's new number
+  is its block (`Session.where`), its record's entry and the item's
+  place, which is where it was unless the record's items changed (then
+  the record's items are looked up, for that record only). The fields
+  with references are one list a block, the numbers one array a block.
+  Poland: 0.05 GB over the session in place of 0.39, the same blocks
+  and numbers, the same time. `finish_by_tables` is the old way, and
+  `NTG1_FINISH=both` runs it after the new one and compares.
+- **Destination entry: a country's update in a process of its own**
+  (Dec 18). The update and its check ran in one process, one session
+  after the other; the check of Germany rose to 10.7 GB again after the
+  update's 11, because a freed session leaves its pages with the
+  process. `_lit_for_tiles` now runs each `update_streets` through
+  `memory.apart` (`lit_update.APART`), so the check's session starts in
+  a process that never held the update's. What the check needs of the
+  original (`_Kept`) is a named temporary file that the update's process
+  hands over; a block too large comes back as a value, not as the
+  exception. A process that `apart` forked stays frozen when it forks
+  again (`memory._APART`): thawing would hand its collector everything
+  it got from its parent.
+- **Cutting the extract: the parts put together only as the free memory
+  holds** (Dec 18). The last step of `osm_cut.cut` holds a whole tile's
+  part in each worker; a pool of twelve took 10 GB for Poland whatever
+  else ran. It goes through `memory.run_forked` now, the largest parts
+  first.
+- **Layouts put together: a block's names kept by its place** (Dec 18).
+  `_merge_layouts` asks, for every tile in turn, which blocks of the
+  members around it name the tile: the level-3/4 files whole, and each
+  detailed neighbour (`xac_relayout.names_blocks`, a full parse). The
+  blocks' names were kept by a digest of their bytes, so every tile read
+  and hashed every block of the big files again, and parsed its
+  neighbours: 16 minutes of one loop for Germany's 443 tiles, with the
+  stack samples in the digest and in `parse_block`. In the live view the
+  bytes at a place never change (a member put anew gets a new place), so
+  a block's names are kept by where it is (`names_at`), and the
+  neighbours are asked the same way (`names_any`). Luxembourg with
+  `NTG1_LAYOUTS=both`: 37 members, none differ.
 - **Destination entry: a country's decoded records a tenth smaller**
   (Dec 17). The entry of a country holds all its street records
   decoded (`lit_update.Session`; Germany 8 GB, and 11 GB at the

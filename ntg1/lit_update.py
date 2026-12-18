@@ -153,9 +153,22 @@ class _Entries:
 
     def __init__(self):
         self._records, self._items = {}, {}     # block -> the record of each entry (None: no such entry), its item
+        self._numbers = {}                      # block -> ``item_numbers``, once asked for
+
+    def item_numbers(self, block: int) -> array:
+        """For each entry of the block: 0 for a record's own entry, k for its k-th item."""
+        ks = self._numbers.get(block)
+        if ks is None:
+            ks, k = array("I"), 0
+            for item in self._items[block]:
+                k = 0 if item is None else k + 1
+                ks.append(k)
+            self._numbers[block] = ks
+        return ks
 
     def add(self, block: int, records: list) -> None:
         recs, items = self._records.setdefault(block, []), self._items.setdefault(block, [])
+        self._numbers.pop(block, None)
         for r in records:
             for k in range(1 + len(r.items)):
                 e = r.entry + k
@@ -206,6 +219,7 @@ class _Entries:
 # (``osm_country._entry``); ``NTG1_LIT_WORKERS`` sets it from outside (the tests with
 # worker processes).
 WORKERS = int(os.environ.get("NTG1_LIT_WORKERS") or 1)
+APART = True                # a country's update in a process of its own, where one can fork (``_lit_for_tiles``)
 BLOCKS_A_JOB = 8
 JOBS_A_WORKER = 8
 PARALLEL_FROM = 16
@@ -391,7 +405,157 @@ class Session:
 
     def finish(self) -> tuple:
         """({block: bytes} of the blocks that changed, {block: {old entry: new entry, or
-        (block, entry) for an entry that is in another block now}})."""
+        (block, entry) for an entry that is in another block now}}).
+
+        The references stay as they are until their block is written: an old one names
+        its target through the entries as they were decoded (``self.old``), a ``_To``
+        names it itself. A target's number now is its block (``self.where``), its
+        record's entry and the item's place in the record, which is where it was unless
+        the record's items changed. ``NTG1_FINISH=both``: ``finish_by_tables`` after it
+        must give the same."""
+        out = self._finish()
+        if os.environ.get("NTG1_FINISH") == "both" and self.finish_by_tables() != out:
+            raise LitError("the two ways of finishing a session give different blocks or numbers")
+        return out
+
+    def _finish(self) -> tuple:
+        for r in self.changed.values():
+            if r.type == PAGE:
+                set_page_names(r, self.page_raws(r))
+            else:
+                r.controls = controls_for(r)
+        schema = self.lit.schema()
+        where, holder, inside = self.where, self.holder, self.inside
+        old, old_records, old_items = self.old, self.old._records, self.old._items
+        links = {}                          # block -> the fields of its records that hold a reference into the country
+        index = {}                          # id(record) -> {id(item): its place}, of records whose items moved
+
+        def fields_of(bi: int) -> list:
+            out = []
+
+            def walk(s: Struct):
+                for lst in [s.fields] + s.items:
+                    for f in lst:
+                        v = f.value
+                        if isinstance(v, Struct):
+                            walk(v)
+                        elif isinstance(v, _To) or (isinstance(v, Ref) and inside(v)):
+                            out.append(f)
+            for r in self.blocks[bi].records:
+                walk(r)
+            return out
+
+        def number(record, item, k: int) -> int:
+            """block << 24 | entry of the record, or of its item (``k``: where the item was
+            among the record's items, if known); -1: it is gone."""
+            bi = where.get(id(record))
+            if bi is None:
+                return -1
+            at = bi << 24 | record.entry
+            if item is None:
+                return at
+            items = record.items
+            if not (0 <= k < len(items) and items[k] is item):
+                places = index.get(id(record))
+                if places is None:
+                    places = index[id(record)] = {id(it): j for j, it in enumerate(items)}
+                k = places.get(id(item), -1)
+                if k < 0:
+                    return -1
+            return at + 1 + k
+
+        def target(v) -> int:
+            if isinstance(v, _To):
+                record, item, k = v.record, v.item, -1
+            else:
+                recs, e = old_records.get(v.block), v.entry
+                if recs is None or not 0 <= e < len(recs) or recs[e] is None:
+                    raise LitError("reference %s leaves the country's blocks" % v)
+                record, item, k = recs[e], old_items[v.block][e], old.item_numbers(v.block)[e] - 1
+            if item is not None:
+                record = holder.get(id(item), record)
+            at = number(record, item, k)
+            if at < 0:
+                raise LitError("a reference points at an entry that is gone")
+            return at
+
+        data, sizes, drawn = {}, {}, {}
+        dirty = set(self.blocks)
+        for _ in range(ROUNDS):
+            index.clear()
+            for bi, b in self.blocks.items():       # every record's entry, as its block is now
+                e = 0
+                for r in b.records:
+                    if where.get(id(r)) != bi:
+                        raise LitError("a record of block %d is not known to be there" % bi)
+                    r.entry = e
+                    e += 1 + len(r.items)
+                if e >> 24:
+                    raise LitError("block %d has %d entries" % (bi, e))
+            todo = {}                       # block -> the places its references point at
+            for bi, b in self.blocks.items():
+                fields = links.get(bi)
+                if fields is None:
+                    fields = links[bi] = fields_of(bi)
+                refs = array("Q", [target(f.value) for f in fields])
+                if bi not in dirty and drawn.get(bi) == refs:
+                    continue                # nothing in it, and nothing it points at, has moved
+                b.entry_count = sum(1 + len(r.items) for r in b.records if r.type != END)
+                todo[bi] = refs
+
+            def encode(span) -> list:
+                """[(block, its bytes, its records' sizes)] of the blocks ``span``."""
+                out = []
+                for bi in span:
+                    fields, symbolic = links[bi], []
+                    for f, to in zip(fields, todo[bi]):
+                        symbolic.append(f.value)
+                        f.value = Ref(to >> 24, to & 0xFFFFFF)
+                    try:
+                        size = []
+                        out.append((bi, encode_block(schema, self.blocks[bi], size), size))
+                    finally:
+                        for f, v in zip(fields, symbolic):
+                            f.value = v
+                return out
+            order = list(todo)
+            if _forked(len(order)):
+                parts = _in_jobs(encode, order, weight={bi: self.sizes.get(bi, 0) for bi in order})
+            else:
+                parts = [encode([bi]) for bi in order]
+            for part in parts:
+                for bi, encoded, size in part:
+                    data[bi], sizes[bi] = encoded, size
+                    drawn[bi] = todo[bi]
+            over = [bi for bi in sorted(data) if len(data[bi]) > self.limit]
+            if not over:
+                break
+            dirty = self._spread(over, data, sizes) if self.spread else set()
+            if not dirty:
+                raise BlockTooLarge(over[0], len(data[over[0]]), self.limit)
+            for bi in dirty:                # their records are others now
+                links.pop(bi, None)
+        else:
+            raise BlockTooLarge(over[0], len(data[over[0]]), self.limit)
+        remap = defaultdict(dict)
+        for bi, recs in old_records.items():
+            items, ks = old_items[bi], old.item_numbers(bi)
+            for e, record in enumerate(recs):
+                if record is None:
+                    continue
+                item = items[e]
+                at = number(record if item is None else holder.get(id(item), record), item, ks[e] - 1)
+                if at < 0:
+                    raise LitError("entry %d:%d is gone" % (bi, e))
+                if at != bi << 24 | e:
+                    remap[bi][e] = at & 0xFFFFFF if at >> 24 == bi else (at >> 24, at & 0xFFFFFF)
+        return {bi: d for bi, d in data.items() if d != self.lit.block(bi)}, dict(remap)
+
+    def finish_by_tables(self) -> tuple:
+        """``finish`` as it was until Dec 18, kept to compare with: every reference becomes
+        a ``_To`` first (``_symbolic``), and two tables give every record's and every
+        item's number in each round. For Germany's five million records and 13 million
+        references that was 2 GB on top of the session."""
         links = self._symbolic()
         for r in self.changed.values():
             if r.type == PAGE:
@@ -1909,6 +2073,7 @@ def lit_for_tiles(lit, country: str, report: dict, osm, incoming: dict, points: 
 
 
 def _lit_for_tiles(lit, country: str, report: dict, osm, incoming: dict, points, move: bool, tell=None) -> dict:
+    from .memory import apart
     first, last = country_blocks(lit, country)
     addresses, places = points if points is not None else entry_points(osm)
     roads = Roads()                     # a tile's list after another (``gdb_country.built_roads``)
@@ -1928,14 +2093,35 @@ def _lit_for_tiles(lit, country: str, report: dict, osm, incoming: dict, points,
         keep = {}                       # "before": what the check needs of this pass's original
         passes.append(keep)             # a country that needs more blocks is entered again where it moved
         say = None if tell is None else lambda done, n=len(passes) - 1: tell((done[0], done[1], n))
-        for attempt in range(8):
-            stats = {}
+        def once(say=None) -> tuple:
+            """(the blocks, the counts), or (None, the block too large with its size and the
+            limit); and the file of what the check needs of the original, if this made it."""
+            stats, mine = {}, dict(keep)
             try:
-                blocks = update_streets(L, first, last, roads, addresses, incoming, stats, places=places,
-                                        budgets=budgets, tell=say, keep=keep)
+                out = update_streets(L, first, last, roads, addresses, incoming, stats, places=places,
+                                     budgets=budgets, tell=say, keep=mine), stats
+            except BlockTooLarge as e:      # as a value: the exception does not come across whole
+                out = None, (e.block, e.size, e.limit)
+            made = mine.get("before") if "before" not in keep else None
+            return out + (made.handed_over() if made is not None else None,)
+
+        for attempt in range(8):
+            # in a process of its own (``APART``): the update's session is the largest thing
+            # of a country's build, and the check's session then starts in a process that
+            # never held it (in one process the check of Germany rose to 10.7 GB again
+            # after the update's 11: a freed session leaves its pages behind, Dec 17)
+            if not APART:
+                blocks, stats, path = once(say)
+            elif say is None:
+                blocks, stats, path = apart(once)
+            else:
+                blocks, stats, path = apart(once, say)
+            if path is not None:
+                keep["before"] = _Kept(L, first, last, path=path)
+            if blocks is not None:
                 break
-            except BlockTooLarge as e:
-                budgets[e.block] = budgets.get(e.block, e.limit) - (e.size - e.limit) - 256
+            block, size, limit = stats
+            budgets[block] = budgets.get(block, limit) - (size - limit) - 256
         else:
             raise LitError("blocks too large after %d attempts: %s" % (attempt + 1, sorted(budgets)))
         stats["blocks_held_back"] = dict(budgets)
@@ -1952,6 +2138,9 @@ def _lit_for_tiles(lit, country: str, report: dict, osm, incoming: dict, points,
         blocks = {**moved, **blocks}
     else:
         stats["check"] = check_update(lit, first, last, blocks, stats["renumbered"], passes[-1].get("before"))
+    for keep in passes:
+        if "before" in keep:
+            keep.pop("before").close()
     report["entry"] = stats
     return blocks
 
@@ -2184,10 +2373,10 @@ class _Before:
         found = {id(c.record): c for c in (communes(old) if found is None else found)}
         self.key = key = choose_collation(old, list(found.values()))
         self.communes = len(found)
-        at = {id(r): k for k, (r, item) in old.old.items() if item is None}
         # was each commune's list in order: by where its record is, and (``place``) by
         # where it is after the update
-        self.fine_at = [(at[i], _in_order_by(key, c)) for i, c in found.items() if i in at]
+        at = {i: _decoded_at(old, c.record) for i, c in found.items()}
+        self.fine_at = [(at[i], _in_order_by(key, c)) for i, c in found.items() if at[i] is not None]
         self.was_fine = None
         if remap is not None:
             self.place(remap)
@@ -2229,6 +2418,15 @@ class _Before:
                    list(zip(self.crossing_block[a:z], self.crossing_entry[a:z])))
 
 
+def _decoded_at(s: Session, record) -> Optional[tuple]:
+    """(block, entry) of a record of a session that has not changed since it was decoded;
+    None for a record that is not one of its entries. (A table of every record's place
+    for the few communes asked about was 1 GB of Germany's check, Dec 18.)"""
+    block = s.where.get(id(record))
+    hit = s.old.get((block, record.entry)) if block is not None else None
+    return (block, record.entry) if hit is not None and hit[0] is record and hit[1] is None else None
+
+
 def _in_order_by(key, c) -> bool:
     """Is a commune's street list usable and in the order of ``key``?"""
     keys = [key(n[0]) for n in c.names]
@@ -2240,27 +2438,45 @@ class _Kept:
     anything and kept in a temporary file until the check (not in memory: the update's
     session is the largest thing of a country's build). Decoding a country's blocks is
     a third of its destination entry's time, and the check decoded the original once
-    more only for this (Germany: 17 minutes of a session of 8 GB, Dec 17)."""
+    more only for this (Germany: 17 minutes of a session of 8 GB, Dec 17). The file has
+    a name, so that the process of the update can hand it to the one of the check
+    (``handed_over``, ``path``)."""
 
-    def __init__(self, lit, first: int, last: int, before: _Before):
+    def __init__(self, lit, first: int, last: int, before: Optional[_Before] = None, path: Optional[str] = None):
         self.lit, self.first, self.last = lit, first, last
-        self.file = tempfile.TemporaryFile()
-        pickle.dump(before, self.file, pickle.HIGHEST_PROTOCOL)
+        if path is None:
+            fd, path = tempfile.mkstemp(prefix="ntg1-entry-", suffix=".pkl")
+            with os.fdopen(fd, "wb") as f:
+                pickle.dump(before, f, pickle.HIGHEST_PROTOCOL)
+        self.path = path
 
     def before(self, lit, first: int, last: int) -> Optional[_Before]:
         """It, if it is what ``_Before(Session(lit, first, last))`` would be: the blocks
         are the same bytes, and the blocks the update's session had after ``last`` held
         only their end markers. Else None: the original is decoded again."""
-        if first != self.first or last > self.last:
+        if first != self.first or last > self.last or self.path is None:
             return None
         if lit is not self.lit and any(lit.block(i) != self.lit.block(i) for i in range(first, last + 1)):
             return None
-        self.file.seek(0)
-        before = pickle.load(self.file)
+        with open(self.path, "rb") as f:
+            before = pickle.load(f)
         return before if before.upto(last) else None
 
+    def handed_over(self) -> Optional[str]:
+        """The file's name, for a ``_Kept`` of another process (``path``); this one lets go of it."""
+        path, self.path = self.path, None
+        return path
+
     def close(self) -> None:
-        self.file.close()
+        path, self.path = self.path, None
+        if path is not None:
+            try:
+                os.remove(path)
+            except OSError:
+                pass
+
+    def __del__(self):
+        self.close()
 
 
 def check_update(lit, first: int, last: int, new_blocks: dict, remap: dict, kept: Optional[_Kept] = None) -> dict:
@@ -2328,9 +2544,8 @@ def check_update(lit, first: int, last: int, new_blocks: dict, remap: dict, kept
     new.key = before.key
     # lists that the original has out of order or with another index (Belgium 33 of 657,
     # the Netherlands about 100 of 393: neither collation fits all) need only stay as they were
-    at_new = {id(r): k for k, (r, item) in new.old.items() if item is None}
     for c in after:
-        if not before.was_fine.get(at_new.get(id(c.record)), True):
+        if not before.was_fine.get(_decoded_at(new, c.record), True):
             count["lists_not_in_order_before"] += 1
             continue
         if not _in_order_by(new.key, c):

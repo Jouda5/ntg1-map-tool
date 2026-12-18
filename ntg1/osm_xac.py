@@ -1472,17 +1472,19 @@ def build(disc, tile: str, osm, sides, include=None, report: Optional[dict] = No
 def _follow(disc, m, state: dict, report: dict, names=None) -> Optional[bytes]:
     """A member that names a tile laid out anew (``state``, from ``build``), with its
     border slots at the tile's new node addresses and its street links at the tile's new
-    name IDs; None when nothing in it changes. ``names(payload)``: whether a vector block
-    names any of the tile's old blocks (None: every block is read)."""
+    name IDs; None when nothing in it changes. ``names(at, payload)``: whether the vector
+    block at ``at`` on the disc names any of the tile's old blocks, ``payload()`` giving
+    its bytes if they are needed for that (None: every block is read)."""
     from . import name_order, xac_refs
     from .xac_relayout import _rebuild
     rep = {}
     for s in disc.inspect(m).sections:
         if s.name == "VEKTORBLOCK":
-            raw = disc.read(m.offset + s.offset, s.size)
-            new = raw[20:]
-            if names is not None and not names(new):
+            at = m.offset + s.offset
+            if names is not None and not names(at, lambda: disc.read(at + 20, s.size - 20)):
                 continue
+            raw = disc.read(at, s.size)
+            new = raw[20:]
             for ids, remap, new_ids in state["remaps"]:
                 new = xac_refs.remap_border_tails(new, ids, remap, new_ids)
             if new != raw[20:]:
@@ -1649,7 +1651,7 @@ def _merge_layouts(disc, tiles: list, laid: dict, done=None) -> dict:
     still to come is their members and units as bytes."""
     import hashlib
     from . import xac_refs
-    from .xac_relayout import Live, beside, names_blocks
+    from .xac_relayout import Live, _sections, beside
 
     def get(t):
         return laid[t]() if callable(laid[t]) else laid[t]
@@ -1672,6 +1674,26 @@ def _merge_layouts(disc, tiles: list, laid: dict, done=None) -> dict:
         if key not in seen:
             seen[key] = frozenset(tail[1 + 2 * k] for _, tail in xv.border_tails(payload) for k in range(4))
         return seen[key]
+    # ... and by where a block is in ``live``: the bytes at a place never change there (a
+    # member put anew gets a new place), so a block is read and hashed once, not for
+    # every tile that asks (most of Germany's 16 minutes here were that, Dec 18)
+    at_names = {}
+
+    def names_at(at: int, payload) -> frozenset:
+        found = at_names.get(at)
+        if found is None:
+            found = at_names[at] = named_by(payload())
+        return found
+
+    def names_any(m, wanted: set) -> bool:
+        """``xac_relayout.names_blocks`` of a member of ``live``."""
+        view = live.view
+        for s in _sections(view, m):
+            if s.name == "VEKTORBLOCK":
+                at = m.offset + s.offset
+                if not wanted.isdisjoint(names_at(at, lambda: view.read(at + 20, s.size - 20))):
+                    return True
+        return False
     units = {key: named_by(unit[20:]) for key, unit in pending.items()}
     out = {}
     for t in tiles:
@@ -1702,7 +1724,7 @@ def _merge_layouts(disc, tiles: list, laid: dict, done=None) -> dict:
                 named.append(live.member(name))
             else:
                 m = live.member(name)
-                if beside(box, unpack_from(">4i", live.view.read(m.offset, 100), 84)) and names_blocks(live.view, m, wanted):
+                if beside(box, unpack_from(">4i", live.view.read(m.offset, 100), 84)) and names_any(m, wanted):
                     named.append(m)
         for (u, lv), ids in units.items():      # ... and the units of the tiles still to come
             if wanted.isdisjoint(ids):
@@ -1713,7 +1735,7 @@ def _merge_layouts(disc, tiles: list, laid: dict, done=None) -> dict:
             pending[(u, lv)] = pending[(u, lv)][:20] + payload
             units[(u, lv)] = named_by(payload)
         _shared(live.view, state, new, rep, state["pois"], named=named,
-                names=lambda payload, wanted=wanted: not wanted.isdisjoint(named_by(payload)))
+                names=lambda at, payload, wanted=wanted: not wanted.isdisjoint(names_at(at, payload)))
         out.update(new)
         for name, data in new.items():
             live.put(name, data)

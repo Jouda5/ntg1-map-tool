@@ -383,6 +383,17 @@ class LuxembourgEntryTests(unittest.TestCase):
         self.assertEqual((report.get("added", 0), report.get("numbers_added", 0)), (0, 0))
         self.assertEqual((report["new_no_room"], report["numbers_not_added"]), (1, 1))
 
+    def test_finishing_without_tables_gives_what_the_tables_gave(self):
+        """``Session.finish`` finds each reference's new number from the entries as they
+        were decoded; ``finish_by_tables`` is the way with a table of every record and
+        item. With records handed between blocks, so that most entries get new numbers."""
+        limit = 24000
+        new = lu.Session(self.lit, self.first, self.last, limit=limit).finish()
+        old = lu.Session(self.lit, self.first, self.last, limit=limit).finish_by_tables()
+        self.assertEqual(new, old)
+        self.assertGreater(sum(map(len, new[1].values())), 10000)
+        self.assertTrue(any(isinstance(v, tuple) for m in new[1].values() for v in m.values()))    # in another block
+
     def test_a_full_block_hands_records_to_its_neighbours(self):
         limit = 24000                                                   # eight of the 24 blocks are larger
         self.assertGreater(sum(1 for i in range(self.first, self.last + 1) if len(self.lit.block(i)) > limit), 5)
@@ -518,7 +529,8 @@ class BlocksInProcessesTests(unittest.TestCase):
                 self.assertEqual(many.blocks[i], one.blocks[i])
             # every block encoded in a worker is the original's bytes: nothing changed
             self.assertEqual(many.finish(), ({}, {}))
-        self.assertEqual(forked, [last - first + 1] * 2)        # decoded and encoded apart
+        both = os.environ.get("NTG1_FINISH") == "both"          # then the old way encodes them once more
+        self.assertEqual(forked, [last - first + 1] * (3 if both else 2))       # decoded and encoded apart
         self.assertEqual(one.finish(), ({}, {}))
 
 

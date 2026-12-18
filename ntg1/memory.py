@@ -484,6 +484,9 @@ def told(budget: Budget, most: int, held: float) -> str:
     return text
 
 
+_APART: list = []           # not empty: this process is the other process of an ``apart``
+
+
 def apart(fn, tell=None):
     """``fn()``, in a forked process of its own where a process can fork: the memory it
     takes goes back to the system when it ends, and this process grows by the result
@@ -501,6 +504,7 @@ def apart(fn, tell=None):
 
     def work():
         r.close()
+        _APART.append(True)
         watch_stacks()
         try:
             value = fn() if tell is None else fn(lambda x: w.send_bytes(pickle.dumps((None, x))))
@@ -518,7 +522,8 @@ def apart(fn, tell=None):
         child = ctx.Process(target=work)
         child.start()
     finally:
-        gc.unfreeze()
+        if not _APART:                  # a process that was forked like this stays as it is: what it
+            gc.unfreeze()               # got from its parent was frozen there, and would thaw with its own
     w.close()
     try:
         while True:

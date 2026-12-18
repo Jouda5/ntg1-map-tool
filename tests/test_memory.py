@@ -191,3 +191,27 @@ class TestRunForked(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+@unittest.skipUnless(CAN_FORK, "needs fork")
+class TestApart(unittest.TestCase):
+    def test_the_result_comes_across_and_what_is_said_on_the_way(self):
+        said = []
+        self.assertNotEqual(M.apart(lambda say: [say(n) for n in (1, 2)] and os.getpid(), said.append), os.getpid())
+        self.assertEqual(said, [1, 2])
+        with self.assertRaises(KeyError):
+            M.apart(lambda: {}["no"])
+
+    def test_a_process_apart_puts_work_apart_itself_and_stays_frozen(self):
+        """What a process got from its parent was frozen there (its collector leaves it
+        alone, and copies none of it): putting work apart once more must not thaw it."""
+        import gc
+
+        def outer(say):
+            before = gc.get_freeze_count()
+            value = M.apart(lambda tell: tell("inner") or 6 * 7, say)
+            return value, before > 0, gc.get_freeze_count() >= before
+        said = []
+        self.assertEqual(M.apart(outer, said.append), (42, True, True))
+        self.assertEqual(said, ["inner"])
+        self.assertEqual(gc.get_freeze_count(), 0)              # this process thaws: it goes on as it was

@@ -591,10 +591,27 @@ def cut(path: str, boxes: dict, files: dict, ways: Callable, relations: Optional
             _JOB.pop(name)
         del firsts, ids_of, lons_of, lats_of, outer, memo
         _JOB.update(relations_of=relations_of, more_nodes=more_nodes)
-        done = 0
-        for i, n_w, n_n in _each(_finish, list(range(len(keys))), workers if part_workers is None else part_workers):
-            done += 1
-            said(0.9, 0.1, done, len(keys))
+        done = [0]
+
+        def put_together(*_):
+            done[0] += 1
+            said(0.9, 0.1, done[0], len(keys))
+        finishers = workers if part_workers is None else part_workers
+        if finishers > 1 and len(keys) > 1 and osm_pbf._can_fork():
+            # each of these holds a whole part: only as many at once as the memory that is
+            # free holds, the largest first (Poland's twelve took 10 GB together, Dec 18;
+            # a pool of a fixed size does not look)
+            import gc
+            from .memory import run_forked
+            spooled = [os.path.join(tmp, "t%05d" % i) for i in range(len(keys))]
+            sizes = [os.path.getsize(name) if os.path.exists(name) else 0 for name in spooled]
+            gc.collect()
+            run_forked(_finish, list(range(len(keys))), finishers, done=put_together, size=sizes.__getitem__,
+                       order=sorted(range(len(keys)), key=lambda i: -sizes[i]))
+        else:
+            for i in range(len(keys)):
+                _finish(i)
+                put_together()
         for name in (addresses_file, left_out_file):
             if name:
                 os.replace(name + ".new", name)
