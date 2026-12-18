@@ -284,7 +284,8 @@ def _find_line(parent: str) -> tuple:
     from . import osm_tile, osm_xac
     piece = _LINES.get("pieces", {}).get(parent)
     disc, ptile = _LINES["disc"], "ED722_" + (piece[0] if piece else parent)
-    sides = piece[1] if piece else osm_xac.tile_sides(disc, ptile)
+    kept = (lambda name, make: osm_xac._cached(name, make, _LINES["cache"])) if _LINES.get("cache") else None
+    sides = piece[1] if piece else osm_xac.tile_sides(disc, ptile, kept=kept)
     if not piece and _LINES["lines"].get(parent) is not None:
         return sides, _LINES["lines"][parent]
     pm = next(m for m in disc.members if m.name == ptile + "_1.xac")

@@ -148,8 +148,14 @@ COUNTRIES = {c.code: c for c in (
 def roads(tags: dict) -> bool:
     """The roads a country is built with: the street network, service roads other than
     parking aisles and driveways, and paved tracks (``osm_tile.minor_roads``)."""
-    from .osm_tile import VEHICLE, minor_roads
-    return tags.get("highway") in VEHICLE - LEFT_OUT or minor_roads(tags)
+    if not _ROADS:                      # once: three million calls for a large tile
+        from .osm_tile import VEHICLE, minor_roads
+        _ROADS.append((frozenset(VEHICLE - LEFT_OUT), minor_roads))
+    kinds, minor_roads = _ROADS[0]
+    return tags.get("highway") in kinds or minor_roads(tags)
+
+
+_ROADS: list = []
 
 
 def extract_file(path: str, directory: str = EXTRACT_DIR) -> str:

@@ -91,7 +91,7 @@ def old_border_nodes(disc, member_name: str, old=None) -> tuple:
     it would cut that road, also in the middle of the tile."""
     from .geometry import GeometryDecoder
     if old is None:
-        old = GeometryDecoder.decode(disc, next(m for m in disc.members if m.name == member_name))
+        old = GeometryDecoder.decode(disc, next(m for m in disc.members if m.name == member_name), plain=True)
     index = {p.recordOffset: i for i, p in enumerate(old.points)}
     at = collections.defaultdict(list)
     for e in old.edges:
@@ -2480,7 +2480,7 @@ def _graph_job(t):
         elif agreed:                    # the tile's area is the same as the first time
             sides = _JOB["sides"][t] if _JOB["cache"] is None else _load(_graph_name(t, own=True))[0]
         else:
-            sides = tile_sides(disc, t)
+            sides = tile_sides(disc, t, kept=None if _JOB["cache"] is None else _cached)
         border, inward = old_border_nodes(disc, t + "_1.xac")
         if h:
             border = {key: xy for key, xy in border.items() if h["sides"].half(xy)}
@@ -3467,7 +3467,32 @@ def sides_stamp(disc, tile: str) -> str:
     return _stamp(SIDE_SAMPLE, SIDE_PAD, h.hexdigest())
 
 
-def tile_sides(disc, tile: str):
+def side_points(disc, member) -> tuple:
+    """What ``tile_sides`` takes of one detailed tile, as its own or as a neighbour: (the
+    places of its nodes, in their order; the points along its links, every
+    ``SIDE_SAMPLE`` units; the places of its border nodes, a set)."""
+    from .geometry import GeometryDecoder
+    g = GeometryDecoder.decode(disc, member, plain=True)
+    nodes = [(p.x, p.y) for p in g.points]
+    along = []
+    for e in g.edges:
+        a, b = g.points[e.from_], g.points[e.to]
+        n = int(max(abs(b.x - a.x), abs(b.y - a.y)) // SIDE_SAMPLE)
+        along += [(a.x + (b.x - a.x) * i // (n + 1), a.y + (b.y - a.y) * i // (n + 1)) for i in range(1, n + 1)]
+    pos = {p.recordOffset: p for p in g.points}
+    border = {(pos[b.recordOffset].x, pos[b.recordOffset].y) for b in g.boundaryNodes}
+    return nodes, along, border
+
+
+def side_points_name(disc, member) -> str:
+    """The name of a tile's ``side_points`` in a build cache: one file for the tile and
+    for each tile it is a neighbour of."""
+    import hashlib
+    return "%s-%s-points" % (member.name[:-len("_1.xac")], _stamp(
+        CACHE_VERSION, SIDE_SAMPLE, hashlib.sha1(disc.read(member.offset, member.size)).hexdigest()))
+
+
+def tile_sides(disc, tile: str, kept=None):
     """``osm_tile.Sides`` for a tile: its own roads against those of the neighbouring
     detailed tiles. Each road counts with its nodes and with points along its links
     (every ``SIDE_SAMPLE`` units), so a point on an old road belongs to that road's tile
@@ -3479,7 +3504,37 @@ def tile_sides(disc, tile: str):
     can lie side by side with no old road between them (``CZ18`` and ``CZ1B`` along a
     military area), and each would take the other's roads for its own. Points that this
     tile and a neighbour both have are left out as well, so that two tiles' sides are
-    each other's reverse: a place is in one of them and not in the other."""
+    each other's reverse: a place is in one of them and not in the other.
+
+    ``kept(name, make)``: where a tile's ``side_points`` are kept (a build cache), so
+    that a tile is read once and not again for each of its neighbours (a large Polish
+    tile's sides: 55 seconds for nine tiles read in full, Dec 18)."""
+    from .osm_tile import Sides
+
+    def of(m):
+        return kept(side_points_name(disc, m), lambda: side_points(disc, m)) if kept else side_points(disc, m)
+
+    def points(m, border):
+        nodes, along, _ = of(m)
+        return [p for p in nodes if p not in border] + along
+    m1 = next(m for m in disc.members if m.name == tile + "_1.xac")
+    border = of(m1)[2]
+    outside = []
+    for m in side_neighbours(disc, tile):
+        outside += points(m, border)
+    # a point that this tile and a neighbour both have (not only border nodes: the disc
+    # has other nodes of two tiles at one place) says nothing about the side, and each
+    # tile would count it as its own
+    inside = points(m1, border)
+    both = set(inside) & set(outside)
+    if both:
+        inside, outside = [p for p in inside if p not in both], [p for p in outside if p not in both]
+    return Sides(inside, outside)
+
+
+def tile_sides_whole(disc, tile: str):
+    """``tile_sides`` as it was until Dec 18, each tile decoded in full: the tests'
+    reference."""
     from .geometry import GeometryDecoder
     from .osm_tile import Sides
 
@@ -3497,9 +3552,6 @@ def tile_sides(disc, tile: str):
     outside = []
     for m in side_neighbours(disc, tile):
         outside += points(GeometryDecoder.decode(disc, m), border)
-    # a point that this tile and a neighbour both have (not only border nodes: the disc
-    # has other nodes of two tiles at one place) says nothing about the side, and each
-    # tile would count it as its own
     inside = points(g, border)
     both = set(inside) & set(outside)
     if both:

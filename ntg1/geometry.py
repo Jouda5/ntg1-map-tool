@@ -578,7 +578,11 @@ class GeometryDecoder:
                                f"{map_.declaredLinks} links declared by the decoded blocks.")
 
     @staticmethod
-    def decode(disc, item: Item) -> DecodedMap:
+    def decode(disc, item: Item, plain: bool = False) -> DecodedMap:
+        """``plain``: the nodes, links and border nodes only (points, records, edges,
+        boundaryNodes), without the links' attributes, costs, names, places and house
+        numbers: what ``osm_xac.tile_sides`` and ``old_border_nodes`` read, in about
+        half the time."""
         inspection = disc.inspect(item)
         output = DecodedMap()
         if not (disc.content_is_verified or disc.knownMap):
@@ -626,6 +630,8 @@ class GeometryDecoder:
         if inspection.consumed < item.size:
             output.notes.append(inspection.explanation)
         GeometryDecoder.topology(output, [s.offset for s in inspection.sections if s.name == "VEKTORBLOCK"])
+        if plain:
+            return output
 
         from .attributes import AttributeDecoder, AttributeDictionary
         try:
