@@ -97,16 +97,63 @@ class TestBudget(unittest.TestCase):
         b = M.Budget(base=1 * GB, per_size=40.0)
         self.assertEqual(b.estimate(100 << 20), 1 * GB + (4000 << 20))
         b.saw(2 * GB, 50 << 20, finished=True)
+        self.assertAlmostEqual(b.estimate(300 << 20), M.MARGIN * 2 * GB, delta=2)   # one peak: that for all
         b.saw(6 * GB, 300 << 20, finished=True)
-        base = int(M.MARGIN * 2 * GB)
-        self.assertEqual(b.base, base)
-        self.assertAlmostEqual(b.per_size, (M.MARGIN * 6 * GB - base) / (300 << 20))
-        self.assertGreaterEqual(b.estimate(300 << 20), int(M.MARGIN * 6 * GB) - 1)
+        # the line through the two (with the margin), and no less than the smaller
+        self.assertAlmostEqual(b.per_size, M.MARGIN * 4 * GB / (250 << 20))
+        self.assertAlmostEqual(b.estimate(50 << 20) / GB, M.MARGIN * 2, places=3)
+        self.assertAlmostEqual(b.estimate(300 << 20) / GB, M.MARGIN * 6, places=3)
+        self.assertAlmostEqual(b.estimate(175 << 20) / GB, M.MARGIN * 4, places=3)
+        self.assertAlmostEqual(b.estimate(1 << 20), M.MARGIN * 2 * GB, delta=2)
+        self.assertAlmostEqual(b.estimate(550 << 20) / GB, M.MARGIN * 10, places=3)
+
+    def test_jobs_of_next_to_no_input_do_not_make_the_estimate_steep(self):
+        # Germany's assembly, Dec 18: tiles of 0.5 to 1,400 kB, about 17 MB + 170 bytes per
+        # byte; the tile of 548 bytes took 3 MB more than the smallest job
+        MB = 1 << 20
+        jobs = [(548, 20 * MB), (3700, 19 * MB), (3800, 17 * MB), (10680, 18 * MB)]
+        jobs += [(k * 50_000, int(17 * MB + 170 * k * 50_000 * (1 + 0.1 * ((k * 7) % 5 - 2) / 2))) for k in range(1, 28)]
+        for order in (jobs, jobs[::-1], jobs[1::2] + jobs[::2]):
+            b = M.Budget()
+            for size, peak in order:
+                b.saw(peak, size, finished=True)
+                for s, p in b.peaks:                    # never under what a job took
+                    self.assertGreaterEqual(b.estimate(s), int(M.MARGIN * p) - 1)
+            self.assertLess(b.estimate(1_350_000), 1.5 * M.MARGIN * (17 * MB + 170 * 1_350_000))
+            self.assertLess(b.per_size, 300)
+
+    def test_the_line_over_the_peaks(self):
+        over = M._line_over
+        self.assertEqual(over([(10, 5.0)]), (5.0, 0.0))
+        self.assertEqual(over([(10, 5.0), (10, 7.0)]), (7.0, 0.0))
+        self.assertEqual(over([(10, 5.0), (20, 3.0)]), (5.0, 0.0))              # falling: the highest
+        self.assertEqual(over([(10, 5.0), (20, 15.0)]), (0.0, 0.75))            # would start below zero
+        a, b = over([(10, 5.0), (20, 6.0), (30, 7.0), (20, 1.0)])
+        self.assertAlmostEqual(a, 4.0)
+        self.assertAlmostEqual(b, 0.1)
+        # the edge of the hull over the mean size (25): from (20, 9) to (40, 10)
+        a, b = over([(0.5, 2.0), (10, 5.0), (20, 9.0), (30, 9.2), (40, 10.0), (50, 10.1)])
+        self.assertAlmostEqual(b, 0.05)
+        self.assertAlmostEqual(a, 8.0)
 
     def test_a_running_job_above_its_estimate_raises_it(self):
         b = M.Budget(base=1 * GB, per_size=10.0)
         b.saw(12 * GB, 300 << 20, finished=False)
         self.assertGreaterEqual(b.estimate(300 << 20), int(M.MARGIN * 12 * GB) - 1)
+        # with finished jobs: the line over them and the running one, until the next finishes
+        b = M.Budget()
+        b.saw(1 * GB, 100 << 20, finished=True)
+        b.saw(2 * GB, 200 << 20, finished=True)
+        before = b.estimate(400 << 20)
+        b.saw(9 * GB, 400 << 20, finished=False)
+        self.assertGreaterEqual(b.estimate(400 << 20), int(M.MARGIN * 9 * GB) - 1)
+        self.assertGreaterEqual(b.estimate(100 << 20), int(M.MARGIN * 1 * GB) - 1)
+        b.saw(3 * GB, 2 << 20, finished=False)          # a small one over it does not make it steep
+        self.assertLess(b.estimate(400 << 20), 13 * GB)
+        self.assertGreaterEqual(b.estimate(2 << 20), int(M.MARGIN * 3 * GB) - 1)
+        b.saw(3 * GB, 300 << 20, finished=True)
+        self.assertEqual(b.live, {})
+        self.assertLessEqual(b.estimate(400 << 20), int(before * 1.01))
 
     def test_jobs_without_a_size(self):
         b = M.Budget(default=4 * GB)

@@ -709,6 +709,16 @@ SHA-256 `40eb8f0d…2145e`).
   64 bits of each name now (`_name_mark`), reads a page's names once and
   lets them go, and asks for the place of the communes' records only
   (`_decoded_at`).
+- **A job's memory estimate: the lowest line over the peaks** (Dec 18).
+  `memory.Budget` took the smallest peak as its base and the steepest
+  rise above it per byte of input as its slope. Germany's assembly read
+  its 443 tiles' link ends one process at a time with 15 GB free: a tile
+  of 548 bytes that took 3 MB more than the smallest job had made the
+  slope thousands of bytes per byte, and every tile of a MB looked like
+  many GB. The estimate is now the line over all peaks that is lowest
+  at the jobs' mean size (`_line_over`: an edge of the peaks' upper
+  hull), never under the smallest peak. On Germany's tiles: 0.30 GB for
+  the largest (it took 0.23) instead of 1.18, and 11 at once.
 - **The tiles' areas in a file while destination entry and the map run**
   (Dec 18). The main process only waits then, and what it holds lies
   under the build's largest processes (Germany: 3.0 to 3.6 GB beside the

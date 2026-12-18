@@ -297,21 +297,34 @@ class _Job:
 
 class Budget:
     """The memory estimate of a job (``run_forked``): ``base + per_size * size``, learned
-    from the jobs' peaks: ``base`` the smallest peak of a finished job, ``per_size`` the
-    steepest rise above it per byte of size, each with a margin. Before a job has
-    finished the priors hold; a running job above its estimate raises it at once. Jobs
-    without a size: the largest peak seen."""
+    from the jobs' peaks (each with a margin): the line over all of them that is lowest
+    at their mean size (``_line_over``), and never less than the smallest peak. Before a
+    job has finished the priors hold; a running job above its estimate raises it at
+    once. Jobs without a size: the largest peak seen.
+
+    (Until Dec 18 the line went from the smallest peak through the steepest rise per
+    byte above it. A job of next to no input a few MB above the smallest then gave
+    thousands of bytes per byte: Germany's assembly read its tiles' link ends one
+    process at a time with 15 GB free, after a tile of 548 bytes.)"""
 
     def __init__(self, base: int = 1 * GB, per_size: float = PRIOR_PER_SIZE, default: int = DEFAULT_JOB_BYTES):
         self.base, self.per_size, self.default = base, per_size, default
+        self.floor = 0                  # the smallest peak of a finished job with a size (with the margin)
         self.peaks = []                 # (size, peak) of the finished jobs
+        self.live = {}                  # size -> peak of running jobs that went over their estimate
         self.running_peak = 0           # the largest peak of a running job without a size
 
     def estimate(self, size: Optional[float]) -> int:
         if not size:
             seen = [MARGIN * p for s, p in self.peaks if not s]
             return int(max(max(seen) if seen else self.default, MARGIN * self.running_peak))
-        return int(self.base + self.per_size * size)
+        return int(max(self.floor, self.base + self.per_size * size))
+
+    def _fit(self) -> None:
+        sized = [(s, MARGIN * p) for s, p in self.peaks if s]
+        self.floor = int(min(p for _, p in sized))
+        base, self.per_size = _line_over(sized + [(s, MARGIN * p) for s, p in self.live.items()])
+        self.base = int(base) + 1
 
     def saw(self, peak: int, size: Optional[float], finished: bool) -> None:
         """A job's memory so far (``finished``: its peak)."""
@@ -325,11 +338,43 @@ class Budget:
             return
         if finished:
             self.peaks.append((size, peak))
-            sized = [(s, p) for s, p in self.peaks if s]
-            self.base = int(MARGIN * min(p for _, p in sized))
-            self.per_size = max([0.0] + [(MARGIN * p - self.base) / s for s, p in sized])
-        if MARGIN * peak > self.estimate(size):
-            self.per_size = (MARGIN * peak - self.base) / size
+            self.live = {}              # those still over say so again at the next look
+            self._fit()
+        elif MARGIN * peak > self.estimate(size) + 1:
+            if self.floor:              # with the finished jobs' peaks: the line over them and this one
+                self.live[size] = max(peak, self.live.get(size, 0))
+                self._fit()
+            else:                       # on the priors still
+                self.per_size = (MARGIN * peak - self.base) / size
+
+
+def _line_over(points: list) -> tuple:
+    """(a, b) of the line ``a + b * size``, a >= 0 and b >= 0, that lies over all
+    ``points`` (size, peak) and is lowest at their mean size: of all such lines the one
+    with the smallest estimates in sum for jobs like these. It is the edge over the mean
+    size of the points' upper hull; where that edge falls, the level of the highest
+    point; where it would start below zero, the ray from zero over all points."""
+    top: dict = {}
+    for s, p in points:
+        top[s] = max(p, top.get(s, 0))
+    highest = max(top.values())
+    if len(top) == 1:
+        return highest, 0.0
+    hull: list = []
+    for s, p in sorted(top.items()):            # the upper hull, by size
+        while len(hull) >= 2 and ((hull[-1][0] - hull[-2][0]) * (p - hull[-2][1])
+                                  - (hull[-1][1] - hull[-2][1]) * (s - hull[-2][0])) >= 0:
+            hull.pop()
+        hull.append((s, p))
+    mean = sum(s for s, _ in points) / len(points)
+    (s0, p0), (s1, p1) = next((a, b) for a, b in zip(hull, hull[1:]) if mean <= b[0])
+    b = (p1 - p0) / (s1 - s0)
+    if b <= 0:
+        return highest, 0.0
+    a = p0 - b * s0
+    if a < 0:
+        return 0.0, max(p / s for s, p in top.items())
+    return a, b
 
 
 def run_forked(fn, items: list, workers: int, order: Optional[list] = None,
