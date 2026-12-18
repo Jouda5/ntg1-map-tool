@@ -221,7 +221,8 @@ def new_tile_input(disc, member_name: str, osm, sides, templates: Optional[ae.Te
     for lid, cls in joined.items():
         with_class(lid, cls, "joined")
     border = {n: _old_tail(records[key]) for n, key in graph.border.items()}
-    for n in graph.new_border:          # the slots are filled when both tiles are laid out
+    new_border = sorted(graph.new_border)   # a set of ("cut", n): in another order each run
+    for n in new_border:                # the slots are filled when both tiles are laid out
         border[n] = list(NEW_BORDER_TAIL)
     from .turn_restrictions import from_osm
     forbidden, _ = from_osm(osm, {lid: (a, b, wid, links[lid].word) for lid, a, b, tags, wid in graph.links})
@@ -237,7 +238,7 @@ def new_tile_input(disc, member_name: str, osm, sides, templates: Optional[ae.Te
               "classes_evened": sum(1 for i in info.values() if "evened" in i),
               "classes_ramp": sum(1 for i in info.values() if "ramp" in i),
               "classes_joined": sum(1 for i in info.values() if "joined" in i)}
-    return NewTile(tile, info, dict(graph.border), {n: graph.free_cuts[n] for n in graph.new_border}, joined,
+    return NewTile(tile, info, dict(graph.border), {n: graph.free_cuts[n] for n in new_border}, joined,
                    templates=templates)
 
 
@@ -444,7 +445,7 @@ def group_selection(tiles: dict, tables, level: int, within: dict, joins=(), als
     graph.border = {tn for group in at.values() if len(group) == 1 for tn in group
                     if tn in graph.at and tn not in inner}
     graph.border |= {tn for tn in map(tuple, also) if tn[0] in tiles and tn in graph.at and tn not in inner}
-    used = hl.transit_links(graph, tables, hl.ALL_LEVELS, (hl.is_tunnel,) if level < 4 else ())
+    used = hl.transit_links(graph, tables, hl.ALL_LEVELS, (hl.is_tunnel,) if level < 4 else (), in_order=True)
     out = {t: set() for t in tiles}
     for t, i in used:
         out[t].add(i)
@@ -1957,7 +1958,7 @@ def set_border_slots(member: bytes, changes: dict) -> bytes:
 
 
 CLIP_MARGIN = 0.1           # degrees around a tile's old roads: its part of the extract
-CACHE_VERSION = 10          # bump when what the per-tile phases of build_group compute changes; 8: templates not learned from links far below a main road, 9: nor from links matched to an address, 10: a loose piece joined by its ways in the order of their ids (the same in every run) building's outline
+CACHE_VERSION = 11          # bump when what the per-tile phases of build_group compute changes; 8: templates not learned from links far below a main road, 9: nor from links matched to an address building's outline, 10: a loose piece joined by its ways in the order of their ids (the same in every run), 11: a group's search with a link of no length right from both ends, equal routes by the links' order
 LAYOUT_VERSION = 8          # bump when build() changes (the layouts kept in the cache); 3: Cyrillic names (latin.py), 4: V19 punctuation only, 5: old border pairs can gain a level, 6: their marks survive the second read of the slots, 7: a tail for an old node that has the slot without a node of its own, 8: the roads in a file of their own (KeptRoads)
 _JOB = {}                   # what build_group's worker processes read (inherited by fork)
 

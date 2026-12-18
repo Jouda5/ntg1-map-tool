@@ -73,6 +73,61 @@ class TransitMarksTests(unittest.TestCase):
                 self.assertEqual(self.chosen(g, got), want, (seed, levels, avoid))
             self.assertGreater(len(want), 20)
 
+    def test_links_of_no_length_and_links_due_north(self):
+        """Seen from its far end a link of no length heads 0 as from its near end, not
+        -180 (``Graph.heading``'s differences, each end its own): a route through one pays
+        for no turn there. Poland's split tiles have such links at the split line; the
+        array form took a dearer way round them and chose other links (Dec 18)."""
+        needs_library(self)
+        for seed in range(10):
+            rnd = random.Random(100 + seed)
+            g, t = lattice(rnd), tables(rnd)
+            for x in (3, 7):                        # two columns in line: their links head due north
+                for y in range(12):
+                    g.xy[(x, y)] = (500.0 * x, g.xy[(x, y)][1])
+            flat = [i for i in g.links if i[2:] == (1, 0) and i[0] not in (2, 3, 6, 7) and rnd.random() < 0.2]
+            for x, y, _, _ in flat:                 # its far node where its near node is
+                g.xy[(x + 1, y)] = g.xy[(x, y)]
+            self.assertGreater(len(flat), 5)
+            want = hl.transit_links(g, t, hl.ALL_LEVELS, (hl.is_tunnel,))
+            net = packed(g)
+            self.assertEqual(self.chosen(g, hl.transit_marks(net, t, hl.ALL_LEVELS, True)), want, seed)
+            self.assertTrue(any(i in want for i in flat), seed)
+        self.assertGreater(len(want), 20)
+
+    def test_of_two_routes_of_one_cost_both_forms_take_the_same(self):
+        """Roads drawn twice over the same nodes (a two-way road and a one-way one in
+        Poland's PL07) make routes that cost the same to the last bit. Both forms take
+        the links in the network's order, so both choose the same one, whatever the
+        names' hashes are in this run: of two links that are the same, the first."""
+        needs_library(self)
+        decided = 0
+        for seed in range(10):
+            rnd = random.Random(200 + seed)
+            g, t = lattice(rnd), tables(rnd)
+            links, same = {}, []
+            for i, l in g.links.items():            # a third of the links twice, some of those one-way
+                name = ("tile %d" % (i[0] % 3), i)
+                if rnd.random() < 0.35:
+                    again = ("tile %d" % rnd.randrange(3), i + ("again",))
+                    word = l.word | rnd.choice((0, 0, 0x08, 0x10))
+                    pair = [(name, l.word), (again, word)]
+                    rnd.shuffle(pair)
+                    for n, w in pair:
+                        links[n] = GLink(n, l.a, l.b, w, l.pair)
+                    if word == l.word:
+                        same.append((pair[0][0], pair[1][0]))
+                else:
+                    links[name] = GLink(name, l.a, l.b, l.word, l.pair)
+            g2 = Graph(links, g.xy)
+            g2.border = set(g.border)
+            want = hl.transit_links(g2, t, hl.ALL_LEVELS, (hl.is_tunnel,), in_order=True)
+            self.assertEqual(self.chosen(g2, hl.transit_marks(packed(g2), t, hl.ALL_LEVELS, True)), want, seed)
+            for first, second in same:
+                self.assertNotIn(second, want, seed)
+                decided += first in want
+        self.assertGreater(decided, 20)
+
     def test_in_threads_and_with_progress_the_same(self):
         needs_library(self)
         rnd = random.Random(77)

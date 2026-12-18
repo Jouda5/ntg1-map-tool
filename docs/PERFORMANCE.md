@@ -17,7 +17,9 @@ Rules for every change here:
 - **The same image byte for byte.** Each speed-up so far has been checked
   by rebuilding a known disc and comparing its SHA-256 (see "Checking a
   change" below). Where two choices are equally good (equal-cost routes,
-  equally near links), the old order of choosing is kept on purpose.
+  equally near links), the old order of choosing is kept on purpose
+  (one exception, where the old order was chance: a group's search, see
+  "A group's search right at a link of no length" under Done).
 - **The same image in every run.** Python gives each run another seed
   for hashing text, so a set or dictionary keyed by text, or by tuples
   that hold text (a graph's border and cut nodes are `("border", key)`
@@ -886,10 +888,11 @@ SHA-256 `40eb8f0d…2145e`).
   beside the reserve (0.75 GB each; that computer, Germany: 4). The
   parts do not depend on the count (`tests/test_osm_cut.py`).
 - **The same graph in every run** (Dec 18). Poland built from nothing
-  came out with 91 of 1,126 members other than the reference's, all
-  from one tile's graph (`PL1A`, built again with its border nodes'
+  came out with 91 of 1,126 members other than the reference's. One
+  cause was a tile's graph (`PL1A`, built again with its border nodes'
   roads agreed): of the 313 graphs in the two caches, the only one that
-  differed. `osm_tile._ways_to_main_part` joins a loose piece of the
+  differed (the other cause is the next entry).
+  `osm_tile._ways_to_main_part` joins a loose piece of the
   roads at a border node to the rest by the shortest chain of left-out
   ways, and started from the ways at the piece's nodes in the order of
   a set of these nodes. The set holds border and cut nodes beside OSM's
@@ -905,6 +908,51 @@ SHA-256 `40eb8f0d…2145e`).
   To find such a thing: compare the caches of two builds file by file
   (same names: the keys hold what went in), the first stage whose
   files differ, then that job again under several `PYTHONHASHSEED`.
+- **A group's search right at a link of no length, and one choice among
+  equal routes** (Dec 18). The rest of that difference was in level 2 of
+  the split tiles: 6 of Poland's 41 choices were not the reference's.
+  Two things, both in the search over a group of tiles
+  (`osm_xac.group_selection`):
+  - A mistake in the array form of Dec 17 (`higher_levels.transit_marks`).
+    It took a link's heading from its far end as `atan2(-dx, -dy)` of the
+    near end's differences. For a link of no length that is -180 degrees,
+    where `Graph.heading` (each end's own differences) gives 0, so a
+    route through such a link paid for a turn right round and the search
+    went a dearer way: in `PL0F` one route of 36 links was missing.
+    Links of no length stand where a tile is split (a cut node on a
+    road's node). The form's tests and Luxembourg's two split tiles had
+    none on a best route; Poland's and Germany's builds after Dec 17
+    took their choices from caches made by the object form. Each end's
+    own differences now; `tests/test_group_packed.py` has such links.
+    With it, of 35 split tiles' level 2 chosen again on a copy of the
+    reference's cache, 34 are the reference's to the link, and so are
+    levels 3 and 4 over the country but for the tile below.
+  - A choice by chance in the object form (`transit_links`), there from
+    the start. OSM has roads drawn twice over the same nodes (in `PL07`
+    a two-way road and a one-way one), so two routes cost the same to
+    the last bit, and which is taken follows the order of the links. The
+    object form took each part's links out of a frozenset of `(tile,
+    number)`, whose order changes with the run's hash seed: `PL07` came
+    out with 6,058 links under one seed and 6,060 under three others,
+    and the reference holds a third mix. No code gives that image again
+    from nothing. The array form has the links in the network's order
+    (the tiles in the group's order, a tile's links in the order of the
+    level below); the object form of a group's search has that order too
+    now (`in_order`), so both take the same of two equal routes, the
+    first link of twins (tested, with names that hash differently each
+    run). A tile's own level 2 keeps the frozenset: its links are
+    numbers, whose order is the same in every run, and all the tiles'
+    inputs so far were chosen with it.
+  A tile's new border nodes are walked in sorted order too where its
+  data is made (`new_tile_input`; a set of `("cut", n)`).
+  `CACHE_VERSION` is 11. Luxembourg from its parts alone gives the same
+  image under `PYTHONHASHSEED` 1 and 2, with the same content in every
+  file of the two caches. A build from nothing is the same in every run
+  from here, and differs from an image made before in such twins alone
+  (Poland: `PL07`, a handful of links at levels 2 and 3). To check a
+  build against an older cache, compare the stages' files
+  (`*-level2.pkl`, `group-*.pkl`: sets of link numbers by tile) and
+  look at the links that differ: twins have the same two nodes.
 
 ## Next, by gain
 
@@ -1093,7 +1141,12 @@ python3 -m ntg1 osm-countries ISO LU ~/.cache/ntg1/out/lux-check.iso \
 ```
 
 Copy only what the change does not touch into the fresh cache (above: the
-clips and road graphs), so the changed steps really run. The expected
+clips and road graphs), so the changed steps really run. For a change to
+the graphs, or to be sure, copy the clips alone: a cached file hides
+what its step would make now (Dec 18: a graph that depended on the
+run's hash seed showed only in a build from nothing). Run it under two
+values of `PYTHONHASHSEED` when a change touches an order of choosing,
+and compare the two caches file by file. The expected
 SHA-256 was `40eb8f0d…2145e` (v5); since `c0459ac` (levels 3 and 4 chosen
 per region) it was `f41e3642c422…88c00c59`; since `f7fd877` (unreadable
 house-number records dropped) `b8842cdf697c…a13478`; since `b724c02`

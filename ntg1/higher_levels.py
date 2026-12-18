@@ -367,13 +367,21 @@ def is_tunnel(link) -> bool:
     return bool(link.pair and link.pair[0] & PAIR_TUNNEL)
 
 
-def transit_links(graph: Graph, tables: CostTables, levels=(7,), avoid=()) -> set:
+def transit_links(graph: Graph, tables: CostTables, levels=(7,), avoid=(), in_order: bool = False) -> set:
     """Links on a cheapest legal route between any two border nodes.
 
     ``levels``: also search with only the links of class <= level, as the router does far
     from start and destination. ``avoid``: tests for links a route option excludes (for
     example ``is_tunnel``); each gives one more search without those links. The result is
-    the union. ``graph.border`` may hold the border nodes of any level."""
+    the union. ``graph.border`` may hold the border nodes of any level.
+
+    Two routes can cost the same to the last bit (OSM has roads drawn twice over the same
+    nodes: a two-way road and a one-way one in Poland's PL07); which of them is taken
+    follows the order of a part's links. ``in_order``: each part's links in the graph's
+    order, as ``transit_marks`` has them. Without it they come out of a frozenset: for a
+    tile's links, numbered, that is one order in every run and the one the tiles' level 2
+    has been chosen with; for links named with text (a group's, ``(tile, number)``) it
+    changes from run to run with the hashes of the names, so a group's search gives it."""
     cost = link_costs(graph, tables)
     keeps, done = [], set()
     for skip in (None,) + tuple(avoid):
@@ -388,7 +396,8 @@ def transit_links(graph: Graph, tables: CostTables, levels=(7,), avoid=()) -> se
                            if any(i in keep for i, _ in graph.at.get(n, ()))))
     used = set()
     for keep in keeps:
-        part = Graph({i: graph.links[i] for i in keep}, graph.xy)
+        part = Graph({i: l for i, l in graph.links.items() if i in keep} if in_order
+                     else {i: graph.links[i] for i in keep}, graph.xy)
         part.border = {n for n in graph.border if n in part.at}
         used |= _through_routes(part, cost, tables.auxiliaryValues)
     return used
@@ -440,10 +449,9 @@ def transit_marks(net: PackedGraph, tables: CostTables, levels=(7,), avoid_tunne
 
     The arrays of the compiled search are made once, for the whole network; each part
     (the links of a class and below, with or without the tunnels) is a mask of its links
-    there. A part's links stand in the network's order (``transit_links`` takes them out
-    of a frozenset, in an order that changes from run to run with the hashes of the
-    tiles' names; the routes are the same unless two of them cost the same to the last
-    bit)."""
+    there. A part's links stand in the network's order, as ``transit_links`` has them
+    with ``in_order``: of two routes that cost the same to the last bit both forms take
+    the same one."""
     import ctypes
     from array import array
     from . import native
@@ -468,7 +476,10 @@ def transit_marks(net: PackedGraph, tables: CostTables, levels=(7,), avoid_tunne
                 state[2 * k + e] = len(st_link)
                 st_link.append(k)
                 st_exit.append(ka if e else kb)
-                st_head.append(degrees(atan2(-dx, -dy) if e else atan2(dx, dy)))
+                # each end's own differences, as Graph.heading has them: with -dx and -dy a
+                # link of no length would head -180 from its far end, not 0, and so pay for
+                # a turn the object form does not know (Poland's split tiles, Dec 18)
+                st_head.append(degrees(atan2(x[ka] - x[kb], y[ka] - y[kb]) if e else atan2(dx, dy)))
                 st_rate.append(bend[w & 7])
                 en_n[(kb if e else ka) + 1] += 1        # entered at the node of its entry end
             else:
