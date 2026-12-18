@@ -823,12 +823,12 @@ def _ways_to_main_part(osm, g: OsmTileGraph, include, have: set) -> set:
             at_node.setdefault(n, []).append(wid)
     add = set()
     for i in loose:
-        came, queue, goal = {}, [], None
-        for n in parts[i]:
-            for wid in at_node.get(n, ()):
-                if wid not in came:
-                    came[wid] = None
-                    queue.append(wid)
+        # the ways at the piece, in the order of their ids: not in the order of the piece's
+        # nodes, a set that holds border and cut nodes (tuples with a text) beside OSM's
+        # ids, so its order changes with the hash seed of the run, and with it the way
+        # found first among those as near (Poland's PL1A: one run in six took another)
+        queue = sorted({wid for n in parts[i] for wid in at_node.get(n, ())})
+        came, goal = dict.fromkeys(queue), None
         while queue and goal is None and len(came) <= JOIN_WAYS:
             wid = queue.pop(0)
             if any(part_of.get(n) == main for n in others[wid]):

@@ -18,6 +18,14 @@ Rules for every change here:
   by rebuilding a known disc and comparing its SHA-256 (see "Checking a
   change" below). Where two choices are equally good (equal-cost routes,
   equally near links), the old order of choosing is kept on purpose.
+- **The same image in every run.** Python gives each run another seed
+  for hashing text, so a set or dictionary keyed by text, or by tuples
+  that hold text (a graph's border and cut nodes are `("border", key)`
+  and `("cut", n)`), comes in another order each time. Nothing that
+  shows in the image may follow such an order: sort, or walk a list or a
+  dictionary filled in a fixed order (see "The same graph in every run"
+  under Done). A build from the cache does not show such a mistake, only
+  one from nothing does, and only sometimes.
 - **Works without extras.** Compiled code is optional and has a Python
   path with the same result; no new runtime dependency.
 - **Windows has no `fork`.** The build then runs in one process
@@ -877,6 +885,26 @@ SHA-256 `40eb8f0d…2145e`).
   phase with as many readers as the memory free at that moment holds
   beside the reserve (0.75 GB each; that computer, Germany: 4). The
   parts do not depend on the count (`tests/test_osm_cut.py`).
+- **The same graph in every run** (Dec 18). Poland built from nothing
+  came out with 91 of 1,126 members other than the reference's, all
+  from one tile's graph (`PL1A`, built again with its border nodes'
+  roads agreed): of the 313 graphs in the two caches, the only one that
+  differed. `osm_tile._ways_to_main_part` joins a loose piece of the
+  roads at a border node to the rest by the shortest chain of left-out
+  ways, and started from the ways at the piece's nodes in the order of
+  a set of these nodes. The set holds border and cut nodes beside OSM's
+  ids, so its order depends on the run's hash seed, and with it the way
+  found first among those as near: with `PYTHONHASHSEED` 1 to 6 that
+  graph came out as the reference's five times and once as the fresh
+  build's. The search starts from the ways in the order of their ids
+  now (`tests/test_join_order.py`); that gives the reference's graph for
+  `PL1A` under every seed. `CACHE_VERSION` is 10: a cache from before
+  can hold a graph of the other kind. The builds that gave the same
+  image before had all taken their graphs from a cache (so does the
+  check below, as it is written), which is why this never showed.
+  To find such a thing: compare the caches of two builds file by file
+  (same names: the keys hold what went in), the first stage whose
+  files differ, then that job again under several `PYTHONHASHSEED`.
 
 ## Next, by gain
 
