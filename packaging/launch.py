@@ -6,7 +6,7 @@ import sys
 from ntg1app.__main__ import main
 
 if __name__ == "__main__":
-    # a worker process started with "spawn" runs this program again: let it do its work
-    # instead of starting a second app (the builds use "fork" where the system has it)
+    # a process the app starts with "spawn" (the build child and its workers on Windows)
+    # runs this program again: freeze_support makes it that process, not a second app
     multiprocessing.freeze_support()
     sys.exit(main())

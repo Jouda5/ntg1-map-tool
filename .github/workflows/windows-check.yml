@@ -1,0 +1,52 @@
+# Checks that the code runs on Windows, where there is no fork (ntg1/memory.py can_fork):
+# the whole unit test suite (tests that need the disc image skip themselves), then the
+# packaged app: its server answers and it can start its own child processes, the way an
+# OpenStreetMap build does. By hand only (Actions tab, or the API's workflow dispatch).
+name: windows-check
+
+on:
+  workflow_dispatch:
+    inputs:
+      runner:
+        description: "Runner (windows-latest is x64, windows-11-arm is ARM64)"
+        default: windows-latest
+        type: choice
+        options: [windows-latest, windows-11-arm]
+
+permissions:
+  contents: read
+
+jobs:
+  check:
+    runs-on: ${{ inputs.runner }}
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Install
+        run: python -m pip install --upgrade pip pyinstaller numpy setuptools
+      - name: Compiled route search (optional; without it the build searches in Python, slower)
+        continue-on-error: true
+        run: python -m ntg1 build-native
+      - name: Unit tests
+        run: python -m unittest discover -s tests -t .
+      - name: Package the app
+        run: pyinstaller --noconfirm packaging/ntg1app.spec
+      - name: The packaged app starts its child processes
+        shell: bash
+        run: |
+          "dist/NTG1 Disc Builder/NTG1 Disc Builder.exe" --check-children
+          cat ~/.cache/ntg1/logs/app.log
+      - name: The packaged app serves the UI
+        shell: bash
+        run: |
+          BIN="dist/NTG1 Disc Builder/NTG1 Disc Builder.exe"
+          "$BIN" --no-browser --port 5099 --token ci &
+          for i in $(seq 1 30); do
+            if curl -fsS -H "X-NTG1-Token: ci" http://127.0.0.1:5099/api/state > state.json; then break; fi
+            sleep 1
+          done
+          python -c "import json; s = json.load(open('state.json')); assert s['app']['osm_available'], s['app']; print(s['app'])"
+          curl -fsS -X POST -H "X-NTG1-Token: ci" -H "Content-Type: application/json" -d '{"force": true}' http://127.0.0.1:5099/api/quit

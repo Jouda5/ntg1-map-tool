@@ -74,7 +74,14 @@ def main(argv=None) -> int:
     p.add_argument("--no-browser", action="store_true", help="do not open the browser")
     p.add_argument("--stay", action="store_true", help="keep running when the page is closed (development)")
     p.add_argument("--verbose", action="store_true", help="log every request")
+    p.add_argument("--check-children", action="store_true", help=argparse.SUPPRESS)  # CI: processes start
     args = p.parse_args(argv)
+
+    if args.check_children:
+        from .osm import check_children
+        result = check_children()
+        say("child processes: %s" % ", ".join("%s %s" % (m, "ok" if ok else "FAILED") for m, ok in result))
+        return 0 if all(ok for _, ok in result) else 1
 
     if not args.port and not args.token:
         url = running_instance()
@@ -109,4 +116,6 @@ def main(argv=None) -> int:
 
 
 if __name__ == "__main__":
+    import multiprocessing
+    multiprocessing.freeze_support()
     sys.exit(main())

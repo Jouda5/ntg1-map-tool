@@ -652,12 +652,13 @@ def incoming_index(opener, workers: int = 8, cache: Optional[str] = None, progre
         with open(cache, "rb") as f:
             return pickle.load(f)
     import multiprocessing
+    from .memory import can_fork
     n = workers * 4
     index: dict = {}
     # fork where the system has it, as the other parallel steps do: the default on macOS
     # (spawn) starts the program again, which in the packaged app is the app itself
-    methods = multiprocessing.get_all_start_methods()
-    ctx = multiprocessing.get_context("fork" if "fork" in methods else None)
+    # (freeze_support makes that work, but forking is quicker); Windows spawns
+    ctx = multiprocessing.get_context("fork" if can_fork() else "spawn")
     with ctx.Pool(workers) as pool:
         for done, part in enumerate(pool.imap_unordered(_scan, [(opener, k, n) for k in range(n)]), 1):
             for target, sources in part.items():

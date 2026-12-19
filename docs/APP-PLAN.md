@@ -740,7 +740,9 @@ continue past *Regions*.
 
 Open: a download through the app has not been run against Geofabrik (only
 against a local server; each real download needs the user's go-ahead), a
-second region has not been tried, Windows has no OSM build.
+second region has not been tried. Windows builds since Dec 14 (a spawned
+child, its jobs one after another; `.github/workflows/windows-check.yml`),
+not yet tried with a real disc there.
 
 ## 3. Known pitfalls (collected while planning)
 

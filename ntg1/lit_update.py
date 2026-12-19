@@ -228,7 +228,8 @@ PARALLEL_FROM = 16
 def _forked(count: int) -> bool:
     """Whether ``count`` blocks are worth worker processes here."""
     import multiprocessing
-    return (WORKERS > 1 and count >= PARALLEL_FROM and "fork" in multiprocessing.get_all_start_methods()
+    from .memory import can_fork
+    return (WORKERS > 1 and count >= PARALLEL_FROM and can_fork()
             and not multiprocessing.current_process().daemon)
 
 

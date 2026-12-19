@@ -19,8 +19,13 @@ the test.
   the manufacturer's checksums and tells you whether it is supported. Other
   versions are not supported yet.
 - A computer with a DVD burner:
-  - **macOS or Linux** to rebuild countries from OpenStreetMap. On
-    Windows the app can only make discs with the original map so far.
+  - **macOS, Windows or Linux.** On Windows an OpenStreetMap build runs
+    its steps one after another instead of in parallel, so it is slower:
+    Luxembourg took about 1.5 times as long in a test, and the gap grows
+    with the size of the country.
+    The disc is the same byte for byte. OpenStreetMap builds on Windows
+    have not yet been tried on a real Windows PC with a disc; please
+    report how it goes.
   - **12–16 GB of memory** for an OpenStreetMap build (8 GB for the
     original map).
   - **Free disk space:** about 5 GB for the image of your DVD and the

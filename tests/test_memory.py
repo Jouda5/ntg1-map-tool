@@ -11,7 +11,7 @@ import unittest
 from ntg1 import memory as M
 
 GB = M.GB
-CAN_FORK = "fork" in multiprocessing.get_all_start_methods()
+CAN_FORK = M.can_fork()          # NTG1_NO_FORK=1: as on Windows
 
 
 def _square(x):
@@ -256,6 +256,33 @@ class TestBudget(unittest.TestCase):
         self.assertEqual(b.estimate(None), int(M.MARGIN * GB))
         b.saw(3 * GB, None, finished=False)
         self.assertEqual(b.estimate(None), int(M.MARGIN * 3 * GB))
+
+
+class TestWithoutFork(unittest.TestCase):
+    """Windows (or ``NTG1_NO_FORK``): the jobs run one after another in this process."""
+
+    def test_the_switch(self):
+        from unittest import mock
+        with mock.patch.dict(os.environ, {"NTG1_NO_FORK": "1"}):
+            self.assertFalse(M.can_fork())
+            self.assertEqual(M.process_context().get_start_method(), "spawn")
+        with mock.patch.dict(os.environ, {"NTG1_NO_FORK": "0"}):
+            self.assertEqual(M.can_fork(), "fork" in multiprocessing.get_all_start_methods())
+
+    def test_jobs_in_this_process_in_order(self):
+        from unittest import mock
+        seen = []
+        with mock.patch.dict(os.environ, {"NTG1_NO_FORK": "1"}):
+            out = M.run_forked(_square, list(range(5)), 3, order=[4, 3, 2, 1, 0],
+                               done=lambda x, r: seen.append(x), initializer=lambda: seen.append("init"))
+        self.assertEqual(out, [x * x for x in range(5)])
+        self.assertEqual(seen, [4, 3, 2, 1, 0])     # no worker set up: this process keeps its settings
+
+    def test_footprint_of_this_process(self):
+        f = M.footprint()
+        if f is None and sys.platform not in ("darwin", "win32") and not os.path.exists("/proc"):
+            self.skipTest("no way to ask on this system")
+        self.assertGreater(f, 1 << 20)
 
 
 @unittest.skipUnless(CAN_FORK, "needs fork")

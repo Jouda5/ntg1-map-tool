@@ -31,9 +31,10 @@ Rules for every change here:
   one from nothing does, and only sometimes.
 - **Works without extras.** Compiled code is optional and has a Python
   path with the same result; no new runtime dependency.
-- **Windows has no `fork`.** The build then runs in one process
-  (`osm_country.default_workers` returns 1); threads around compiled code
-  work everywhere.
+- **Windows has no `fork`.** The build then runs its jobs one after another
+  in one process (`memory.can_fork`, `osm_country.default_workers` returns
+  1); threads around compiled code work everywhere. `NTG1_NO_FORK=1` builds
+  that way on macOS and Linux, to check it.
 - **The memory that is free decides how many jobs run at once**
   (`memory.run_forked`: the jobs that hold a tile's roads or a country's
   records); the worker count goes by the cores

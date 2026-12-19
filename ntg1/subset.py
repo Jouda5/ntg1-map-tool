@@ -590,8 +590,8 @@ def builder(disc, keep_regions=None, progress=None, gdb: bool = True, lit: bool 
         read[0] += 1
         if progress:
             progress("xac", len(rewrite) + ENDS_WEIGHT * min(read[0], might), steps, job[1])
-    import multiprocessing
-    if workers > 1 and len(with_new_links) > 1 and "fork" in multiprocessing.get_all_start_methods():
+    from .memory import can_fork
+    if workers > 1 and len(with_new_links) > 1 and can_fork():
         from .memory import run_forked
         found = run_forked(ends_of, with_new_links, workers, done=ends_read, size=lambda job: len(job[2]))
     else:

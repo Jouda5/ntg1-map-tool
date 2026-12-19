@@ -525,7 +525,8 @@ value 1 = detailed map kept, 2 = will be blank. Results are cached per
   `original`); with `osm` the build is §12's, `gdb` and `lit` are forced on
   and `deep_check` off, and it is refused with `osm_extracts_missing` until
   every extract is there, `osm_no_countries` when every country is kept
-  original, `osm_unavailable` on Windows. `"keep_original": ["HU", …]`
+  original (`osm_unavailable` is no longer sent: Windows builds too since
+  Dec 14, in one process). `"keep_original": ["HU", …]`
   (only with `osm`): countries of the regions that keep the disc's data
   (§12.5).
 - `POST /api/osm/plan` `{"regions": [...], "keep_original": [...]}` →
