@@ -1093,6 +1093,15 @@ SHA-256 `40eb8f0d…2145e`).
   takes only as many as the free memory holds copies of its process
   (`higher_levels._processes`). Measured with `--workers 7` as a 16 GB
   computer: Germany from its cache and Poland from nothing, above.
+- **Without fork, the streamed build** (Dec 19). The Windows work
+  (`memory.can_fork`, Dec 14) and this work met in the same places: the
+  stages added since (a stage in a process of its own, the cut's
+  finishers, destination entry's block jobs, the assembly's link ends,
+  the land use reading) now ask `can_fork` too, and without fork the
+  extract is cut as a stream in a fresh process that is given the tiles'
+  boxes (`osm_country._cut`). Luxembourg from nothing with
+  `NTG1_NO_FORK=1`: the same image, 33 min in one process (12 min with
+  fork and 16 workers), 6.4 GB at most.
 - **The app's needs by the extracts** (Dec 19). Working space 6 times
   the extracts (it was 16), and the memory wanted
   `max(8 GB, 6 GB + 2 × extracts)` instead of 12 GB for everything: 8 GB
