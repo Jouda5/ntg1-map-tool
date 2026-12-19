@@ -295,7 +295,8 @@ pages counted as free. Fixed:
   memory still runs short (under 4 %, at least 1 GB) the job started
   last is stopped and runs again later; a job the system kills runs again
   once, alone. One job always runs. The worker count of
-  `default_workers` is now only a ceiling.
+  `default_workers` is now only a ceiling (and since Dec 19 goes by the
+  cores: [PERFORMANCE.md](PERFORMANCE.md) "Workers by the cores").
 
 Done (Dec 6), each giving the same image byte for byte:
 - `match_segments` files each link under the small cells it passes

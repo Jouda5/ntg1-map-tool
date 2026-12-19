@@ -179,6 +179,17 @@ class BackendStateTests(unittest.TestCase):
         self.assertEqual(done["eta_s"], 0)
 
 
+class NeedsTests(unittest.TestCase):
+    def test_memory_wanted_by_the_extracts(self):
+        g = 1024 ** 3
+        self.assertEqual(osm.memory_wanted(48e6), 8 * g)                    # Luxembourg: a small laptop
+        self.assertEqual(osm.memory_wanted(0.96e9), 8 * g)                  # Czechia
+        self.assertLessEqual(osm.memory_wanted(2.44e9), 12 * g)             # Poland
+        self.assertGreater(osm.memory_wanted(4.90e9), 12 * g)               # Germany: measured 12.3 GB of its own
+        self.assertLessEqual(osm.memory_wanted(4.90e9), 16 * g)
+        self.assertLessEqual(osm.memory_wanted(5.13e9), 16 * g)             # France
+
+
 class TimingsTests(unittest.TestCase):
     def test_timings_and_estimate(self):
         import json
@@ -389,6 +400,7 @@ class PlanTests(unittest.TestCase):
             self.assertEqual(cz["tiles"], next(c["tiles"] for c in east["region_countries"] if c["code"] == "CZ"))
             self.assertEqual([e["path"] for e in cz["extracts"]], ["europe/czech-republic"])
             self.assertEqual(cz["work_bytes"], osm.WORK_PER_EXTRACT_BYTE * 500e6)
+            self.assertEqual(cz["memory_wanted_bytes"], osm.memory_wanted(500e6))
             none = osm.plan(d, SimpleNamespace(table=tile_table(d)), [6], east["countries"])
             self.assertEqual((none["countries"], none["tested"], none["extracts"], none["seconds_estimate"]),
                              ([], False, [], 0))

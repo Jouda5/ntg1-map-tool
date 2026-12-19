@@ -30,12 +30,24 @@ AVAILABLE = hasattr(os, "fork") and sys.platform != "win32"
 # area the builder can't fit yet
 TRIED_COUNTRIES = {"LU", "BE", "NL", "MO", "CZ", "AB", "BA", "CS", "MK"}
 # the build's own work folder (<cache>/build/<codes>) grows to about this many times the
-# extracts (Czechia 0.95 GB -> 6-14 GB, Benelux 2.2 GB -> 32 GB)
-WORK_PER_EXTRACT_BYTE = 16
+# extracts, with the tiles' parts compressed and what a build no longer reads removed
+# (Dec 19: Germany 4.9 GB -> 24.1 GB, Poland 2.4 GB -> 7.7 GB, Czechia 0.96 GB -> 6.0 GB;
+# it was 16: Benelux 2.2 GB -> 32 GB)
+WORK_PER_EXTRACT_BYTE = 6
 # Czechia: 66 tiles in about 3 h with six workers, at most 10.7 GB (Dec 5); a rough rule
 MINUTES_PER_TILE = 3.0
 MINUTES_MIN = 10.0
 MEMORY_WANTED = 12 * 1024 ** 3
+# what a build of these extracts wants: the jobs that run at once follow the memory that
+# is free, but a country's destination entry and the main process take what they take
+# (Dec 19, as a 16 GB computer: Germany, 4.9 GB, 12.3 GB with all its processes; Poland,
+# 2.4 GB, 8 GB)
+MEMORY_BASE, MEMORY_PER_EXTRACT_BYTE, MEMORY_LEAST = 6 * 1024 ** 3, 2, 8 * 1024 ** 3
+
+
+def memory_wanted(extract_bytes: float) -> int:
+    """The computer's memory that a build of extracts of this size wants."""
+    return int(max(MEMORY_LEAST, MEMORY_BASE + MEMORY_PER_EXTRACT_BYTE * extract_bytes))
 WEIGHTS = {"prepare": 5, "roads": 70, "mapentry": 10, "write": 12, "verify": 3}
 
 _TILE = r"ED722_\w{4}"
@@ -111,7 +123,8 @@ def plan(disc, analysis, regions: list, keep_original=()) -> dict:
     guess = estimate(tiles, sum(e["bytes"] or 0 for e in extracts) / 1e6, image / 1e6) if codes else {
         "seconds": 0, "measured": False}
     # the extracts still to download count at a guess of 500 MB each
-    work = WORK_PER_EXTRACT_BYTE * sum(e["bytes"] or 500e6 for e in extracts)
+    size = sum(e["bytes"] or 500e6 for e in extracts)
+    work = WORK_PER_EXTRACT_BYTE * size
     cache_root = os.path.dirname(folder)
     probe = cache_root
     while probe and not os.path.isdir(probe) and os.path.dirname(probe) != probe:
@@ -124,7 +137,7 @@ def plan(disc, analysis, regions: list, keep_original=()) -> dict:
             "folder": folder, "tested": bool(codes) and set(codes) <= TRIED_COUNTRIES,
             "untried": [c for c in codes if c not in TRIED_COUNTRIES],
             "work_bytes": int(work), "work_free_bytes": fsbrowse.free_bytes(probe) if probe else None,
-            "minutes_rough": int(round(minutes)), "memory_wanted_bytes": MEMORY_WANTED,
+            "minutes_rough": int(round(minutes)), "memory_wanted_bytes": memory_wanted(size),
             "seconds_estimate": int(round(max(MINUTES_MIN * 60, guess["seconds"]))) if codes else 0,
             "estimate_measured": guess["measured"]}
 

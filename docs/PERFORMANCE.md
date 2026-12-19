@@ -34,8 +34,11 @@ Rules for every change here:
 - **Windows has no `fork`.** The build then runs in one process
   (`osm_country.default_workers` returns 1); threads around compiled code
   work everywhere.
-- **Memory decides the worker count**, not the cores
-  (`osm_country.default_workers`).
+- **The memory that is free decides how many jobs run at once**
+  (`memory.run_forked`: the jobs that hold a tile's roads or a country's
+  records); the worker count goes by the cores
+  (`osm_country.default_workers`). A pool that does not look at the
+  memory may only have small workers.
 
 ## Measurements
 
@@ -197,6 +200,51 @@ and `check_update` decoded two of them together. Of Poland's 2.65 GB:
 6.9 million lists 0.7 GB, 10.7 million `Field` objects 0.85 GB, the
 table of the old entries (a dict of tuples) 0.45 GB, 2.8 million `Ref`
 0.2 GB, numbers 0.13 GB.
+
+### Germany and Poland, Dec 18–19 (Mac Pro; as itself and as a 16 GB computer)
+
+`NTG1_PRETEND_MEMORY_GB=16` makes the build see a 16 GB computer's
+memory (11 GB for the build, 5 GB for the rest of the system; Done, "A
+smaller computer's numbers on a large one"); `--workers 7` is what an
+eight-core laptop gets. Both countries were never built from OSM before.
+
+| Build | Time | Main process | All processes |
+|---|---|---|---|
+| Germany from nothing (48 GB, 11 workers) | 8 h 41 min | 7.5 GB | 15.5 GB (destination entry, before its fix) |
+| Germany from its cache, as 16 GB, 7 workers | 1 h 31 min + 67 min of destination entry | 5.2 GB | 12.3 GB (destination entry), 9.3 GB elsewhere |
+| Poland from nothing (48 GB, 11 workers) | 3 h 31 min | 3.7 GB | |
+| Poland from nothing, as 16 GB, 7 workers | 3 h 30 min | 3.9 GB | at least 2.8 GB of the 11 free all along |
+
+- **Germany from nothing** (4.90 GB extract, 307 tiles, 497 after the
+  splits; image 1.45 GB, `2a73eda8…980d9d`): the cut 24 min; road graphs
+  to 2 h 08 min after it; tile inputs and levels 2 to 4, twice because of
+  the second round of splits, to 5 h 29 min; layouts 1 h 12 min;
+  destination entry 58 min; the map 24 min; the assembly 11 min. Work
+  folder 24.1 GB (10.9 GB of it the tiles' parts), 4.9 times the extract.
+- **Germany as a 16 GB computer**, from its cache: the same image. 44 min
+  through the cached stages, destination entry 67 min (12.3 GB with all
+  processes, 10.2 GB the update's own: no free memory left under the
+  pretence, 1.3 GB over, so a real 16 GB computer compresses a little
+  there), the map 33 min with up to seven jobs at once (757 s with jobs
+  held back for memory), the assembly 13 min.
+- **Poland as a 16 GB computer**, from nothing (2.44 GB extract, 108
+  tiles, 149 after the splits; image `3ea64132…e417b9`): the cut 16 min;
+  graphs to 1 h 00; inputs and level 2 to 1 h 29 (143 jobs of 0.26 to
+  2.34 GB, up to four at once, 28 min with jobs held back); levels 3 and
+  4 and the second round to 2 h 03; layouts 30 min (149 jobs of 0.3 to
+  1.9 GB, mostly three at once); destination entry 31 min; then the map
+  and the assembly. Never "memory low". Work folder 7.7 GB.
+  Against the build of Dec 16 (`c6674f63…`), stage by stage: all 313
+  road graphs, 41 split lines, 163 tile inputs, the sizes, the road
+  classes, level 4, destination entry and the map are the same; level 2
+  and level 3 differ in `PL07` alone (the twin roads, Done "A group's
+  search right at a link of no length"), which is 11 of the image's
+  1,126 members: `PL07`'s two halves, two neighbours' border references
+  (33 bytes and 1 byte), the region's level 3 container and the content
+  stamp in the map file and the index.
+- The sum of the processes' footprints overstates where forked readers
+  share the parent's node table (the cut: "14.8 GB" by that sum while
+  8.2 GB were in use): the free memory is the measure there.
 
 ## Done
 
@@ -1032,6 +1080,23 @@ SHA-256 `40eb8f0d…2145e`).
   twice a second (`memory._Waiting`), and `available` takes off the
   counts of all that wait for the asking process. A measure that only
   one process can take is not a measure for its children.
+- **Workers by the cores** (Dec 19). `default_workers` sized every worker
+  at 3.5 GB, from before the jobs started by the free memory: a 16 GB
+  computer got two, and Germany's cached stages alone took 64 min with
+  two where seven take about 40. The jobs that are large run under
+  `memory.run_forked`, so the count is now the cores less one, and of the
+  memory only 1 GB a worker beside 8 GB for the main process and the
+  system (1 on 8 GB, 4 on 12 GB, 7 on an eight-core 16 GB laptop, 16 on
+  the Mac Pro). The one pool of forked processes that did not look, the
+  Python form of the searches over the group (no compiled library), now
+  takes only as many as the free memory holds copies of its process
+  (`higher_levels._processes`). Measured with `--workers 7` as a 16 GB
+  computer: Germany from its cache and Poland from nothing, above.
+- **The app's needs by the extracts** (Dec 19). Working space 6 times
+  the extracts (it was 16), and the memory wanted
+  `max(8 GB, 6 GB + 2 × extracts)` instead of 12 GB for everything: 8 GB
+  for Luxembourg or Czechia, 10.5 GB for Poland, 15.1 GB for Germany
+  (`ntg1app/osm.py`).
 
 ## Next, by gain
 
@@ -1157,9 +1222,12 @@ once and kept between the passes, and only for the ways near the tile.
 
 Needed before Germany or France can be built (measurements above). Goal:
 a big country on a 16 GB computer with about 25 GB of free disk, the same
-image byte for byte. Steps 1 to 5 are done (see Done, and "Since Dec
-14–15" above); what a whole Germany build takes per stage is still to be
-measured. As planned:
+image byte for byte. Steps 1 to 6 are done (see Done) and measured
+("Germany and Poland, Dec 18–19"): Germany builds as a 16 GB computer
+with 12.3 GB at most and a work folder of 24.1 GB. What is left of the
+peak is destination entry's decoded records (7.2 GB for Germany, in one
+process): less needs another form of the records. France (5.13 GB, 502
+tiles) is not built yet. As planned:
 
 1. **Cut the extract without holding it** (memory; the blocker). Stream
    the PBF: the ways pass keeps the selected ways (or spools them to disk
