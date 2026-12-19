@@ -231,6 +231,26 @@ def _darwin_reusable() -> int:
         return 0
 
 
+def give_back() -> None:
+    """The memory this process has freed goes back to the system now (macOS; nothing
+    elsewhere). The allocator keeps freed large blocks mapped as "reusable" pages, which
+    the system counts as used until it needs them. ``available`` takes this process's
+    own off (``_darwin_reusable``), but no other process can know of them: a process
+    that waits for another with gigabytes of such pages makes that one see so much less
+    memory than there is. Seen on Germany's map as a 16 GB computer would run it (Dec
+    19): the main process waited with 8 GB of them, the map's process found nothing
+    available with 4 GB to be had, and ran its jobs of 0.2 GB one at a time, for hours."""
+    if sys.platform != "darwin":
+        return
+    import ctypes
+    try:
+        relief = _libc().malloc_zone_pressure_relief
+        relief.restype, relief.argtypes = ctypes.c_size_t, [ctypes.c_void_p, ctypes.c_size_t]
+        relief(None, 0)
+    except (OSError, AttributeError, ValueError):
+        pass
+
+
 def _windows_status():
     import ctypes
 
@@ -612,6 +632,7 @@ def apart(fn, tell=None):
         w.send_bytes(blob)
         w.close()
     gc.collect()
+    give_back()                         # this process waits: what it freed is the other's to have
     gc.freeze()                         # the other process's collector copies nothing of ours
     try:
         child = ctx.Process(target=work)

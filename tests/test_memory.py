@@ -82,6 +82,26 @@ class TestComputer(unittest.TestCase):
         self.assertGreater(after, 250 << 20)
         self.assertGreater(held, freed + (250 << 20))
 
+    @unittest.skipUnless(sys.platform == "darwin", "macOS keeps freed large blocks as reusable pages")
+    def test_a_process_gives_back_what_it_freed(self):
+        # no other process can know of a process's reusable pages: one that waits for
+        # another gives them back first (``apart``), or the other sees so much less memory
+        import subprocess
+        code = ("import sys; sys.path.insert(0, %r); from ntg1 import memory as M; "
+                "block = bytearray(b'\x01') * (300 << 20); del block; a = M._darwin_reusable(); M.give_back(); "
+                "b = M._darwin_reusable(); block = bytearray(b'\x01') * (300 << 20); del block; "
+                "M.apart(lambda: None); print(a, b, M._darwin_reusable())"
+                % os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+        freed, given, waited = map(int, subprocess.run(
+            [sys.executable, "-c", code], capture_output=True, text=True, check=True).stdout.split())
+        self.assertGreater(freed, 250 << 20)
+        self.assertLess(given, 50 << 20)
+        self.assertLess(waited, 50 << 20)       # ``apart`` gave them back before it started the other
+
+    def test_giving_back_is_harmless_everywhere(self):
+        M.give_back()
+        self.assertEqual(bytes(bytearray(b"\x01") * 1000), b"\x01" * 1000)
+
     def test_gone_process_has_no_footprint(self):
         self.assertIsNone(M.footprint(2 ** 22 + 12345))
 
