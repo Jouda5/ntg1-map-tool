@@ -1531,6 +1531,11 @@ class Roads:
     def __len__(self) -> int:
         return len(self.name)
 
+    def forget(self) -> None:
+        """Lets go of the tables made from the roads (``grid``, ``streets``); they are
+        made again when they are asked for."""
+        self._grid = self._keyed = None
+
     def grid(self) -> "_RoadGrid":
         if self._grid is None:
             self._grid = _RoadGrid(self)
@@ -1693,11 +1698,45 @@ def update_streets(lit, first: int, last: int, roads: list, addresses: list, inc
     named like its place, within ``PLACE_M`` (the disc's street for such a village).
     ``budgets``, ``spread``: see ``Session``. ``tell``: called now and then with (street
     pieces done, of all), for progress. ``keep``: a dict that gets, as "before", what
-    ``check_update`` needs of the original (``_Kept``), unless it has one."""
-    from .model_osm import normalize_name
-    from .street_names import disc_text
+    ``check_update`` needs of the original (``_Kept``), unless it has one.
+
+    The country's session lives in ``_streets_in_session`` and is gone when the blocks
+    are written: the blocks outside the country are then decoded in the room it leaves
+    (Germany's update stood at 10.4 GB with its blocks written and rose to 11.1 over
+    the 1,700 blocks outside, the peak of the whole build, Dec 19)."""
+    import gc
     report = report if report is not None else {}
     count = Counter()
+    blocks, remap, total, short, moved = _streets_in_session(lit, first, last, roads, addresses, incoming, count,
+                                                             places, budgets, spread, tell, keep)
+    gc.collect()                        # a session's lists and its communes point at each other
+    sources = set()
+    for b in remap:
+        sources |= set(incoming.get(b, ()))
+    outside = patch_outside(lit, remap, {b for b in sources if not first <= b <= last})
+    count["blocks_changed"], count["blocks_outside_changed"] = len(blocks), len(outside)
+    count["country_bytes"] = total
+    if short:
+        count["short_of_room_bytes"] = short
+    count["largest_block"] = max(len(d) for d in blocks.values()) if blocks else 0
+    if moved:                           # full blocks handed records to their neighbours
+        count["records_in_another_block"] = moved["records"]
+        count["blocks_relieved"] = moved["blocks_relieved"]
+        count["token_codes_freed"] = moved["token_codes_freed"]
+    blocks.update(outside)
+    report.update(count)
+    report["renumbered"] = remap
+    return blocks
+
+
+def _streets_in_session(lit, first: int, last: int, roads, addresses, incoming: dict, count: Counter, places,
+                        budgets: Optional[dict], spread: bool, tell, keep: Optional[dict]) -> tuple:
+    """``update_streets`` in the country's session, up to its blocks: ({block: bytes} of
+    the country's blocks that changed, ``Session.finish``'s map of the entries, the
+    country's bytes now, the bytes refused for want of room, what spreading did).
+    ``count`` gets the counts."""
+    from .model_osm import normalize_name
+    from .street_names import disc_text
     s = Session(lit, first, last, budgets, spread)
     all_communes = communes(s)
     choose_collation(s, all_communes)
@@ -1936,24 +1975,13 @@ def update_streets(lit, first: int, last: int, roads: list, addresses: list, inc
             for f in owner.fields:
                 if f.id == 43 and f.sub == 7 or (same and f.id == 42 and f.sub == 7):
                     f.value = last_name
+    # what only the search for the streets' records needed goes before the blocks are
+    # written (the records by name and by place, the roads by place, the communes' names
+    # as sets: Germany's update grew by 2.5 GB between its blocks decoded and here)
+    by_key = grid = all_roads = records_by_id = names_of = named_of = new_item = added = record_of = named = None
+    roads.forget()
     blocks, remap = s.finish()
-    sources = set()
-    for b in remap:
-        sources |= set(incoming.get(b, ()))
-    outside = patch_outside(lit, remap, {b for b in sources if not first <= b <= last})
-    count["blocks_changed"], count["blocks_outside_changed"] = len(blocks), len(outside)
-    count["country_bytes"] = s.total
-    if s.short:
-        count["short_of_room_bytes"] = s.short
-    count["largest_block"] = max(len(d) for d in blocks.values()) if blocks else 0
-    if s.moved:                         # full blocks handed records to their neighbours
-        count["records_in_another_block"] = s.moved["records"]
-        count["blocks_relieved"] = s.moved["blocks_relieved"]
-        count["token_codes_freed"] = s.moved["token_codes_freed"]
-    blocks.update(outside)
-    report.update(count)
-    report["renumbered"] = remap
-    return blocks
+    return blocks, remap, s.total, s.short, Counter(s.moved)
 
 
 def _add_crossing(s: Session, record, name_ref) -> bool:

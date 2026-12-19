@@ -929,8 +929,12 @@ def _entry(disc, report: dict, progress, taken, extracts: str, cut: Optional[str
         def one(say, code=code, tiles=tiles, new_paths=new_paths):
             from . import lit_update
             lit_update.WORKERS = workers            # in this process: the country's own
-            # the tiles' area is made where it is asked (the map makes its own)
-            points, segments = _country_entry_input(code, new_paths, report_area(report), taken, extracts, cut)
+            # the tiles' area is made where it is asked (the map makes its own), and for the
+            # country's input alone, so in a process that ends with it: read back from its
+            # file it stayed under the country's update, the build's peak (Germany: this
+            # process held 1.9 GB beside the update's 11, Dec 19)
+            points, segments = apart(lambda: _country_entry_input(code, new_paths, report_area(report), taken,
+                                                                  extracts, cut))
             own = {t: v for t, v in report.items() if t in set(tiles)}
             # each country on the LIT as the ones before left it: blocks that point into two
             # countries (neighbours, shared indexes) carry both updates (Benelux: 10 or more)
