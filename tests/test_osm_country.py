@@ -51,9 +51,11 @@ class WorkerTests(unittest.TestCase):
     def test_workers_from_memory_cores_and_platform(self):
         g = 1 << 30
         self.assertEqual(oc.default_workers(8 * g, 8, True), 1)          # a small laptop
-        self.assertEqual(oc.default_workers(16 * g, 8, True), 2)
-        self.assertEqual(oc.default_workers(32 * g, 10, True), 6)        # the M1 Pro of Dec 6
+        self.assertEqual(oc.default_workers(12 * g, 8, True), 4)
+        self.assertEqual(oc.default_workers(16 * g, 8, True), 7)         # by the cores: the large jobs
+        self.assertEqual(oc.default_workers(32 * g, 10, True), 9)        # start by the free memory
         self.assertEqual(oc.default_workers(64 * g, 4, True), 3)         # one core left
+        self.assertEqual(oc.default_workers(0, 8, True), 1)              # memory unknown
         self.assertEqual(oc.default_workers(512 * g, 128, True), oc.MAX_WORKERS)
         self.assertEqual(oc.default_workers(64 * g, 16, False), 1)       # no fork (Windows)
         self.assertGreaterEqual(oc.WORKERS, 1)

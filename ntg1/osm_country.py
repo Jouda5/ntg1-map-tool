@@ -53,12 +53,15 @@ BUILD_DIR = "~/.cache/ntg1/build"
 GEOFABRIK = "https://download.geofabrik.de/"
 SIMPLIFY_M = 3.0                                        # Luxembourg's LU00 needed it at 2 m
 LEFT_OUT = frozenset({"service", "track", "pedestrian"})  # taken back by ``roads`` where wanted
-# memory of a build (Benelux, Dec 6): the main process about 5.5 GB, each worker up to 3.4 GB
-# while it holds a dense tile's roads; the computer's own needs on top. That was the
-# resident set: with what macOS compressed a worker took up to 12.6 GB (Dec 7), so the
-# count from these is only a ceiling; how many run at once follows the memory as the
-# jobs run (``memory.run_forked``)
-BUILD_BASE_BYTES, WORKER_BYTES, SYSTEM_BYTES = 6 << 30, 7 << 29, 2 << 30
+# memory of a build: the main process and the computer's own needs, and a worker of a
+# pool that does not look at the memory (the decoding of an extract's blocks, well under
+# 1 GB each). The jobs that hold a tile's roads or a country's records take far more
+# (up to 2.3 GB a tile, Poland; the count was once sized for them at 3.5 GB a worker,
+# which gave a 16 GB computer two): how many of those run at once follows the memory as
+# they run (``memory.run_forked``), so the count goes by the cores. Germany from its
+# cache and Poland from nothing as a 16 GB computer with seven workers stayed within
+# its memory (Dec 19), in the time the Mac Pro's 48 GB and eleven workers took.
+BUILD_BASE_BYTES, WORKER_BYTES, SYSTEM_BYTES = 6 << 30, 1 << 30, 2 << 30
 MAX_WORKERS = 16
 
 
@@ -70,9 +73,10 @@ def physical_memory() -> Optional[int]:
 
 def default_workers(memory: Optional[int] = None, cores: Optional[int] = None, fork: Optional[bool] = None) -> int:
     """Worker processes for a build on this computer: one core left for the rest of the
-    computer, and as many as its memory holds next to the main process (one when it is
-    unknown). Without ``fork`` (Windows) the build runs in one process: its workers are
-    forked."""
+    computer, and no more than its memory holds of the small ones next to the main
+    process (``WORKER_BYTES``; one when it is unknown). The large jobs start by the
+    memory that is free (``memory.run_forked``). Without ``fork`` (Windows) the build
+    runs in one process: its workers are forked."""
     import multiprocessing
     memory = physical_memory() if memory is None else memory
     cores = (os.cpu_count() or 1) if cores is None else cores

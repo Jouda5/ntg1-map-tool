@@ -1,7 +1,7 @@
 """The computer's memory, and forked jobs that fit in it.
 
 Why (Dec 7, the Mac Pro, 48 GB): the Benelux build ran "tile input and level 2" in 11
-workers sized at 3.5 GB each (``osm_country.default_workers``). Its largest tiles (the
+workers sized at 3.5 GB each (``osm_country.default_workers`` then). Its largest tiles (the
 heaviest go first) took 3 to 12.6 GB each, about 84 GB in all; macOS compressed what did
 not fit until its compressor was full, showed the out-of-memory dialog (with the build's
 memory under Terminal, the app it was started from) and stopped responding. The build's

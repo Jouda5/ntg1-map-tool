@@ -96,6 +96,23 @@ class RuleTests(unittest.TestCase):
         finally:
             hl.WORKERS, hl.PARALLEL_FROM = saved
 
+    def test_forked_searches_only_as_many_as_the_memory_holds(self):
+        # each forked search may come to copy what the process holds: the worker count goes
+        # by the cores, this pool by the memory that is free
+        from unittest import mock
+        from ntg1 import memory
+        g = 1 << 30
+        saved = hl.WORKERS
+        hl.WORKERS = 7
+        try:
+            for own, free, want in ((2 * g, 20 * g, 7), (2 * g, 9 * g, 4), (4 * g, 3 * g, 1), (None, 3 * g, 7),
+                                    (2 * g, None, 7), (0, 0, 7)):
+                with mock.patch.object(memory, "footprint", lambda own=own: own), \
+                        mock.patch.object(memory, "available", lambda free=free: free):
+                    self.assertEqual(hl._processes(), want, (own, free))
+        finally:
+            hl.WORKERS = saved
+
     def test_compiled_search_is_the_python_search(self):
         """The compiled search (``native``, when built) finds the same links as the Python
         one on lattices full of equal-cost routes and bends, alone and in threads."""

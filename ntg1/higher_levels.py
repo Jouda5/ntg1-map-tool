@@ -159,6 +159,21 @@ WORKERS = 1             # processes for the searches from the border nodes (``wo
 PARALLEL_FROM = 64      # ... used only when a search has at least this many border nodes
 
 
+def _processes() -> int:
+    """How many of ``WORKERS`` forked processes the memory that is free holds. A search
+    reads the shared graph's objects, which writes their counts, so each process may come
+    to hold a copy of what this one holds; the build's worker count goes by the cores
+    (``osm_country.default_workers``) and does not look."""
+    from . import memory
+    try:
+        own, free = memory.footprint(), memory.available()
+    except Exception:                   # no measure on this system: as told
+        return WORKERS
+    if not own or free is None:
+        return WORKERS
+    return int(max(1, min(WORKERS, free // own)))
+
+
 class _Search:
     """What the search from every border node shares, computed once per graph: for each
     node the links that may be entered there (in ``graph.at`` order, so the queue breaks
@@ -349,7 +364,7 @@ def _through_routes(graph: Graph, cost: dict, bend: list) -> set:
     try:
         n = WORKERS * (4 if PROGRESS is None else 32)
         chunks = [(c, border) for c in (border[k::n] for k in range(n)) if c]
-        with multiprocessing.get_context("fork").Pool(WORKERS) as pool:
+        with multiprocessing.get_context("fork").Pool(_processes()) as pool:
             for sources, part in pool.imap_unordered(_through_part_counted, chunks):
                 used |= part
                 _count(sources)
