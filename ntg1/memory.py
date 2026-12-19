@@ -62,7 +62,7 @@ def _real_available() -> Optional[int]:
             vm = _darwin_vm()
             if vm is None:
                 return None
-            used = vm["wired"] + vm["anonymous"] + vm["compressed"] - _darwin_reusable()
+            used = vm["wired"] + vm["anonymous"] + vm["compressed"] - _darwin_reusable() - _waiting_reusable()
             return max(0, (_real_total() or 0) - used)
         if os.path.exists("/proc/meminfo"):
             with open("/proc/meminfo") as f:
@@ -229,6 +229,64 @@ def _darwin_reusable() -> int:
         return int(info[10])
     except (OSError, AttributeError, ValueError):
         return 0
+
+
+# The reusable pages of the processes that wait for this one (``apart``): one shared cell
+# of 8 bytes each, which the waiting process keeps up to date. A process can ask the
+# system for its own such pages alone, and what the allocator keeps in regions that are
+# partly in use it cannot give back (``give_back`` frees the large blocks only): Germany's
+# main process still waited with 2.3 GB of them, and its map's process ran its jobs one
+# at a time with 3.3 GB to be had (Dec 19).
+_WAITING: list = []
+
+
+def _waiting_reusable() -> int:
+    total = 0
+    for cell in _WAITING:
+        try:
+            total += int.from_bytes(cell[:8], "little")
+        except (ValueError, TypeError):         # a closed cell
+            pass
+    return total
+
+
+class _Waiting:
+    """This process's reusable pages in a cell that the process it waits for can read
+    (``cell``, None where there are no such pages to tell of): written now, and then
+    twice a second from ``start()`` to ``stop()``."""
+
+    def __init__(self):
+        self.cell = self.thread = self.done = None
+        if sys.platform != "darwin":
+            return
+        import mmap
+        try:
+            self.cell = mmap.mmap(-1, 8)        # shared with the processes forked from here on
+        except (OSError, ValueError):
+            return
+        self.write()
+
+    def write(self) -> None:
+        self.cell[:8] = max(0, _darwin_reusable()).to_bytes(8, "little")
+
+    def start(self) -> None:
+        if self.cell is None:
+            return
+        import threading
+        self.done = threading.Event()
+
+        def keep():
+            while not self.done.wait(0.5):
+                self.write()
+        self.thread = threading.Thread(target=keep, name="ntg1-waiting", daemon=True)
+        self.thread.start()
+
+    def stop(self) -> None:
+        if self.thread is not None:
+            self.done.set()
+            self.thread.join()
+        if self.cell is not None:
+            self.cell.close()
 
 
 def give_back() -> None:
@@ -620,6 +678,8 @@ def apart(fn, tell=None):
     def work():
         r.close()
         _APART.append(True)
+        if waiting.cell is not None:
+            _WAITING.append(waiting.cell)       # with the cells of those that wait for the one that waits
         watch_stacks()
         try:
             value = fn() if tell is None else fn(lambda x: w.send_bytes(pickle.dumps((None, x))))
@@ -632,7 +692,8 @@ def apart(fn, tell=None):
         w.send_bytes(blob)
         w.close()
     gc.collect()
-    give_back()                         # this process waits: what it freed is the other's to have
+    give_back()                         # this process waits: what it freed is the other's to have,
+    waiting = _Waiting()                # and what it cannot give back the other is told of
     gc.freeze()                         # the other process's collector copies nothing of ours
     try:
         child = ctx.Process(target=work)
@@ -640,6 +701,7 @@ def apart(fn, tell=None):
     finally:
         if not _APART:                  # a process that was forked like this stays as it is: what it
             gc.unfreeze()               # got from its parent was frozen there, and would thaw with its own
+    waiting.start()                     # a thread, so after the fork
     w.close()
     try:
         while True:
@@ -652,6 +714,7 @@ def apart(fn, tell=None):
     finally:
         r.close()
         child.join()
+        waiting.stop()
     if not ok:
         raise value[0] from RuntimeError(value[1])
     return value

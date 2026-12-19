@@ -98,6 +98,42 @@ class TestComputer(unittest.TestCase):
         self.assertLess(given, 50 << 20)
         self.assertLess(waited, 50 << 20)       # ``apart`` gave them back before it started the other
 
+    @unittest.skipUnless(sys.platform == "darwin" and CAN_FORK, "macOS: the reusable pages of a waiting process")
+    def test_a_process_apart_knows_the_reusable_pages_of_those_that_wait_for_it(self):
+        # what the allocator cannot give back (freed blocks in regions partly in use) the
+        # waiting process tells the other of: it is memory to be had, and only the process
+        # that holds it can see it
+        from unittest import mock
+        self.assertEqual(M._waiting_reusable(), 0)
+        with mock.patch.object(M, "_darwin_reusable", lambda: 3 * GB):
+            self.assertEqual(M.apart(M._waiting_reusable), 3 * GB)
+            # and of those that wait for the one that waits: each tells of its own
+            self.assertEqual(M.apart(lambda: M.apart(M._waiting_reusable)), 6 * GB)
+            with mock.patch.object(M, "_darwin_vm", lambda: {"wired": GB, "anonymous": 8 * GB, "compressed": 0}), \
+                    mock.patch.object(M, "_real_total", lambda: 16 * GB):
+                self.assertEqual(M._real_available(), 10 * GB)              # its own taken off
+                self.assertEqual(M.apart(M._real_available), 13 * GB)       # and the waiting one's
+        self.assertEqual(M._waiting_reusable(), 0)
+        self.assertEqual(M._WAITING, [])
+
+    @unittest.skipUnless(sys.platform == "darwin" and CAN_FORK, "macOS: the reusable pages of a waiting process")
+    def test_a_waiting_process_keeps_its_count_up_to_date(self):
+        from unittest import mock
+        import time
+        counts = iter([1 * GB] + [2 * GB] * 1000)
+        with mock.patch.object(M, "_darwin_reusable", lambda: next(counts)):
+            waiting = M._Waiting()
+            M._WAITING.append(waiting.cell)
+            try:
+                self.assertEqual(M._waiting_reusable(), 1 * GB)
+                waiting.start()
+                time.sleep(1.2)
+                self.assertEqual(M._waiting_reusable(), 2 * GB)
+            finally:
+                M._WAITING.remove(waiting.cell)
+                waiting.stop()
+        self.assertEqual(M._waiting_reusable(), 0)
+
     def test_giving_back_is_harmless_everywhere(self):
         M.give_back()
         self.assertEqual(bytes(bytearray(b"\x01") * 1000), b"\x01" * 1000)

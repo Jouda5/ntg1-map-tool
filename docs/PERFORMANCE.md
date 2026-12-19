@@ -991,6 +991,48 @@ SHA-256 `40eb8f0d…2145e`).
   hangs). A reminder for all code here that forks: a thread that holds
   a lock at the fork leaves it held in the child.
 
+- **Destination entry: less beside and under a country's update** (Dec
+  19). Germany's update of its street records is the peak of the whole
+  build. As a 16 GB computer would run it (`NTG1_PRETEND_MEMORY_GB=16`)
+  all processes together took 15.4 GB there: the main one 1.8, the
+  country's (`_entry.one`) 1.9, the update's (`once`) 11.1 and its encode
+  jobs. By the step (`"NOTE"` lines of a hook around the steps): blocks
+  decoded 7.2 GB, communes and collation 7.8, what the check keeps 8.1,
+  records by name and place 8.2, roads by place 8.6, the loop over the
+  streets 10.0, blocks written 10.4, the blocks outside the country
+  11.1. Three things did not have to be there: the tiles' areas, read
+  back from their file for the country's input, stayed in the country's
+  process (now the input is made in a process that ends with it:
+  `apart`); the tables that only the search needed stayed while the
+  blocks were written (let go before `Session.finish`, with
+  `Roads.forget`); and the session stayed while the blocks outside were
+  decoded (`update_streets` now keeps it in `_streets_in_session`: after
+  its return and one `gc.collect`, 4 s, the process falls from 9.2 to
+  4.6 GB). Measured the same way after: 12.3 GB together, the update
+  10.1 at the end of its loop, the country's process 0.5. The result is
+  the same to the byte (Germany: 4,549 blocks, every count; Luxembourg's
+  image). What is left is the decoded session itself (7.2 GB): less
+  needs another form of the records.
+- **A process that waits gives its freed memory back** (Dec 19). macOS
+  keeps a process's freed large blocks mapped as "reusable" pages and
+  counts them as used until it needs them. `memory.available` takes the
+  asking process's own off (Dec 16), but no process can know another's.
+  Germany's map as a 16 GB computer would run it: the main process
+  waited with 8 GB of such pages (resident 10.4 GB, footprint 2.0), the
+  map's process found "0.0 GB available" where the main one's line said
+  4.3 GB free, and ran its jobs of 0.2 GB one at a time: a fifth of a
+  layer in twenty minutes, where the whole map takes 24.
+  `memory.give_back` (`malloc_zone_pressure_relief`) hands them to the
+  system at once (2 GB in 0.2 s), and `apart` calls it before it starts
+  the other process and waits. That frees the large blocks only: what
+  was freed inside regions still partly in use stays (the main process
+  still had 2.3 GB so, and the map's process saw 1.0 GB where 3.3 were
+  to be had, one job at a time again). So the waiting process also tells
+  the other of its count, in a shared cell that it keeps up to date
+  twice a second (`memory._Waiting`), and `available` takes off the
+  counts of all that wait for the asking process. A measure that only
+  one process can take is not a measure for its children.
+
 ## Next, by gain
 
 ### 0. What the main process carries into entry and the map (Benelux)
