@@ -155,6 +155,11 @@ def _route(disc, rest: list) -> int:
     print("roads (stretches under 500 m are counted with the one before):")
     for r in RL.roads(links, shortest=500.0):
         print(f"  {r['at'] / 1000:7.1f} km  {r['metres'] / 1000:6.1f} km  {r['name']}")
+    wrong = RL.wrong_way(links)
+    print(f"links driven against their one-way bits: {len(wrong)}")
+    for w in wrong:
+        print(f"  {w['at'] / 1000:7.1f} km  {w['metres']:5.0f} m  {w['name']} ({w['travel']} as stored), "
+              f"{w['start'][1]:.5f} N {w['start'][0]:.5f} E -> {w['end'][1]:.5f} N {w['end'][0]:.5f} E")
     features = [({"name": f"{route['start']} -> {route['destination']}", "disc": os.path.basename(disc.path)}, links)]
     if against:
         other_disc = _open(against[0])

@@ -98,6 +98,23 @@ class Roads(unittest.TestCase):
         self.assertEqual([s["roads"] for s in back], [["MAIN", "NORTH"]])
         self.assertEqual(R.apart(STRAIGHT, LOOP, within=250.0, shortest=5000.0), [])    # too short to report
 
+    def test_links_driven_against_their_one_way_bits(self):
+        import dataclasses
+        route = [dataclasses.replace(k) for k in STRAIGHT]
+        route[0].travel = "forward"                 # driven first node to second (odd number): allowed
+        route[1].travel = "backward"                # one-way the other way: wrong
+        route[2].travel = "both"
+        self.assertEqual([k.wrong_way for k in route], [False, True, False])
+        wrong = R.wrong_way(route)
+        self.assertEqual([(w["name"], w["travel"]) for w in wrong], [("MAIN", "backward")])
+        self.assertAlmostEqual(wrong[0]["at"], route[0].metres, delta=1.0)
+        back = link(2, (1000, 0), (0, 0), ["MAIN"])  # even number: driven second node to first
+        back.travel = "forward"
+        self.assertTrue(back.wrong_way)
+        back.travel = "closed"
+        self.assertTrue(back.wrong_way)
+        self.assertEqual(R.wrong_way(STRAIGHT), [])  # bits not read: nothing reported
+
 
 class OnTheDisc(unittest.TestCase):
     def test_four_links_of_a_calculated_route_form_a_chain(self):

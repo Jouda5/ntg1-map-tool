@@ -41,6 +41,15 @@ class RouteLink:
     end: Optional[tuple] = None
     names: list = field(default_factory=list)
     road_class: Optional[int] = None    # link_attributes.LinkAttributes.class_code, 0 = the long-distance roads
+    travel: Optional[str] = None        # attribute bits 4-3 of the link as stored: "both", "forward"
+                                        # (first node to second), "backward", "closed"; None: not read
+
+    @property
+    def wrong_way(self) -> bool:
+        """Driven against the link's one-way bits, or over a link closed to vehicles."""
+        if self.travel in (None, "both"):
+            return False
+        return self.travel == "closed" or (self.travel == "forward") != self.forward
 
     @property
     def metres(self) -> float:
@@ -117,7 +126,25 @@ class Resolver:
             if word is not None:
                 from .link_attributes import decode
                 out.road_class = decode(word).class_code
+                out.travel = TRAVEL[(word >> 3) & 3]
         return out
+
+
+TRAVEL = {0: "both", 1: "forward", 2: "backward", 3: "closed"}     # attribute bits 4-3
+
+
+def wrong_way(links: list) -> list:
+    """The links of a route driven against their one-way bits (or closed to vehicles):
+    [{"at" (metres from the start), "name", "metres", "start", "end" (lon, lat), "travel"}]."""
+    out, at = [], 0.0
+    for k in links:
+        if not k.start:
+            continue
+        if k.wrong_way:
+            out.append({"at": at, "name": road_name(k), "metres": k.metres, "travel": k.travel,
+                        "start": lonlat(k.start), "end": lonlat(k.end)})
+        at += k.metres
+    return out
 
 
 def finished(data: dict) -> dict:
