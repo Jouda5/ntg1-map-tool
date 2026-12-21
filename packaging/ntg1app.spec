@@ -23,13 +23,27 @@ def _modules(package):
             if not os.path.basename(p).startswith("__")]
 
 
+def _webview():
+    """pywebview, for the app's own window (ntg1app/__main__.py ``--window``), when it is
+    installed; without it the packaged app opens the browser."""
+    try:
+        import webview  # noqa: F401
+    except Exception:
+        print("pywebview not installed: the app will open the browser")
+        return [], []
+    from PyInstaller.utils.hooks import collect_data_files, collect_submodules
+    return collect_submodules("webview"), collect_data_files("webview")
+
+
+WEBVIEW_IMPORTS, WEBVIEW_DATAS = _webview()
+
 a = Analysis(
     [os.path.join(ROOT, "packaging", "launch.py")],
     pathex=[ROOT],
     # the compiled route search, when `python -m ntg1 build-native` made it (ntg1/native.py)
     binaries=[(p, "ntg1") for p in glob.glob(os.path.join(ROOT, "ntg1", "_route_search-*"))],
-    datas=[(os.path.join(ROOT, "ntg1app", "web"), os.path.join("ntg1app", "web"))],
-    hiddenimports=_modules("ntg1app") + _modules("ntg1"),
+    datas=[(os.path.join(ROOT, "ntg1app", "web"), os.path.join("ntg1app", "web"))] + WEBVIEW_DATAS,
+    hiddenimports=_modules("ntg1app") + _modules("ntg1") + WEBVIEW_IMPORTS,
     excludes=["tkinter", "unittest", "pydoc", "numpy.tests", "matplotlib", "flask", "IPython", "pytest"],
     noarchive=False,
 )
@@ -48,6 +62,8 @@ if sys.platform == "darwin":
         coll,
         name=NAME + ".app",
         bundle_identifier="io.github.ntg1.discbuilder",
+        # LSUIElement: the server's process shows no Dock icon; the window's process makes
+        # itself a regular app (ntg1app/__main__.py show_window)
         info_plist={"CFBundleShortVersionString": _version(), "NSHighResolutionCapable": True,
-                    "LSMinimumSystemVersion": "11.0"},
+                    "LSMinimumSystemVersion": "11.0", "LSUIElement": True},
     )

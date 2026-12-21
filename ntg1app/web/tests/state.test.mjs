@@ -1,9 +1,9 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import {
-  toggleRegion, selectAll, regionTitle, nameCodes, regionOfPixel, isBorder, paint, stepFor,
-  estimateRequest, buildRequest, DEFAULT_OPTIONS, regionOfCountry, osmReady, isOsm,
-  keptOriginal, osmPlanRequest, toggleOriginal,
+  toggleRegion, selectAll, regionTitle, nameCodes, countryAt, isBorder, paintCountries, stepFor,
+  buildRequest, DEFAULT_OPTIONS, osmReady, keptOriginal, keptRegions, osmCountries, osmPlanRequest,
+  toggleCode, wholeDisc, countryStatus, COUNTRY_COLOURS, darker,
 } from "../js/state.js";
 import { next, prev, STEPS } from "../js/steps.js";
 import { t, fill } from "../js/i18n.js";
@@ -35,21 +35,27 @@ test("file name codes: largest region first", () => {
 });
 
 test("pixels, borders and painting", () => {
-  // 3 x 2 image: countries 1 (region 0) and 2 (region 1), one empty pixel
+  // 3 x 2 image: countries 1 and 2, one empty pixel
   const values = new Uint8Array([1, 1, 2, 1, 0, 2]);
-  const cr = regionOfCountry([{ index: 1, region: 0 }, { index: 2, region: 1 }]);
-  assert.equal(regionOfPixel(values, 3, 2, 0, cr), 1);
-  assert.equal(regionOfPixel(values, 3, 1, 1, cr), null);
-  assert.equal(regionOfPixel(values, 3, -1, 0, cr), null);
+  assert.equal(countryAt(values, 3, 2, 0), 2);
+  assert.equal(countryAt(values, 3, 1, 1), 0);
+  assert.equal(countryAt(values, 3, -1, 0), 0);
   assert.equal(isBorder(values, 3, 0), false);
   assert.equal(isBorder(values, 3, 2), true);       // left neighbour is another country
-  const buf = paint(values, 3, 2, cr, [0], null, null);
+  const buf = paintCountries(values, 3, 2, (v) => (v === 1 ? [1, 2, 3] : [9, 9, 9]));
   assert.equal(buf[4 * 4 + 3], 0);                   // empty pixel transparent
-  assert.deepEqual([...buf.slice(0, 3)], [31, 119, 180]);   // region 0 selected
-  const unsel = paint(values, 3, 2, cr, [], null, null);
-  assert.deepEqual([...unsel.slice(0, 3)], [208, 208, 208]);
-  const hov = paint(values, 3, 2, cr, [0], 0, null);
-  assert.ok(hov[0] < 31 && hov[2] < 180);
+  assert.deepEqual([...buf.slice(0, 4)], [1, 2, 3, 255]);
+  assert.deepEqual([...buf.slice(5 * 4, 5 * 4 + 3)], [70, 70, 70]);   // border: its left neighbour has no country
+  assert.deepEqual(darker([100, 200, 0]), [72, 144, 0]);
+});
+
+test("what happens to a country", () => {
+  const kept = new Set([0, 6]), osm = new Set(["CZ"]);
+  assert.equal(countryStatus("CZ", 6, kept, osm), "osm");
+  assert.equal(countryStatus("PL", 6, kept, osm), "original");
+  assert.equal(countryStatus("BE", 1, kept, osm), "out");
+  assert.equal(countryStatus("XX", null, kept, osm), "out");
+  assert.ok(COUNTRY_COLOURS.osm && COUNTRY_COLOURS.original && COUNTRY_COLOURS.out);
 });
 
 test("step after a reload", () => {
@@ -70,12 +76,13 @@ test("steps walk in order", () => {
 });
 
 test("requests carry only known keys", () => {
-  assert.deepEqual(Object.keys(estimateRequest([3, 0], DEFAULT_OPTIONS)).sort(),
-    ["coverage", "gdb", "keep_trailing", "lit", "regions"]);
-  const b = buildRequest([3, 0], { ...DEFAULT_OPTIONS, verify: false, deep_check: true }, { dir: "/x", name: "a.iso" });
+  const b = buildRequest([3, 0], { ...DEFAULT_OPTIONS, verify: false, osm: ["FR"] }, { dir: "/x", name: "a.iso" },
+    [...regions, { id: 3, countries: ["LU"], tiles: 3 }]);
   assert.deepEqual(b.regions, [0, 3]);
-  assert.equal(b.options.deep_check, false);
+  assert.equal(b.source, "osm");
+  assert.deepEqual(b.keep_original, ["AN", "LU", "MO"]);
   assert.deepEqual(Object.keys(b.options).sort(), ["deep_check", "gdb", "keep_trailing", "lit", "verify"]);
+  assert.deepEqual([b.options.gdb, b.options.lit, b.options.deep_check, b.options.verify], [true, true, false, false]);
 });
 
 test("strings", () => {
@@ -84,16 +91,7 @@ test("strings", () => {
   assert.equal(fill("{a} and {b}", { a: 1 }), "1 and {b}");
 });
 
-test("OpenStreetMap source: build request, readiness, download step", () => {
-  const out = { dir: "/tmp", name: "a.iso" };
-  const orig = buildRequest([3], { ...DEFAULT_OPTIONS, gdb: false, deep_check: true }, out);
-  assert.equal(orig.source, "original");
-  assert.equal(orig.options.gdb, false);
-  assert.equal(orig.options.deep_check, true);
-  const osm = buildRequest([3], { ...DEFAULT_OPTIONS, source: "osm", gdb: false, lit: false, deep_check: true }, out);
-  assert.equal(osm.source, "osm");
-  assert.deepEqual([osm.options.gdb, osm.options.lit, osm.options.deep_check], [true, true, false]);
-  assert.equal(isOsm(DEFAULT_OPTIONS), false);
+test("OpenStreetMap: readiness, download step", () => {
   const plan = { available: true, regions: [3], missing: 0, countries: ["LU"] };
   assert.equal(osmReady(plan, [3], null), true);
   assert.equal(osmReady(plan, [1, 3], null), false);                  // plan of another selection
@@ -105,18 +103,25 @@ test("OpenStreetMap source: build request, readiness, download step", () => {
   assert.equal(stepFor(server, "save"), "regions");
 });
 
-test("OpenStreetMap source: some countries keep the original map", () => {
+test("OpenStreetMap: whole disc by default, chosen countries, regions left out", () => {
   const out = { dir: "/tmp", name: "a.iso" };
-  // HU kept; FR is of a region no longer chosen and drops out of the request
-  const opts = { ...DEFAULT_OPTIONS, source: "osm", keep_original: ["HU", "FR"] };
-  assert.deepEqual(keptOriginal([6], opts, regions), ["HU"]);
-  assert.deepEqual(keptOriginal([6], { ...DEFAULT_OPTIONS, keep_original: undefined }, regions), []);
-  assert.deepEqual(osmPlanRequest([6, 1], opts, regions), { regions: [1, 6], keep_original: ["HU"] });
-  assert.deepEqual(buildRequest([6], opts, out, regions).keep_original, ["HU"]);
-  assert.equal("keep_original" in buildRequest([6], { ...opts, source: "original" }, out, regions), false);
-  assert.deepEqual(toggleOriginal(["HU"], "CZ"), ["CZ", "HU"]);
-  assert.deepEqual(toggleOriginal(["CZ", "HU"], "CZ"), ["HU"]);
-  assert.deepEqual(toggleOriginal(undefined, "CZ"), ["CZ"]);
+  assert.deepEqual(keptRegions(null, regions), [0, 1, 6]);           // nothing chosen yet: every region
+  assert.deepEqual(keptRegions([], regions), [0, 1, 6]);
+  assert.deepEqual(keptRegions([6, 1], regions), [1, 6]);
+  assert.equal(wholeDisc(null, regions), true);
+  assert.equal(wholeDisc([6], regions), false);
+  // CZ rebuilt; FR is of a region left out and drops out of the request
+  const opts = { ...DEFAULT_OPTIONS, osm: ["FR", "CZ"] };
+  assert.deepEqual(osmCountries([6], opts, regions), ["CZ"]);
+  assert.deepEqual(osmCountries(null, opts, regions), ["CZ", "FR"]);
+  assert.deepEqual(keptOriginal([6], opts, regions), ["HU", "PL", "RO", "SK"]);
+  assert.deepEqual(keptOriginal([6], { ...DEFAULT_OPTIONS, osm: undefined }, regions), ["CZ", "HU", "PL", "RO", "SK"]);
+  assert.deepEqual(osmPlanRequest([6, 1], opts, regions), { regions: [1, 6], keep_original: ["BE", "HU", "PL", "RO", "SK"] });
+  assert.deepEqual(osmPlanRequest(null, opts, regions).regions, [0, 1, 6]);
+  assert.deepEqual(buildRequest([6], opts, out, regions).keep_original, ["HU", "PL", "RO", "SK"]);
+  assert.deepEqual(toggleCode(["HU"], "CZ"), ["CZ", "HU"]);
+  assert.deepEqual(toggleCode(["CZ", "HU"], "CZ"), ["HU"]);
+  assert.deepEqual(toggleCode(undefined, "CZ"), ["CZ"]);
   const plan = { available: true, regions: [6], missing: 0, countries: ["CZ"], keep_original: ["HU", "PL"] };
   assert.equal(osmReady(plan, [6], null, ["HU", "PL"]), true);
   assert.equal(osmReady(plan, [6], null, ["HU"]), false);              // plan of another choice

@@ -133,11 +133,17 @@ class Analysis:
                                  "country_tiles": dict(by_size), "tiles": e["tiles"],
                                  "road_bytes": e["xac_bytes"], "blocks": blocks.get(r, 0)})
         region_of = {c: r["id"] for r in self.regions for c in r["countries"]}
-        tiles_of = {}
+        tiles_of, bytes_of = {}, {}
+        sizes = {m.name: m.size for m in disc.members}
         for c in table.codes:
             tiles_of[c[:2]] = tiles_of.get(c[:2], 0) + 1
+            bytes_of[c[:2]] = bytes_of.get(c[:2], 0) + sum(sizes.get("ED722_%s_%d.xac" % (c, k), 0) for k in (1, 2))
+        # the original road data of each country (its routing members), for the size
+        # estimate of an OpenStreetMap build (osm.growth)
+        self.road_bytes = bytes_of
         self.countries = [{"code": c, "index": self.index[c], "region": region_of.get(c),
-                           "tiles": tiles_of.get(c, 0), "label_px": labels.get(self.index[c])}
+                           "tiles": tiles_of.get(c, 0), "road_bytes": bytes_of.get(c, 0),
+                           "label_px": labels.get(self.index[c])}
                           for c in codes]
         self.pixels = {i: int(n) for i, n in enumerate(np.bincount(self.preview.ravel(), minlength=len(codes) + 1))}
         self.layer0 = None              # [(cluster, key, bounds)] of layer-0 tiles, on demand

@@ -13,9 +13,10 @@ export function mount(root, ctx) {
     return {};
   }
   const names = lookup("countries") || {};
-  const all = (state.server.analysis ? state.server.analysis.countries : []).map((c) => c.code);
-  const kept = r.countries.map((c) => names[c] || c);
-  const left = all.length ? all.length - r.countries.length : 0;
+  const regions = state.server.analysis ? state.server.analysis.regions : [];
+  const rebuilt = r.countries.map((c) => names[c] || c);
+  const original = (r.keep_original || []).length;
+  const leftRegions = regions.length && r.regions ? regions.length - r.regions.length : 0;
   const status = h("p", { class: "error", "aria-live": "polite" });
 
   function saveReport() {
@@ -33,9 +34,9 @@ export function mount(root, ctx) {
       h("p", {}, r.checked ? t("done.checked", { n: r.verified_files }) : t("done.notChecked")),
       r.seconds && r.seconds.total ? h("p", {}, t("done.took", { time: duration(r.seconds.total) })) : null,
       r.peak_memory ? h("p", { class: "muted small" }, t("done.peak", { peak: bytes(r.peak_memory) })) : null,
-      h("p", {}, t("done.kept", { list: kept.join(", "), tiles: r.tiles })),
-      r.source === "osm" ? h("p", {}, t("done.osmSource")) : null,
-      h("p", {}, left ? t("done.left", { n: left }) : t("done.leftNone"))),
+      h("p", {}, t("done.rebuilt", { list: rebuilt.join(", ") })),
+      h("p", {}, t("done.original", { n: original })),
+      h("p", {}, leftRegions ? t("done.leftRegions", { n: leftRegions }) : t("done.leftNone"))),
     h("div", { class: "actions left" },
       h("button", { type: "button", class: "secondary", onclick: async () => {
         try { await ctx.api.post("/api/fs/reveal", { path: r.path }); } catch (e) { status.textContent = ctx.errorText(e); }

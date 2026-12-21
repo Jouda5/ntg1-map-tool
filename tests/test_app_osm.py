@@ -57,8 +57,32 @@ class ProgressTests(unittest.TestCase):
                          'python3 -m ntg1 osm-regions "/a b/v19.iso" 1,3 /o/x.iso --no-trailing')
         self.assertEqual(osm.command("/v19.iso", "/o/x.iso", [6], {"keep_trailing": True}, ["CZ"]),
                          "python3 -m ntg1 osm-countries /v19.iso CZ /o/x.iso --regions 6")
+        self.assertEqual(osm.command("/v19.iso", "/o/x.iso", None, {"keep_trailing": True}, ["CZ", "DE"]),
+                         "python3 -m ntg1 osm-countries /v19.iso CZ,DE /o/x.iso")     # the whole disc kept
         self.assertEqual([k for k, _ in osm.phases(opts)], ["prepare", "roads", "mapentry", "write", "verify"])
         self.assertEqual([k for k, _ in osm.phases({"verify": False})], ["prepare", "roads", "mapentry", "write"])
+
+
+class SizeTests(unittest.TestCase):
+    def test_growth(self):
+        # by the original road data, or by the extract where the original is thin
+        self.assertEqual(osm.growth("DE", 295_500_000, None), int(osm.GROWTH * 295_500_000))
+        self.assertEqual(osm.growth("DE", 295_500_000, 4_902_000_000), int(osm.GROWTH * 295_500_000))
+        self.assertEqual(osm.growth("CS", 1_400_000, 244_000_000), int(osm.GROWTH_PER_EXTRACT_BYTE * 244_000_000 - 1_400_000))
+
+    def test_size(self):
+        from types import SimpleNamespace
+        from ntg1app.analysis import CAPACITY
+        a = SimpleNamespace(road_bytes={"CZ": 46_700_000, "DE": 295_500_000})
+        plan = {"countries": ["CZ"], "extracts": [{"path": "europe/czech-republic", "bytes": None}]}
+        with mock.patch("ntg1.osm_country.country", lambda c: SimpleNamespace(extracts=["europe/czech-republic"])):
+            s = osm.size(a, plan, 4_670_652_416)
+            self.assertEqual(s["per_country"], {"CZ": int(osm.GROWTH * 46_700_000)})
+            self.assertEqual(s["iso_bytes"], 4_670_652_416 + s["growth_bytes"])
+            self.assertTrue(s["fits"])                    # Czechia on the whole disc fits a DVD
+            de = osm.size(a, {"countries": ["DE"], "extracts": []}, 4_670_652_416)
+            self.assertFalse(de["fits"])                  # Germany does not
+            self.assertEqual(de["capacity_bytes"], CAPACITY)
 
 
 def _fake_child(conn, source, regions, path, keep_trailing, cache, extracts, verify=True, countries=None):

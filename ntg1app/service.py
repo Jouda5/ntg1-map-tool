@@ -283,7 +283,8 @@ class Session:
     def check_output(self, body: dict) -> dict:
         """Problems with an output choice, without starting anything: {path, problems,
         free_bytes, need_bytes, memory_bytes}. ``problems``: [{code, vars}]."""
-        _unknown(body, {"output_dir", "output_name", "regions", "gdb", "keep_trailing"}, "output")
+        _unknown(body, {"output_dir", "output_name", "regions", "gdb", "keep_trailing", "source", "keep_original"},
+                 "output")
         path = self.output_path(body.get("output_dir"), body.get("output_name"))
         folder = os.path.dirname(path)
         problems = []
@@ -295,7 +296,10 @@ class Session:
             problems = [p for p in problems if p["code"] != "output_exists"]
             problems.append({"code": "output_is_source", "vars": {"path": path}})
         need = None
-        if "regions" in body:
+        if "regions" in body and body.get("source") == "osm":
+            size = self.osm_plan({"regions": body["regions"], "keep_original": body.get("keep_original", [])})["size"]
+            need = int(size["iso_bytes"] * SPACE_MARGIN)
+        elif "regions" in body:
             est = self.estimate({"regions": body["regions"], "gdb": body.get("gdb", True),
                                  "keep_trailing": body.get("keep_trailing", True)})
             need = int(est["iso_bytes"] * SPACE_MARGIN)
@@ -337,7 +341,8 @@ class Session:
             if info["missing"]:
                 raise ApiError("osm_extracts_missing", vars={"n": info["missing"]})
         check = self.check_output({"output_dir": body.get("output_dir"), "output_name": body.get("output_name"),
-                                   "regions": regions, "gdb": opts["gdb"], "keep_trailing": opts["keep_trailing"]})
+                                   "regions": regions, "gdb": opts["gdb"], "keep_trailing": opts["keep_trailing"],
+                                   "source": source, "keep_original": keep_original})
         if check["problems"]:
             p = check["problems"][0]
             raise ApiError(p["code"], vars=p["vars"])
@@ -367,7 +372,17 @@ class Session:
         keep_original = _codes(body)
         regions = self._regions(body)
         with self.lock:
-            return osm.plan(self.disc, self.require_analysis(), regions, keep_original)
+            a = self.require_analysis()
+            out = osm.plan(self.disc, a, regions, keep_original)
+            out["size"] = osm.size(a, out, self._base_estimate(regions)["iso_bytes"])
+            return out
+
+    def _base_estimate(self, regions: list, keep_trailing: bool = True) -> dict:
+        """The estimate of a disc of these regions with the original data (cached)."""
+        key = (tuple(sorted(regions)), True, keep_trailing)
+        if key not in self._estimates:
+            self._estimates[key] = self.require_analysis().estimate(self.disc, set(regions), True, keep_trailing)
+        return self._estimates[key][0]
 
     def osm_download(self, body: dict):
         """Start downloading the extracts the regions need that are not there yet."""

@@ -40,6 +40,10 @@ jobs:
           test "${GITHUB_REF_NAME}" = "app-v$V" || { echo "tag ${GITHUB_REF_NAME} but ntg1app.__version__ is $V"; exit 1; }
       - name: Install
         run: python -m pip install --upgrade pip pyinstaller numpy setuptools
+      - name: The app's own window (pywebview; without it the app opens the browser)
+        if: runner.os != 'Linux'
+        continue-on-error: true
+        run: python -m pip install pywebview
       - name: Compiled route search (optional; without it the app searches in Python, slower)
         continue-on-error: true
         run: python -m ntg1 build-native
@@ -56,6 +60,7 @@ jobs:
             *)         BIN="dist/NTG1 Disc Builder/NTG1 Disc Builder" ;;
           esac
           "$BIN" --check-children           # starts its own child processes (OSM builds)
+          "$BIN" --check-window || echo "no window in this package: it opens the browser"
           "$BIN" --no-browser --port 5099 --token ci &
           for i in $(seq 1 30); do
             if curl -fsS -H "X-NTG1-Token: ci" http://127.0.0.1:5099/api/state > state.json; then break; fi

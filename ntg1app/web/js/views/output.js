@@ -1,20 +1,20 @@
 // Step 4: folder and file name, checks, options, then Build.
 import { h, replace } from "../dom.js";
-import { t } from "../i18n.js";
+import { t, lookup } from "../i18n.js";
 import { bytes, defaultFileName, joinPath, validFileName, withIso } from "../format.js";
 import { createFileBrowser } from "../components/filebrowser.js";
-import { buildRequest, isOsm, keptOriginal, nameCodes, selectedCountries } from "../state.js";
+import { buildRequest, keptOriginal, keptRegions, nameCodes, osmCountries, wholeDisc } from "../state.js";
 
 export function mount(root, ctx) {
   const state0 = ctx.store.get();
   const server = state0.server;
   const regions = server.analysis.regions;
+  const names = lookup("countries") || {};
   let output = { ...state0.output };
   if (!output.dir) output.dir = server.disc.output_dir || server.settings.last_output_dir || "";
   if (!output.nameTouched || !output.name) {
-    const kept = isOsm(state0.options) ? new Set(keptOriginal(state0.selection, state0.options, regions)) : new Set();
-    const only = kept.size ? selectedCountries(state0.selection, regions).filter((c) => !kept.has(c)) : undefined;
-    output.name = defaultFileName(nameCodes(state0.selection, regions, only), new Date(), isOsm(state0.options));
+    const kept = keptRegions(state0.selection, regions);
+    output.name = defaultFileName(nameCodes(kept, regions, osmCountries(kept, state0.options, regions)), new Date(), true);
     output.nameTouched = false;
   }
   ctx.store.set({ output });
@@ -70,8 +70,9 @@ export function mount(root, ctx) {
     }
     try {
       const r = await ctx.api.post("/api/output/check", {
-        output_dir: output.dir, output_name: withIso(output.name), regions: s.selection,
-        gdb: s.options.gdb, keep_trailing: s.options.keep_trailing });
+        output_dir: output.dir, output_name: withIso(output.name), regions: keptRegions(s.selection, regions),
+        keep_trailing: s.options.keep_trailing, source: "osm",
+        keep_original: keptOriginal(s.selection, s.options, regions) });
       if (my !== seq) return;
       check = r;
     } catch (e) {
@@ -104,8 +105,7 @@ export function mount(root, ctx) {
     const items = [];
     if (startError) items.push(h("p", { class: "error", role: "alert" }, ctx.errorText(startError)));
     for (const p of (check && check.problems) || []) items.push(h("p", { class: "error" }, ctx.errorText(p)));
-    const osm = isOsm(s.options);
-    const wanted = osm ? a.osm_memory_wanted_bytes : a.memory_wanted_bytes;
+    const wanted = a.osm_memory_wanted_bytes;
     if (a.memory_bytes && a.memory_bytes < wanted) {
       items.push(h("p", { class: "warn-text" }, t("save.memoryLow", { memory: bytes(a.memory_bytes, 0), wanted: bytes(wanted, 0) })));
     }
@@ -114,20 +114,20 @@ export function mount(root, ctx) {
     const box = (label, checked, set, disabled) => h("label", { class: "check" + (disabled ? " disabled" : "") },
       h("input", { type: "checkbox", checked, disabled, onchange: (e) => set(e.target.checked) }), " ", label);
     replace(opts,
-      box(t("save.optVerify"), !!o.verify, (v) => ctx.store.set((st) => ({ options: { ...st.options, verify: v } }))),
-      osm ? null : box(t("save.optDeep"), !!(o.verify && o.deep_check), (v) => ctx.store.set((st) => ({ options: { ...st.options, deep_check: v } })), !o.verify));
+      box(t("save.optVerify"), !!o.verify, (v) => ctx.store.set((st) => ({ options: { ...st.options, verify: v } }))));
     const path = check && check.path ? check.path : joinPath(output.dir, withIso(output.name), a.sep || "/");
-    const nCountries = s.selection.length ? regions.filter((r) => s.selection.includes(r.id)).reduce((n, r) => n + r.countries.length, 0) : 0;
+    const kept = keptRegions(s.selection, regions);
+    const rebuilt = osmCountries(kept, o, regions).map((c) => names[c] || c).join(", ");
     replace(summary,
       h("h2", { class: "small-heading" }, t("save.summaryHeading")),
-      h("p", {}, t(osm ? "save.summaryOsm" : "save.summary1", { regions: s.selection.length, countries: nCountries,
-        osm: nCountries - (osm ? keptOriginal(s.selection, o, regions).length : 0) })),
+      h("p", {}, wholeDisc(kept, regions) ? t("save.summaryWhole", { list: rebuilt })
+        : t("save.summaryRegions", { regions: kept.length, all: regions.length, list: rebuilt })),
       h("p", { class: "mono" }, path),
       check && check.need_bytes ? h("p", { class: "muted" }, t("save.sizeLine", {
         size: bytes(check.need_bytes / 1.05), free: check.free_bytes === null ? "?" : bytes(check.free_bytes) })) : null,
-      h("p", { class: "muted" }, osm ? t("save.timeOsm") : t("save.time")),
+      h("p", { class: "muted" }, t("save.timeOsm")),
       h("p", { class: "muted" }, t("save.summary2")));
-    const blocked = checking || !check || (check.problems && check.problems.length) || !s.selection.length;
+    const blocked = checking || !check || (check.problems && check.problems.length) || !osmCountries(kept, o, regions).length;
     buildBtn.disabled = !!blocked;
     buildBtn.textContent = checking ? t("save.checking") : t("save.build");
   }

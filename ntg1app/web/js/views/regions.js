@@ -1,109 +1,167 @@
-// Step 3: choose regions on the map or in the list; the size meter follows.
+// Step 3: the countries rebuilt from OpenStreetMap, on the map or in the list. The disc
+// keeps every region of the original unless the user leaves some out to make room. The
+// list is built once and updated in place, and the OpenStreetMap panel keeps showing its
+// last plan while a new one is worked out, so the page does not jump while ticking.
 import { h, replace } from "../dom.js";
 import { t, lookup } from "../i18n.js";
-import { bytes, number } from "../format.js";
-import { createRegionMap } from "../components/regionmap.js";
+import { createCountryMap } from "../components/countrymap.js";
 import { meter } from "../components/meter.js";
-import { sourceChoice, osmPanel } from "../components/osmpanel.js";
-import { REGION_COLOURS, estimateRequest, isOsm, keptOriginal, osmPlanRequest, osmReady, regionTitle, selectAll, selectedCountries, toggleOriginal, toggleRegion } from "../state.js";
+import { osmPanel } from "../components/osmpanel.js";
+import { COUNTRY_COLOURS, countryStatus, keptOriginal, keptRegions, osmCountries, osmPlanRequest, osmReady,
+         regionTitle, selectAll, toggleCode, toggleRegion } from "../state.js";
 
-const DEBOUNCE = 400;
+const DEBOUNCE = 300;
+// countries built from OSM before (osm.TRIED_COUNTRIES; the plan says it for the chosen ones)
+const TRIED = new Set(["LU", "BE", "NL", "MO", "CZ", "DE", "PL", "AB", "BA", "CS", "MK"]);
 
 export function mount(root, ctx) {
   const analysis = ctx.store.get().server.analysis;
+  const regions = analysis.regions;
   const names = lookup("countries") || {};
-  const titles = new Map(analysis.regions.map((r) => [r.id, regionTitle(r, names)]));
-  const titleOf = (id) => {
-    const x = titles.get(id);
-    return x.more ? t("regions.countriesMore", { first: x.title, n: x.more }) : x.title;
-  };
-  const expanded = new Set();
-  let timer = null, hover = null, planTimer = null;
+  const nameOf = (c) => names[c] || c;
+  const regionOf = new Map(analysis.countries.map((c) => [c.code, c.region]));
+  const tilesOf = new Map(analysis.countries.map((c) => [c.code, c.tiles]));
+  let planTimer = null;
   let osm = { plan: null, pending: false, error: null, seq: 0 };
+  let makeRoom = keptRegions(ctx.store.get().selection, regions).length < regions.length;
 
-  const map = createRegionMap({
-    analysis, names, titleOf,
-    onToggle: (id) => setSelection(toggleRegion(ctx.store.get().selection, id)),
-    onHover: (id) => { hover = id; renderList(ctx.store.get()); },
+  function statusOf(code, state = ctx.store.get()) {
+    const kept = new Set(keptRegions(state.selection, regions));
+    const chosen = new Set(osmCountries(state.selection, state.options, regions));
+    return countryStatus(code, regionOf.get(code), kept, chosen);
+  }
+
+  function toggleOsm(code) {
+    const s = ctx.store.get();
+    if (statusOf(code, s) === "out") return;
+    ctx.store.set({ options: { ...s.options, osm: toggleCode(osmCountries(s.selection, s.options, regions), code) } });
+  }
+
+  function toggleKept(id) {
+    const s = ctx.store.get();
+    const next = toggleRegion(keptRegions(s.selection, regions), id);
+    if (next.length) ctx.store.set({ selection: next });       // at least one region stays
+  }
+
+  function setMakeRoom(on) {
+    makeRoom = on;
+    if (!on) ctx.store.set({ selection: selectAll(regions) });
+    renderRoom(ctx.store.get());
+  }
+
+  const map = createCountryMap({
+    analysis,
+    colourOf: (code) => COUNTRY_COLOURS[code ? statusOf(code) : "out"],
+    tipOf: (code) => nameOf(code) + " — " + t("regions.status_" + statusOf(code)),
+    onClick: toggleOsm,
+    onHover: (code) => highlight(code),
   });
-  const list = h("ul", { class: "region-list" });
+
+  // -- the list: one group per region, one row per country; built once ----------------------
+  const rows = new Map(), groups = new Map();
+  const list = h("ul", { class: "country-list" }, regions.map((r) => {
+    const x = regionTitle(r, names, 3);
+    const box = h("input", { type: "checkbox", class: "room", id: "region-" + r.id, onchange: () => toggleKept(r.id) });
+    const countries = h("ul", { class: "countries" }, r.countries.map((c) => {
+      const input = h("input", { type: "checkbox", id: "country-" + c, onchange: () => toggleOsm(c) });
+      const badge = h("span", { class: "badge small-badge" });
+      const li = h("li", { class: "country-row", onmouseenter: () => map.setHover(c), onmouseleave: () => map.setHover(null) },
+        input, h("label", { for: "country-" + c }, nameOf(c)), " ",
+        h("span", { class: "muted small" }, t("osm.countryTiles", { n: tilesOf.get(c) || 0 })), " ", badge);
+      rows.set(c, { li, input, badge });
+      return li;
+    }));
+    const li = h("li", { class: "region-group" },
+      h("div", { class: "region-head" }, box,
+        h("label", { for: "region-" + r.id, class: "small-heading" }, x.more ? t("regions.countriesMore", { first: x.title, n: x.more }) : x.title),
+        h("span", { class: "adv muted small" }, " #" + r.id)),
+      countries);
+    groups.set(r.id, { li, box });
+    return li;
+  }));
+
+  const roomToggle = h("button", { type: "button", class: "link small", onclick: () => setMakeRoom(!makeRoom) });
+  const roomNote = h("div", { class: "note small" },
+    h("p", {}, t("regions.roomHint")),
+    h("strong", {}, t("regions.noteHeading")),
+    h("ul", {}, h("li", {}, t("regions.note1")), h("li", {}, t("regions.note2")), h("li", {}, t("regions.note3"))));
   const meterBox = h("div", { "aria-live": "polite" });
-  const sourceBox = h("div");
   const osmBox = h("div", { "aria-live": "polite" });
   const options = h("div", { class: "adv options" });
-  const legend = h("p", { class: "muted small", hidden: true }, t("regions.coverageLegend"));
   const cont = h("button", { type: "button", class: "primary", onclick: () => ctx.go("save") }, t("app.continue") + " ›");
+  const swatch = (k) => h("span", { class: "legend-item" },
+    h("span", { class: "swatch", style: { background: "rgb(" + COUNTRY_COLOURS[k].join(",") + ")" } }), t("regions.legend_" + k));
 
   root.appendChild(h("section", { class: "view regions" },
     h("h1", {}, t("regions.heading")),
-    sourceBox,
+    h("p", { class: "lead" }, t("regions.intro")),
     h("div", { class: "regions-grid" },
-      h("div", { class: "map-col" }, map.el, legend,
+      h("div", { class: "map-col" }, map.el,
+        h("p", { class: "legend small" }, swatch("osm"), swatch("original"), swatch("out")),
         h("p", { class: "muted small" }, t("regions.mapHint")),
-        h("div", { class: "note small" },
-          h("strong", {}, t("regions.noteHeading")),
-          h("ul", {}, h("li", {}, t("regions.note1")), h("li", {}, t("regions.note2")), h("li", {}, t("regions.note3"))))),
+        roomNote),
       h("div", { class: "list-col" },
+        meterBox,
         h("div", { class: "list-head" },
           h("h2", { class: "small-heading" }, t("regions.listHeading")),
           h("div", {},
-            h("button", { type: "button", class: "secondary small", onclick: () => setSelection(selectAll(analysis.regions)) }, t("regions.all")),
-            " ",
-            h("button", { type: "button", class: "secondary small", onclick: () => setSelection([]) }, t("regions.none")))),
-        list, meterBox, osmBox)),
+            h("button", { type: "button", class: "link small", onclick: () => ctx.store.set((s) => ({ options: { ...s.options, osm: [] } })) }, t("regions.none")),
+            " · ", roomToggle)),
+        list, osmBox)),
     options,
     h("div", { class: "nav-row" },
       h("button", { type: "button", class: "secondary", onclick: () => ctx.go("disc") }, "‹ " + t("app.back")), cont)));
 
-  function setSelection(selection) { ctx.store.set({ selection }); }
-  function setOption(key, value) { ctx.store.set((s) => ({ options: { ...s.options, [key]: value } })); }
+  function highlight(code) {
+    for (const [c, r] of rows) r.li.classList.toggle("hover", c === code);
+  }
 
   function renderList(state) {
-    const sel = new Set(state.selection);
-    replace(list, analysis.regions.map((r) => {
-      const x = titles.get(r.id);
-      const id = "region-" + r.id;
-      const open = expanded.has(r.id);
-      return h("li", { class: "region-row" + (r.id === hover ? " hover" : ""),
-                       onmouseenter: () => map.setHover(r.id), onmouseleave: () => map.setHover(null) },
-        h("input", { type: "checkbox", id, checked: sel.has(r.id), onchange: () => setSelection(toggleRegion(ctx.store.get().selection, r.id)) }),
-        h("span", { class: "swatch", style: { background: "rgb(" + colour(r.id) + ")" } }),
-        h("label", { for: id },
-          h("span", { class: "rtitle" }, open || !x.more ? x.all.join(", ") : x.title),
-          x.more ? h("button", { type: "button", class: "link small", "aria-expanded": open ? "true" : "false",
-                                 onclick: (e) => { e.preventDefault(); if (open) expanded.delete(r.id); else expanded.add(r.id); renderList(ctx.store.get()); } },
-                     open ? t("regions.collapse") : t("regions.countriesMore", { first: "", n: x.more }).trim()) : null,
-          h("span", { class: "adv muted small rmeta" }, "#" + r.id + " · " + number(r.tiles) + " " + t("regions.colTiles") + " · " + number(r.blocks) + " " + t("regions.colBlocks"))),
-        h("span", { class: "rsize muted small" }, bytes(r.road_bytes)));
-    }));
+    const kept = new Set(keptRegions(state.selection, regions));
+    for (const r of regions) {
+      const g = groups.get(r.id);
+      g.box.checked = kept.has(r.id);
+      g.li.classList.toggle("left-out", !kept.has(r.id));
+    }
+    for (const [c, r] of rows) {
+      const st = statusOf(c, state);
+      r.input.checked = st === "osm";
+      r.input.disabled = st === "out";
+      r.li.classList.toggle("osm", st === "osm");
+      r.badge.className = "badge small-badge " + (st === "osm" ? (TRIED.has(c) ? "ok" : "warn") : "none");
+      r.badge.textContent = st === "osm" ? t(TRIED.has(c) ? "osm.tried" : "osm.notTried") : "";
+    }
+  }
+
+  function renderRoom(state) {
+    list.classList.toggle("make-room", makeRoom);
+    roomNote.hidden = !makeRoom;
+    roomToggle.textContent = makeRoom ? t("regions.keepAll") : t("regions.makeRoom");
+    renderMeter(state);
   }
 
   function renderOptions(state) {
     const o = state.options;
-    const box = (label, checked, set) => h("label", { class: "check" },
-      h("input", { type: "checkbox", checked, onchange: (e) => set(e.target.checked) }), " ", label);
     replace(options, h("h2", { class: "small-heading" }, t("regions.optionsHeading")),
-      isOsm(o) ? h("p", { class: "muted small" }, t("osm.optionsNote")) : null,
-      isOsm(o) ? null : box(t("regions.optGdb"), !!o.gdb, (v) => setOption("gdb", v)),
-      isOsm(o) ? null : box(t("regions.optLit"), !!o.lit, (v) => setOption("lit", v)),
-      box(t("regions.optTrailing"), !o.keep_trailing, (v) => setOption("keep_trailing", !v)),
-      box(t("regions.optCoverage"), !!o.coverage, (v) => setOption("coverage", v)));
+      h("p", { class: "muted small" }, t("osm.optionsNote")),
+      h("label", { class: "check" }, h("input", { type: "checkbox", checked: !o.keep_trailing,
+        onchange: (e) => ctx.store.set((s) => ({ options: { ...s.options, keep_trailing: !e.target.checked } })) }),
+        " ", t("regions.optTrailing")));
   }
 
-  function renderSource(state) {
-    replace(sourceBox, sourceChoice(state.options.source, !!state.server.app.osm_available, (v) => setOption("source", v)));
+  function renderMeter() {
+    const size = osm.plan ? osm.plan.size : null;
+    const box = meter(size, osm.pending, osm.error);
+    if (size && size.iso_bytes > size.capacity_bytes && !makeRoom) {
+      box.appendChild(h("p", {}, h("button", { type: "button", class: "secondary small", onclick: () => setMakeRoom(true) }, t("regions.makeRoom"))));
+    }
+    replace(meterBox, box);
   }
 
   function schedulePlan() {
     clearTimeout(planTimer);
-    const state = ctx.store.get();
-    if (!isOsm(state.options) || !state.selection.length) {
-      osm = { ...osm, plan: null, pending: false, error: null };
-      renderOsm(state);
-      return;
-    }
     osm = { ...osm, pending: true, error: null };
-    renderOsm(state);
+    renderOsm(ctx.store.get());
     planTimer = setTimeout(runPlan, DEBOUNCE);
   }
 
@@ -111,12 +169,12 @@ export function mount(root, ctx) {
     const seq = ++osm.seq;
     try {
       const s = ctx.store.get();
-      const plan = await ctx.api.post("/api/osm/plan", osmPlanRequest(s.selection, s.options, analysis.regions));
+      const plan = await ctx.api.post("/api/osm/plan", osmPlanRequest(s.selection, s.options, regions));
       if (seq !== osm.seq) return;
       osm = { ...osm, plan, pending: false, error: null };
     } catch (e) {
       if (seq !== osm.seq) return;
-      osm = { ...osm, plan: null, pending: false, error: ctx.errorText(e) };
+      osm = { ...osm, pending: false, error: ctx.errorText(e) };
     }
     renderOsm(ctx.store.get());
     updateContinue(ctx.store.get());
@@ -125,7 +183,7 @@ export function mount(root, ctx) {
   async function download() {
     try {
       const s = ctx.store.get();
-      const r = await ctx.api.post("/api/osm/download", osmPlanRequest(s.selection, s.options, analysis.regions));
+      const r = await ctx.api.post("/api/osm/download", osmPlanRequest(s.selection, s.options, regions));
       ctx.store.set({ job: r.job });
       ctx.watchJob();
     } catch (e) {
@@ -144,73 +202,37 @@ export function mount(root, ctx) {
   }
 
   function renderOsm(state) {
-    if (!isOsm(state.options)) { replace(osmBox); return; }
-    replace(osmBox, osmPanel(osm.pending ? null : osm.plan, osm.pending, osm.error, state.job, names,
-      state.server.app.memory_bytes, { download, cancel: cancelDownload, reveal, errorText: ctx.errorText,
-        toggleCountry: (code) => setOption("keep_original", toggleOriginal(ctx.store.get().options.keep_original, code)),
-        // every country of the chosen regions rebuilt (true) or kept original (false)
-        setCountries: (rebuild) => setOption("keep_original", rebuild ? [] : selectedCountries(ctx.store.get().selection, analysis.regions).sort()) }));
+    renderMeter(state);
+    replace(osmBox, osmPanel(osm.plan, osm.pending, osm.error, state.job, names, state.server.app.memory_bytes,
+      { download, cancel: cancelDownload, reveal, errorText: ctx.errorText }));
   }
 
   function updateContinue(state) {
-    cont.disabled = !state.selection.length || (isOsm(state.options) &&
-      !osmReady(osm.plan, state.selection, state.job, keptOriginal(state.selection, state.options, analysis.regions)));
-  }
-
-  function colour(id) { return REGION_COLOURS[id % REGION_COLOURS.length].join(","); }
-
-  function scheduleEstimate() {
-    clearTimeout(timer);
-    const state = ctx.store.get();
-    if (!state.selection.length) {
-      ctx.store.set((s) => ({ estimate: { ...s.estimate, pending: false, data: null, error: null } }));
-      map.setCoverage(null);
-      return;
-    }
-    ctx.store.set((s) => ({ estimate: { ...s.estimate, pending: true, error: null } }));
-    timer = setTimeout(runEstimate, DEBOUNCE);
-  }
-
-  async function runEstimate() {
-    const state = ctx.store.get();
-    const seq = state.estimate.seq + 1;
-    ctx.store.set((s) => ({ estimate: { ...s.estimate, seq } }));
-    try {
-      const data = await ctx.api.post("/api/estimate", estimateRequest(state.selection, state.options));
-      if (ctx.store.get().estimate.seq !== seq) return;
-      ctx.store.set((s) => ({ estimate: { ...s.estimate, pending: false, data, error: null } }));
-      map.setCoverage(state.options.coverage ? data.coverage_url : null);
-    } catch (e) {
-      if (ctx.store.get().estimate.seq !== seq) return;
-      ctx.store.set((s) => ({ estimate: { ...s.estimate, pending: false, error: ctx.errorText(e) } }));
-    }
+    cont.disabled = osm.pending || !osmReady(osm.plan, keptRegions(state.selection, regions), state.job,
+      keptOriginal(state.selection, state.options, regions));
   }
 
   function update(state, prev) {
     const first = !prev;
-    if (first || state.selection !== prev.selection) {
-      map.setSelection(state.selection);
-      renderList(state);
+    if (first && !(state.selection && state.selection.length)) {
+      ctx.store.set({ selection: selectAll(regions) });     // the whole disc, until regions are left out
+      state = ctx.store.get();
     }
-    if (first || state.options !== prev.options) renderOptions(state);
-    if (first || state.options.source !== prev.options.source) renderSource(state);
-    if (first || state.selection !== prev.selection || state.options.source !== prev.options.source ||
-        state.options.keep_original !== prev.options.keep_original) schedulePlan();
-    else if (state.job !== prev.job) {
+    const chosen = first || state.selection !== prev.selection || state.options.osm !== prev.options.osm;
+    if (chosen) {
+      renderList(state);
+      map.redraw();
+      schedulePlan();
+    } else if (state.job !== prev.job) {
       const was = prev.job && prev.job.kind === "download" && prev.job.state === "running";
       const now = state.job && state.job.kind === "download" && state.job.state === "running";
       if (was && !now) schedulePlan();            // the download ended: which files are there now
       else renderOsm(state);
     }
-    if (first || state.selection !== prev.selection || ["gdb", "keep_trailing", "coverage"].some((k) => state.options[k] !== prev.options[k])) {
-      scheduleEstimate();
-    }
-    if (first || state.estimate !== prev.estimate || state.selection !== prev.selection || state.options.source !== prev.options.source) {
-      replace(meterBox, meter(state.estimate, !state.selection.length, isOsm(state.options)));
-    }
-    legend.hidden = !state.options.coverage;
+    if (first || state.options !== prev.options) renderOptions(state);
+    if (first) renderRoom(state);
     updateContinue(state);
   }
 
-  return { update, unmount() { clearTimeout(timer); clearTimeout(planTimer); map.destroy(); } };
+  return { update, unmount() { clearTimeout(planTimer); map.destroy(); } };
 }

@@ -63,6 +63,46 @@ _LAYOUT = re.compile(r"^%s: \d+ blocks$" % _TILE)
 _AGAIN = re.compile(r"built again with (.+) split$")
 
 
+# How much a country's data grows when it is rebuilt from OpenStreetMap (Dec 21, the
+# discs built so far; routing members original -> OSM): Germany 296 -> 394 MB (+33 %),
+# Benelux 96 -> 119 MB (+24 %), Czechia 47 -> 55 MB (+19 %), Luxembourg +50 % of 2.4 MB;
+# destination entry and the map's roads grow a little too (Czechia: +3 MB). GROWTH covers
+# all of it, on the high side. A country the original covers thinly grows with its
+# extract instead: the western Balkans (Albania, Bosnia, Serbia, North Macedonia) had
+# 2.8 MB of roads and 67 MB from OSM, about 6-12 % of their extracts.
+GROWTH = 0.40
+GROWTH_PER_EXTRACT_BYTE = 0.06
+
+
+def growth(code: str, road_bytes: int, extract_bytes: Optional[int]) -> int:
+    """How many bytes the disc gains when country ``code`` (``road_bytes`` of original
+    road data) is rebuilt from its extracts (``extract_bytes`` in all, None when not all
+    are downloaded yet)."""
+    g = GROWTH * road_bytes
+    if extract_bytes:
+        g = max(g, GROWTH_PER_EXTRACT_BYTE * extract_bytes - road_bytes)
+    return int(g)
+
+
+def size(analysis, plan_: dict, base_bytes: int) -> dict:
+    """The size estimate of an OSM build: ``base_bytes`` (the disc with the plan's regions
+    and the original data, ``Analysis.estimate``) plus each rebuilt country's ``growth``.
+    For a disc of some regions it is on the high side: the OSM build blanks more of the
+    map outside them (Dec 21: Germany alone 1.45 GB, this estimate 1.68 GB); for the whole
+    of Europe it is close (Luxembourg from OSM: V19 + 1.7 MB)."""
+    from ntg1 import osm_country as oc
+    present = {e["path"]: e["bytes"] for e in plan_["extracts"]}
+    per = {}
+    for c in plan_["countries"]:
+        parts = [present.get(p) for p in oc.country(c).extracts]
+        extract = sum(parts) if parts and all(b is not None for b in parts) else None
+        per[c] = growth(c, getattr(analysis, "road_bytes", {}).get(c, 0), extract)
+    total = int(base_bytes + sum(per.values()))
+    from .analysis import CAPACITY
+    return {"iso_bytes": total, "base_bytes": int(base_bytes), "growth_bytes": total - int(base_bytes),
+            "per_country": per, "capacity_bytes": CAPACITY, "fits": total <= CAPACITY}
+
+
 def extracts_dir() -> str:
     from . import paths
     return os.path.join(paths.cache_dir(), "osm")
@@ -78,10 +118,13 @@ def phases(opts: dict) -> list:
     return [(k, WEIGHTS[k]) for k in keys]
 
 
-def command(source: str, out: str, regions: list, opts: dict, countries: Optional[list] = None) -> str:
+def command(source: str, out: str, regions: Optional[list], opts: dict, countries: Optional[list] = None) -> str:
     """The equivalent command line: ``osm-regions`` when every country of the regions is
-    rebuilt, else ``osm-countries`` with the regions kept."""
-    if countries is None:
+    rebuilt, else ``osm-countries`` with the regions kept (``regions`` None: the whole
+    disc is kept)."""
+    if regions is None:
+        parts = ["python3", "-m", "ntg1", "osm-countries", source, ",".join(countries), out]
+    elif countries is None:
         parts = ["python3", "-m", "ntg1", "osm-regions", source, ",".join(str(r) for r in regions), out]
     else:
         parts = ["python3", "-m", "ntg1", "osm-countries", source, ",".join(countries), out,
@@ -275,8 +318,8 @@ def _child(conn, source: str, regions: list, path: str, keep_trailing: bool, cac
         if countries is None:
             builder = oc.build_regions(disc, set(regions), report, progress=tracker, cache=cache, extracts=extracts)
         else:                               # some countries keep the disc's own data
-            builder = oc.build(disc, list(countries), set(regions), report, progress=tracker, cache=cache,
-                               extracts=extracts)
+            builder = oc.build(disc, list(countries), None if regions is None else set(regions), report,
+                               progress=tracker, cache=cache, extracts=extracts)
         tracker("splits %s, %s new border pairs, %d extra blocks" % (
             report.get("split_pairs"), report.get("new_border_pairs"),
             sum(len(v) for v in report.get("extra_blocks", {}).values())))
@@ -431,8 +474,8 @@ def _stop(proc) -> None:
 def run(job, source: str, regions: list, path: str, keep_trailing: bool, tiles: int, countries: int,
         cache: str, extracts: str, poll: float = 0.5, verify: bool = False, codes: Optional[list] = None) -> dict:
     """Build in a child process; ``job`` gets the phases and lines. Returns the child's
-    result dict. ``codes``: the countries rebuilt when not every country of the regions
-    is (None: all of them). A cancel stops the child and its workers and removes the
+    result dict. ``regions`` None: the whole disc is kept. ``codes``: the countries
+    rebuilt when not every country of the regions is (None: all of them). A cancel stops the child and its workers and removes the
     partial file."""
     import warnings
     from ntg1.memory import process_context
@@ -521,7 +564,11 @@ def build(job, session, regions: list, path: str, opts: dict, keep_original=()) 
     info = plan(disc, analysis, regions, keep_original)
     if not info["countries"]:
         raise ApiError("osm_no_countries")
-    codes = info["countries"] if info["keep_original"] else None
+    # every region kept: the whole disc, nothing cut or renumbered (``osm-countries``
+    # without --regions)
+    whole = set(regions) == set(getattr(analysis, "all_regions", ()) or ())
+    keep = None if whole else regions
+    codes = info["countries"] if info["keep_original"] or whole else None
     if info["missing"]:
         raise ApiError("osm_extracts_missing", vars={"n": info["missing"]})
     stamp = time.strftime("%Y%m%d-%H%M%S")
@@ -537,7 +584,7 @@ def build(job, session, regions: list, path: str, opts: dict, keep_original=()) 
     if info["keep_original"]:
         job.log_line("original map data kept for %s" % " ".join(info["keep_original"]))
     t0 = time.time()
-    out = run(job, disc.path, regions, path, opts["keep_trailing"], info["tiles"], len(info["countries"]),
+    out = run(job, disc.path, keep, path, opts["keep_trailing"], info["tiles"], len(info["countries"]),
               build_cache(info["countries"]), info["folder"], verify=opts["verify"], codes=codes)
     size = os.path.getsize(path)
     job.log_line("wrote %s (%d bytes), sha256 %s" % (path, size, out["sha256"]))
@@ -547,7 +594,7 @@ def build(job, session, regions: list, path: str, opts: dict, keep_original=()) 
               "deep": None, "regions": regions, "options": opts, "tiles": kept + new_tiles,
               "countries": info["countries"], "keep_original": info["keep_original"], "report": out["report"],
               "seconds": {}, "log_path": log_path,
-              "source": "osm", "command": command(disc.path, path, regions, opts, codes)}
+              "source": "osm", "command": command(disc.path, path, keep, opts, codes)}
     try:
         if opts["verify"]:
             job.set_phase("verify")

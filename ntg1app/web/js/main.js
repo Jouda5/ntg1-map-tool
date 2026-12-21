@@ -3,7 +3,7 @@ import { api, initToken } from "./api.js";
 import { h, replace } from "./dom.js";
 import { t, has } from "./i18n.js";
 import { STEPS } from "./steps.js";
-import { initialState, stepFor } from "./state.js";
+import { DEFAULT_OPTIONS, initialState, stepFor } from "./state.js";
 import * as stepper from "./components/stepper.js";
 import * as dialogs from "./components/dialogs.js";
 import * as start from "./views/start.js";
@@ -157,6 +157,9 @@ async function boot() {
   }
   const saved = restore();
   const state = { ...store.get(), ...saved, server, job: server.job, advanced: !!server.settings.advanced };
+  // options saved by an older version (map source, keep_original) fall back to the defaults
+  state.options = { ...DEFAULT_OPTIONS, ...(saved.options || {}) };
+  if (!Array.isArray(state.options.osm)) state.options.osm = [];
   state.step = stepFor(server, saved.step || "start");
   store.set(state);
   store.subscribe((s, prev) => {

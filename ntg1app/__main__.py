@@ -1,7 +1,14 @@
-"""``python3 -m ntg1app [--port N] [--token T] [--no-browser] [--stay] [--verbose]``
+"""``python3 -m ntg1app [--port N] [--token T] [--browser | --no-browser] [--stay] [--verbose]``
 
-Starts the NTG1 Disc Builder: a local server and the UI in the default browser. A second
-start while one runs opens the running one instead."""
+Starts the NTG1 Disc Builder: a local server and the UI in a window of its own (pywebview:
+the system's web view, WebKit on macOS, Edge WebView2 on Windows, GTK or Qt on Linux), shown
+by a second process of this program (``--window URL``) so that the server's process never
+loads the GUI libraries. Where no web view can be had (pywebview not installed, or no GTK/Qt
+on Linux) the UI opens in the default browser instead, as with ``--browser``. A second start
+while one runs opens a window on the running one instead.
+
+Closing the window ends the app unless a job runs: a build carries on without a window and
+starting the app again shows it (the same as closing the browser tab)."""
 from __future__ import annotations
 
 import argparse
@@ -10,6 +17,8 @@ import os
 import secrets
 import sys
 import urllib.request
+import threading
+import time
 import webbrowser
 from typing import Optional
 
@@ -50,6 +59,97 @@ def running_instance() -> Optional[str]:
     return None
 
 
+TITLE = "NTG1 Disc Builder"
+NO_WINDOW = 3                           # exit status of --window when no web view can be had
+
+
+def window_support() -> Optional[str]:
+    """Why this process can't open a window of its own (None: it can): pywebview missing,
+    or its platform part (pyobjc, pythonnet, GTK or Qt) not importable."""
+    try:
+        import webview      # noqa: F401
+    except Exception as e:  # ImportError, or a broken install
+        return "pywebview not available (%s)" % e
+    try:
+        if sys.platform == "darwin":
+            import webview.platforms.cocoa      # noqa: F401
+        elif os.name == "nt":
+            import webview.platforms.winforms   # noqa: F401
+        else:
+            try:
+                import webview.platforms.gtk    # noqa: F401
+            except Exception:
+                import webview.platforms.qt     # noqa: F401
+    except Exception as e:
+        return "no web view on this system (%s)" % e
+    return None
+
+
+def show_window(url: str) -> int:
+    """``--window URL``: the UI in a window of its own, in this process; returns when the
+    window is closed (0), or at once with NO_WINDOW when no web view can be had."""
+    why = window_support()
+    if why is not None:
+        say(why)
+        return NO_WINDOW
+    import webview
+    try:
+        webview.settings["ALLOW_DOWNLOADS"] = True          # "Save report" on the result screen
+        webview.settings["OPEN_EXTERNAL_LINKS_IN_BROWSER"] = True
+    except Exception:
+        pass
+    if sys.platform == "darwin":
+        # the bundle is an agent (LSUIElement, so the server's process has no Dock icon);
+        # the window's process is a regular app: Dock icon, menu bar, Cmd-Tab
+        try:
+            import AppKit
+            AppKit.NSApplication.sharedApplication().setActivationPolicy_(AppKit.NSApplicationActivationPolicyRegular)
+        except Exception:
+            pass
+    try:
+        webview.create_window(TITLE, url, width=1280, height=900, min_size=(960, 640), text_select=True)
+        webview.start()
+    except Exception as e:
+        say("the window could not be opened (%s)" % e)
+        return NO_WINDOW
+    return 0
+
+
+def own_command() -> list:
+    """The command that starts this program again (packaged or from source)."""
+    if getattr(sys, "frozen", False):
+        return [sys.executable]
+    return [sys.executable, "-m", "ntg1app"]
+
+
+def start_window(url: str):
+    """The window in a process of its own: the server's process never loads the GUI
+    libraries, so the OpenStreetMap build can still fork from it (on macOS a fork after
+    Cocoa has started is not safe). None when it could not start."""
+    import subprocess
+    try:
+        return subprocess.Popen(own_command() + ["--window", url], stdin=subprocess.DEVNULL)
+    except OSError as e:
+        say("the window process did not start (%s)" % e)
+        return None
+
+
+def open_browser(url: str) -> None:
+    try:
+        webbrowser.open(url)
+    except Exception:
+        pass
+
+
+def open_ui(url: str, mode: str) -> None:
+    """For a second start: show the running instance in a window (or the browser)."""
+    if mode == "window":
+        proc = start_window(url)
+        if proc is not None and proc.wait() != NO_WINDOW:
+            return
+    open_browser(url)
+
+
 def write_lock(port: int, token: str) -> None:
     try:
         paths.write_json(paths.lock_path(), {"pid": os.getpid(), "port": port, "token": token})
@@ -71,11 +171,22 @@ def main(argv=None) -> int:
     p = argparse.ArgumentParser(prog="ntg1app", description="NTG1 Disc Builder %s" % __version__)
     p.add_argument("--port", type=int, default=0, help="port on 127.0.0.1 (default: any free port)")
     p.add_argument("--token", default="", help="access token (default: a random one)")
-    p.add_argument("--no-browser", action="store_true", help="do not open the browser")
+    p.add_argument("--browser", action="store_true", help="open the UI in the default browser, not in a window")
+    p.add_argument("--no-browser", action="store_true", help="open no window and no browser (the server only)")
     p.add_argument("--stay", action="store_true", help="keep running when the page is closed (development)")
     p.add_argument("--verbose", action="store_true", help="log every request")
     p.add_argument("--check-children", action="store_true", help=argparse.SUPPRESS)  # CI: processes start
+    p.add_argument("--check-window", action="store_true", help=argparse.SUPPRESS)    # CI: a web view is there
+    p.add_argument("--window", metavar="URL", help=argparse.SUPPRESS)               # the window process
     args = p.parse_args(argv)
+    if args.window:
+        return show_window(args.window)
+    mode = "none" if args.no_browser else "browser" if args.browser else "window"
+
+    if args.check_window:
+        why = window_support()
+        say("window: %s" % ("ok" if why is None else why))
+        return 0 if why is None else 1
 
     if args.check_children:
         from .osm import check_children
@@ -87,8 +198,8 @@ def main(argv=None) -> int:
         url = running_instance()
         if url:
             say("NTG1 Disc Builder is already running at %s" % url)
-            if not args.no_browser:
-                webbrowser.open(url)
+            if mode != "none":
+                open_ui(url, mode)
             return 0
 
     from .server import App, make_server, serve
@@ -102,17 +213,42 @@ def main(argv=None) -> int:
         return 1
     write_lock(app.port, app.token)
     say("NTG1 Disc Builder is running at %s" % app.url)
-    if not args.no_browser:
-        try:
-            webbrowser.open(app.url)
-        except Exception:
-            pass
+    window = watch_window(app) if mode == "window" else None
+    if mode == "browser":
+        open_browser(app.url)
     try:
         serve(app)
     finally:
         remove_lock(app.port)
+        if window is not None and window.poll() is None:    # Quit in the UI: the window goes too
+            window.terminate()
         say("NTG1 Disc Builder stopped")
     return 0
+
+
+def watch_window(app):
+    """Start the window process and follow it: when the window is closed the app quits,
+    unless a job runs (it finishes first, as when a browser tab is closed); when no window
+    can be had, the browser shows the UI instead."""
+    proc = start_window(app.url)
+    if proc is None:
+        open_browser(app.url)
+        return None
+
+    def wait():
+        status = proc.wait()
+        if status == NO_WINDOW:
+            open_browser(app.url)
+            return
+        app.bye_at = time.time()
+        if app.stay:
+            return
+        if app.session.runner.running:
+            say("window closed; the running job carries on (start the app again to see it)")
+        else:
+            app.quit.set()
+    threading.Thread(target=wait, name="window", daemon=True).start()
+    return proc
 
 
 if __name__ == "__main__":

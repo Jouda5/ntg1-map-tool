@@ -1,21 +1,14 @@
 // The UI state and pure helpers (no DOM; tested in Node).
 import { STEPS } from "./steps.js";
 
-// source: "original" (the disc's 2017 map data) or "osm" (the countries of the chosen
-// regions rebuilt from OpenStreetMap, except those in keep_original, which keep the disc's
-// own data)
-export const DEFAULT_OPTIONS = {
-  gdb: true, lit: true, keep_trailing: true, coverage: false, verify: true, deep_check: false,
-  source: "original", keep_original: [],
-};
+// osm: the countries rebuilt from OpenStreetMap; every other country of the kept regions
+// keeps the disc's own map data. The new disc keeps every region unless the user leaves
+// some out to make room (selection).
+export const DEFAULT_OPTIONS = { keep_trailing: true, verify: true, osm: [] };
 
-// 16 region colours (distinct hues of similar weight, readable on light and dark).
-export const REGION_COLOURS = [
-  [31, 119, 180], [255, 127, 14], [44, 160, 44], [214, 39, 40], [148, 103, 189], [140, 86, 75],
-  [227, 119, 194], [23, 190, 207], [188, 189, 34], [230, 85, 13], [173, 73, 74], [99, 121, 57],
-  [206, 109, 189], [0, 128, 128], [57, 59, 121], [107, 110, 207],
-];
-export const UNSELECTED = [208, 208, 208];
+// The map's colours: countries rebuilt from OpenStreetMap, countries that keep the original
+// data, regions left out; the borders between countries.
+export const COUNTRY_COLOURS = { osm: [40, 145, 75], original: [176, 194, 218], out: [236, 236, 236] };
 export const BORDER = [70, 70, 70];
 
 export function initialState() {
@@ -23,7 +16,7 @@ export function initialState() {
     server: null,           // the last /api/state
     step: "start",
     advanced: false,
-    selection: [],          // region ids
+    selection: null,        // region ids kept on the disc; null: all of them
     options: { ...DEFAULT_OPTIONS },
     estimate: { seq: 0, pending: false, data: null, error: null },
     output: { dir: "", name: "", nameTouched: false },
@@ -78,19 +71,17 @@ export function regionTitle(region, names, max = 4) {
 }
 
 // -- preview map ------------------------------------------------------------------------
-export function regionOfCountry(countries) {
-  // country index (1..n) -> region id
-  const out = new Map();
-  for (const c of countries) out.set(c.index, c.region);
-  return out;
+// What happens to a country: "osm" (rebuilt), "original" (kept as on the disc) or "out"
+// (its region left out, or a country without roads).
+export function countryStatus(code, region, keptSet, osmSet) {
+  if (region === null || region === undefined || !keptSet.has(region)) return "out";
+  return osmSet.has(code) ? "osm" : "original";
 }
 
-export function regionOfPixel(values, width, x, y, countryRegion) {
-  if (x < 0 || y < 0 || x >= width) return null;
+export function countryAt(values, width, x, y) {
+  if (x < 0 || y < 0 || x >= width) return 0;
   const v = values[y * width + x];
-  if (v === undefined || v === 0) return null;
-  const r = countryRegion.get(v);
-  return r === undefined ? null : r;
+  return v === undefined ? 0 : v;
 }
 
 export function isBorder(values, width, i) {
@@ -102,53 +93,29 @@ export function isBorder(values, width, i) {
   return false;
 }
 
-// diagonal stripes, wide enough to survive the map being drawn at about a third of its size
-export function hatch(i, width) {
-  return ((i % width) + Math.floor(i / width)) % 18 < 6;
-}
-
-export function colourFor(region, selected, hovered) {
-  let c = selected ? REGION_COLOURS[region % REGION_COLOURS.length] : UNSELECTED;
-  if (hovered) c = c.map((x) => Math.round(x * 0.72));
-  return c;
-}
-
-// Paint the country raster into an RGBA buffer: no data transparent, selected regions in
-// colour, others grey, hovered region darker, borders where the country changes;
-// coverage (optional, same size): value 2 = hatched.
-export function paint(values, width, height, countryRegion, selected, hoverRegion, coverage, out) {
-  const sel = new Set(selected);
+// Paint the country raster into an RGBA buffer: no data transparent, each country in
+// colourOf(index) ([r, g, b]), borders where the country changes.
+export function paintCountries(values, width, height, colourOf, out) {
   const n = width * height;
   const buf = out || new Uint8ClampedArray(n * 4);
   const cache = new Map();
   for (let i = 0; i < n; i++) {
     const v = values[i];
     const o = i * 4;
-    if (!v) {
-      if (coverage && coverage[i] === 2 && hatch(i, width)) {
-        buf[o] = 120; buf[o + 1] = 120; buf[o + 2] = 120; buf[o + 3] = 160;
-      } else {
-        buf[o + 3] = 0;
-      }
-      continue;
-    }
+    if (!v) { buf[o + 3] = 0; continue; }
     let c;
     if (isBorder(values, width, i)) c = BORDER;
     else {
-      const r = countryRegion.get(v);
-      const key = v;
-      c = cache.get(key);
-      if (!c) {
-        c = r === undefined ? UNSELECTED : colourFor(r, sel.has(r), r === hoverRegion);
-        cache.set(key, c);
-      }
-      if (coverage && coverage[i] === 2 && hatch(i, width)) {
-        c = [Math.round(c[0] * 0.45), Math.round(c[1] * 0.45), Math.round(c[2] * 0.45)];
-      }
+      c = cache.get(v);
+      if (!c) { c = colourOf(v); cache.set(v, c); }
     }
     buf[o] = c[0]; buf[o + 1] = c[1]; buf[o + 2] = c[2]; buf[o + 3] = 255;
   }
   return buf;
+}
+
+export function darker(c, f = 0.72) {
+  return c.map((x) => Math.round(x * f));
 }
 
 // -- steps after a reload -----------------------------------------------------------------
@@ -172,45 +139,48 @@ export function stepFor(server, wanted) {
 }
 
 // -- requests ----------------------------------------------------------------------------
-export function estimateRequest(selection, options) {
-  return { regions: [...selection].sort((a, b) => a - b), gdb: options.gdb, lit: options.lit,
-           keep_trailing: options.keep_trailing, coverage: options.coverage };
+// The regions kept on the disc: the selection, or every region when none is made yet.
+export function keptRegions(selection, regions) {
+  return selection && selection.length ? [...selection].sort((a, b) => a - b) : selectAll(regions);
 }
 
-export function isOsm(options) {
-  return options.source === "osm";
+// Whether the disc keeps every region (nothing cut: the whole of Europe).
+export function wholeDisc(selection, regions) {
+  return keptRegions(selection, regions).length === regions.length;
 }
 
-// The countries of the selection that keep the original data (keep_original, without
-// countries of regions no longer chosen).
+// The countries rebuilt from OpenStreetMap: options.osm without countries of regions left out.
+export function osmCountries(selection, options, regions) {
+  const here = new Set(selectedCountries(keptRegions(selection, regions), regions));
+  return (options.osm || []).filter((c) => here.has(c)).sort();
+}
+
+// The countries of the kept regions that keep the original data.
 export function keptOriginal(selection, options, regions) {
-  const here = new Set(selectedCountries(selection, regions));
-  return (options.keep_original || []).filter((c) => here.has(c)).sort();
+  const osm = new Set(osmCountries(selection, options, regions));
+  return selectedCountries(keptRegions(selection, regions), regions).filter((c) => !osm.has(c)).sort();
 }
 
 // The OpenStreetMap plan request.
 export function osmPlanRequest(selection, options, regions) {
-  return { regions: [...selection].sort((a, b) => a - b), keep_original: keptOriginal(selection, options, regions) };
+  return { regions: keptRegions(selection, regions), keep_original: keptOriginal(selection, options, regions) };
 }
 
-// keep_original with country `code` switched between OpenStreetMap and the original data.
-export function toggleOriginal(keep, code) {
-  const s = new Set(keep || []);
+// A list of country codes with `code` switched on or off.
+export function toggleCode(list, code) {
+  const s = new Set(list || []);
   if (s.has(code)) s.delete(code); else s.add(code);
   return [...s].sort();
 }
 
 export function buildRequest(selection, options, output, regions) {
-  const osm = isOsm(options);
-  const extra = osm && regions ? { keep_original: keptOriginal(selection, options, regions) } : {};
   return {
-    ...extra,
-    regions: [...selection].sort((a, b) => a - b),
+    ...osmPlanRequest(selection, options, regions),
     output_dir: output.dir, output_name: output.name,
-    source: osm ? "osm" : "original",
-    // the OSM build always cuts the map and destination entry, and has no thorough check
-    options: { gdb: osm || options.gdb, lit: osm || options.lit, keep_trailing: options.keep_trailing,
-               verify: options.verify, deep_check: !osm && options.verify && options.deep_check },
+    source: "osm",
+    // the OSM build always cuts the map and destination entry to the kept regions, and has
+    // no thorough check
+    options: { gdb: true, lit: true, keep_trailing: options.keep_trailing, verify: options.verify, deep_check: false },
   };
 }
 
