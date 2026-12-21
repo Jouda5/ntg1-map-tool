@@ -12,6 +12,8 @@ before you burn a disc, and report what you find with the
 (`windows-x64`, `windows-arm64`) and Linux (`linux-x64`, `linux-arm64`). They are
 not signed: see the guide for the first start. `SHA256SUMS.txt` lists the checksums
 of the packages. The packages hold no map data; the app reads it from your disc.
+The app has been tested by hand on macOS (Apple silicon and Intel) and Windows x64; the
+Windows ARM and Linux packages are built and checked by CI only.
 
 **Limits of this version**
 

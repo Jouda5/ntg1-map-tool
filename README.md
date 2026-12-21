@@ -104,7 +104,7 @@ head unit still restarts now and then, and not every cause is known yet.
 | **Writing a disc** | Done. Rebuilds archives and the ISO (layout, CRCs, manifest), round-trips the original byte for byte; a burned copy of the original loads in the car. |
 | **Countries from OpenStreetMap** | Roads and routing (with the long-distance levels), the roads on the map and the streets and house numbers of destination entry. Built so far: Luxembourg, Belgium, the Netherlands, Monaco, Czechia, Germany, Poland, Albania, Bosnia and Herzegovina, Serbia and Montenegro, North Macedonia. |
 | **In the car** | Only Czechia from OpenStreetMap so far (Dec 7–20): loads, shows the new streets, guides routes; resets now and then ([docs/HARDWARE-TESTS.md](docs/HARDWARE-TESTS.md)). Other countries are not tried in a car yet. |
-| **The app** | macOS, Windows and Linux, in its own window. OpenStreetMap builds on Windows run one step at a time and are not yet tried on a real Windows PC with a disc. Big countries need time and memory: Germany about 9 h and 16 GB ([docs/PERFORMANCE.md](docs/PERFORMANCE.md)). |
+| **The app** | macOS, Windows and Linux, in its own window. **Tested by hand on macOS (Apple silicon and Intel) and Windows x64**; the Windows ARM and Linux packages are built and checked by CI only. OpenStreetMap builds on Windows run one step at a time, so they are slower. Big countries need time and memory: Germany about 9 h and 16 GB ([docs/PERFORMANCE.md](docs/PERFORMANCE.md)). |
 
 **Not done yet:** places, postcodes, POIs, map labels and map areas (other
 than built-up areas) still come from the original disc; all of Europe from
@@ -193,6 +193,25 @@ burning, the checks in the car and how to report.
   previous agent's `work/` research tree was taken out of the history on
   Dec 14 before the repository went public, because it held data decoded
   from the disc ([docs/LEGAL.md](docs/LEGAL.md)).
+
+## Contributing
+
+Anyone can help, and every test brings the tool closer to a fully working
+map generator:
+
+- **Try it and report.** Build a disc for your country, try it in your car
+  and tell us how it went, good or bad, with the
+  [issue forms](https://github.com/Jouda5/ntg1-map-tool/issues/new/choose)
+  (car test or build problem). The [tester guide](docs/TESTERS.md) lists
+  what to check and what to note.
+- **Open an issue** for a bug, a question, an idea or any other feedback.
+- **Open a pull request** for a fix or a feature. Changes to `master` go
+  through pull requests. Run the tests first
+  (`python3 -m unittest discover -s tests -t .`), and never commit data
+  from the original disc (members, dumps, decoded tiles) or built images
+  ([docs/LEGAL.md](docs/LEGAL.md)).
+
+Contributions are accepted under the project's licence (GPL-3.0-or-later).
 
 ## Licence
 
