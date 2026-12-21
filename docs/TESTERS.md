@@ -14,10 +14,16 @@ the test.
 
 **What you need**
 
-- Your own original NTG1 Europe DVD, version **2017/2018** (database
+- Your own original NTG1 Europe DVD, version **V19** (2017/2018, database
   `ED722`, navigation software 3067). The app checks the image of it against
   the manufacturer's checksums and tells you whether it is supported. Other
-  versions are not supported yet.
+  versions are not supported yet: V16 (`ED423`) carries the same navigation
+  software and is the oldest that could become a source, but the builder
+  does not read its map yet; V17 and V18 are unchecked. Discs for other
+  parts of the world (North America and others) need someone who owns one
+  to help add and test them ([open an issue](https://github.com/Jouda5/ntg1-map-tool/issues/new/choose)).
+- A car whose COMAND runs that DVD. No particular head unit version is
+  needed: the new disc carries your DVD's navigation software unchanged.
 - A computer with a DVD burner:
   - **macOS, Windows or Linux.** On Windows an OpenStreetMap build runs
     its steps one after another instead of in parallel, so it is slower:

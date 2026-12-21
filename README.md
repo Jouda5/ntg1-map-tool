@@ -20,6 +20,16 @@ eventually from OpenStreetMap, that can be burned and used in NTG1 cars.
 > original disc and use it whenever you need navigation you can rely on.
 > See [docs/LEGAL.md](docs/LEGAL.md) and [LICENSE](LICENSE) (no warranty).
 
+## What you need
+
+- **Your own original NTG1 Europe map DVD, version V19** (2017/2018), as an
+  image file (`.iso`). Only the European disc is supported; discs for other
+  parts of the world need someone who owns one to help add and test them.
+- **A car whose COMAND runs that DVD.** No particular head unit version is
+  needed.
+
+Details: [docs/APP.md](docs/APP.md) §1.1.
+
 ## Making a disc with the app: the short version
 
 The **NTG1 Disc Builder** app makes a new disc image from an image of your

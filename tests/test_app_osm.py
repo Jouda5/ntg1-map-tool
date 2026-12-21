@@ -165,6 +165,8 @@ class _FakeDisc:
 
 
 class _FakeBuilder:
+    database_stamp = "20180101120000"
+
     def write(self, path, keep_trailing=True, progress=None):
         with open(path, "wb") as f:
             f.write(b"x" * 4096)
@@ -233,6 +235,7 @@ class BackendStateTests(_Modes, unittest.TestCase):
         self.assertIn("age_s", job.to_json()["backend"])
         self.assertTrue(os.path.exists(os.path.join(self.tmp.name, "progress.json")))
         self.assertTrue(any("ED722_LU02" in line for line in job.log))
+        self.assertTrue(any("database stamp 20180101120000" in line for line in job.log))
 
     def test_verify_planned_when_checked(self):
         job, _ = self.run_osm(verify=True)

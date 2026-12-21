@@ -189,6 +189,7 @@ class Builder(unittest.TestCase):
         self.assertEqual(b.changed, {"kN172EUx13_2.db_XAC", "kN172EUx13_0.db_XAC", "kN172EUx13G32a.DB_GDB"})
         stamp = read_database_stamp(b._member_data("ED722.xah"))
         self.assertGreater(stamp, source)
+        self.assertEqual(b.database_stamp, stamp)            # what the app's build log shows
         gdb = b._member_data("ED722_15_v32a.gdb")[:4096]
         self.assertIn(stamp.encode() + b"\0\0ED722\0", gdb)
         self.assertNotIn(source.encode(), gdb)
@@ -212,6 +213,7 @@ class Builder(unittest.TestCase):
         b.replace_member("ED722_VA01_1.xac", support.member_bytes("ED722_VA01_1.xac") + bytes(100))
         b.contents()
         self.assertEqual(b.changed, {"kN172EUx13_2.db_XAC"})
+        self.assertIsNone(b.database_stamp)
 
     @unittest.skipUnless(SLOW, "set NTG1_SLOW=1 for full-image checks")
     def test_builder_reproduces_legacy_rename_image(self):
