@@ -202,7 +202,7 @@ export default {
     nextHeading: "Next: burn the image",
     next1: "Burn the file to a DVD as an image, not as a file on a data disc: on macOS Finder's Burn or hdiutil burn, on Windows right-click → Burn disc image.",
     next2: "Use single-layer DVD-R (or DVD+R with book type DVD-ROM), burn at a low speed and let the software verify the disc.",
-    next3: "The burner matters: discs from cheap portable (slim USB) drives gave trouble in tests; a full-size 5.25\" desktop drive (a Hitachi-LG) burned discs that work.",
+    next3: "The burner matters: discs from cheap portable (slim USB) drives gave trouble in tests; a full-size 5.25\" desktop drive (a Hitachi-LG) burned discs that work. Use good blank discs too: Verbatim worked well.",
     next4: "Experimental: only a few discs made this way have run in a car so far, and they can make the unit restart. Keep your original DVD in the car.",
     carHeading: "The first time in the car",
     car1: "Before you insert it: write down the destinations saved in the unit (destination memory, last destinations, home) and delete them. They point at roads of the old map. Not tested yet; a precaution.",

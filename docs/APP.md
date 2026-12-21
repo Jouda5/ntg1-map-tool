@@ -1038,7 +1038,8 @@ countries, keeps the whole disc by default, and runs in its own window.
   same estimate.
 - **Done** shows the result beside two guides: burning (as an image,
   single-layer DVD-R, low speed, verify; a good full-size burner, since
-  discs from cheap portable drives gave trouble) and the first time in the
+  discs from cheap portable drives gave trouble; good media such as
+  Verbatim) and the first time in the
   car (delete saved destinations first, wait for the loading screen, make
   the first route a long one, what to do after a restart). The same text
   is in README.md and TESTERS.md.

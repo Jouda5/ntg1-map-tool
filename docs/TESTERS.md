@@ -162,6 +162,9 @@ If a build fails, the screen says what failed. The log file is in the
   (a Hitachi-LG) burned discs that load and work. If a disc misbehaves,
   burn it again in another drive before you report a fault, and say which
   drive and media you used.
+- **Use good blank discs.** Verbatim discs have worked well in the tests;
+  cheap no-name media are more likely to give read errors in the car's
+  drive.
   - macOS: `hdiutil burn NTG1-CZ-OSM-20261214.iso` (it verifies by
     default).
   - Windows: right-click the `.iso` → **Burn disc image**, tick **Verify

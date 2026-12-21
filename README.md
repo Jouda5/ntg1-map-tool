@@ -52,6 +52,9 @@ OpenStreetMap, download their extracts, choose where to save, build.
 - **The burner matters.** Discs burned in cheap portable (slim USB) drives
   gave trouble in our tests; an old, reliable full-size 5.25" desktop drive
   (a Hitachi-LG) burned discs that work.
+- **So do the discs.** Use good-quality blank DVDs: Verbatim discs have
+  worked well in our tests. Cheap no-name media are more likely to give
+  read errors in the car's drive.
 
 **4. The first time in the car.**
 
