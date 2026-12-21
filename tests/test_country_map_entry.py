@@ -318,6 +318,32 @@ class LuxembourgEntryTests(unittest.TestCase):
         old = next(n for n in bech.names if n[0] == text)
         self.assertIn(missing, lu._numbers(old[3][0]))
 
+    def test_a_name_the_original_has_without_a_street_record(self):
+        """A name of a street list that leads to no street record: Lithuania's V19 list
+        has one (it leads to a set, Dec 21). In the original it is let be, and counted; a
+        name the update leaves so is a fault."""
+        from ntg1.lit_records import Field
+        s = lu.Session(self.lit, self.first, self.last)
+        c = next(c for c in lu.communes(s) if c.usable and len(c.names) > 3)
+        _, page, item, records = c.names[1]
+        self.assertTrue(records)
+        item[-1] = Field(item[-1].id, item[-1].sub, lu._To(c.record))     # to the commune: no street record
+        s.touch(page)
+        blocks, remap = s.finish()
+        sources = {b for moved in remap for b in self.incoming.get(moved, ()) if not self.first <= b <= self.last}
+        blocks.update(lu.patch_outside(self.lit, remap, sources))
+        for check_it in (lu.check_update, lu.check_update_together):
+            with self.assertRaisesRegex(LitError, "a street name without a street record"):
+                check_it(self.lit, self.first, self.last, blocks, remap)
+        original = lu.Patched(self.lit, blocks)
+        check = lu.check_update(original, self.first, self.last, {}, {})
+        self.assertEqual((check["names_without_record_before"], check["names"]), (1, 7846))
+        self.assertEqual(check, lu.check_update_together(original, self.first, self.last, {}, {}))
+        before = lu.Session(original, self.first, self.last)
+        kept = lu._Kept(original, self.first, self.last, lu._Before(before, found=lu.communes(before)))
+        self.assertEqual(lu.check_update(original, self.first, self.last, {}, {}, kept), check)
+        kept.close()
+
     def same_before(self, a, b):
         """Two ``_Before`` hold the same."""
         self.assertEqual(sorted(vars(a)), sorted(vars(b)))

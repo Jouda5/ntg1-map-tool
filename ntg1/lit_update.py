@@ -1192,6 +1192,29 @@ def _commune_name(session: Session, c) -> str:
     return "entry %s (streets from %r)" % ("%d:%d" % where if where else "?", first)
 
 
+def _bare_names(session: Session, found: list) -> list:
+    """(block, entry) of what the names of the communes' lists lead to where that is no
+    street record (``Commune.names`` with no records), inside the country. The original
+    has a few: Lithuania one, a name that leads to a set of two items (V19, Dec 21)."""
+    return sorted({(ref.block, ref.entry) for c in found for _, _, item, records in c.names
+                   for ref in [item[-1].value] if not records and isinstance(ref, Ref) and session.inside(ref)})
+
+
+def _bare_name_left(session: Session, c, bare: set) -> int:
+    """How many of commune ``c``'s names lead to no street record and were like that in
+    the original (``bare``: where those lead now); raises for a name that was not."""
+    left = 0
+    for _, _, item, records in c.names:
+        ref = item[-1].value
+        if records or not session.inside(ref):
+            continue
+        if isinstance(ref, Ref) and (ref.block, ref.entry) in bare:
+            left += 1
+            continue
+        raise LitError("a street name without a street record")
+    return left
+
+
 def choose_collation(session: Session, found: list):
     """Set ``session.key`` to the order the country's own lists follow: the one of
     ``collation_key`` under which none of them is out of order (Luxembourg's rule when
@@ -2418,6 +2441,8 @@ class _Before:
         at = {i: _decoded_at(old, c.record) for i, c in found.items()}
         self.fine_at = [(at[i], _in_order_by(key, c)) for i, c in found.items() if at[i] is not None]
         self.was_fine = None
+        # names that lead to no street record in the original too (``_bare_names``)
+        self.bare_at, self.bare = _bare_names(old, list(found.values())), None
         if remap is not None:
             self.place(remap)
         old.key = key_was
@@ -2426,6 +2451,7 @@ class _Before:
 
     def place(self, remap: dict) -> None:
         self.was_fine = {now_at(remap, *at): fine for at, fine in self.fine_at}
+        self.bare = {now_at(remap, *at) for at in self.bare_at}
 
     def upto(self, last: int) -> bool:
         """Leave out the blocks after ``last`` (a country that moved gives its empty last
@@ -2436,7 +2462,7 @@ class _Before:
             keep -= 1
         if (any(self.kind[i] != END or self.what[i] != -2 for i in range(keep, len(self.block)))
                 or any(b > last for b in self.block[:keep]) or any(b > last for b in self.street_block)
-                or any(at[0] > last for at, _ in self.fine_at)):
+                or any(at[0] > last for at, _ in self.fine_at) or any(at[0] > last for at in self.bare_at)):
             return False
         for a in (self.block, self.entry, self.kind, self.what):
             del a[keep:]
@@ -2600,8 +2626,7 @@ def check_update(lit, first: int, last: int, new_blocks: dict, remap: dict, kept
         if not _in_order_by(new.key, c):
             raise LitError("the street list of %s is out of order or its index does not follow the rule"
                            % _commune_name(new, c))
-        if any(not n[3] for n in c.names if new.inside(n[2][-1].value)):
-            raise LitError("a street name without a street record")
+        count["names_without_record_before"] += _bare_name_left(new, c, before.bare)
         for owner, lst in [(c.record, c.streets)] + list(c.localities):
             if lst is None:
                 continue
@@ -2688,6 +2713,7 @@ def check_update_together(lit, first: int, last: int, new_blocks: dict, remap: d
 
     before, after = {id(c.record): c for c in communes(old)}, communes(new)
     new.key = choose_collation(old, list(before.values()))
+    bare = {now_at(remap, *at) for at in _bare_names(old, list(before.values()))}
 
     def fine(c) -> bool:
         keys = [new.key(n[0]) for n in c.names]
@@ -2704,8 +2730,7 @@ def check_update_together(lit, first: int, last: int, new_blocks: dict, remap: d
         if not fine(c):
             raise LitError("the street list of %s is out of order or its index does not follow the rule"
                            % _commune_name(new, c))
-        if any(not n[3] for n in c.names if new.inside(n[2][-1].value)):
-            raise LitError("a street name without a street record")
+        count["names_without_record_before"] += _bare_name_left(new, c, bare)
         for owner, lst in [(c.record, c.streets)] + list(c.localities):
             if lst is None:
                 continue
