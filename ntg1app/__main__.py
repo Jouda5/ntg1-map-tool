@@ -90,6 +90,7 @@ def window_support() -> Optional[str]:
 MIN_SIZE = (1060, 720)
 ICON = os.path.join(os.path.dirname(os.path.abspath(__file__)), "web", "img", "icon.png")
 ICNS = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "packaging", "icons", "ntg1app.icns")
+ICO = os.path.join(os.path.dirname(ICNS), "ntg1app.ico")
 
 
 def show_window(url: str) -> int:
@@ -123,13 +124,25 @@ def show_window(url: str) -> int:
     try:
         win = webview.create_window(TITLE, url, width=1280, height=900, min_size=MIN_SIZE, text_select=True)
         win.events.loaded += lambda *a: say("page loaded in the window")
-        # the icon of the window and taskbar entry where pywebview sets one (GTK, Qt)
-        webview.start(lambda: say("window started"), icon=ICON if os.path.isfile(ICON) else None)
+        webview.start(lambda: say("window started"), icon=window_icon())
     except BaseException as e:
         import traceback
         say("the window could not be opened (%r)\n%s" % (e, traceback.format_exc()))
         return NO_WINDOW
     return 0
+
+
+def window_icon() -> Optional[str]:
+    """The icon file for webview.start. GTK and Qt take the PNG. Windows (WinForms) needs
+    an .ico: given the PNG its window process died at once with an unhandled .NET
+    ArgumentException (Dec 21, the "EXE does nothing" report), so there it gets the .ico
+    from source and nothing in the package, where the window takes the exe's own icon.
+    macOS sets the Dock icon itself (show_window)."""
+    if sys.platform == "darwin":
+        return None
+    if os.name == "nt":
+        return ICO if os.path.isfile(ICO) else None
+    return ICON if os.path.isfile(ICON) else None
 
 
 def _log_to_file() -> None:

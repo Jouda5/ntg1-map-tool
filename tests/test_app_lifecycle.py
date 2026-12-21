@@ -92,5 +92,12 @@ class QuitTests(unittest.TestCase):
             self.assertEqual(bool(opened), browser, (status, seen))
             self.assertEqual(a.quit.is_set(), not browser, (status, seen))
 
+    def test_window_icon_on_windows_is_an_ico(self):
+        """WinForms takes only an .ico: the PNG crashed the Windows window process."""
+        from ntg1app import __main__ as m
+        with mock.patch.object(m.sys, "platform", "win32"), mock.patch.object(m.os, "name", "nt"):
+            icon = m.window_icon()
+        self.assertTrue(icon is None or icon.endswith(".ico"), icon)
+
 if __name__ == "__main__":
     unittest.main()
