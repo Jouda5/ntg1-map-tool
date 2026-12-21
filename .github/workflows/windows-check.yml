@@ -56,6 +56,13 @@ jobs:
           done
           python -c "import json; s = json.load(open('state.json')); assert s['app']['osm_available'], s['app']; print(s['app'])"
           curl -fsS -X POST -H "X-NTG1-Token: ci" -H "Content-Type: application/json" -d '{"force": true}' http://127.0.0.1:5099/api/quit
+      - name: Mark the package as downloaded from the internet, as a browser and Explorer do
+        shell: pwsh
+        run: |
+          Get-ChildItem -Recurse -File "dist\NTG1 Disc Builder" | ForEach-Object {
+            Set-Content -LiteralPath $_.FullName -Stream Zone.Identifier -Value "[ZoneTransfer]`r`nZoneId=3"
+          }
+          Get-Item -LiteralPath "dist\NTG1 Disc Builder\_internal\pythonnet\runtime\Python.Runtime.dll" -Stream * | Format-Table Stream, Length
       - name: The packaged app started like a double-click (no arguments)
         shell: bash
         run: |
@@ -80,6 +87,7 @@ jobs:
           PY
           sleep 5
           grep -q "page loaded in the window" ~/.cache/ntg1/logs/app.log
+          grep -q "took the download mark off" ~/.cache/ntg1/logs/app.log
       - name: Package
         shell: bash
         run: cd dist && 7z a "NTG1-Disc-Builder-windows-check.zip" "NTG1 Disc Builder"

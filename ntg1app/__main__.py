@@ -96,6 +96,8 @@ ICO = os.path.join(os.path.dirname(ICNS), "ntg1app.ico")
 def show_window(url: str) -> int:
     """``--window URL``: the UI in a window of its own, in this process; returns when the
     window is closed (0), or at once with NO_WINDOW when no web view can be had."""
+    if os.name == "nt":
+        unblock_dlls()
     why = window_support()
     if why is not None:
         say(why)
@@ -130,6 +132,42 @@ def show_window(url: str) -> int:
         say("the window could not be opened (%r)\n%s" % (e, traceback.format_exc()))
         return NO_WINDOW
     return 0
+
+
+def unblock_dlls() -> int:
+    """Take the download mark off the window's .NET libraries; returns how many it took off.
+
+    A zip downloaded with a browser and unpacked with Explorer gives every file the
+    "came from the internet" mark (the Zone.Identifier stream). The .NET Framework
+    refuses to load an assembly that carries it, so pythonnet failed with "Failed to
+    resolve Python.Runtime.Loader.Initialize" and the app opened the browser (Dec 21,
+    Tomas's PC; GitHub's machines never download the package, so they never saw it).
+    Removing the stream is what Explorer's Properties > Unblock does."""
+    roots = []
+    if getattr(sys, "frozen", False):
+        roots.append(getattr(sys, "_MEIPASS", os.path.dirname(sys.executable)))
+    else:
+        import importlib.util
+        for name in ("pythonnet", "clr_loader", "webview"):
+            try:
+                spec = importlib.util.find_spec(name)
+            except (ImportError, ValueError):
+                spec = None
+            if spec is not None and spec.origin:
+                roots.append(os.path.dirname(spec.origin))
+    done = 0
+    for root in roots:
+        for folder, _, files in os.walk(root):
+            for name in files:
+                if name.lower().endswith(".dll"):
+                    try:
+                        os.remove(os.path.join(folder, name) + ":Zone.Identifier")
+                        done += 1
+                    except OSError:
+                        pass            # no mark (the usual case), or not NTFS
+    if done:
+        say("took the download mark off %d libraries" % done)
+    return done
 
 
 def window_icon() -> Optional[str]:
@@ -227,6 +265,8 @@ def main(argv=None) -> int:
     mode = "none" if args.no_browser else "browser" if args.browser else "window"
 
     if args.check_window:
+        if os.name == "nt":
+            unblock_dlls()
         why = window_support()
         say("window: %s" % ("ok" if why is None else why))
         return 0 if why is None else 1
