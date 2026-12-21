@@ -49,6 +49,16 @@ def _span(x):
     return t, time.time()
 
 
+def _held(x):
+    # outlives the first look at the memory (TICK after the jobs start) with room to
+    # spare for a slow runner's forks: a job that ends before it is looked at is not
+    # counted, and on a busy macOS runner all three _span jobs once ended unseen
+    # (app-v0.2.1, Dec 21: "0 != 1")
+    t = time.time()
+    time.sleep(3 * M.TICK)
+    return t, time.time()
+
+
 def _slow(x):
     time.sleep(1.0 if x else 2.0)
     return x
@@ -347,7 +357,7 @@ class TestRunForked(unittest.TestCase):
         # each job 3 GB whatever its size; three fit beside each other
         probe = {"available": lambda: 1000 * GB, "total": lambda: 1000 * GB, "footprint": lambda pid: 3 * GB}
         notes = []
-        M.run_forked(_span, list(range(3)), 3, size=lambda x: (x + 1) * 10 ** 6, probe=probe, report=notes.append)
+        M.run_forked(_held, list(range(3)), 3, size=lambda x: (x + 1) * 10 ** 6, probe=probe, report=notes.append)
         self.assertEqual(len(notes), 1)             # (a job that ended before it was looked at is not counted)
         self.assertRegex(notes[0], r"^memory: [123] jobs took 3\.00 to 3\.00 GB each, up to 3 at once; the largest "
                                    r"\([123] MB of input\) 3\.00 GB; estimate 3\.45 GB \+ 0\.0 per byte$")
@@ -362,12 +372,12 @@ class TestRunForked(unittest.TestCase):
         # all of its jobs at once and tells its own jobs only
         probe = {"available": lambda: 20 * GB, "total": lambda: 100 * GB, "footprint": lambda pid: 1 * GB}
         budget, notes = M.Budget(), []
-        M.run_forked(_span, list(range(8)), 8, probe=probe, report=notes.append, budget=budget)
+        M.run_forked(_held, list(range(8)), 8, probe=probe, report=notes.append, budget=budget)
         self.assertTrue(any("3 at once" in n for n in notes), notes)
         first = len(budget.peaks)
         self.assertGreater(first, 0)
         notes.clear()
-        spans = M.run_forked(_span, list(range(8)), 8, probe=probe, report=notes.append, budget=budget)
+        spans = M.run_forked(_held, list(range(8)), 8, probe=probe, report=notes.append, budget=budget)
         self.assertLess(max(a for a, _ in spans), min(b for _, b in spans))
         self.assertEqual(len(notes), 1, notes)
         told = len(budget.peaks) - first
