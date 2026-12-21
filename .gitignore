@@ -25,3 +25,7 @@ tests/fixtures/
 *.bin
 *.map
 *.map.bak
+
+# machine-local notes for Claude Code (this checkout only)
+CLAUDE.local.md
+.claude/settings.local.json

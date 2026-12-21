@@ -189,10 +189,6 @@ burning, the checks in the car and how to report.
 
 ## Notes
 
-- The project lives on a network drive. IO is slow, so read members by offset
-  and keep tests on cached fixtures. Git on this share is fragile when used
-  from the Linux VM: avoid `sed -i` (rename races) and bulk porcelain
-  commands; see ROADMAP "Working rules".
 - Reverse engineering of the firmware uses the REA plugin's Rizin backend on
   the decompressed SuperH images (`python3 -m ntg1 firmware …`).
 - Map data: NAVTEQ content on the source discs is proprietary. Never commit
