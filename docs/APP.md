@@ -1036,6 +1036,12 @@ countries, keeps the whole disc by default, and runs in its own window.
   5.7 GB. For a disc of some regions the estimate is on the high side (DE
   with region 14: 1,679 MB, built 1,453 MB). `/api/output/check` uses the
   same estimate.
+- **Done** shows the result beside two guides: burning (as an image,
+  single-layer DVD-R, low speed, verify; a good full-size burner, since
+  discs from cheap portable drives gave trouble) and the first time in the
+  car (delete saved destinations first, wait for the loading screen, make
+  the first route a long one, what to do after a restart). The same text
+  is in README.md and TESTERS.md.
 - **Own window.** `python3 -m ntg1app` starts the server and then a second
   process of itself, `--window URL`, which shows the UI with pywebview
   (WKWebView on macOS, WebView2 on Windows, GTK or Qt on Linux). The server

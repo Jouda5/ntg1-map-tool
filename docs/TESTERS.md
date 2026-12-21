@@ -157,6 +157,11 @@ If a build fails, the screen says what failed. The log file is in the
   copy of the original on such a disc loads in the car.
 - Burn at a **low speed** the media supports, and let the software verify
   the disc after burning.
+- **Use a good burner.** Discs burned in cheap portable (slim USB) drives
+  gave trouble in the tests; an old, reliable full-size 5.25" desktop drive
+  (a Hitachi-LG) burned discs that load and work. If a disc misbehaves,
+  burn it again in another drive before you report a fault, and say which
+  drive and media you used.
   - macOS: `hdiutil burn NTG1-CZ-OSM-20261214.iso` (it verifies by
     default).
   - Windows: right-click the `.iso` → **Burn disc image**, tick **Verify
@@ -185,6 +190,13 @@ dd if=/dev/sr0 bs=2048 count=BLOCKS | sha256sum
 
 Keep the engine running (or the battery on a charger) for long tests at
 standstill.
+
+**Before you insert the disc: saved destinations.** Write down the
+destinations saved in the unit (destination memory, last destinations, the
+home address) and delete them. They were saved against the old map, and
+nobody has tried yet what such a destination does on a new disc (the tester
+had none saved). It is a precaution; if you keep some on purpose, say so in
+your report, and whether choosing one works.
 
 **Insert the disc.**
 

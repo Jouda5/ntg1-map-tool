@@ -13,6 +13,65 @@ eventually from OpenStreetMap, that can be burned and used in NTG1 cars.
 > original disc and use it whenever you need navigation you can rely on.
 > See [docs/LEGAL.md](docs/LEGAL.md) and [LICENSE](LICENSE) (no warranty).
 
+## Making a disc with the app: the short version
+
+The **NTG1 Disc Builder** app makes a new disc image from an image of your
+own original DVD. The full walk-through, with the checks to do in the car
+and how to report, is the [tester guide](docs/TESTERS.md).
+
+**1. Start the app.** Download the package for your system from
+[Releases](https://github.com/Jouda5/ntg1-map-tool/releases) and unpack it.
+The packages are not signed yet, so the system blocks the first start:
+
+- **macOS** ("Apple could not verify “NTG1 Disc Builder” is free of
+  malware"): click **Done**, open **System Settings → Privacy & Security**,
+  scroll to *Security* and click **Open Anyway** next to "NTG1 Disc Builder
+  was blocked", then confirm with your password (the button shows for about
+  an hour after the blocked start). Or once, in Terminal:
+
+  ```sh
+  xattr -dr com.apple.quarantine "/path/to/NTG1 Disc Builder.app"
+  ```
+
+  On macOS 14 and older: right-click (or Control-click) the app → **Open**.
+- **Windows** ("Windows protected your PC"): **More info** → **Run anyway**.
+- **Linux:** run `NTG1 Disc Builder` from the unpacked folder
+  (`chmod +x` it if the archive lost the flag).
+
+From source instead: `python3 -m ntg1app` (Python 3.10+, numpy, and
+pywebview for the app's own window).
+
+**2. Build.** Choose your disc image, tick the countries to rebuild from
+OpenStreetMap, download their extracts, choose where to save, build.
+
+**3. Burn.**
+
+- Burn the file **as an image** (not as a file on a data disc) to a
+  **single-layer DVD-R** (or DVD+R with book type DVD-ROM), at a **low
+  speed**, and let the software verify it.
+- **The burner matters.** Discs burned in cheap portable (slim USB) drives
+  gave trouble in our tests; an old, reliable full-size 5.25" desktop drive
+  (a Hitachi-LG) burned discs that work.
+
+**4. The first time in the car.**
+
+1. **Before you insert the disc**, write down the destinations saved in the
+   unit (destination memory, last destinations, home address) and delete
+   them. They point at roads of the old map. Nobody has tried yet what an
+   old saved destination does on a new disc; this is a precaution.
+2. Keep the engine running (or the battery on a charger). Insert the disc
+   and wait for the **"loading navigation data"** screen. If the unit says
+   it can't read the DVD, eject it and put your original back.
+3. **Make the first route a long one (over 100 km)**, while parked. The unit
+   keeps map data from the previous disc in memory across a disc change; on
+   test discs the first short routes made it restart until a long route had
+   loaded fresh data, and after that every route worked. Do the same when
+   you go back to your original disc.
+4. If the navigation or the whole head unit restarts: so far it has always
+   come back by itself. Note what you did just before and
+   [report it](https://github.com/Jouda5/ntg1-map-tool/issues/new/choose).
+   Keep your original DVD in the car.
+
 ## Where we are (December 2026)
 
 - **Reader: works.** It opens and verifies the disc and decodes road geometry,
