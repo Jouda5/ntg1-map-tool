@@ -57,6 +57,22 @@ class ServerTests(unittest.TestCase):
         status, _, raw = self.request(method, path, body, **kw)
         return status, json.loads(raw.decode())
 
+    def test_quit_answers_before_it_quits(self):
+        # ``quit`` ends the process soon after it is set, so it is set only once the
+        # answer is written (a reply cut off halfway failed the CI smoke test, Dec 21)
+        seen = []
+        real_set = self.app.quit.set
+        self.app.quit.set = lambda: (seen.append(self.app.quit_requested.is_set()), real_set())
+        try:
+            status, out = self.json("POST", "/api/quit", {"force": True})
+            self.assertEqual((status, out), (200, {"ok": True}))
+            self.assertTrue(self.app.quit.wait(5))
+            self.assertEqual(seen, [True])
+        finally:
+            del self.app.quit.set
+            self.app.quit.clear()
+            self.app.quit_requested.clear()
+
     def test_token_required(self):
         self.assertEqual(self.request("GET", "/api/state", token=None)[0], 403)
         self.assertEqual(self.request("GET", "/api/state", token="wrong")[0], 403)

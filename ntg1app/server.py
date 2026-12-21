@@ -49,6 +49,10 @@ class App:
         self.last_ping = time.time()
         self.bye_at: Optional[float] = None
         self.quit = threading.Event()
+        # set by /api/quit, which sets ``quit`` only once its answer is written: the
+        # process ends soon after ``quit``, and a reply cut off halfway (the CI smoke
+        # test on linux-arm64, Dec 21) would read as a failure to the caller
+        self.quit_requested = threading.Event()
         self.httpd: Optional[ThreadingHTTPServer] = None
 
     @property
@@ -194,7 +198,7 @@ def _bye(app, q, b):
 def _quit(app, q, b):
     if app.session.runner.running and not b.get("force"):
         raise ApiError("job_running", 409)
-    app.quit.set()
+    app.quit_requested.set()            # the handler sets ``quit`` after the answer
     return {"ok": True}
 
 
@@ -286,6 +290,9 @@ class Handler(BaseHTTPRequestHandler):
                 self._send(200, out[0], out[1], api=True)
             else:
                 self._json(200, out)
+            if fn is _quit and self.app.quit_requested.is_set():
+                self.wfile.flush()
+                self.app.quit.set()
             return
         if method not in ("GET", "HEAD"):
             self._error(ApiError("not_found", 405))

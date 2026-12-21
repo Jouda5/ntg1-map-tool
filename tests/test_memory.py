@@ -18,6 +18,25 @@ def _square(x):
     return x * x
 
 
+def _darwin_freed_block():
+    """(task_info's return code, this process's reusable bytes, how much its footprint
+    fell) after a 300 MB block is freed, in a process of its own (macOS). Where the
+    allocator keeps a freed large block mapped, the reusable bytes are about 300 MB; where
+    it gives the block back at once (GitHub's macOS 15 runners, Dec 21), they are 0 and
+    the footprint falls just the same."""
+    import subprocess
+    code = ("import sys, ctypes; sys.path.insert(0, %r); from ntg1 import memory as M; "
+            "libc = M._libc(); libc.mach_task_self.restype = ctypes.c_uint32; "
+            "info = (ctypes.c_uint64 * 64)(); count = ctypes.c_uint32(128); "
+            "block = bytearray(b'\x01') * (300 << 20); held = M.footprint(); del block; "
+            "rc = libc.task_info(libc.mach_task_self(), 22, ctypes.byref(info), ctypes.byref(count)); "
+            "print(rc, int(info[10]), held - M.footprint())"
+            % os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+    rc, reusable, fell = map(int, subprocess.run([sys.executable, "-c", code], capture_output=True,
+                                                 text=True, check=True).stdout.split())
+    return rc, reusable, fell
+
+
 def _fail(x):
     if x == 2:
         raise ValueError("bad item %d" % x)
@@ -67,9 +86,20 @@ class TestComputer(unittest.TestCase):
             self.assertGreater(own, 1 << 20)
             self.assertGreater(more, own + (150 << 20))
 
+    def _needs_reusable_pages(self):
+        """Skip where this macOS gives a freed large block straight back: then a process
+        holds no reusable pages and there is nothing to count or give back. The counter
+        must still read, and the block must really have gone (the footprint fell)."""
+        rc, reusable, fell = _darwin_freed_block()
+        self.assertEqual(rc, 0)                                 # task_info works here
+        if reusable < 250 << 20:
+            self.assertGreater(fell, 250 << 20)                 # gone, not held somewhere else
+            self.skipTest("this macOS gives a freed large block back at once (%d bytes reusable)" % reusable)
+
     @unittest.skipUnless(sys.platform == "darwin", "macOS keeps freed large blocks as reusable pages")
     def test_what_a_process_freed_is_available(self):
         # in a process of its own: a large block freed stays mapped, and is not counted as used
+        self._needs_reusable_pages()
         import subprocess
         code = ("import sys; sys.path.insert(0, %r); from ntg1 import memory as M; a = M._darwin_reusable(); "
                 "block = bytearray(b'\x01') * (300 << 20); b = M._darwin_reusable(); held = M.footprint(); "
@@ -86,6 +116,7 @@ class TestComputer(unittest.TestCase):
     def test_a_process_gives_back_what_it_freed(self):
         # no other process can know of a process's reusable pages: one that waits for
         # another gives them back first (``apart``), or the other sees so much less memory
+        self._needs_reusable_pages()
         import subprocess
         code = ("import sys; sys.path.insert(0, %r); from ntg1 import memory as M; "
                 "block = bytearray(b'\x01') * (300 << 20); del block; a = M._darwin_reusable(); M.give_back(); "
