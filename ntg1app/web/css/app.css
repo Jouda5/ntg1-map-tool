@@ -137,6 +137,7 @@ canvas.regionmap { width: 100%; height: auto; display: block; }
 .region-head { display: flex; align-items: center; gap: 6px; padding: 2px 4px; }
 .region-head label { margin: 0; color: var(--muted); }
 .country-list input.room { display: none; }
+.country-list:not(.make-room) .region-group.single .region-head { display: none; }
 .country-list.make-room input.room { display: inline-block; }
 .country-list.make-room .region-head label { cursor: pointer; color: var(--text); }
 .region-group.left-out .countries { opacity: 0.45; }

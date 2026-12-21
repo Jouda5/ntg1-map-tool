@@ -71,7 +71,7 @@ export function mount(root, ctx) {
       rows.set(c, { li, input, badge });
       return li;
     }));
-    const li = h("li", { class: "region-group" },
+    const li = h("li", { class: "region-group" + (r.countries.length === 1 ? " single" : "") },
       h("div", { class: "region-head" }, box,
         h("label", { for: "region-" + r.id, class: "small-heading" }, x.more ? t("regions.countriesMore", { first: x.title, n: x.more }) : x.title),
         h("span", { class: "adv muted small" }, " #" + r.id)),
