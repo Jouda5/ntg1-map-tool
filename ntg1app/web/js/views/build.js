@@ -5,7 +5,7 @@ import { progressCard, logBox } from "../components/progress.js";
 import * as dialogs from "../components/dialogs.js";
 
 export function mount(root, ctx) {
-  const body = h("div");
+  const body = h("div", { class: "view-body" });
   root.appendChild(h("section", { class: "view building" }, h("h1", {}, t("build.heading")), body));
 
   async function cancel() {

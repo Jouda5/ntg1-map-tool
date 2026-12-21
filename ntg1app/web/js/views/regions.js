@@ -86,7 +86,7 @@ export function mount(root, ctx) {
     h("strong", {}, t("regions.noteHeading")),
     h("ul", {}, h("li", {}, t("regions.note1")), h("li", {}, t("regions.note2")), h("li", {}, t("regions.note3"))));
   const meterBox = h("div", { "aria-live": "polite" });
-  const osmBox = h("div", { "aria-live": "polite" });
+  const osmBox = h("div", { class: "osm-box", "aria-live": "polite" });
   const options = h("div", { class: "adv options" });
   const cont = h("button", { type: "button", class: "primary", onclick: () => ctx.go("save") }, t("app.continue") + " ›");
   const swatch = (k) => h("span", { class: "legend-item" },
@@ -97,8 +97,9 @@ export function mount(root, ctx) {
     h("p", { class: "lead" }, t("regions.intro")),
     h("div", { class: "regions-grid" },
       h("div", { class: "map-col" }, map.el,
-        h("p", { class: "legend small" }, swatch("osm"), swatch("original"), swatch("out")),
-        h("p", { class: "muted small" }, t("regions.mapHint")),
+        h("div", { class: "map-foot" },
+          h("p", { class: "legend small" }, swatch("osm"), swatch("original"), swatch("out")),
+          h("p", { class: "muted small" }, t("regions.mapHint"))),
         roomNote),
       h("div", { class: "list-col" },
         meterBox,

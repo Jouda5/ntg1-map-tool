@@ -17,8 +17,9 @@ export function meter(size, pending, error) {
     h("div", { class: "bar", role: "meter", "aria-valuemin": "0", "aria-valuemax": String(size.capacity_bytes),
                "aria-valuenow": String(size.iso_bytes) },
       h("div", { class: "fill", style: { width: (f * 100).toFixed(1) + "%" } })),
-    h("p", { class: "muted small" }, t("regions.meterOf", { capacity: bytes(size.capacity_bytes) }),
+    h("p", { class: "muted small", title: size.growth_bytes > 0 ? t("regions.growthNote") : null },
+      t("regions.meterOf", { capacity: bytes(size.capacity_bytes) }),
       size.growth_bytes > 0 ? " · " + t("regions.meterGrowth", { growth: bytes(size.growth_bytes) }) : ""),
     over ? h("p", { class: "warn-text small" }, t("regions.tooBig", { over: bytes(size.iso_bytes - size.capacity_bytes) })) : null,
-    size.growth_bytes > 0 ? h("p", { class: "muted small" }, t("regions.growthNote")) : null);
+    size.growth_bytes > 0 ? h("p", { class: "muted small growth-note" }, t("regions.growthNote")) : null);
 }

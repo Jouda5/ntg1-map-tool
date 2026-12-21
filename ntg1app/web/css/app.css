@@ -17,9 +17,21 @@
   }
 }
 * { box-sizing: border-box; }
-body { margin: 0; min-width: 1000px; min-height: 100vh; }
-#app { max-width: 1280px; margin: 0 auto; padding: 0 24px 40px; }
-h1 { font-size: 1.5rem; margin: 18px 0 12px; }
+/* The page fills the window and never scrolls as a whole: header and stepper stay at the
+   top, each step fills the rest, and only parts inside a step (the country list, a file
+   list, a long log) scroll. The app's window cannot get smaller than #app's minimum; in a
+   browser window smaller than that the page scrolls as a last resort. */
+html, body { height: 100%; }
+body { margin: 0; }
+#app { height: 100%; min-width: 1000px; min-height: 640px; max-width: 1600px; margin: 0 auto; padding: 0 24px 14px;
+       display: flex; flex-direction: column; }
+#main { flex: 1 1 0; min-height: 0; display: flex; flex-direction: column; }
+#banner { flex: none; }
+section.view { flex: 1 1 0; min-height: 0; display: flex; flex-direction: column; overflow-y: auto; overscroll-behavior: contain; }
+section.view > * { flex: none; }
+section.view > .view-body { flex: 1 0 auto; display: flex; flex-direction: column; }
+.view-body > * { flex: none; }
+h1 { font-size: 1.5rem; margin: 14px 0 8px; }
 h1:focus { outline: none; }
 h2 { font-size: 1.15rem; }
 h3 { font-size: 1rem; margin: 14px 0 4px; }
@@ -39,7 +51,7 @@ body.adv-on .adv { display: block !important; }
 body.adv-on span.adv, body.adv-on label .adv { display: inline !important; }
 
 /* header */
-header.top { position: sticky; top: 0; background: var(--bg); z-index: 5; padding-top: 12px; border-bottom: 1px solid var(--line); }
+header.top { flex: none; background: var(--bg); padding-top: 12px; border-bottom: 1px solid var(--line); }
 .title-row { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
 .app-title { font-weight: 700; font-size: 1.1rem; }
 .header-actions { display: flex; gap: 16px; align-items: center; }
@@ -65,7 +77,9 @@ button.link { background: none; border: none; padding: 0; color: var(--accent); 
 input[type=text] { font: inherit; padding: 7px 9px; border: 1px solid var(--line); border-radius: 6px; background: var(--panel); color: var(--text); }
 label.check { display: block; margin: 6px 0; cursor: pointer; }
 label.check.disabled { opacity: 0.55; }
-.nav-row { display: flex; justify-content: space-between; align-items: center; margin-top: 22px; }
+/* Back / Continue: at the bottom of the window on every step */
+.nav-row { display: flex; justify-content: space-between; align-items: center; margin-top: auto; padding-top: 14px;
+           position: sticky; bottom: 0; background: var(--bg); z-index: 2; }
 .actions { display: flex; justify-content: flex-end; gap: 8px; margin-top: 12px; }
 .actions.left { justify-content: flex-start; }
 
@@ -110,13 +124,23 @@ details.stages summary { cursor: pointer; color: var(--muted); }
 .speed-list li { display: flex; justify-content: space-between; gap: 12px; padding: 3px 0; border-bottom: 1px solid var(--line); }
 
 /* file browser */
-.filebrowser { display: grid; grid-template-columns: 180px 1fr; gap: 14px; background: var(--panel); border: 1px solid var(--line); border-radius: var(--radius); padding: 12px; margin: 10px 0; }
+.filebrowser { display: grid; grid-template-columns: 180px minmax(0, 1fr); gap: 14px; background: var(--panel); border: 1px solid var(--line); border-radius: var(--radius); padding: 12px; margin: 10px 0; }
+/* in a step the file browser takes the height that is left, and its list scrolls */
+.view-body > .filebrowser, .view-body > .browser-box { flex: 1 1 0; min-height: 280px; }
+.browser-box { display: flex; flex-direction: column; }
+section.view > .browser-box:not(:empty) { flex: 1 1 0; min-height: 280px; }
+.browser-box:empty { display: none; }
+.browser-box > .filebrowser { flex: 1 1 0; min-height: 0; }
+.filebrowser .fb-side { min-height: 0; overflow-y: auto; }
+.filebrowser .fb-main { display: flex; flex-direction: column; min-height: 0; }
+.filebrowser .fb-main > * { flex: none; }
+.filebrowser .fb-main > .entries { flex: 1 1 0; min-height: 80px; max-height: none; }
 .places { list-style: none; padding: 0; margin: 0; }
 .places li { margin: 4px 0; }
 .places button { text-align: left; }
 .fb-bar { display: flex; gap: 6px; }
 .fb-bar .path { flex: 1; min-width: 0; }
-.entries { list-style: none; margin: 8px 0; padding: 0; max-height: 340px; overflow: auto; border: 1px solid var(--line); border-radius: 6px; }
+.entries { list-style: none; margin: 8px 0; padding: 0; max-height: 340px; overflow: auto; overscroll-behavior: contain; border: 1px solid var(--line); border-radius: 6px; }
 .entries li.empty { padding: 10px; }
 .entry { display: flex; width: 100%; gap: 8px; align-items: center; text-align: left; border: none; border-radius: 0; border-bottom: 1px solid var(--line); background: transparent; padding: 6px 10px; }
 .entry:hover { background: var(--accent-soft); }
@@ -124,14 +148,32 @@ details.stages summary { cursor: pointer; color: var(--muted); }
 .entry .name { flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .entry .size { color: var(--muted); font-size: 0.85rem; }
 
-/* regions */
-.regions-grid { display: grid; grid-template-columns: minmax(0, 1fr) 380px; gap: 20px; align-items: start; }
-.mapbox { position: relative; background: var(--panel); border: 1px solid var(--line); border-radius: var(--radius); padding: 6px; }
-canvas.regionmap { width: 100%; height: auto; display: block; }
+/* countries: map and list fill the step; the map is fitted into its box by countrymap.js */
+section.view.regions { overflow: hidden; }
+section.view.regions .lead { margin-bottom: 10px; max-width: 100ch; }
+/* a low window: the longer notes give way to the map and the list (the note is the
+   size line's tooltip too) */
+@media (max-height: 820px) {
+  .meter .growth-note { display: none; }
+  .map-col > .note strong, .map-col > .note ul { display: none; }
+  section.view h1 { margin: 10px 0 4px; }
+}
+.regions-grid { flex: 1 1 0 !important; min-height: 0; display: grid; grid-template-columns: minmax(0, 1fr) clamp(340px, 36%, 520px);
+                grid-template-rows: minmax(0, 1fr); gap: 18px; }
+.map-col { display: flex; flex-direction: column; min-width: 0; min-height: 0; }
+.map-col > * { flex: none; }
+.map-col > .map-foot { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 18px; margin: 6px 0 0; }
+.map-col > .map-foot p { margin: 0; }
+.map-col > .note { overflow-y: auto; max-height: 30%; }
+.mapbox { flex: 1 1 0 !important; min-height: 120px; position: relative; display: flex; align-items: center; justify-content: center;
+          overflow: hidden; background: var(--panel); border: 1px solid var(--line); border-radius: var(--radius); padding: 6px; }
+canvas.regionmap { display: block; }
 .maptip { position: absolute; pointer-events: none; background: var(--text); color: var(--bg); padding: 3px 8px; border-radius: 4px; font-size: 0.82rem; white-space: nowrap; z-index: 3; }
-.list-col { background: var(--panel); border: 1px solid var(--line); border-radius: var(--radius); padding: 12px; }
-.list-head { display: flex; justify-content: space-between; align-items: center; margin-top: 12px; }
-.country-list { list-style: none; margin: 6px 0 10px; padding: 0; max-height: 44vh; overflow: auto; overscroll-behavior: contain; }
+.list-col { display: flex; flex-direction: column; min-height: 0; overflow: hidden; background: var(--panel); border: 1px solid var(--line); border-radius: var(--radius); padding: 12px; }
+.list-col > * { flex: none; }
+.list-head { display: flex; justify-content: space-between; align-items: center; gap: 8px; margin-top: 8px; }
+.country-list { flex: 1 1 0 !important; min-height: 90px; list-style: none; margin: 6px 0 0; padding: 0; overflow: auto; overscroll-behavior: contain; }
+.list-col > .osm-box { flex: 0 1 auto; min-height: 0; max-height: 45%; overflow-y: auto; overscroll-behavior: contain; }
 .region-group { padding: 4px 0 6px; border-bottom: 1px solid var(--line); }
 .region-group:last-child { border-bottom: none; }
 .region-head { display: flex; align-items: center; gap: 6px; padding: 2px 4px; }
@@ -160,7 +202,8 @@ canvas.regionmap { width: 100%; height: auto; display: block; }
 .spinner { width: 14px; height: 14px; border: 2px solid var(--line); border-top-color: var(--accent); border-radius: 50%; animation: spin 0.8s linear infinite; }
 @keyframes spin { to { transform: rotate(360deg); } }
 .block { display: block; }
-.osm-panel { border-top: 1px solid var(--line); margin-top: 10px; padding-top: 10px; }
+.osm-panel { border-top: 1px solid var(--line); margin-top: 8px; padding-top: 8px; }
+.osm-panel > :first-child { margin-top: 0; }
 .osm-panel ul.extracts { list-style: none; padding: 0; margin: 4px 0 8px; }
 .osm-panel ul.extracts li { display: flex; gap: 4px; align-items: center; margin: 3px 0; }
 .osm-panel ul.extracts .badge { width: 18px; height: 18px; font-size: 0.75rem; }

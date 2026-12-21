@@ -104,11 +104,27 @@ export function createCountryMap({ analysis, colourOf, tipOf, onClick, onHover }
     const code = codeAt(e);
     if (code !== null) onClick(code);
   });
-  const ro = typeof ResizeObserver !== "undefined" ? new ResizeObserver(() => draw()) : null;
-  if (ro) ro.observe(canvas);
+  // The map keeps its shape and is as large as its box allows, so the step fits the window.
+  let fitted = "";
+  function fit() {
+    if (!raster) return;
+    const cs = getComputedStyle(el);
+    const aw = el.clientWidth - parseFloat(cs.paddingLeft) - parseFloat(cs.paddingRight);
+    const ah = el.clientHeight - parseFloat(cs.paddingTop) - parseFloat(cs.paddingBottom);
+    if (aw <= 0 || ah <= 0) return;
+    const scale = Math.min(aw / raster.width, ah / raster.height);
+    const size = Math.floor(raster.width * scale) + "x" + Math.floor(raster.height * scale);
+    if (size === fitted) return;
+    fitted = size;
+    canvas.style.width = Math.floor(raster.width * scale) + "px";
+    canvas.style.height = Math.floor(raster.height * scale) + "px";
+    draw();                          // the labels' size depends on the scale
+  }
+  const ro = typeof ResizeObserver !== "undefined" ? new ResizeObserver(() => fit()) : null;
+  if (ro) ro.observe(el);
 
   const ready = loadValues(analysis.preview.url).then((r) => {
-    raster = r; boxes = boxesOf(r.values, r.width, r.height); draw();
+    raster = r; boxes = boxesOf(r.values, r.width, r.height); fitted = ""; fit(); draw();
   });
 
   return {

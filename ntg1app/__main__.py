@@ -85,6 +85,11 @@ def window_support() -> Optional[str]:
     return None
 
 
+# The window's smallest size. The page fills the window without scrolling down to it
+# (#app's min-width/min-height in web/css/app.css stay a little below it).
+MIN_SIZE = (1060, 720)
+
+
 def show_window(url: str) -> int:
     """``--window URL``: the UI in a window of its own, in this process; returns when the
     window is closed (0), or at once with NO_WINDOW when no web view can be had."""
@@ -107,7 +112,7 @@ def show_window(url: str) -> int:
         except Exception:
             pass
     try:
-        webview.create_window(TITLE, url, width=1280, height=900, min_size=(960, 640), text_select=True)
+        webview.create_window(TITLE, url, width=1280, height=900, min_size=MIN_SIZE, text_select=True)
         webview.start()
     except Exception as e:
         say("the window could not be opened (%s)" % e)

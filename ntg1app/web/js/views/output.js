@@ -21,7 +21,7 @@ export function mount(root, ctx) {
 
   let check = null, checking = false, browser = null, browsing = false, timer = null, startError = null, seq = 0;
   const folderLine = h("p", { class: "mono path-line" });
-  const browserBox = h("div");
+  const browserBox = h("div", { class: "browser-box" });
   const nameInput = h("input", { type: "text", class: "name", id: "out-name", spellcheck: "false", value: output.name,
     oninput: (e) => { setOutput({ name: e.target.value, nameTouched: true }); } });
   const problems = h("div", { "aria-live": "polite" });

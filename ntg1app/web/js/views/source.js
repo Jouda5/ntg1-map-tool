@@ -7,7 +7,7 @@ import { progressCard, logBox } from "../components/progress.js";
 
 export function mount(root, ctx) {
   let browsing = false, browser = null, startError = null;
-  const body = h("div");
+  const body = h("div", { class: "view-body" });
   root.appendChild(h("section", { class: "view disc" }, h("h1", {}, t("disc.heading")), body));
 
   async function open(path, useCache = true) {
