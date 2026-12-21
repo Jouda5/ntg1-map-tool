@@ -28,9 +28,27 @@ def _md5_of(text: str) -> str:
     return word.lower()
 
 
+def _size(opener, url: str) -> int:
+    """The file's size from a HEAD request, 0 when the server doesn't say."""
+    try:
+        with opener.open(urllib.request.Request(url, method="HEAD"), timeout=TIMEOUT) as r:
+            return int(r.headers.get("Content-Length") or 0)
+    except (OSError, ValueError):
+        return 0                        # the download itself reports the real problem
+
+
 def fetch(job, items: list) -> dict:
-    """Download ``items`` [{name, url, file}] one after the other; returns {files, bytes}."""
+    """Download ``items`` [{name, url, file}] one after the other; returns {files, bytes}.
+
+    The job's progress counts the bytes of all the files together (their sizes are asked
+    for first), so its bar and time left are for the whole download."""
     opener = _opener()
+    todo = [item for item in items if not os.path.exists(item["file"])]
+    sizes = {}
+    for item in todo:
+        sizes[item["url"]] = _size(opener, item["url"])
+        job.check_cancel()
+    job.log_line("%d file(s) to download, %.0f MB" % (len(todo), sum(sizes.values()) / 1e6))
     done_bytes, done_files = 0, []
     for i, item in enumerate(items):
         name, url, target = item["name"], item["url"], item["file"]
@@ -47,8 +65,13 @@ def fetch(job, items: list) -> dict:
             h = hashlib.md5()
             with opener.open(url, timeout=TIMEOUT) as r, open(tmp, "wb") as f:
                 total = int(r.headers.get("Content-Length") or 0)
+                sizes[url] = total or sizes.get(url, 0)
                 got = 0
-                job.progress(0, total, label)
+
+                def report():
+                    whole = sum(sizes.values())
+                    job.progress(done_bytes + got, max(whole, done_bytes + got), label)
+                report()
                 while True:
                     chunk = r.read(CHUNK)
                     if not chunk:
@@ -56,7 +79,7 @@ def fetch(job, items: list) -> dict:
                     f.write(chunk)
                     h.update(chunk)
                     got += len(chunk)
-                    job.progress(got, total or got, label)
+                    report()
             if total and got != total:
                 raise ApiError("download_failed", detail="%s: %d of %d bytes" % (url, got, total),
                                vars={"name": name})
@@ -76,6 +99,7 @@ def fetch(job, items: list) -> dict:
             _remove(tmp)
             raise
         done_bytes += got
+        sizes[url] = got
         done_files.append(name)
         job.log_line("%s: %d bytes, MD5 matches" % (name, got))
     return {"files": done_files, "bytes": done_bytes}

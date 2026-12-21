@@ -378,6 +378,15 @@ class RunNoForkTests(RunTests):
 class _Files(BaseHTTPRequestHandler):
     files = {}
 
+    def do_HEAD(self):
+        data = self.files.get(self.path)
+        if data is None:
+            self.send_error(404)
+            return
+        self.send_response(200)
+        self.send_header("Content-Length", str(len(data)))
+        self.end_headers()
+
     def do_GET(self):
         data = self.files.get(self.path)
         if data is None:
@@ -433,6 +442,21 @@ class DownloadTests(unittest.TestCase):
         self.assertTrue(os.path.exists(self.item("x")["file"] + ".md5"))
         self.assertEqual((job.done, job.total), (len(self.data), len(self.data)))
 
+    def test_progress_counts_all_files(self):
+        from ntg1app import downloads
+        data2 = os.urandom(1 << 20)
+        _Files.files["/europe/w-latest.osm.pbf"] = data2
+        _Files.files["/europe/w-latest.osm.pbf.md5"] = (hashlib.md5(data2).hexdigest() + "  w\n").encode()
+        job = Job(1, "download", [("download", 1)])
+        seen = []
+        real = job.progress
+        job.progress = lambda done, total, detail="": (seen.append((done, total)), real(done, total, detail))
+        downloads.fetch(job, [self.item("x"), self.item("w")])
+        whole = len(self.data) + len(data2)
+        self.assertTrue(all(total == whole for _, total in seen), seen[:3])   # the whole size from the start
+        self.assertEqual(seen[-1], (whole, whole))
+        self.assertEqual([d for d, _ in seen], sorted(d for d, _ in seen))
+
     def test_bad_md5_leaves_nothing(self):
         from ntg1app import downloads
         job = Job(1, "download", [("download", 1)])
@@ -450,7 +474,13 @@ class DownloadTests(unittest.TestCase):
     def test_cancel_leaves_nothing(self):
         from ntg1app import downloads
         job = Job(1, "download", [("download", 1)])
-        job.cancel()
+        real = job.progress
+
+        def progress(done, total, detail=""):
+            if done:
+                job.cancel()            # halfway through the file
+            real(done, total, detail)
+        job.progress = progress
         with mock.patch.object(downloads, "CHUNK", 1 << 16), self.assertRaises(JobCancelled):
             downloads.fetch(job, [self.item("x")])
         self.assertEqual(os.listdir(os.path.join(self.tmp.name, "osm")), [])

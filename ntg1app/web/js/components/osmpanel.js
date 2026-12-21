@@ -5,6 +5,16 @@ import { t } from "../i18n.js";
 import { bytes, duration } from "../format.js";
 import { osmSeconds } from "../state.js";
 
+// "1.2 GB of 3.4 GB · 8.5 MB/s · about 4 min left": the job counts all the files together
+export function downloadLine(job) {
+  if (!job.total) return t("osm.downloadSizes");
+  const parts = [t("osm.downloadOf", { done: bytes(job.done), total: bytes(job.total) })];
+  const speed = job.elapsed_s > 2 && job.done ? job.done / job.elapsed_s : 0;
+  if (speed) parts.push(t("osm.downloadSpeed", { speed: bytes(speed) }));
+  parts.push(job.eta_s !== null && job.eta_s !== undefined ? t("osm.downloadLeft", { left: duration(job.eta_s) }) : t("osm.downloadEstimating"));
+  return parts.join(" · ");
+}
+
 // plan: /api/osm/plan or null (the last one is shown while a newer one is on its way, so
 // the page keeps its height); job: the current job; actions: {download, cancel, reveal, errorText}
 export function osmPanel(plan, pending, error, job, names, memory, actions) {
@@ -38,7 +48,7 @@ export function osmPanel(plan, pending, error, job, names, memory, actions) {
     downloading ? h("div", { class: "download" },
       h("p", { class: "small" }, t("osm.downloading", { what: downloading.message || "" })),
       h("div", { class: "bar" }, h("div", { class: "fill", style: { width: ((downloading.total ? downloading.done / downloading.total : 0) * 100).toFixed(1) + "%" } })),
-      h("p", { class: "muted small" }, bytes(downloading.done) + (downloading.total ? " / " + bytes(downloading.total) : "")),
+      h("p", { class: "muted small" }, downloadLine(downloading)),
       h("button", { type: "button", class: "secondary small", disabled: downloading.cancel_requested, onclick: actions.cancel }, t("app.cancel")))
       : plan.missing ? h("div", {},
         h("button", { type: "button", class: "primary small", onclick: actions.download }, t("osm.download", { n: plan.missing })),
