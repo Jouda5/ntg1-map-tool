@@ -8,6 +8,11 @@ need. Read the [tester guide](https://github.com/Jouda5/ntg1-map-tool/blob/maste
 before you burn a disc, and report what you find with the
 [issue forms](https://github.com/Jouda5/ntg1-map-tool/issues/new/choose).
 
+**New in 0.2.1:** a Lithuania build no longer fails at the end of destination entry.
+The original Lithuanian street list has one name that leads to a set rather than to
+a street record, and the check after the rebuild took it for a fault. The check now
+accepts such names when the original disc already has them.
+
 **Packages:** macOS (Apple silicon `macos-arm64`, Intel `macos-x64`), Windows
 (`windows-x64`, `windows-arm64`) and Linux (`linux-x64`, `linux-arm64`). They are
 not signed: see the guide for the first start. `SHA256SUMS.txt` lists the checksums
