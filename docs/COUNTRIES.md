@@ -242,6 +242,24 @@ master; images copied to `outputs/` (Dec 11).
   fixes passed (Dec 11, [HARDWARE-TESTS.md](HARDWARE-TESTS.md)). The car-test checklist is in
   [HARDWARE-TESTS.md](HARDWARE-TESTS.md), "`czechia-osm` v6".
 
+## Results (Dec 18–19): Germany and Poland
+
+The first big countries, each built alone (`osm-countries ISO DE OUT`,
+`… PL …`) on the Mac Pro, from nothing and again as a 16 GB computer
+(`NTG1_PRETEND_MEMORY_GB=16`, seven workers); the stage-by-stage numbers
+are in [PERFORMANCE.md](PERFORMANCE.md), "Germany and Poland".
+
+- **Germany** (region 14; 4.90 GB extract, 307 tiles, 497 after two
+  rounds of splits): image 1.45 GB, SHA-256 `2a73eda8…980d9d`; 8 h 41 min
+  from nothing with 11 workers; as a 16 GB computer from its cache the
+  same image, at most 12.3 GB with all processes (destination entry).
+  Work folder 24.1 GB. A tile the disc has without level 2 stays without
+  it ([TILES.md](TILES.md)).
+- **Poland** (region 6; 2.44 GB extract, 108 tiles, 149 after the
+  splits): SHA-256 `3ea64132…e417b9`; 3 h 31 min from nothing, 3 h 30 min
+  as a 16 GB computer, never short of memory. Work folder 7.7 GB.
+- Neither has been tried on the unit.
+
 ## Build time and memory (Dec 6)
 
 The build is pure Python on the CPU. The app has to run on ordinary
@@ -373,8 +391,9 @@ Next, by gain:
   ×2.3 their bytes of room (Czechia used ×1.46).
 - Build time and memory for large regions (Czechia: 2 h 16 min on the Mac
   Pro, 10.7 GB at the peak; Benelux destination entry 33 GB), and restarts
-  that repeat uncached work ([PERFORMANCE.md](PERFORMANCE.md)). A region
-  larger than Benelux has not been built.
+  that repeat uncached work ([PERFORMANCE.md](PERFORMANCE.md)). Since
+  Dec 19 Germany and Poland fit a 16 GB computer (above); France, Italy
+  and all of region 6 at once have not been built.
 - ~~ODbL attribution before any image is distributed~~: the notice
   `OSM_LICENSE.TXT` on every disc from OSM (Dec 11, [ODBL.md](ODBL.md));
   its hardware test (`licence-file`) is open.

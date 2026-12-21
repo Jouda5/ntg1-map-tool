@@ -101,6 +101,20 @@ progress in percent for the OSM build (M6, "Country, then Europe"), the
 Benelux build from OSM (Dec 10, all three countries, 36 tiles split) and
 `czechia-osm` v6 (Dec 10, 2 h 16 min from nothing).
 
+**Dec 14–20:** OSM builds run on Windows (one job after another, the same
+image); the repository got its licence (GPL-3.0) and legal notes
+([LEGAL.md](LEGAL.md)), a tester guide ([TESTERS.md](TESTERS.md)) and
+draft app releases on `app-v` tags. **Big countries** are built from OSM:
+Germany (307 tiles, 8 h 41 min from nothing on the Mac Pro) and Poland
+(108 tiles, 3 h 31 min), both within a 16 GB computer's memory and with a
+work folder of about 6 times the extracts
+([PERFORMANCE.md](PERFORMANCE.md), "Germany and Poland"; not tried on the
+unit). In the car, `czechia-osm` v7b guides short and long routes (Dec 14
+and Dec 20); resets of the nav box and once of the head unit are still
+open ([HARDWARE-TESTS.md](HARDWARE-TESTS.md), "Next car tests"). Next:
+the first app release for testers (0.2.0, one country rebuilt from OSM
+with the rest of its region original), then those car tests.
+
 ### What needs the unit, and what doesn't
 
 Only these questions need the head unit: does a burned disc load (M1b,

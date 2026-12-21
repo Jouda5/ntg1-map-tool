@@ -26,17 +26,25 @@ the test.
     The disc is the same byte for byte. OpenStreetMap builds on Windows
     have not yet been tried on a real Windows PC with a disc; please
     report how it goes.
-  - **12–16 GB of memory** for an OpenStreetMap build (8 GB for the
-    original map).
+  - **Memory:** 8 GB for the original map. An OpenStreetMap build wants
+    about 6 GB plus twice the size of its downloads, at least 8 GB:
+    Czechia (0.95 GB download) about 8 GB, Poland (2.4 GB) about 11 GB,
+    Germany (4.9 GB) about 16 GB. Germany and Poland were built as on a
+    16 GB computer (Dec 19). The build starts only as many steps at once as
+    the free memory holds, so less memory makes it slower, not wrong.
   - **Free disk space:** about 5 GB for the image of your DVD and the
-    new image, plus the build's working space, about 16 times the size of
-    the OpenStreetMap downloads: Czechia (0.95 GB download) needs 6–14
-    GB, Belgium, the Netherlands and Luxembourg together about 32 GB. Large
-    countries such as Germany, France, Italy or Poland have **never been
-    built** yet and may need more than 100 GB and many hours. Start with a
-    small or medium country. The app warns when the space is short. To use
-    another drive for the working space, start the app with the environment
-    variable `NTG1_CACHE_DIR` set to a folder on that drive.
+    new image, plus the build's working space, about 6 times the size of
+    the OpenStreetMap downloads: Czechia about 6 GB, Poland about 8 GB,
+    Germany about 24 GB. The app shows the estimate and warns when the
+    space is short. To use another drive for the working space, start the
+    app with the environment variable `NTG1_CACHE_DIR` set to a folder on
+    that drive.
+  - **Time:** from minutes for a small country to many hours for a big
+    one. On an Intel Mac Pro with 24 threads, Czechia took about 2 hours,
+    Poland 3.5 hours and Germany almost 9 hours from nothing (a restart
+    reuses the finished steps). On Windows expect several times longer.
+    Start with a small or medium country. France, Italy and the other
+    large countries have not been built yet.
 - Blank **single-layer DVD-R**, or DVD+R (see section 5).
 
 **Rules**
@@ -115,8 +123,8 @@ The app walks you through six steps.
    your regions appears: **tick only the countries to rebuild** from
    OpenStreetMap; unticked countries keep the original 2017/2018 map. The
    list shows which countries were built before (Luxembourg, Belgium, the
-   Netherlands, Monaco, Czechia, Albania, Bosnia and Herzegovina, Serbia
-   and Montenegro, North Macedonia). **A good first test: one small or
+   Netherlands, Monaco, Czechia, Germany, Poland, Albania, Bosnia and
+   Herzegovina, Serbia and Montenegro, North Macedonia). **A good first test: one small or
    medium country you drive in, with the rest of its region original.**
 3. Click **Download the missing files**. The app downloads the countries'
    OpenStreetMap extracts from Geofabrik and checks them.

@@ -15,11 +15,17 @@ of the packages. The packages hold no map data; the app reads it from your disc.
 
 - Only one car has run discs from this project so far (Czechia from OpenStreetMap).
   Discs are experimental; keep your original DVD.
-- Rebuilding from OpenStreetMap needs 12–16 GB of memory. It works on macOS, Linux and
-  Windows; on Windows it runs one step at a time and is slower (Luxembourg about
-  1.5 times as long), and it has not been tried on a real Windows PC yet. Large
-  countries (Germany, France, Italy, Poland …) have not been built yet and may need
-  more than 100 GB of working space.
+- Rebuilding from OpenStreetMap wants about 6 GB of memory plus twice the size of the
+  country's download, at least 8 GB (Germany about 16 GB, Czechia 8 GB), and working
+  space of about 6 times the download (Germany about 24 GB, Czechia about 6 GB). Germany
+  and Poland have been built (Dec 19, also as on a 16 GB computer) but not tried in a
+  car; France, Italy and the other large countries have not been built yet. A big
+  country takes many hours. It works on macOS, Linux and Windows; on Windows it runs
+  one step at a time and is slower (Luxembourg about 1.5 times as long), and it has not
+  been tried on a real Windows PC yet.
+- Discs can make the navigation system or the whole head unit restart, and not every
+  cause is known yet. The tool is still in development: it is not yet a reliable
+  replacement for the original map DVD, and you use it at your own risk.
 - Use only your own disc, and don't share the images: they contain its content. Map
   data from OpenStreetMap is © OpenStreetMap contributors, ODbL 1.0; every image
   carries the notice as `OSM_LICENSE.TXT`. See the

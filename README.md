@@ -4,6 +4,15 @@ Reverse-engineering the Mercedes-Benz **COMAND APS NTG1** navigation DVD
 (Harman/Becker, NAVTEQ data) in order to build a new, updated map disc,
 eventually from OpenStreetMap, that can be burned and used in NTG1 cars.
 
+> **Disclaimer: use at your own risk.** NTG1 Map Tool is still in
+> development and bugs are expected. Everything you do with it (making,
+> burning and using discs in your car) is at your own risk. Discs built
+> with it are experimental: they can make the navigation system or the whole
+> head unit restart and may give wrong directions. The tool is **not yet** a
+> reliable replacement for the original Mercedes-Benz map DVD: keep your
+> original disc and use it whenever you need navigation you can rely on.
+> See [docs/LEGAL.md](docs/LEGAL.md) and [LICENSE](LICENSE) (no warranty).
+
 ## Where we are (December 2026)
 
 - **Reader: works.** It opens and verifies the disc and decodes road geometry,
@@ -21,7 +30,9 @@ eventually from OpenStreetMap, that can be burned and used in NTG1 cars.
   the car (Dec 7):** `czechia-osm` v5 loads, draws the new streets and
   guides a short route; its six faults (roundabout, long routes, snapping to
   2017 roads, no built-up area) were fixed on master the same evening.
-  Image v6 with the fixes is built (Dec 10) and waits for the next car test.
+  Later discs (v6 Dec 13, v7b Dec 14 and Dec 20) calculate and guide short
+  and long routes; the head unit still resets now and then, and not every
+  cause is known yet ([docs/HARDWARE-TESTS.md](docs/HARDWARE-TESTS.md)).
 - **Map-display database (`.gdb`, 30 % of the disc): decoded for reading**
   (`ntg1/gdb.py`, `python3 -m ntg1 gdb`), shown as an overlay in the viewer.
   Its roads lie exactly on the XAC links.
@@ -64,10 +75,22 @@ eventually from OpenStreetMap, that can be burned and used in NTG1 cars.
   and read back; Czechia takes 2 h 16 min from nothing
   ([docs/COUNTRIES.md](docs/COUNTRIES.md), "Results",
   [docs/PERFORMANCE.md](docs/PERFORMANCE.md)).
-- **Open:** a map tile beyond the format's size limit, new
-  destination-entry blocks ([docs/LIT.md](docs/LIT.md)), places, postcodes,
-  POIs, labels and map areas other than built-up areas from OSM, all of
-  Europe, and the car tests of the discs from OSM.
+- **Big countries from OpenStreetMap** (Dec 18–19, build Mac): Germany
+  (4.9 GB extract, 307 tiles, 497 after the splits) and Poland (2.4 GB,
+  108 tiles, 149 after the splits) are built from OSM, and both fit the
+  memory of a 16 GB computer (checked as one: Germany at most 12.3 GB with
+  all its processes, Poland about 8 GB). From nothing on the Mac Pro,
+  Germany takes 8 h 41 min and a work folder of 24.1 GB, Poland 3 h 30 min
+  and 7.7 GB. The app now
+  asks for working space of about 6 times the extracts and memory of
+  max(8 GB, 6 GB + 2 × the extracts) ([docs/PERFORMANCE.md](docs/PERFORMANCE.md),
+  "Germany and Poland"). Not yet tried on the unit.
+- **Windows** (Dec 14): OSM builds run on Windows too, one step after
+  another (no `fork`), so they are slower; the image is the same byte for
+  byte. Not yet tried on a real Windows PC with a disc.
+- **Open:** places, postcodes, POIs, labels and map areas other than
+  built-up areas from OSM, all of Europe in one build, and more car tests
+  of the discs from OSM (the head-unit resets on v7b).
 
 Read [docs/STATUS.md](docs/STATUS.md) for the full assessment,
 [docs/ROADMAP.md](docs/ROADMAP.md) for the plan and

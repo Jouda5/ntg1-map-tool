@@ -28,10 +28,10 @@ from .jobs import JobCancelled
 
 AVAILABLE = True                        # every system since Dec 14 (Windows: in one process)
 WINDOWS = os.name == "nt"
-# countries built from OSM and read back in full (docs/COUNTRIES.md "Results"; Czechia also
-# driven in the car): an attempt at any other country may stop on time, memory or a dense
-# area the builder can't fit yet
-TRIED_COUNTRIES = {"LU", "BE", "NL", "MO", "CZ", "AB", "BA", "CS", "MK"}
+# countries built from OSM and read back in full (docs/COUNTRIES.md "Results"; Germany and
+# Poland Dec 18-19, docs/PERFORMANCE.md; Czechia also driven in the car): an attempt at any
+# other country may stop on time, memory or a dense area the builder can't fit yet
+TRIED_COUNTRIES = {"LU", "BE", "NL", "MO", "CZ", "DE", "PL", "AB", "BA", "CS", "MK"}
 # the build's own work folder (<cache>/build/<codes>) grows to about this many times the
 # extracts, with the tiles' parts compressed and what a build no longer reads removed
 # (Dec 19: Germany 4.9 GB -> 24.1 GB, Poland 2.4 GB -> 7.7 GB, Czechia 0.96 GB -> 6.0 GB;
@@ -40,12 +40,14 @@ WORK_PER_EXTRACT_BYTE = 6
 # Czechia: 66 tiles in about 3 h with six workers, at most 10.7 GB (Dec 5); a rough rule
 MINUTES_PER_TILE = 3.0
 MINUTES_MIN = 10.0
-MEMORY_WANTED = 12 * 1024 ** 3
 # what a build of these extracts wants: the jobs that run at once follow the memory that
 # is free, but a country's destination entry and the main process take what they take
 # (Dec 19, as a 16 GB computer: Germany, 4.9 GB, 12.3 GB with all its processes; Poland,
 # 2.4 GB, 8 GB)
 MEMORY_BASE, MEMORY_PER_EXTRACT_BYTE, MEMORY_LEAST = 6 * 1024 ** 3, 2, 8 * 1024 ** 3
+# the least any OSM build wants (the save step's warning); the OSM panel warns by the
+# chosen countries' extracts (memory_wanted)
+MEMORY_WANTED = MEMORY_LEAST
 
 
 def memory_wanted(extract_bytes: float) -> int:

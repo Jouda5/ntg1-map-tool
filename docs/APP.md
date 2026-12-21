@@ -927,8 +927,10 @@ App: `ntg1app/osm.py`, `ntg1app/downloads.py`,
   selection: the countries rebuilt, the Geofabrik extracts with ✓ or "to
   download", a *Download the missing files* button with progress and
   cancel, a rough time (3 min per tile with roads, at least 10 min), a
-  memory warning under 12 GB, "not tried yet" for regions other than 3,
-  and the ODbL line. *Continue* waits until every extract is there. The
+  memory warning under what the chosen countries' extracts want (since
+  Dec 19 max(8 GB, 6 GB + 2 × the extracts), `osm.memory_wanted`; it was
+  12 GB for every build), "not tried yet" for countries not built before
+  (below), and the ODbL line. *Continue* waits until every extract is there. The
   size meter stays the original-data estimate, marked as such. The
   Advanced options for the map and destination entry are not shown (the
   OSM step always cuts both).
@@ -980,8 +982,8 @@ to rebuild for one tester. So the app now offers the same:
 - With *OpenStreetMap*, the panel lists every country of the chosen
   regions with a checkbox (ticked: rebuilt from OSM; unticked: "original
   map"), its tile count and "built before" / "not tried yet"
-  (`osm.TRIED_COUNTRIES`: LU, BE, NL, MO, CZ and the Balkan countries AB,
-  BA, CS, MK). All are ticked by default, so whole regions work as before.
+  (`osm.TRIED_COUNTRIES`: LU, BE, NL, MO, CZ, DE, PL and the Balkan
+  countries AB, BA, CS, MK). All are ticked by default, so whole regions work as before.
 - The UI keeps the unticked codes in `options.keep_original` and sends
   those of the chosen regions as `keep_original` to `/api/osm/plan`,
   `/api/osm/download` and `/api/build`. Only the rebuilt countries'
@@ -991,7 +993,9 @@ to rebuild for one tester. So the app now offers the same:
   as before; the Done screen's command is `osm-countries ISO CODES OUT
   --regions R`. The build cache is `<cache>/build/<codes>`, the CLI's.
 - The panel warns when the cache folder's disk has less free space than
-  the build's work folder will roughly take (16× the extracts: Czechia
-  0.95 GB → 6–14 GB, Benelux 2.2 GB → 32 GB).
+  the build's work folder will roughly take (6× the extracts since
+  Dec 19, `osm.WORK_PER_EXTRACT_BYTE`: Czechia 0.96 GB → 6.0 GB, Poland
+  2.4 GB → 7.7 GB, Germany 4.9 GB → 24.1 GB; it was 16× before the work
+  folder's parts were compressed, Benelux 2.2 GB → 32 GB).
 - Save as: default name from the rebuilt countries only
   (`NTG1-CZ-OSM-<date>.iso`).

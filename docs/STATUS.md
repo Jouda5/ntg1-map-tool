@@ -1,4 +1,4 @@
-# Project assessment — December 1, 2026 (updated December 11)
+# Project assessment — December 1, 2026 (updated December 21)
 
 "Where we are" is the current state; the rest is the hand-over review of
 Dec 1, with its tables kept up to date. This is the hand-over review written when the project moved from the
@@ -8,7 +8,31 @@ ChatGPT/Codex agent to Claude. It replaces the old status files
 are in git history (the Dec 1 snapshot commit and earlier). The plan forward is in
 [ROADMAP.md](ROADMAP.md); the format summary is in [FORMAT.md](FORMAT.md).
 
-## Where we are (updated Dec 13)
+## Where we are (updated Dec 13; big countries Dec 21)
+
+- **Big countries from OSM** (Dec 14–19, [PERFORMANCE.md](PERFORMANCE.md)
+  "Germany and Poland"): Germany (4.90 GB extract, 307 tiles, 497 after
+  the splits, image 1.45 GB) and Poland (2.44 GB, 108 tiles, 149) are
+  built from OSM, the first countries of that size. On the Mac Pro from
+  nothing: Germany 8 h 41 min, Poland 3 h 31 min. Both fit a **16 GB
+  computer** (checked with `NTG1_PRETEND_MEMORY_GB=16` and seven workers:
+  Germany at most 12.3 GB with all processes, in destination entry;
+  Poland never short of memory). The work folder is about 5–6 times the
+  extracts (Germany 24.1 GB, Poland 7.7 GB; it was 16 times). The jobs
+  that run at once follow the free memory, the worker count the cores. The
+  app asks for working space of 6 times the extracts and memory of
+  max(8 GB, 6 GB + 2 × the extracts), and lists DE and PL as built
+  before. Not tried on the unit. OSM builds also run on **Windows** since
+  Dec 14 (one job after another, same image; not tried on a real PC).
+- **Car tests since Dec 14** ([HARDWARE-TESTS.md](HARDWARE-TESTS.md)):
+  `czechia-osm` v7b loads after the archive-ID fix and guides short and
+  long routes (drives Dec 14 and Dec 20); open are resets of the nav box
+  after a Praha route and one reset of the whole head unit while the map
+  was moved, resets on the first routes after a change from v6 (both
+  discs had the same database stamp; fixed, v7e), a car marker 5–10 m
+  south, and a wrong-way turn into a
+  one-way street that OSM has without its `oneway` tag (the data, not the
+  build). The next discs (v7c, v7e, v8) wait for the car.
 
 - **Second car test (Dec 13): `czechia-osm` v6**, parked, no drive
   ([HARDWARE-TESTS.md](HARDWARE-TESTS.md), "`czechia-osm` v6 in the
@@ -147,9 +171,9 @@ are in git history (the Dec 1 snapshot commit and earlier). The plan forward is 
   osm-regions`); countries inside a region come after it.
   - ~~a general country step~~, ~~a build that keeps chosen regions and
     rebuilds countries from OSM together~~ (Dec 6) and ~~a first
-    multi-country region~~ (Benelux, Dec 10). Not tried yet: a region
-    larger than Benelux (region 6 has 15 countries; its four Balkan
-    countries built Dec 12);
+    multi-country region~~ (Benelux, Dec 10), ~~a big country~~ (Germany,
+    region 14, and Poland, Dec 18–19). Not tried yet: all of region 6 at
+    once (15 countries; its four Balkan countries built Dec 12);
   - dense countries: a routing tile holds at most 34 blocks; a tile is
     split as often as it needs since Dec 11 (a half that does not fit is
     split again, [TILES.md](TILES.md) "More pieces"; Benelux needed no
@@ -161,7 +185,8 @@ are in git history (the Dec 1 snapshot commit and earlier). The plan forward is 
     Balkans, where V19 had few roads): a full map tile is divided into
     smaller tiles (Dec 12, not tried on the unit);
   - new crossings at routing levels 2–4 between rebuilt tiles;
-  - build time and memory: a Czech build peaks at 10.7 GB, the Benelux
+  - build time and memory (since Dec 19 Germany and Poland fit a 16 GB
+    computer, above; before that:) a Czech build peaks at 10.7 GB, the Benelux
     destination entry at 33 GB (23.7 GB on Dec 13; the map, which grew to 31 GB and swapped, stays near 21 GB since Dec 13, [PERFORMANCE.md](PERFORMANCE.md)); restarts repeat uncached work (above; destination entry, the map and level 2 of split tiles are cached since Dec 12, so a restart now recomputes only what changed);
   - ~~ODbL attribution~~: every image from OSM carries the notice
     `OSM_LICENSE.TXT` in its root, and the app shows it (Dec 11,
