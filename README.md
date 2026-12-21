@@ -4,6 +4,13 @@ Reverse-engineering the Mercedes-Benz **COMAND APS NTG1** navigation DVD
 (Harman/Becker, NAVTEQ data) in order to build a new, updated map disc,
 eventually from OpenStreetMap, that can be burned and used in NTG1 cars.
 
+> **Disclaimer: this project is fully vibe-coded.** The reverse engineering,
+> the code, the tests and the documentation were made by AI coding agents
+> working under the author's direction, not written by hand. Expect rough
+> edges and bugs, read the code before you rely on it, and take the
+> documents as working notes that are only as sure as the tests and car
+> tests behind them.
+
 > **Disclaimer: use at your own risk.** NTG1 Map Tool is still in
 > development and bugs are expected. Everything you do with it (making,
 > burning and using discs in your car) is at your own risk. Discs built
@@ -77,86 +84,29 @@ OpenStreetMap, download their extracts, choose where to save, build.
 
 ## Where we are (December 2026)
 
-- **Reader: works.** It opens and verifies the disc and decodes road geometry,
-  street, place and house-number names and POIs for all 5,810 map tiles, with
-  a geographic projection. It also checks member CRCs and decompresses the
-  navigation firmware.
-- **Writer:** a general disc builder rebuilds archives and the ISO with
-  changed members. It handles new layout, member CRCs and manifest MD5s,
-  round-trips V19 and V16 byte-identically, and generates the hardware test
-  discs. **First results on the head unit (Dec 4,
-  [docs/HARDWARE-TESTS.md](docs/HARDWARE-TESTS.md)):** a burned copy of the
-  original loads, a disc with one tile more boots and shows the map, and a
-  disc with a street renamed in the destination-entry (LIT) and map (GDB)
-  databases shows the new name in both. **First disc with roads from OSM in
-  the car (Dec 7):** `czechia-osm` v5 loads, draws the new streets and
-  guides a short route; its six faults (roundabout, long routes, snapping to
-  2017 roads, no built-up area) were fixed on master the same evening.
-  Later discs (v6 Dec 13, v7b Dec 14 and Dec 20) calculate and guide short
-  and long routes; the head unit still resets now and then, and not every
-  cause is known yet ([docs/HARDWARE-TESTS.md](docs/HARDWARE-TESTS.md)).
-- **Map-display database (`.gdb`, 30 % of the disc): decoded for reading**
-  (`ntg1/gdb.py`, `python3 -m ntg1 gdb`), shown as an overlay in the viewer.
-  Its roads lie exactly on the XAC links.
-- **Destination-entry database (`.LIT`, 17 %): decoded for reading**
-  (`ntg1/lit_records.py`, `python3 -m ntg1 lit`): it carries its own record
-  schema; countries, towns, streets, house numbers and POIs decode
-  ([docs/LIT.md](docs/LIT.md)).
-- **GDB and LIT writers** re-encode the original files exactly and can
-  rename streets and labels (test discs `rename-lit`, `rename-all`).
-- **Link attributes** (one-way, speed, class, ramp, roundabout, tunnel…)
-  identified by matching to OpenStreetMap ([docs/ATTRIBUTES.md](docs/ATTRIBUTES.md));
-  `ntg1/osm_pbf.py` reads OSM extracts.
-- **Road model** ([docs/MODEL.md](docs/MODEL.md)): filled from the disc or
-  from OSM, with a comparison (`python3 -m ntg1 model`).
-- **Routing records** ([docs/XAC-ROUTING.md](docs/XAC-ROUTING.md)): the
-  shortcut and junction records of the routing tiles are understood and
-  generated from a road graph (`python3 -m ntg1 local-records`).
-- **A small country from OpenStreetMap** (Luxembourg, Dec 3): its routing
-  tiles with their long-distance levels (the street network, service roads
-  and paved tracks; two of the three tiles split in two for them), the
-  road lines of the map on five zoom layers and the streets and house
-  numbers of destination entry are generated from one OSM extract and
-  read back from the built image (test disc `luxembourg-osm`;
-  [docs/XAC-WRITER.md](docs/XAC-WRITER.md), [docs/GDB-LIT.md](docs/GDB-LIT.md),
-  [docs/LIT.md](docs/LIT.md)).
-- **A large country from OpenStreetMap** (Czechia, Dec 4,
-  [docs/CZECHIA.md](docs/CZECHIA.md)): 66 routing tiles built in parallel
-  worker processes with a cache, the map on five zoom layers, and
-  destination entry with 15,000 new streets and 1.9 M house numbers (full
-  blocks hand records to their neighbours); about four hours from nothing
-  (test disc `czechia-osm`). Tiles built together decide their shared
-  edge once for both, so roads cross between them (image v5, Dec 5).
-- **Any country by its code** (Dec 6, [docs/COUNTRIES.md](docs/COUNTRIES.md)):
-  `python3 -m ntg1 osm-countries ISO CZ OUT.iso` builds the disc's
-  countries from their Geofabrik extracts, splits the tiles that need it,
-  and with `--regions` keeps only chosen regions in the same build.
-- **Whole regions from OpenStreetMap** (Dec 10, build Mac): Benelux
-  (regions 1–3, all three countries from OSM, 87 tiles of which 36 are
-  split, 123 in all) and Czechia v6 (region 6, Czechia from OSM) are built
-  and read back; Czechia takes 2 h 16 min from nothing
-  ([docs/COUNTRIES.md](docs/COUNTRIES.md), "Results",
-  [docs/PERFORMANCE.md](docs/PERFORMANCE.md)).
-- **Big countries from OpenStreetMap** (Dec 18–19, build Mac): Germany
-  (4.9 GB extract, 307 tiles, 497 after the splits) and Poland (2.4 GB,
-  108 tiles, 149 after the splits) are built from OSM, and both fit the
-  memory of a 16 GB computer (checked as one: Germany at most 12.3 GB with
-  all its processes, Poland about 8 GB). From nothing on the Mac Pro,
-  Germany takes 8 h 41 min and a work folder of 24.1 GB, Poland 3 h 30 min
-  and 7.7 GB. The app now
-  asks for working space of about 6 times the extracts and memory of
-  max(8 GB, 6 GB + 2 × the extracts) ([docs/PERFORMANCE.md](docs/PERFORMANCE.md),
-  "Germany and Poland"). Not yet tried on the unit.
-- **Windows** (Dec 14): OSM builds run on Windows too, one step after
-  another (no `fork`), so they are slower; the image is the same byte for
-  byte. Not yet tried on a real Windows PC with a disc.
-- **Open:** places, postcodes, POIs, labels and map areas other than
-  built-up areas from OSM, all of Europe in one build, and more car tests
-  of the discs from OSM (the head-unit resets on v7b).
+**In short:** the tool reads the whole disc and can rebuild chosen countries
+from OpenStreetMap while the rest of Europe keeps the original 2017/2018
+map. The app does this from start to finish. Discs with a country from
+OpenStreetMap load in a real car and guide short and long routes, but the
+head unit still restarts now and then, and not every cause is known yet.
 
-Read [docs/STATUS.md](docs/STATUS.md) for the full assessment,
-[docs/ROADMAP.md](docs/ROADMAP.md) for the plan and
-[docs/FORMAT.md](docs/FORMAT.md) for the format overview.
+| Part | State |
+|---|---|
+| **Reading the disc** | Done. Opens and verifies the disc and decodes all three databases: routing (`.xac`: roads, names, house numbers, POIs), the map display (`.gdb`) and destination entry (`.LIT`). |
+| **Writing a disc** | Done. Rebuilds archives and the ISO (layout, CRCs, manifest), round-trips the original byte for byte; a burned copy of the original loads in the car. |
+| **Countries from OpenStreetMap** | Roads and routing (with the long-distance levels), the roads on the map and the streets and house numbers of destination entry. Built so far: Luxembourg, Belgium, the Netherlands, Monaco, Czechia, Germany, Poland, Albania, Bosnia and Herzegovina, Serbia and Montenegro, North Macedonia. |
+| **In the car** | Only Czechia from OpenStreetMap so far (Dec 7–20): loads, shows the new streets, guides routes; resets now and then ([docs/HARDWARE-TESTS.md](docs/HARDWARE-TESTS.md)). Other countries are not tried in a car yet. |
+| **The app** | macOS, Windows and Linux, in its own window. OpenStreetMap builds on Windows run one step at a time and are not yet tried on a real Windows PC with a disc. Big countries need time and memory: Germany about 9 h and 16 GB ([docs/PERFORMANCE.md](docs/PERFORMANCE.md)). |
+
+**Not done yet:** places, postcodes, POIs, map labels and map areas (other
+than built-up areas) still come from the original disc; all of Europe from
+OpenStreetMap does not fit a single-layer DVD (about 5.7 GB); and the discs
+need more car tests.
+
+More: [docs/STATUS.md](docs/STATUS.md) (full assessment),
+[docs/ROADMAP.md](docs/ROADMAP.md) (plan), [docs/FORMAT.md](docs/FORMAT.md)
+(format overview), [docs/COUNTRIES.md](docs/COUNTRIES.md) (countries from
+OpenStreetMap).
 
 ## Layout
 
