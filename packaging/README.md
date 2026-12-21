@@ -107,12 +107,17 @@ The builds are not signed yet, so the systems warn on first start:
   (or Control-click) the app, choose **Open**, then **Open** again. On recent macOS
   versions: System Settings → Privacy & Security → **Open Anyway**.
 - **Windows:** SmartScreen shows "Windows protected your PC". Click **More info**,
-  then **Run anyway**.
+  then **Run anyway**. Windows 11's Smart App Control blocks an unsigned app with no
+  way to run it: it has to be turned off (Windows Security → App & browser control →
+  Smart App Control settings). Browsers (Firefox, via Google Safe Browsing) may also
+  call the download unsafe, as they do for many new unsigned PyInstaller programs.
 - **Linux:** make the file executable if the archive lost the flag
   (`chmod +x "NTG1 Disc Builder"`).
 
 Signing and notarisation (Apple Developer ID, a Windows code-signing certificate) are a
-later step; they need the project owner's accounts.
+later step; they need the project owner's accounts. For Windows the plan (Dec 21) is to
+apply to the SignPath Foundation's free signing for open-source projects once the
+repository is public.
 
 ## What is inside
 

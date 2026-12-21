@@ -41,7 +41,15 @@ The packages are not signed yet, so the system blocks the first start:
   ```
 
   On macOS 14 and older: right-click (or Control-click) the app → **Open**.
-- **Windows** ("Windows protected your PC"): **More info** → **Run anyway**.
+- **Windows:** the app is not signed yet (signing is planned once the
+  repository is public), so Windows and browsers warn about it:
+  - Your browser may call the download unsafe or uncommon. Keep it (Firefox:
+    the download list → **Allow download**).
+  - "Windows protected your PC" (SmartScreen): **More info** → **Run anyway**.
+  - "Smart App Control blocked an app that may be unsafe" (Windows 11) has
+    no Run anyway button. Turn it off: Windows Security → **App & browser
+    control** → **Smart App Control settings** → **Off**. Recent Windows
+    updates let you turn it back on later without reinstalling Windows.
 - **Linux:** run `NTG1 Disc Builder` from the unpacked folder
   (`chmod +x` it if the archive lost the flag).
 
