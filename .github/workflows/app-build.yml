@@ -102,15 +102,20 @@ jobs:
       contents: write
     steps:
       - uses: actions/checkout@v4
+      # the packages as uploaded (archive: false): without skip-decompress the zips of the
+      # macOS and Windows packages come back unpacked, and the release finds no zip of them
+      # (app-v0.2.0, Dec 21: only the two Linux tar.gz and a base_library.zip from inside a
+      # Windows package)
       - uses: actions/download-artifact@v8
         with:
           path: downloaded
+          skip-decompress: true
       - name: Draft release
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           mkdir packages
-          find downloaded -type f \( -name '*.zip' -o -name '*.tar.gz' \) -exec mv {} packages/ \;
+          find downloaded -type f -name 'NTG1-Disc-Builder-*' \( -name '*.zip' -o -name '*.tar.gz' \) -exec mv {} packages/ \;
           ls -l packages
           test "$(ls packages | wc -l)" = 6
           (cd packages && sha256sum * > SHA256SUMS.txt)
