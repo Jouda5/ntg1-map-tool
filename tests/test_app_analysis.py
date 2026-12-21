@@ -46,7 +46,7 @@ class AnalysisTests(unittest.TestCase):
         p = an.profile(self.disc)
         self.assertEqual((p["supported"], p["release"], p["software"]), (True, "ED722", "3067"))
         self.assertEqual((p["label"], p["manifest_files"], p["members"], p["tiles"]),
-                         ("Europe 2017/2018 (ED722)", 9, 5955, 2905))
+                         ("Europe V19, 2017/2018 (ED722)", 9, 5955, 2905))
 
     def test_cells_and_preview(self):
         a = self.a

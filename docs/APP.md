@@ -118,7 +118,7 @@ later milestone, §9).
 - Result card:
 
 ```
-|  [ok] Europe 2017/2018 (ED722), navigation software 3067             |
+|  [ok] Europe V19, 2017/2018 (ED722), navigation software 3067        |
 |       4.67 GB, 9 of 9 files match the manufacturer's checksums       |
 |       This disc is supported.                                        |
 |  [adv] 5,955 members, 2,905 map tiles, manifest W211_High_…md5       |
@@ -418,7 +418,7 @@ UI translates (§8); `detail` is the technical text for the Advanced view.
 ```
 
 `disc` after opening: `{"path", "size", "supported": true, "reason": "",
-"label": "Europe 2017/2018 (ED722)", "software": "3067", "verified": true,
+"label": "Europe V19, 2017/2018 (ED722)", "software": "3067", "verified": true,
 "manifest_files": 9, "members": 5955, "tiles": 2905, "fingerprint": "…"}`.
 
 `analysis` when ready: `{"ready": true, "regions": [...], "countries":

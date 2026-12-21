@@ -20,6 +20,38 @@ eventually from OpenStreetMap, that can be burned and used in NTG1 cars.
 > original disc and use it whenever you need navigation you can rely on.
 > See [docs/LEGAL.md](docs/LEGAL.md) and [LICENSE](LICENSE) (no warranty).
 
+## What you need
+
+- **Your own original NTG1 Europe map DVD, version V19** (2017/2018,
+  database `ED722`, navigation software 3067), as an image file (`.iso`).
+  The app builds from V19 only, checks the image against the manufacturer's
+  checksums and tells you when a disc is not supported.
+  - **V16** (`ED423`) carries byte-identical navigation software, GPS and
+    voice archives, so it is the oldest version that could become a source,
+    but the builder does not read its map data yet. V17 and V18 have not been
+    checked. V19 is the recommended source either way: the countries you do
+    not rebuild keep its newer original map.
+  - **Europe only.** Discs for other parts of the world (North America and
+    others) have their own map releases. Supporting one needs someone who
+    owns that disc to help: [open an issue](https://github.com/Jouda5/ntg1-map-tool/issues/new/choose)
+    and test the builds in their car.
+- **A car whose COMAND runs that DVD.** No particular head unit version is
+  needed: the new disc carries the navigation software of the disc it was
+  built from, unchanged, so a car that runs your original disc runs the new
+  one.
+
+**Every map gets its own disc identity.** The unit recognises a disc by its
+database stamp and its archive IDs and keeps the map data it loaded across
+a disc change while they stay the same. Early test discs kept V19's: the
+unit took them for the disc before, reused its data and then could not read
+the disc or restarted on the first routes. Every disc the app builds now
+gets a new stamp and new IDs, derived from its map content, so a changed map
+always gets a new identity (and the same map built again gets the same one,
+which is safe because the data is the same). The build log shows the stamp
+("database stamp …"). The new IDs are confirmed in the car (the disc
+loads); the stamp's effect on the first routes is not yet, so keep step 4.3
+below.
+
 ## Making a disc with the app: the short version
 
 The **NTG1 Disc Builder** app makes a new disc image from an image of your

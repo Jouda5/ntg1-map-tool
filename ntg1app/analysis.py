@@ -16,7 +16,7 @@ from ntg1 import subset_gdb as sg
 from . import paths
 
 K = 4                                   # preview pixel = K x K cells of 1 km
-LABELS = {"ED722": "Europe 2017/2018 (ED722)", "ED423": "Europe (ED423)"}
+LABELS = {"ED722": "Europe V19, 2017/2018 (ED722)", "ED423": "Europe V16 (ED423)"}
 CAPACITY = 4700372992                   # single-layer DVD+-R
 
 

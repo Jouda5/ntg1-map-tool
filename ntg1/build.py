@@ -46,6 +46,7 @@ class DiscBuilder:
         # same, so a disc whose map members differ from the source's gets a new one.
         self.keep_database_stamp = False
         self._database_stamped = False
+        self.database_stamp: Optional[str] = None    # the new stamp once written, else None
 
     # -- edits -------------------------------------------------------------
     def archive(self, container_name: str) -> fldb.Archive:
@@ -146,6 +147,7 @@ class DiscBuilder:
             write_database_stamp(x, g, stamp)
             self.replace_member(xah, bytes(x))
             self.replace_member(gdb, bytes(g))
+            self.database_stamp = stamp
         self._database_stamped = True
 
     def _stamp(self, name: str) -> None:

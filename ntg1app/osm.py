@@ -339,6 +339,8 @@ def _child(conn, source: str, regions: list, path: str, keep_trailing: bool, cac
                 send(("write", done, total))
         sha = builder.write(path, keep_trailing=keep_trailing, progress=written)
         tracker.finish("write")
+        # the unit tells discs apart by this stamp and the archive IDs (ntg1.build.DiscBuilder)
+        tracker("database stamp %s" % (builder.database_stamp or "of the source disc (map unchanged)"))
         tracker.close()
         send(("status", _safe(tracker.state())))      # the last state, past the once-a-second limit
         summary = {k: report.get(k) for k in ("split_pairs", "new_border_pairs", "entry", "left_out_members_touched",

@@ -91,9 +91,11 @@ def build(job, session, regions: list, path: str, opts: dict) -> dict:
         sha = b.write(path, keep_trailing=opts["keep_trailing"], progress=job.progress)
     except FileExistsError:
         raise ApiError("output_exists", vars={"path": path})
+    stamp = b.database_stamp
     del b
     size = os.path.getsize(path)
     job.log_line("wrote %s (%d bytes), sha256 %s" % (path, size, sha))
+    job.log_line("database stamp %s" % (stamp or "of the source disc (map unchanged)"))
     result = {"path": path, "bytes": size, "sha256": sha, "verified_files": None, "checked": False,
               "deep": None, "regions": regions, "options": opts, "tiles": len(s.keep),
               "countries": sorted(s.country_codes()), "report": json_safe(s.report),

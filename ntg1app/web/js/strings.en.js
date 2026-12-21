@@ -31,7 +31,8 @@ export default {
     heading: "Make a navigation DVD with up-to-date roads",
     intro: "This tool makes a new disc image from your original NTG1 Europe navigation DVD in which the countries you choose are rebuilt from current OpenStreetMap data. Every other country keeps the original map (2017/2018).",
     needHeading: "You need",
-    needIso: "an image file (.iso) of your original NTG1 Europe DVD",
+    needIso: "an image file (.iso) of your original NTG1 Europe DVD, version V19 (2017/2018, \"ED722\"). Older versions (V16 has the same navigation software) and discs for other parts of the world are not supported yet.",
+    needCar: "a car whose COMAND runs that DVD. No particular head unit version is needed: the new disc carries your DVD's navigation software unchanged.",
     needSpace: "an internet connection to download the OpenStreetMap data, about 10 GB of free disk space and 8 GB of memory (more space and memory to rebuild a large country such as Germany)",
     warningHeading: "Experimental",
     warning: "Only a few discs made this way have run in a car so far (Czechia from OpenStreetMap). Burn and try them at your own risk, and keep your original DVD. The navigation software on the disc is copied unchanged from your original.",
@@ -269,7 +270,7 @@ export default {
   errors: {
     not_iso: "This file is not a disc image.",
     not_ntg1: "This is not an NTG1 navigation disc.",
-    unsupported_disc: "This disc version is not supported yet (only Europe 2017/2018, \"ED722\").",
+    unsupported_disc: "This disc version is not supported yet. The app builds from the Europe V19 disc (2017/2018, \"ED722\"). Support for other versions or other parts of the world needs someone who owns that disc to help test it: please open an issue on the project's GitHub page.",
     damaged_image: "The image is incomplete or damaged: {file} does not match its checksum. Make a new image of the DVD.",
     fs_unreadable: "This folder can't be opened.",
     output_exists: "A file with this name already exists. Choose another name.",
