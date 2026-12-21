@@ -58,6 +58,38 @@ subset discs are not tried.) The app must say so on its first screen and on
 the result screen, until the subset tests in
 [HARDWARE-TESTS.md](HARDWARE-TESTS.md) have passed.
 
+### 1.1 Source disc, car and disc identity (Dec 21)
+
+- **Source disc: the Europe V19 DVD** (2017/2018, database `ED722`,
+  navigation software 3067), recommended and the only one the builder reads
+  today. **V16** (`ED423`) carries byte-identical navigation software, GPS
+  and voice archives, so it is the oldest version that could become a
+  source, but the builder is written around `ED722` and the app refuses V16
+  as "not supported yet" (supporting it is a future step). V17 and V18 have
+  not been checked.
+- **Europe only.** Discs for other parts of the world (North America and
+  others) have their own map releases; supporting one needs a contributor
+  who owns that disc to help and to test the builds in their car.
+- **Head unit:** no particular version. The new disc carries the navigation
+  software of the disc it was built from, unchanged, so a car that runs the
+  source disc runs the new one.
+- **Every map gets its own disc identity.** The unit recognises a disc by
+  its database stamp (`XACDB HEADER` +0x28 and the GDB's copy,
+  [FORMAT.md](FORMAT.md) "Database stamp") and its FLDB archive IDs, and
+  keeps the data it loaded across a disc change while they stay the same.
+  Early test discs kept V19's: the unit took v7 for v6 and could not read
+  it, and v6/v7b were routed on the previous disc's tiles and restarted on
+  the first routes ([HARDWARE-TESTS.md](HARDWARE-TESTS.md)). Both build
+  paths (`ntg1app/osm.py`, `ntg1app/pipeline.py`) write through
+  `DiscBuilder.write`, which gives every archive whose members changed a new
+  ID and the database a new stamp, both derived from the map content
+  (`keep_archive_ids` / `keep_database_stamp` are never set by the app). A
+  changed map always gets a new identity; the same map built again gets the
+  same one, which is safe because the data is the same. The build log shows
+  the stamp (`database stamp …`, `DiscBuilder.database_stamp`). The new IDs
+  are confirmed in the car (v7b loads); the stamp's effect on the first
+  routes is not yet, so the guide keeps "make the first route a long one".
+
 ## 2. Users and principles
 
 - **Basic user:** owns the car and the original DVD, is not an IT person.

@@ -22,35 +22,13 @@ eventually from OpenStreetMap, that can be burned and used in NTG1 cars.
 
 ## What you need
 
-- **Your own original NTG1 Europe map DVD, version V19** (2017/2018,
-  database `ED722`, navigation software 3067), as an image file (`.iso`).
-  The app builds from V19 only, checks the image against the manufacturer's
-  checksums and tells you when a disc is not supported.
-  - **V16** (`ED423`) carries byte-identical navigation software, GPS and
-    voice archives, so it is the oldest version that could become a source,
-    but the builder does not read its map data yet. V17 and V18 have not been
-    checked. V19 is the recommended source either way: the countries you do
-    not rebuild keep its newer original map.
-  - **Europe only.** Discs for other parts of the world (North America and
-    others) have their own map releases. Supporting one needs someone who
-    owns that disc to help: [open an issue](https://github.com/Jouda5/ntg1-map-tool/issues/new/choose)
-    and test the builds in their car.
+- **Your own original NTG1 Europe map DVD, version V19** (2017/2018), as an
+  image file (`.iso`). Only the European disc is supported; discs for other
+  parts of the world need someone who owns one to help add and test them.
 - **A car whose COMAND runs that DVD.** No particular head unit version is
-  needed: the new disc carries the navigation software of the disc it was
-  built from, unchanged, so a car that runs your original disc runs the new
-  one.
+  needed.
 
-**Every map gets its own disc identity.** The unit recognises a disc by its
-database stamp and its archive IDs and keeps the map data it loaded across
-a disc change while they stay the same. Early test discs kept V19's: the
-unit took them for the disc before, reused its data and then could not read
-the disc or restarted on the first routes. Every disc the app builds now
-gets a new stamp and new IDs, derived from its map content, so a changed map
-always gets a new identity (and the same map built again gets the same one,
-which is safe because the data is the same). The build log shows the stamp
-("database stamp …"). The new IDs are confirmed in the car (the disc
-loads); the stamp's effect on the first routes is not yet, so keep step 4.3
-below.
+Details: [docs/APP.md](docs/APP.md) §1.1.
 
 ## Making a disc with the app: the short version
 
