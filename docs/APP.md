@@ -7,7 +7,9 @@ It is separate from the existing tools: `ntg1/` stays the library and CLI,
 is in [APP-PLAN.md](APP-PLAN.md). Version 1 (sections 1–10) is implemented
 in `ntg1app/` (Dec 6); section 11 is planned. Section 12, whole regions
 rebuilt from OpenStreetMap (the first version with OSM data), is in the app
-as an experimental choice since Dec 6.
+as an experimental choice since Dec 6, and since Dec 21 it is the app's only
+kind of build (§12.6): whole Europe, chosen countries from OpenStreetMap, in
+the app's own window.
 
 Working title: **NTG1 Disc Builder**. Python package: `ntg1app`.
 
@@ -239,8 +241,8 @@ message under **[adv]**, and *Back to Regions*.
         ^
         |  http://127.0.0.1:<port>/?t=<token>
         v
-  UI: plain HTML + CSS + JavaScript modules, shown in the default
-  browser (version 1) or in a native window (pywebview, later)
+  UI: plain HTML + CSS + JavaScript modules, shown in the app's own
+  window (pywebview, since Dec 21) or, without one, the default browser
 ```
 
 ### 4.1 Technology choices
@@ -250,7 +252,7 @@ message under **[adv]**, and *Back to Regions*.
 | Backend | The existing `ntg1` package, plus a thin `ntg1app` package | Required. No format logic is duplicated. |
 | HTTP server | Python standard library (`http.server.ThreadingHTTPServer`) | No dependency to bundle or to break on an unusual platform; the API has about 15 routes. Tests run anywhere Python runs. |
 | UI | HTML, CSS and JavaScript ES modules, **no build step, no framework, no CDN** | Runs in any browser engine on every platform and CPU. Nothing to install to develop it. The implementing agent can open and check it in a browser pane. Six screens don't need a framework. |
-| Window | The user's default browser in version 1; optional native window with `pywebview` later (§9) | The browser is the one UI host that exists on macOS, Windows and Linux on both x86-64 and ARM without extra system packages. `pywebview` needs WebView2/.NET on Windows and WebKitGTK on Linux, so it is an add-on with a fallback, not the base. |
+| Window | Own window with `pywebview` since Dec 21 (§12.6), the user's default browser where there is none (version 1 used only the browser) | The browser is the one UI host that exists on macOS, Windows and Linux on both x86-64 and ARM without extra system packages. `pywebview` needs WebView2/.NET on Windows and WebKitGTK or Qt on Linux, so it is an add-on with a fallback, not the base. |
 | Progress | Polling `GET /api/job` every 500 ms | Simpler and more robust than server-sent events; one job at a time. |
 | Packaging | PyInstaller (one-folder), built natively per OS and CPU in CI | Produces a double-click app without a Python install. PyInstaller cannot cross-compile, so there is one CI runner per target (§10). |
 | Third-party Python | `numpy` only (already needed by `ntg1/subset_gdb.py`) | Wheels exist for all six targets. |
@@ -287,8 +289,9 @@ drivable by another web page or another machine:
 
 ### 4.4 Lifecycle
 
-- Start: pick port and token, start the server thread, open the browser at
-  the launch URL, print the URL to the console (when there is one).
+- Start: pick port and token, start the server thread, open the window
+  (§12.6; the browser without one) at the launch URL, print the URL to the
+  console (when there is one).
 - The UI sends `POST /api/ping` every 10 s. On `pagehide` it sends
   `navigator.sendBeacon("/api/bye")`.
 - Quit when: the user clicks **Quit**; or `bye` was received, no ping
@@ -296,8 +299,8 @@ drivable by another web page or another machine:
   nothing was requested for 30 minutes and no job is running. Never quit
   while a job runs.
 - Second launch while one runs: a lock file in the cache folder holds port
-  and token; the new process opens the browser at the running instance and
-  exits.
+  and token; the new process opens a window (or the browser) at the running
+  instance and exits.
 
 ## 5. Backend contract
 
@@ -602,8 +605,8 @@ codes, never display text. Minimum set:
 | `internal` | Something went wrong. (technical text under Advanced) |
 | `osm_unavailable` | Building from OpenStreetMap is not available on this system yet. |
 | `osm_extracts_missing` | Download the OpenStreetMap extracts first. |
-| `osm_tile_too_large` | A map tile has more roads than the builder can fit yet (`<what>`). Choose other regions or the original map. |
-| `osm_memory` | The build ran out of memory. Close other programs, or choose a smaller region. |
+| `osm_tile_too_large` | A map tile has more roads than the builder can fit yet (`<what>`). Leave that country out of the rebuild for now. |
+| `osm_memory` | The build ran out of memory. Close other programs, or rebuild fewer or smaller countries. |
 | `osm_failed` | The OpenStreetMap build failed (`<what>`). |
 | `osm_no_countries` | Choose at least one country to rebuild from OpenStreetMap. |
 | `download_failed` | The download of `<name>` failed. Check the internet connection and try again. |
@@ -611,7 +614,7 @@ codes, never display text. Minimum set:
 ## 9. Later, in this order (not in version 1)
 
 1. **Native window** with `pywebview` where it is available, browser
-   otherwise; native file dialogs come with it.
+   otherwise: done Dec 21 (§12.6). Native file dialogs are still to do.
 2. **Read the DVD in the app:** copy the drive to an image file (raw device
    read: `/dev/rdiskN`, `\\.\D:`, `/dev/sr0`), then verify. This is new code
    that needs testing with real drives on each OS.
@@ -921,6 +924,8 @@ App: `ntg1app/osm.py`, `ntg1app/downloads.py`,
 
 ### 12.2 In the flow
 
+(The flow of Dec 6–20. Since Dec 21 the step is *Countries*, §12.6.)
+
 - **Regions**: above the map, *Map data* with two choices: *Original map
   (2017/2018)* (default, §3.3 as before) and *OpenStreetMap
   (experimental)*. With OpenStreetMap the list column shows, for the
@@ -999,3 +1004,47 @@ to rebuild for one tester. So the app now offers the same:
   folder's parts were compressed, Benelux 2.2 GB → 32 GB).
 - Save as: default name from the rebuilt countries only
   (`NTG1-CZ-OSM-<date>.iso`).
+
+### 12.6 OpenStreetMap only, whole Europe, own window (Dec 21)
+
+Asked by the owner on Dec 21: the app builds only discs with OpenStreetMap
+countries, keeps the whole disc by default, and runs in its own window.
+
+- **No map-data choice.** The *Original map* build is gone from the UI (the
+  backend still takes `source: "original"`). The second step is
+  **Countries**: a list of every country, grouped by region, and a map;
+  ticking a country in the list or clicking it on the map rebuilds it from
+  OSM. Map colours: green rebuilt, blue original, grey left out. The list is
+  built once and updated in place, so ticking never redraws the column or
+  moves the scroll.
+- **Whole Europe by default.** Every region is kept. Regions are left out
+  only to make room: *Leave out regions to make room* (also offered in the
+  meter when the disc is too big) shows a checkbox per region; *Keep all
+  regions* resets. With all regions kept the build is `osm_country.build(disc,
+  codes, None)`: no renumbering, the CLI's `osm-countries ISO CODES OUT`
+  without `--regions`.
+- **Size with the OSM growth.** `osm.size` adds to the original-data
+  estimate each rebuilt country's growth: `max(GROWTH × its original road
+  bytes, GROWTH_PER_EXTRACT_BYTE × its extracts − road bytes)`, with
+  `GROWTH = 0.40` and `0.06` per extract byte (`Analysis.road_bytes`, the
+  sizes of `ED722_<tile>_1/_2.xac`). Measured: road data original → OSM DE
+  295.5 → 394.1 MB (+33 %), Benelux +24 %, CZ +19 %, LU 2.4 → 3.6 MB; the
+  western Balkans 2.8 → 67 MB, which the extract term covers. The V19 image
+  is 4,670.7 MB, 29.7 MB under a single layer, so whole Europe fits with CZ
+  (estimate 4,689 MB) or LU (4,672 MB, the built disc was V19 + 1.7 MB) but
+  not with PL (4,739 MB) or DE (4,789 MB); every country from OSM is about
+  5.7 GB. For a disc of some regions the estimate is on the high side (DE
+  with region 14: 1,679 MB, built 1,453 MB). `/api/output/check` uses the
+  same estimate.
+- **Own window.** `python3 -m ntg1app` starts the server and then a second
+  process of itself, `--window URL`, which shows the UI with pywebview
+  (WKWebView on macOS, WebView2 on Windows, GTK or Qt on Linux). The server
+  process never loads the toolkit, so it can still fork the build on macOS.
+  When the window closes the app quits, unless a job runs (it goes on, and
+  opening the app again shows it). If the window process reports no web
+  view (exit code 3), the app opens the browser as before. `--browser`
+  forces the browser, `--no-browser` starts only the server,
+  `--check-window` reports whether the window works. The macOS bundle is
+  an `LSUIElement` (no Dock icon for the server); the window process makes
+  itself a regular app. The CI installs pywebview on macOS and Windows; the
+  Linux packages open the browser.

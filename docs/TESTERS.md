@@ -26,7 +26,7 @@ the test.
     The disc is the same byte for byte. OpenStreetMap builds on Windows
     have not yet been tried on a real Windows PC with a disc; please
     report how it goes.
-  - **Memory:** 8 GB for the original map. An OpenStreetMap build wants
+  - **Memory:** an OpenStreetMap build wants
     about 6 GB plus twice the size of its downloads, at least 8 GB:
     Czechia (0.95 GB download) about 8 GB, Poland (2.4 GB) about 11 GB,
     Germany (4.9 GB) about 16 GB. Germany and Poland were built as on a
@@ -94,9 +94,10 @@ is built.
 
 Download the package for your system from the project's
 [Releases](https://github.com/Jouda5/ntg1-map-tool/releases) page and unpack
-it. The app is a small local web server: it opens its pages in your browser
-and works offline, except for the OpenStreetMap downloads you start
-yourself.
+it. The app opens in its own window and works offline, except for the
+OpenStreetMap downloads you start yourself. (Inside, it is a small local web
+server; where the system has no web view for the window, mainly some Linux
+desktops, it opens its pages in your browser instead.)
 
 The packages are **not signed** yet, so the system warns on the first start:
 
@@ -114,8 +115,8 @@ The packages are **not signed** yet, so the system warns on the first start:
 - **Linux:** run `NTG1 Disc Builder` from the unpacked folder; if the archive
   lost the executable flag, `chmod +x "NTG1 Disc Builder"`.
 
-From source instead (Python 3.10 or newer and numpy):
-`python3 -m ntg1app` in a checkout of this repository.
+From source instead (Python 3.10 or newer, numpy, and pywebview for the
+window): `python3 -m ntg1app` in a checkout of this repository.
 
 ## 4. Build a disc
 
@@ -123,21 +124,24 @@ The app walks you through six steps.
 
 1. **Start**, then **Your disc**: choose your `.iso`. The first time, the
    app checks it (a few minutes) and reads which area each map tile covers.
-2. **Regions**: click the map regions you want on the disc. Under *Map
-   data* choose **OpenStreetMap (experimental)**. A list of the countries of
-   your regions appears: **tick only the countries to rebuild** from
-   OpenStreetMap; unticked countries keep the original 2017/2018 map. The
-   list shows which countries were built before (Luxembourg, Belgium, the
+2. **Countries**: **tick the countries to rebuild** from OpenStreetMap, in
+   the list or by clicking them on the map. Every other country keeps the
+   original 2017/2018 map, and the disc keeps all of Europe. The size meter
+   counts the OpenStreetMap roads, which take more room than the original
+   ones (Germany about a third more), and the DVD has only about 30 MB to
+   spare: if the disc gets too big, click **Leave out regions to make room**
+   and untick regions you don't need. The list shows which countries were
+   built before (Luxembourg, Belgium, the
    Netherlands, Monaco, Czechia, Germany, Poland, Albania, Bosnia and
    Herzegovina, Serbia and Montenegro, North Macedonia). **A good first test: one small or
-   medium country you drive in, with the rest of its region original.**
+   medium country you drive in, with the rest of Europe original.**
 3. Click **Download the missing files**. The app downloads the countries'
    OpenStreetMap extracts from Geofabrik and checks them.
 4. **Save as**: the folder and name of the new image. The app shows the
    time and memory the build needs.
 5. **Build**: from about 20 minutes for Luxembourg to a few hours for
-   Czechia. You can close the browser tab; the build goes on, and reopening
-   the app shows it again.
+   Czechia. You can close the window; the build goes on, and opening the
+   app again shows it.
 6. **Done**: note the **SHA-256** of the image (under *Advanced*) and click
    **Save report**. Both go into your test report.
 
@@ -159,11 +163,12 @@ If a build fails, the screen says what failed. The log file is in the
     disc after burning**.
   - Linux: `growisofs -dvd-compat -Z /dev/sr0=NTG1-CZ-OSM-20261214.iso`
 - **Disc size:** a single-layer DVD holds 4,700,372,992 bytes; the app's
-  size meter shows the estimate. Discs with a few countries from
-  OpenStreetMap are far smaller (Czechia with the rest of its region:
-  1.36 GB). **Dual-layer discs (DVD+R DL) have not been tried in the unit.**
-  If your image is larger than a single layer, choose fewer regions. If you
-  try a dual-layer disc anyway, say so in the report.
+  size meter shows the estimate, with the extra room the OpenStreetMap
+  roads take. All of Europe with Czechia or Luxembourg from OpenStreetMap
+  fits; with Germany or Poland it does not, so leave out regions you don't
+  drive in (with only its own region, Germany's disc was 1.45 GB).
+  **Dual-layer discs (DVD+R DL) have not been tried in the unit.** If you
+  try one anyway, say so in the report.
 
 To check a burned disc by hand, compare the SHA-256 of the disc with the one
 the app showed (the image size in bytes divided by 2,048 gives the block
@@ -228,7 +233,8 @@ yet. So:
 - A short route in town, one of 10–30 km, and a long one across the country
   on motorways: does it stay on the main roads you would expect?
 - A route **into a neighbouring country** that has the original map, and
-  one to the edge of the regions on the disc (it ends at the border).
+  if you left out regions, one to the edge of the regions on the disc (it
+  ends at the border).
 - The **blue route line** is drawn without gaps or loops at every scale.
 - How long the calculation takes on a long route.
 

@@ -40,6 +40,16 @@ python3.12 -m venv .venv
 ```
 
 ```bash
+.venv/bin/python -m pip install pywebview
+```
+
+pywebview gives the app its own window (WKWebView on macOS, WebView2 on Windows);
+the spec takes it into the package when it is installed. Without it, or where the
+system has no web view, the app opens its pages in the default browser. On Linux
+the CI leaves it out (it would need GTK or Qt in the package); the Linux packages
+open the browser.
+
+```bash
 .venv/bin/python -m ntg1 build-native
 ```
 
@@ -63,7 +73,13 @@ Result:
 | Windows | `dist/NTG1 Disc Builder/NTG1 Disc Builder.exe` (ship the whole folder) |
 | Linux | `dist/NTG1 Disc Builder/NTG1 Disc Builder` (ship the whole folder) |
 
-Check a build without a browser:
+Check that the package has its window (prints `window: ok`, or says why not):
+
+```bash
+"dist/NTG1 Disc Builder.app/Contents/MacOS/NTG1 Disc Builder" --check-window
+```
+
+Check a build without a window (server only):
 
 ```bash
 "dist/NTG1 Disc Builder.app/Contents/MacOS/NTG1 Disc Builder" --no-browser --port 5099 --token test

@@ -1,8 +1,10 @@
 **Test release.** The NTG1 Disc Builder makes a new navigation disc image from
-your own original COMAND APS NTG1 Europe DVD (2017/2018): it keeps the map
-regions you choose, and, as an experiment, rebuilds chosen countries from
-current OpenStreetMap data while the rest of their region keeps the original
-map. Read the [tester guide](https://github.com/Jouda5/ntg1-map-tool/blob/master/docs/TESTERS.md)
+your own original COMAND APS NTG1 Europe DVD (2017/2018): as an experiment, it
+rebuilds the countries you choose from current OpenStreetMap data while the rest
+of Europe keeps the original map. It runs in its own window, and its size meter
+counts the extra room the OpenStreetMap roads take: the DVD has only about 30 MB
+to spare, so with a big country (Germany, Poland) it leaves out regions you don't
+need. Read the [tester guide](https://github.com/Jouda5/ntg1-map-tool/blob/master/docs/TESTERS.md)
 before you burn a disc, and report what you find with the
 [issue forms](https://github.com/Jouda5/ntg1-map-tool/issues/new/choose).
 
