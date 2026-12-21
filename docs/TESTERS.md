@@ -100,10 +100,15 @@ yourself.
 
 The packages are **not signed** yet, so the system warns on the first start:
 
-- **macOS:** "cannot be opened because the developer cannot be verified".
-  Right-click (or Control-click) the app, choose **Open**, then **Open**
-  again. On recent macOS: System Settings → Privacy & Security → **Open
-  Anyway**.
+- **macOS:** "“NTG1 Disc Builder” Not Opened: Apple could not verify …
+  is free of malware" (macOS 15 and later; older versions say "the
+  developer cannot be verified"). Click **Done**, then open System
+  Settings → Privacy & Security, scroll down to Security, click **Open
+  Anyway** next to "NTG1 Disc Builder was blocked", and confirm with your
+  password. The button shows for about an hour after the blocked start.
+  On macOS 14 and older, right-click (or Control-click) the app and choose
+  **Open** instead. Or, in Terminal:
+  `xattr -dr com.apple.quarantine "/path/to/NTG1 Disc Builder.app"`.
 - **Windows:** SmartScreen says "Windows protected your PC". Click **More
   info**, then **Run anyway**.
 - **Linux:** run `NTG1 Disc Builder` from the unpacked folder; if the archive
