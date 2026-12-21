@@ -47,7 +47,8 @@ pywebview gives the app its own window (WKWebView on macOS, WebView2 on Windows)
 the spec takes it into the package when it is installed. Without it, or where the
 system has no web view, the app opens its pages in the default browser. On Linux
 the CI leaves it out (it would need GTK or Qt in the package); the Linux packages
-open the browser.
+open the browser. The windows-arm64 package has pywebview but its .NET bridge finds
+no `System.Windows.Forms` there (Dec 21 CI), so it opens the browser too.
 
 ```bash
 .venv/bin/python -m ntg1 build-native

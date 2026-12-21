@@ -1047,4 +1047,5 @@ countries, keeps the whole disc by default, and runs in its own window.
   `--check-window` reports whether the window works. The macOS bundle is
   an `LSUIElement` (no Dock icon for the server); the window process makes
   itself a regular app. The CI installs pywebview on macOS and Windows; the
-  Linux packages open the browser.
+  Linux packages open the browser, and so does windows-arm64 for now (its
+  .NET bridge finds no `System.Windows.Forms`, Dec 21 CI).
