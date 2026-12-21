@@ -43,6 +43,11 @@ python3.12 -m venv .venv
 .venv/bin/python -m pip install pywebview
 ```
 
+The app's icon is `packaging/icons/ntg1app.icns` (macOS) and `ntg1app.ico` (Windows);
+`ntg1app/web/img/icon.png` is the page's favicon and the window's icon on Linux. All three
+are made from `packaging/icons/icon.svg` by `python3 packaging/icons/make_icons.py`
+(needs Node with Playwright and Pillow; the results are committed).
+
 pywebview gives the app its own window (WKWebView on macOS, WebView2 on Windows);
 the spec takes it into the package when it is installed. Without it, or where the
 system has no web view, the app opens its pages in the default browser. On Linux

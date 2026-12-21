@@ -88,6 +88,8 @@ def window_support() -> Optional[str]:
 # The window's smallest size. The page fills the window without scrolling down to it
 # (#app's min-width/min-height in web/css/app.css stay a little below it).
 MIN_SIZE = (1060, 720)
+ICON = os.path.join(os.path.dirname(os.path.abspath(__file__)), "web", "img", "icon.png")
+ICNS = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "packaging", "icons", "ntg1app.icns")
 
 
 def show_window(url: str) -> int:
@@ -108,12 +110,19 @@ def show_window(url: str) -> int:
         # the window's process is a regular app: Dock icon, menu bar, Cmd-Tab
         try:
             import AppKit
-            AppKit.NSApplication.sharedApplication().setActivationPolicy_(AppKit.NSApplicationActivationPolicyRegular)
+            nsapp = AppKit.NSApplication.sharedApplication()
+            nsapp.setActivationPolicy_(AppKit.NSApplicationActivationPolicyRegular)
+            if not getattr(sys, "frozen", False):
+                # from source the Dock would show Python's icon; the package has its own
+                image = next((p for p in (ICNS, ICON) if os.path.isfile(p)), None)
+                if image:
+                    nsapp.setApplicationIconImage_(AppKit.NSImage.alloc().initWithContentsOfFile_(image))
         except Exception:
             pass
     try:
         webview.create_window(TITLE, url, width=1280, height=900, min_size=MIN_SIZE, text_select=True)
-        webview.start()
+        # the icon of the window and taskbar entry where pywebview sets one (GTK, Qt)
+        webview.start(icon=ICON if os.path.isfile(ICON) else None)
     except Exception as e:
         say("the window could not be opened (%s)" % e)
         return NO_WINDOW

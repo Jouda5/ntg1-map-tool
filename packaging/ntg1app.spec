@@ -8,6 +8,9 @@ import sys
 
 ROOT = os.path.abspath(os.path.join(SPECPATH, os.pardir))
 NAME = "NTG1 Disc Builder"
+# the app's icon (packaging/icons/make_icons.py makes them from icon.svg)
+ICNS = os.path.join(ROOT, "packaging", "icons", "ntg1app.icns")
+ICO = os.path.join(ROOT, "packaging", "icons", "ntg1app.ico")
 
 
 def _version():
@@ -55,6 +58,7 @@ exe = EXE(
     console=False,
     disable_windowed_traceback=False,
     argv_emulation=False,
+    icon=ICO if sys.platform == "win32" else None,
 )
 coll = COLLECT(exe, a.binaries, a.datas, name=NAME)
 if sys.platform == "darwin":
@@ -62,6 +66,7 @@ if sys.platform == "darwin":
         coll,
         name=NAME + ".app",
         bundle_identifier="io.github.ntg1.discbuilder",
+        icon=ICNS,
         # LSUIElement: the server's process shows no Dock icon; the window's process makes
         # itself a regular app (ntg1app/__main__.py show_window)
         info_plist={"CFBundleShortVersionString": _version(), "NSHighResolutionCapable": True,
