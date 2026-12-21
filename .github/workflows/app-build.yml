@@ -75,20 +75,23 @@ jobs:
           cd dist
           NAME="NTG1-Disc-Builder-${{ matrix.target }}"
           if [ "${{ matrix.archive }}" = zip ]; then
+            NAME="$NAME.zip"
             if [ "${RUNNER_OS}" = macOS ]; then
-              ditto -c -k --keepParent "NTG1 Disc Builder.app" "$NAME.zip"
+              ditto -c -k --keepParent "NTG1 Disc Builder.app" "$NAME"
             else
-              7z a "$NAME.zip" "NTG1 Disc Builder"
+              7z a "$NAME" "NTG1 Disc Builder"
             fi
           else
-            tar czf "$NAME.tar.gz" "NTG1 Disc Builder"
+            NAME="$NAME.tar.gz"
+            tar czf "$NAME" "NTG1 Disc Builder"
           fi
-      - uses: actions/upload-artifact@v4
+          echo "PACKAGE=dist/$NAME" >> "$GITHUB_ENV"
+      # the package as it is: upload-artifact would otherwise zip our zip again (a zip
+      # inside a zip on download); archive: false takes one file and names the artifact after it
+      - uses: actions/upload-artifact@v7
         with:
-          name: NTG1-Disc-Builder-${{ matrix.target }}
-          path: |
-            dist/*.zip
-            dist/*.tar.gz
+          path: ${{ env.PACKAGE }}
+          archive: false
 
   release:
     # only for a tag, and only once all six packages are built
@@ -99,15 +102,17 @@ jobs:
       contents: write
     steps:
       - uses: actions/checkout@v4
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@v8
         with:
-          path: packages
-          merge-multiple: true
+          path: downloaded
       - name: Draft release
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
+          mkdir packages
+          find downloaded -type f \( -name '*.zip' -o -name '*.tar.gz' \) -exec mv {} packages/ \;
           ls -l packages
+          test "$(ls packages | wc -l)" = 6
           (cd packages && sha256sum * > SHA256SUMS.txt)
           gh release create "${GITHUB_REF_NAME}" packages/* \
             --draft --prerelease --verify-tag \

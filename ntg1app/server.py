@@ -48,6 +48,9 @@ class App:
         self.last_request = time.time()
         self.last_ping = time.time()
         self.bye_at: Optional[float] = None
+        # when the UI first asked for /api/state: the window process reports success by
+        # its exit status only, so a window that never showed the page is told apart by this
+        self.ui_seen: Optional[float] = None
         self.quit = threading.Event()
         # set by /api/quit, which sets ``quit`` only once its answer is written: the
         # process ends soon after ``quit``, and a reply cut off halfway (the CI smoke
@@ -90,6 +93,8 @@ def _q(query: dict, key: str, default: str = "") -> str:
 
 @route("GET", "/api/state")
 def _state(app, q, b):
+    if app.ui_seen is None:
+        app.ui_seen = time.time()
     return app.session.state()
 
 

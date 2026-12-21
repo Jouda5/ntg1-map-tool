@@ -100,6 +100,7 @@ def show_window(url: str) -> int:
         say(why)
         return NO_WINDOW
     import webview
+    _log_to_file()
     try:
         webview.settings["ALLOW_DOWNLOADS"] = True          # "Save report" on the result screen
         webview.settings["OPEN_EXTERNAL_LINKS_IN_BROWSER"] = True
@@ -120,13 +121,28 @@ def show_window(url: str) -> int:
         except Exception:
             pass
     try:
-        webview.create_window(TITLE, url, width=1280, height=900, min_size=MIN_SIZE, text_select=True)
+        win = webview.create_window(TITLE, url, width=1280, height=900, min_size=MIN_SIZE, text_select=True)
+        win.events.loaded += lambda *a: say("page loaded in the window")
         # the icon of the window and taskbar entry where pywebview sets one (GTK, Qt)
-        webview.start(icon=ICON if os.path.isfile(ICON) else None)
-    except Exception as e:
-        say("the window could not be opened (%s)" % e)
+        webview.start(lambda: say("window started"), icon=ICON if os.path.isfile(ICON) else None)
+    except BaseException as e:
+        import traceback
+        say("the window could not be opened (%r)\n%s" % (e, traceback.format_exc()))
         return NO_WINDOW
     return 0
+
+
+def _log_to_file() -> None:
+    """pywebview reports its problems (no WebView2, a failed page load) through logging,
+    which a windowed build has no console for: send it to app.log too."""
+    import logging
+    try:
+        handler = logging.FileHandler(os.path.join(paths.logs_dir(), "app.log"), encoding="utf-8")
+        handler.setFormatter(logging.Formatter("%(asctime)s %(name)s %(levelname)s %(message)s", "%Y-%m-%d %H:%M:%S"))
+        handler.setLevel(logging.INFO)
+        logging.getLogger("pywebview").addHandler(handler)
+    except OSError:
+        pass
 
 
 def own_command() -> list:
@@ -251,7 +267,11 @@ def watch_window(app):
 
     def wait():
         status = proc.wait()
-        if status == NO_WINDOW:
+        say("window process ended (status %s, page %s)" % (status, "shown" if app.ui_seen else "never loaded"))
+        if status != 0 or app.ui_seen is None:
+            # no web view (NO_WINDOW), a crash, or a window that never showed the page
+            # (Dec 21: the Windows x64 package seemed to do nothing): the browser instead
+            say("opening the browser instead")
             open_browser(app.url)
             return
         app.bye_at = time.time()

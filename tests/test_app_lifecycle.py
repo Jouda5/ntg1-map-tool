@@ -62,5 +62,35 @@ class QuitTests(unittest.TestCase):
             self.assertFalse(os.path.exists(paths.lock_path()))
 
 
+    def test_window_that_never_showed_the_page(self):
+        """The window process ending without the page ever asking for /api/state (a web
+        view that failed quietly) opens the browser instead of quitting the app."""
+        from ntg1app import __main__ as m
+
+        class Proc:
+            def __init__(self, status):
+                self.status = status
+
+            def wait(self):
+                return self.status
+
+            def poll(self):
+                return self.status
+
+        for status, seen, browser in ((0, None, True), (1, 1.0, True), (m.NO_WINDOW, None, True),
+                                      (0, 1.0, False)):
+            a = self.app()
+            a.ui_seen = seen
+            opened = []
+            with mock.patch.dict(os.environ, {"NTG1_CACHE_DIR": self.tmp.name}), \
+                    mock.patch.object(m, "start_window", return_value=Proc(status)), \
+                    mock.patch.object(m, "open_browser", side_effect=opened.append):
+                m.watch_window(a)
+                for t in threading.enumerate():
+                    if t.name == "window":
+                        t.join(5)
+            self.assertEqual(bool(opened), browser, (status, seen))
+            self.assertEqual(a.quit.is_set(), not browser, (status, seen))
+
 if __name__ == "__main__":
     unittest.main()

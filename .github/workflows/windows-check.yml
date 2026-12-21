@@ -1,7 +1,10 @@
 # Checks that the code runs on Windows, where there is no fork (ntg1/memory.py can_fork):
 # the whole unit test suite (tests that need the disc image skip themselves), then the
 # packaged app: its server answers and it can start its own child processes, the way an
-# OpenStreetMap build does. By hand only (Actions tab, or the API's workflow dispatch).
+# OpenStreetMap build does, then a start like a double-click (the window, what app.log
+# says, which windows are open) and a Microsoft Defender scan of the package. The package
+# is uploaded as it is, to try on a PC. By hand only (Actions tab, or the API's workflow
+# dispatch).
 name: windows-check
 
 on:
@@ -27,6 +30,9 @@ jobs:
           python-version: "3.12"
       - name: Install
         run: python -m pip install --upgrade pip pyinstaller numpy setuptools
+      - name: The app's own window (pywebview, as in app-build)
+        continue-on-error: true
+        run: python -m pip install pywebview
       - name: Compiled route search (optional; without it the build searches in Python, slower)
         continue-on-error: true
         run: python -m ntg1 build-native
@@ -50,3 +56,43 @@ jobs:
           done
           python -c "import json; s = json.load(open('state.json')); assert s['app']['osm_available'], s['app']; print(s['app'])"
           curl -fsS -X POST -H "X-NTG1-Token: ci" -H "Content-Type: application/json" -d '{"force": true}' http://127.0.0.1:5099/api/quit
+      - name: The packaged app started like a double-click (no arguments)
+        shell: bash
+        run: |
+          BIN="dist/NTG1 Disc Builder/NTG1 Disc Builder.exe"
+          rm -f ~/.cache/ntg1/logs/app.log ~/.cache/ntg1/app.lock
+          "$BIN" &
+          sleep 45
+          echo "--- processes"
+          tasklist //FI "IMAGENAME eq NTG1 Disc Builder.exe" || true
+          echo "--- windows with a title"
+          powershell -NoProfile -Command 'Get-Process | Where-Object { $_.MainWindowTitle } | Format-Table Id, ProcessName, MainWindowTitle -AutoSize | Out-String -Width 200'
+          echo "--- app.log"
+          cat ~/.cache/ntg1/logs/app.log || true
+          echo "--- quit"
+          python - <<'PY'
+          import json, os, urllib.request
+          lock = json.load(open(os.path.expanduser("~/.cache/ntg1/app.lock")))
+          req = urllib.request.Request("http://127.0.0.1:%d/api/quit" % lock["port"], data=b'{"force": true}',
+                                       method="POST", headers={"X-NTG1-Token": lock["token"],
+                                                               "Content-Type": "application/json"})
+          print(urllib.request.urlopen(req, timeout=10).read().decode())
+          PY
+          sleep 5
+          grep -q "page loaded in the window" ~/.cache/ntg1/logs/app.log
+      - name: Microsoft Defender scan of the package
+        continue-on-error: true
+        shell: pwsh
+        run: |
+          $mp = Get-ChildItem "$env:ProgramData\Microsoft\Windows Defender\Platform\*\MpCmdRun.exe" -ErrorAction SilentlyContinue | Select-Object -Last 1
+          if (-not $mp) { $mp = Get-Item "$env:ProgramFiles\Windows Defender\MpCmdRun.exe" }
+          Update-MpSignature -ErrorAction SilentlyContinue
+          & $mp.FullName -Scan -ScanType 3 -File "$PWD\dist\NTG1 Disc Builder" -DisableRemediation
+          Get-MpThreatDetection | Format-List
+      - name: Package
+        shell: bash
+        run: cd dist && 7z a "NTG1-Disc-Builder-windows-check.zip" "NTG1 Disc Builder"
+      - uses: actions/upload-artifact@v7
+        with:
+          path: dist/NTG1-Disc-Builder-windows-check.zip
+          archive: false
