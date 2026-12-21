@@ -8,6 +8,10 @@ need. Read the [tester guide](https://github.com/Jouda5/ntg1-map-tool/blob/maste
 before you burn a disc, and report what you find with the
 [issue forms](https://github.com/Jouda5/ntg1-map-tool/issues/new/choose).
 
+**New in 0.2.1:** the start page says which disc and car you need (the Europe V19
+DVD; any car whose COMAND runs it), and the build log records the new disc's
+database stamp, the identity that makes the unit load it afresh.
+
 **Packages:** macOS (Apple silicon `macos-arm64`, Intel `macos-x64`), Windows
 (`windows-x64`, `windows-arm64`) and Linux (`linux-x64`, `linux-arm64`). They are
 not signed: see the guide for the first start. `SHA256SUMS.txt` lists the checksums
