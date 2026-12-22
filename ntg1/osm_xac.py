@@ -390,6 +390,18 @@ def level2_selection(tile, tables) -> tuple:
     return level_selection(tile, tables, 2)
 
 
+def without_level2(disc, tiles) -> list:
+    """Those of ``tiles`` that have level 1 on the disc and no level 2 (19 tiles of V19:
+    DE4W, FI1X, GR35…). A level the disc has not is not made for them (``build``), so no
+    road of theirs is chosen for one: Greece's GR35, Mount Athos, has no road on the disc
+    and 1002 links in OSM, and the layout refused the through routes found in them
+    (Dec 22)."""
+    from .subset import tile_table
+    table = tile_table(disc, strict=False)
+    number = {"ED722_" + c: t for t, c in enumerate(table.codes)}
+    return [t for t in tiles if t in number and table.rows[(number[t], 1)][0] and not table.rows[(number[t], 2)][0]]
+
+
 def group_selection(tiles: dict, tables, level: int, within: dict, joins=(), also=(),
                     packed: Optional[bool] = None) -> dict:
     """{tile: transit links} at level 3 or 4 for tiles built together (``tiles``: name ->
@@ -982,7 +994,6 @@ def build(disc, tile: str, osm, sides, include=None, report: Optional[dict] = No
     from .geometry import GeometryDecoder
     from .names import NameDecoder
     from .pois import PoiDecoder
-    from .model_osm import normalize_name
     from . import xac_refs
     from .xac_relayout import block_ids, neighbours
     members = {m.name: m for m in disc.members}
@@ -1093,24 +1104,25 @@ def build(disc, tile: str, osm, sides, include=None, report: Optional[dict] = No
     texts = NameDecoder.street_names_by_id(ze[20:], ze_sec) if named_tile else {}
     if not named_tile:
         report["names_no_section"] = True
+    from . import street_names as sn
     by_text = {}
     for nid, t in texts.items():
         if t.get("text"):
-            by_text.setdefault(normalize_name(t["text"]), nid)
-    from . import street_names as sn
+            by_text.setdefault(sn.match_key(t["text"]), nid)
+    by_text.pop("", None)               # no key: the same as no other name
     link_names = {}
     wanted = {}                         # new disc text -> links that carry it
     new_norm = {}                       # normalized OSM name -> new disc text
     for lid, i in nt.link_info.items():
         names = list(i["names"]) if named_tile else []
         if not names and i["tags"] and i["tags"].get("name"):
-            nid = by_text.get(normalize_name(i["tags"]["name"]))
+            nid = by_text.get(sn.match_key(i["tags"]["name"]))
             text = sn.disc_text(i["tags"]["name"])
             if nid is not None:
                 names = [nid]
             elif named_tile and sn.writable(text):     # not a name with nothing the disc can spell ("µ")
                 wanted.setdefault(text, []).append(lid)
-                new_norm[normalize_name(i["tags"]["name"])] = text
+                new_norm[sn.match_key(i["tags"]["name"])] = text
         link_names[lid] = names
     # names that are new: catalog row and MMI parent copied from the nearest old link that
     # has a name (the trailer too, but every trailer is written again once the links have
@@ -1150,7 +1162,7 @@ def build(disc, tile: str, osm, sides, include=None, report: Optional[dict] = No
     if named_tile and street_records.wanted():
         at = lambda i: (old.points[i].x, old.points[i].y)
         streets = street_records.Records(old_recs, name_order.catalog(ze[20:]), [
-            (at(e.from_), at(e.to), e.nameIDs) for e in old.edges if e.nameIDs], normalize_name, sn.disc_text)
+            (at(e.from_), at(e.to), e.nameIDs) for e in old.edges if e.nameIDs], sn.match_key, sn.disc_text)
         link_names, additions = streets.assign({
             lid: roads[lid] + ((i["tags"] or {}).get("name"), i["names"]) for lid, i in nt.link_info.items()})
         report["streets_given"] = dict(streets.counts)
@@ -1211,7 +1223,7 @@ def build(disc, tile: str, osm, sides, include=None, report: Optional[dict] = No
             for norm, t in new_norm.items():
                 if t == text:
                     name_ids.setdefault(norm, first_new + k)
-        street_ids = lambda s: [name_ids[key] for key in (normalize_name(s),) if key in name_ids]
+        street_ids = lambda s: [name_ids[key] for key in (sn.match_key(s),) if key in name_ids]
         # where each street has its record, a number goes to the nearest road with the street's
         # name, whichever record that is; and a record can hold two streets (one name in two
         # villages of a town), each with its own numbers: ``piece`` tells them apart
@@ -1989,7 +2001,7 @@ def set_border_slots(member: bytes, changes: dict) -> bytes:
 
 CLIP_MARGIN = 0.1           # degrees around a tile's old roads: its part of the extract
 CACHE_VERSION = 12          # bump when what the per-tile phases of build_group compute changes; 8: templates not learned from links far below a main road, 9: nor from links matched to an address building's outline, 10: a loose piece joined by its ways in the order of their ids (the same in every run), 11: a group's search with a link of no length right from both ends, equal routes by the links' order, 12: a loose piece joined in the order a set of its nodes' ids has, as before 10, the same in every run
-LAYOUT_VERSION = 10         # bump when build() changes (the layouts kept in the cache); 3: Cyrillic names (latin.py), 4: V19 punctuation only, 5: old border pairs can gain a level, 6: their marks survive the second read of the slots, 7: a tail for an old node that has the slot without a node of its own, 8: the roads in a file of their own (KeptRoads), 9: Lithuanian street names (lithuanian.py), 10: Lithuania: a street's record by its place (street_records.py)
+LAYOUT_VERSION = 11         # bump when build() changes (the layouts kept in the cache); 3: Cyrillic names (latin.py), 4: V19 punctuation only, 5: old border pairs can gain a level, 6: their marks survive the second read of the slots, 7: a tail for an old node that has the slot without a node of its own, 8: the roads in a file of their own (KeptRoads), 9: Lithuanian street names (lithuanian.py), 10: Lithuania: a street's record by its place (street_records.py), 11: names without a key match no other, Greek names
 _JOB = {}                   # what build_group's worker processes read (inherited by fork)
 
 
@@ -2174,6 +2186,18 @@ def too_large(tiles: list, sizes: dict, spare: int, shrink=frozenset()) -> list:
     return out
 
 
+def blocks_wanted(tiles: list, sizes: dict, shrink=frozenset()) -> int:
+    """The spare block numbers the layout of ``tiles`` takes where there are enough
+    (``sizes``, ``shrink``: as for ``too_large``, whose count this follows)."""
+    n = 0
+    for t in tiles:
+        k, bands = sizes[t]
+        if t in shrink:
+            k = min(k, max(1, sum(xac_tile.allot_blocks(bands, 0, xac_tile.MAX_TILE_BLOCKS))))
+        n += max(0, sum(xac_tile.allot_blocks(bands, k, max(0, xac_tile.MAX_TILE_BLOCKS - k))) - k)
+    return n
+
+
 def _tile_stamp(t) -> str:
     """What a tile's input depends on: the old tile, the extract's part, the options."""
     import hashlib
@@ -2195,6 +2219,45 @@ class TileTooLarge(InvalidError):
     def __init__(self, tiles, message: str):
         super().__init__(message)
         self.tiles = list(tiles)
+
+
+class TilesWithoutRoads(InvalidError):
+    """Tiles (``tiles``, names like ``ED722_HR0N``) OSM has no road for: sea, or a corner of
+    the country outside its extract. There is nothing to build them from, so they stay as
+    the disc has them: the caller leaves them out of the group."""
+
+    def __init__(self, tiles):
+        super().__init__("No roads in OSM for %s" % ", ".join(tiles))
+        self.tiles = list(tiles)
+
+
+class NoBlockNumbers(InvalidError):
+    """The tiles together need more block numbers than the disc has left. All tiles of a
+    disc share one u16 range (``subset.spare_blocks``: 805 are free on the whole V19 disc,
+    many thousands once regions are left out), so splitting a tile does not help: the new
+    piece takes numbers of its own."""
+
+    def __init__(self, need: int, spare: int):
+        super().__init__("Not enough spare block numbers: the new roads need at least %d more, the disc has %d left. "
+                         "Leave out regions to free the numbers of their tiles." % (need, spare))
+        self.need, self.spare = need, spare
+
+
+# links per block for the least a tile can need: more than any tile measured had (Czechia's
+# tiles that grew: 1,590-1,955), as this stops a build for good where a split only costs time
+SURE_LINKS_PER_BLOCK = 2250
+
+
+def least_blocks(links: dict, blocks: dict, over, halves=frozenset()) -> int:
+    """The block numbers a group takes at the very least, known once its roads are read:
+    ``links`` {tile: links of its road graph}, ``blocks`` {tile: (its level-1 blocks, its
+    blocks of all levels)}. A tile in ``over`` is split, and the new piece starts with as
+    many blocks as the tile has (``tile_add.clone_tile``); another tile grows by what its
+    links need beyond its level-1 blocks. ``halves`` use only the blocks they need and are
+    not counted."""
+    over = set(over)
+    return sum(blocks[t][1] for t in over) + sum(
+        max(0, n // SURE_LINKS_PER_BLOCK - blocks[t][0]) for t, n in links.items() if t not in over and t not in halves)
 
 
 class _Cuts:
@@ -2747,7 +2810,8 @@ def build_group(disc, tiles: list, osm, include=None, simplify_m: Optional[float
     when a tile has more links than this (the hours of the group's searches are not
     spent on a build that cannot fit). A tile that passes and still needs more blocks
     than it may have stops the build with ``TileTooLarge`` before the layout, together
-    with every other such tile (``too_large``)."""
+    with every other such tile (``too_large``). Tiles OSM has no road for stop it with
+    ``TilesWithoutRoads``: they are for the caller to leave out."""
     from . import higher_levels as hl
     from .costs import CostTables
     from .xac_relayout import overlay
@@ -2797,9 +2861,18 @@ def build_group(disc, tiles: list, osm, include=None, simplify_m: Optional[float
         for t, (sides[t], graphs[t]) in zip(tiles, _run(_graph_job, tiles, workers, weight, size=size, report=progress, done=lambda t, r: P.advance(
                 progress, "roads", 1, "%s: %d nodes, %d links from OSM" % ((t,) + _graph_counts(r[1]))))):
             pass
+        links = {t: (getattr(graphs[t], "counts", None) or (0, len(graphs[t].links)))[1] for t in tiles}
+        bare = [t for t in tiles if not links[t] and t not in halves]
+        if bare:
+            raise TilesWithoutRoads(bare)
         if max_links is not None:
-            links = {t: (getattr(graphs[t], "counts", None) or (0, len(graphs[t].links)))[1] for t in tiles}
             over = [t for t in tiles if links[t] > max_links]
+            from .subset import tile_table
+            table = tile_table(disc)
+            rows = {t: [table.rows[(table.codes.index(t[6:]), lv)][0] for lv in (1, 2, 3, 4)] for t in tiles}
+            need = least_blocks(links, {t: (rows[t][0], sum(rows[t])) for t in tiles}, over, set(halves))
+            if need > len(spare or ()):
+                raise NoBlockNumbers(need, len(spare or ()))
             if over:
                 raise TileTooLarge(over, "More links than a tile can hold (%d): %s" % (
                     max_links, ", ".join("%s %d" % (t, links[t]) for t in over)))
@@ -2958,6 +3031,13 @@ def build_group(disc, tiles: list, osm, include=None, simplify_m: Optional[float
             for t in tiles:
                 if t not in within:
                     within[t] = level2[t]
+            local = [t for t in without_level2(disc, tiles) if within[t]]
+            for t in local:                     # its roads stay at level 1, no crossing is marked above
+                within[t] = set()
+            report["kept_without_level2"] = local
+            if local and progress:
+                progress("no level 2 on the disc, the new roads stay at level 1: %s" % ", ".join(local))
+            for t in tiles:
                 chosen[t][2] = within[t]
             mark(2, within)
             for t in tiles:                     # levels 3 and 4 are searched within level 2
@@ -2998,6 +3078,8 @@ def build_group(disc, tiles: list, osm, include=None, simplify_m: Optional[float
             stamp.append("new pairs and old pairs whose road changed are one place at levels 3 and 4")
             if len(parts) > 1:
                 stamp.append(["by region"] + parts)     # one region: the key of the builds before
+            if local:
+                stamp.append(["without level 2"] + local)
             if cache is not None:
                 kept = os.path.exists(os.path.join(cache, "group-%s.pkl" % _stamp(*stamp)))
                 for key in ("level3", "level4"):
@@ -3059,8 +3141,13 @@ def build_group(disc, tiles: list, osm, include=None, simplify_m: Optional[float
         return _cached("%s-%s-sizes" % (t, key), estimate, cache)
     if progress:
         progress("checking the size of %d tiles before the layout" % len(tiles))
-    over = too_large(tiles, dict(zip(tiles, _run(sizes_of, tiles, workers))), len(spare), set(halves))
+    sizes = dict(zip(tiles, _run(sizes_of, tiles, workers)))
+    over = too_large(tiles, sizes, len(spare), set(halves))
     if over:
+        # tiles that would fit if the disc had more numbers: no split helps them
+        dense = {t for t, _ in too_large(tiles, sizes, len(tiles) * xac_tile.MAX_TILE_BLOCKS, set(halves))}
+        if any(t not in dense for t, _ in over):
+            raise NoBlockNumbers(blocks_wanted([t for t in tiles if t not in dense], sizes, set(halves)), len(spare))
         raise TileTooLarge([t for t, _ in over], "Too much data for the blocks a tile may have: %s" % "; ".join(
             "%s about %d bytes for %d blocks" % (t, b, k) for t, (b, k) in over))
     # with a cache, each tile's layout is kept too, named by all that came before it
@@ -3164,7 +3251,9 @@ def build_group(disc, tiles: list, osm, include=None, simplify_m: Optional[float
                 laid[t], took[t] = r, numbers_in(r[2])
         theirs, stops = numbers_in_turn(tiles, spare, took)
         if stops is not None:
-            raise TileTooLarge([stops], "%s: %s" % (stops, why.get(stops) or "no block numbers left for its %d more blocks" % len(took[stops])))
+            if took[stops] is not None:         # it fits, but the tiles before it took the numbers
+                raise NoBlockNumbers(sum(len(took[t]) for t in tiles if took[t]), len(spare))
+            raise TileTooLarge([stops], "%s: %s" % (stops, why[stops]))
         if progress:
             progress("putting the layouts of %d tiles together (%d with extra blocks, %d blocks)" % (
                 len(tiles), sum(1 for t in tiles if took[t]), sum(len(took[t]) for t in tiles)))

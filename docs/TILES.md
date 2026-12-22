@@ -315,7 +315,10 @@ level 2: its `_2.xac` comes out as the disc has it (`empty_level2` from its
 own header gives the member byte for byte, tested for all 44). If its new
 roads did have a through route or a crossing at level 2 the layout refuses
 it by name: a level where the disc has none (blocks, row, references) is
-not made.
+not made. Since Dec 22 `build_group` chooses no road of such a tile for level 2
+(`osm_xac.without_level2`), so its roads are all at level 1 and nothing is left
+to refuse: Greece's `GR35` (Mount Athos) has no road on the disc and 1002
+links in OSM, and the refusal had stopped the build.
 
 ## More pieces (Dec 11)
 

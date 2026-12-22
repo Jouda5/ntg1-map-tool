@@ -533,6 +533,8 @@ def run(job, source: str, regions: list, path: str, keep_trailing: bool, tiles: 
                 job.log_line("%s: %s" % (name, text))
                 if name == "TileTooLarge" or "too large" in text:
                     raise ApiError("osm_tile_too_large", detail=tb, vars={"what": text})
+                if name == "NoBlockNumbers":
+                    raise ApiError("osm_no_block_numbers", detail=tb, vars={"what": text})
                 if "extracts not found" in text:
                     raise ApiError("osm_extracts_missing", detail=tb)
                 if name == "MemoryError":

@@ -121,7 +121,7 @@ COUNTRIES = {c.code: c for c in (
     Country("EE", "Estonia", "EE", ("europe/estonia",)),
     Country("FI", "Finland", "FI", ("europe/finland",)),
     Country("FR", "France", "FR", ("europe/france",)),
-    Country("GI", "Gibraltar", "GI", ("europe/spain",)),           # no extract of its own (not checked)
+    Country("GI", "Gibraltar", "GI", ("europe/spain",)),           # no extract of its own
     Country("GR", "Greece", "GR", ("europe/greece",)),
     Country("HR", "Croatia", "HR", ("europe/croatia",)),
     Country("HU", "Hungary", "HU", ("europe/hungary",)),
@@ -140,12 +140,13 @@ COUNTRIES = {c.code: c for c in (
     Country("RO", "Romania", "RO", ("europe/romania",)),
     Country("SI", "Slovenia", "SI", ("europe/slovenia",)),
     Country("SK", "Slovakia", "SK", ("europe/slovakia",)),
-    Country("SM", "San Marino", "SM", ("europe/italy",)),          # inside the Italy extract (not checked)
-    Country("SP", "Spain", "ES", ("europe/spain",)),
+    Country("SM", "San Marino", "SM", ("europe/italy",)),          # inside the Italy extract
+    # Geofabrik has the Canary Islands (12 of the tiles with roads) with Africa
+    Country("SP", "Spain", "ES", ("europe/spain", "africa/canary-islands")),
     Country("SW", "Sweden", "SE", ("europe/sweden",)),
     # the UK tiles reach Northern Ireland and the Channel Islands
     Country("UK", "United Kingdom", "GB", ("europe/united-kingdom", "europe/isle-of-man", "europe/guernsey-jersey")),
-    Country("VA", "Vatican City", "VA", ("europe/italy",)),        # inside the Italy extract (not checked)
+    Country("VA", "Vatican City", "VA", ("europe/italy",)),        # inside the Italy extract
 )}
 
 
@@ -556,7 +557,8 @@ def build_routing(disc, codes, report: dict, progress=None, workers: int = WORKE
     """(replaced members, added members, extra block numbers) for ``subset.builder``: the
     routing tiles of the countries ``codes`` from OSM, built together. ``splits``:
     [(parent code, new code)] to split from the start; tiles that turn out too large are
-    split as well (module notes). ``report["split_pairs"]`` gives the splits made and
+    split as well (module notes), tiles OSM has no road for stay as the disc has them.
+    ``report["split_pairs"]`` gives the splits made and
     ``report["country_tiles"]`` {code: tiles, the new halves included}."""
     from . import osm_xac
     from . import progress as P
@@ -589,6 +591,16 @@ def build_routing(disc, codes, report: dict, progress=None, workers: int = WORKE
                 replaced, added = osm_xac.build_group(disc, every, None, spare=spare_blocks(table), report=report, **options), {}
                 extra = report["extra_blocks"]
             break
+        except osm_xac.TilesWithoutRoads as e:      # they stay as the disc has them
+            gone = set(e.tiles)
+            every = [t for t in every if t not in gone]
+            tiles = {c: [t for t in ts if t not in gone] for c, ts in tiles.items()}
+            sizes = {t: mb for t, mb in sizes.items() if t not in gone}
+            if not every:
+                raise
+            P.reset(progress, ROUTING_STAGES)
+            if progress:
+                progress("%s: left as the disc has them" % e)
         except osm_xac.TileTooLarge as e:
             root = {}
             for p, n in splits:

@@ -20,13 +20,51 @@ class RuleTests(unittest.TestCase):
         self.assertEqual(sn.disc_text("µ"), "")
         self.assertFalse(sn.writable(sn.disc_text("µ")))
         self.assertTrue(sn.writable(sn.disc_text("Улица")))         # Cyrillic is romanized (latin.py)
-        self.assertFalse(sn.writable(sn.disc_text("Οδός")))         # Greek is not (yet)
+        self.assertTrue(sn.writable(sn.disc_text("Ερμού")))         # and Greek
+        self.assertFalse(sn.writable(sn.disc_text("რუსთაველი")))    # Georgian is not
         self.assertFalse(sn.writable("A" * 224))
         self.assertFalse(sn.writable("A\x02B"))
         self.assertTrue(sn.writable(sn.disc_text("Rue de l'Abbaye")))
         # characters V19's names never have (Serbia from OSM, Dec 12)
         self.assertEqual(sn.disc_text('Ulica "Kralja Petra"; 2'), "ULICA KRALJA PETRA 2")
         self.assertEqual(sn.disc_text("A=B (Novi Sad) & C/D"), "A B (NOVI SAD) & C/D")
+
+    def test_match_key(self):
+        self.assertEqual(sn.match_key("Rue de l'Abbaye"), sn.match_key("ABBAYE, RUE DE L"))
+        # names of short words only have a key of their own, not one empty key for all
+        self.assertEqual(sn.match_key("Au"), sn.match_key("AU"))
+        self.assertEqual(len({sn.match_key(n) for n in ("Au", "Öd", "KO", "E 55", "W 6", "W 7")}), 6)
+        # no letter the disc has: no key (Greece, Dec 22: all its streets were named "KO",
+        # before latin.py had Greek)
+        for name in ("რუსთაველი", "შ. რუსთაველი", "µ"):
+            self.assertEqual(sn.match_key(name), "")
+            self.assertFalse(sn.writable(sn.disc_text(name)))
+        self.assertEqual(sn.match_key("Οδός 14"), sn.match_key("14, ODOS"))
+        self.assertNotEqual(sn.match_key("Οδός 14"), sn.match_key("6, ODOS"))
+
+    def test_greek(self):
+        """OSM's Greek names as V19 writes them: the right-hand names are on the disc."""
+        from ntg1.gdb_country import display_text
+        for osm, disc in (
+                ("Μπουμπουλίνας", "BOUMPOULINAS"), ("Αναπαύσεως", "ANAPAFSEOS"), ("Χαλκίδας", "CHALKIDAS"),
+                ("Αγίας Παρασκευής", "AGIAS PARASKEVIS"), ("Κωνσταντινουπόλεως", "KONSTANTINOUPOLEOS"),
+                ("25ης Μαρτίου", "25IS MARTIOU"), ("28ΗΣ ΟΚΤΩΒΡΙΟΥ", "28IS OKTOVRIOU"),
+                ("Οδός Ερμού", "ERMOU"), ("Οδός 6", "6, ODOS"),
+                ("Λεωφόρος Νίκης", "NIKIS, LEOFOROS"), ("Πλατεία Ηρώων", "IROON, PLATEIA"),
+                # the surname first; an accent on the wrong letter
+                ("Ελευθερίου Βενιζέλου", "VENIZELOU ELEFTHERIOU"), ("Πάυλου Μελά", "MELA PAVLOU"),
+                ("Γ. Παπανδρέου", "PAPANDREOU G."), ("Μεγάλου Αλεξάνδρου", "MEGALOU ALEXANDROU"),
+                ("Αγίου Γεωργίου", "AGIOU GEORGIOU"), ("Αγ. Γεωργίου", "AG. GEORGIOU")):
+            self.assertEqual(sn.disc_text(osm), disc)
+            self.assertEqual(sn.match_key(osm), sn.match_key(disc))
+        # the map has the kind first
+        self.assertEqual(display_text("Λεωφόρος Ελευθερίου Βενιζέλου"), "LEOFOROS VENIZELOU ELEFTHERIOU")
+        self.assertEqual(display_text("Μπότσαρη"), "BOTSARI")
+        # a diaeresis is no pair; the micro sign is no Greek; Greek kinds in Greek names only
+        self.assertEqual(sn.disc_text("Ταϋγέτου"), "TAYGETOU")
+        self.assertEqual(sn.disc_text("Μαΐου"), "MAIOU")
+        self.assertEqual(sn.disc_text("Parko gatvė"), "PARKO GATVE")
+        self.assertEqual(sn.disc_text("Georgiou Street"), "GEORGIOU STREET")
 
     def test_anchor_key(self):
         self.assertEqual(sn.anchor_key("ABBAYE, RUE DE L"), b"ABBAYE R")

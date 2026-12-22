@@ -637,6 +637,7 @@ codes, never display text. Minimum set:
 | `internal` | Something went wrong. (technical text under Advanced) |
 | `osm_unavailable` | Building from OpenStreetMap is not available on this system yet. |
 | `osm_extracts_missing` | Download the OpenStreetMap extracts first. |
+| `osm_no_block_numbers` | The disc has too few free block numbers for these countries' roads. Go back, click Leave out regions to make room, and untick regions you don't need. |
 | `osm_tile_too_large` | A map tile has more roads than the builder can fit yet (`<what>`). Leave that country out of the rebuild for now. |
 | `osm_memory` | The build ran out of memory. Close other programs, or rebuild fewer or smaller countries. |
 | `osm_failed` | The OpenStreetMap build failed (`<what>`). |

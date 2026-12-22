@@ -142,7 +142,9 @@ The app walks you through six steps.
    counts the OpenStreetMap roads, which take more room than the original
    ones (Germany about a third more), and the DVD has only about 30 MB to
    spare: if the disc gets too big, click **Leave out regions to make room**
-   and untick regions you don't need. The list shows which countries were
+   and untick regions you don't need. **Germany, Poland and the Netherlands
+   do not fit into a disc of all of Europe**: leave out regions when you pick
+   one of them. The list shows which countries were
    built before (Luxembourg, Belgium, the
    Netherlands, Monaco, Czechia, Germany, Poland, Albania, Bosnia and
    Herzegovina, Serbia and Montenegro, North Macedonia). **A good first test: one small or

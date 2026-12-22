@@ -353,6 +353,12 @@ def split_tiles(disc, pairs: list, osm, include=None, simplify_m: Optional[float
         root.setdefault(parent, parent)
         depth.append(last.get(parent, -1) + 1)
         last[parent] = last[code] = depth[-1]
+    # each new piece starts as a copy of its parent (``tile_add.clone_tile``): known to be
+    # too many for the disc before the lines are looked for
+    number = {c: t for t, c in enumerate(table.codes)}
+    need = sum(table.rows[(number[root[p]], lv)][0] for p, _ in pairs for lv in (1, 2, 3, 4))
+    if need > len(spare):
+        raise osm_xac.NoBlockNumbers(need, len(spare))
     # the parents' sides and lines, all at once at each depth: each depends on its own
     # tile, and on the lines that made the piece it halves
     size = {m.name: m.size for m in disc.members}

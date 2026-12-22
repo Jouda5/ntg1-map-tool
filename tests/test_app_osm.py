@@ -146,6 +146,11 @@ def _failing_child(conn, source, regions, path, keep_trailing, cache, extracts, 
     os._exit(1)
 
 
+def _child_without_numbers(conn, source, regions, path, keep_trailing, cache, extracts, verify=True, countries=None):
+    conn.send(("error", "NoBlockNumbers", "Not enough spare block numbers: …", "Traceback …"))
+    os._exit(1)
+
+
 def _child_with_fakes(*args, **kwargs):
     """The real child with the disc and the build stood in, also in a fresh process (spawn),
     where the test's patches do not reach."""
@@ -366,6 +371,11 @@ class RunTests(_Modes, unittest.TestCase):
         with mock.patch.object(osm, "_child", _failing_child), self.assertRaises(ApiError) as e:
             self.run_osm()
         self.assertEqual(e.exception.code, "osm_tile_too_large")
+
+    def test_no_block_numbers(self):
+        with mock.patch.object(osm, "_child", _child_without_numbers), self.assertRaises(ApiError) as e:
+            self.run_osm()
+        self.assertEqual(e.exception.code, "osm_no_block_numbers")
 
 
 @unittest.skipIf(os.name == "nt", "Windows has no fork: the classes above run as there")

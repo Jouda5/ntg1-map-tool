@@ -40,7 +40,7 @@ from .link_attributes import decode
 from .model import PEDESTRIAN, distance_m
 from .model_xac import functional_class
 from .osm_tile import _BIAS
-from .latin import fold
+from .latin import fold, greek_name
 
 LAYER_CATEGORIES = {0: 7, 1: 3, 2: 2, 3: 1, 4: 1}       # the highest road category a layer shows
 NAME_LAYERS = (0, 1)                                    # layers whose labels carry street names
@@ -92,7 +92,7 @@ def base_attribute(cat: int, tunnel: bool, bridge: bool) -> int:
 def display_text(name: str) -> str:
     """A name as the map writes it: upper case, without accents except Ä, Ö, Ü."""
     out = []
-    for ch in name.upper().replace("’", "'").replace("‘", "'").replace("–", "-").replace("—", "-"):
+    for ch in greek_name(name).upper().replace("’", "'").replace("‘", "'").replace("–", "-").replace("—", "-"):
         if ch in KEPT_ACCENTS or ord(ch) < 128:
             out.append(ch)
         else:
