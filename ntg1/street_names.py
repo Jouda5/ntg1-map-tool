@@ -25,8 +25,9 @@ from __future__ import annotations
 import unicodedata
 from struct import pack, pack_into, unpack_from
 
+from . import lithuanian
 from .core import demand
-from .latin import GREEK_TYPES, fold, has_greek
+from .latin import GREEK_TYPES, current_style, fold, has_greek
 
 
 def _invert_greek(plain: str) -> str:
@@ -41,8 +42,11 @@ def _invert_greek(plain: str) -> str:
 
 def disc_text(name: str) -> str:
     """OSM name -> the disc's spelling: upper case, accents removed, inverted street type
-    ("Rue de l'Abbaye" -> "ABBAYE, RUE DE L")."""
+    ("Rue de l'Abbaye" -> "ABBAYE, RUE DE L"). Lithuania's is ``lithuanian.disc_text``
+    ("Vilniaus g." -> "VILNIAUS GATVE")."""
     from .lit_country import invert_name
+    if current_style() == "lt":
+        return lithuanian.disc_text(name)
     plain = fold(name)
     text = (_invert_greek if has_greek(name) else invert_name)(plain).replace("'", " ").replace("-", " ")
     # only what V19's street names use (A-Z, digits, space and . , / ( ) &): an OSM name
