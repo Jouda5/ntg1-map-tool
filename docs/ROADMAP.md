@@ -124,11 +124,12 @@ the whole of Europe by default, in its own window (APP.md §12.6); test
 releases 0.2.0 and 0.2.1 are out for testers. A build test of all 38
 countries found and fixed faults that only some countries show (block
 numbers that run out on the whole disc, tiles with no road or no level 2,
-Greek names, the Canary Islands); on Dec 22, 31 countries had built, 9 of
+Greek names, the Canary Islands); on Dec 22, 32 countries had built, 10 of
 them only with regions left out ([STATUS.md](STATUS.md) "Where we are").
 Road numbers without letters, as V19 shows them in nine countries
-(Czechia among them), and an outside contributor's fixes for
-Lithuania's destination entry are on master.
+(Czechia among them), and an outside contributor's fixes (Lithuania's
+names, records and road numbers, the Nordic street lists, the POI records;
+#12–#14, #16, #17) are on master.
 
 **Next:** the final table of the all-country test
 ([COUNTRIES.md](COUNTRIES.md)); the car tests that wait (v7c, v7e, v8,

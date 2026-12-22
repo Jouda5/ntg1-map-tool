@@ -22,9 +22,10 @@ are in git history (the Dec 1 snapshot commit and earlier). The plan forward is 
     ([TESTERS.md](TESTERS.md)) and issue forms for car tests and build
     problems.
   - **A build test of all 38 countries** (Dec 21–22, on the Mac Pro;
-    results in [COUNTRIES.md](COUNTRIES.md) when it ends): on Dec 22, 31
-    had built, 9 of them (Germany, Poland, the Netherlands,
-    Serbia and Montenegro, Austria, Romania, Greece, Norway, Sweden) only
+    results in [COUNTRIES.md](COUNTRIES.md) when it ends): on Dec 22, 32
+    had built, 10 of them (Germany, Poland, the Netherlands,
+    Serbia and Montenegro, Austria, Romania, Greece, Norway, Sweden,
+    Ireland) only
     on a disc of their own region. On the whole disc Germany, Poland and
     the Netherlands run out of block numbers, which the build now reports
     early (`NoBlockNumbers`) instead of splitting tiles in vain. Fixed on
@@ -41,10 +42,15 @@ are in git history (the Dec 1 snapshot commit and earlier). The plan forward is 
     `int_ref`. Czech discs from OSM had lost most of their road numbers
     (v8: 3,093 numbered lines on layer 0, V19: 27,341).
   - **Destination entry:** Lithuanian street names (street types and
-    numbers) and records as V19 writes them (#12, #13, by a contributor,
-    from issue #10;
+    numbers) and records as V19 writes them (#12, #13; these, #14, #16
+    and #17 are by an outside contributor, from issue #10;
     [LIT.md](LIT.md), [XAC-WRITER.md](XAC-WRITER.md)); the street lists of
     Denmark, Norway, Sweden and Finland in their own letter order (#17).
+  - **POIs** (#16, [XAC-WRITER.md](XAC-WRITER.md)): the original's POIs
+    in a rebuilt tile are written as the software reads them (signed
+    one-byte numbers, five-bit name prefixes); before, some POIs pointed
+    at another road or town or had a garbled name (found on a Lithuanian
+    disc, every OSM country was affected). A POI with no road keeps none.
   - Open from issue #10, for every country: ferry routes are not taken
     from OSM, and a second carriageway that meets an old single road at a
     tile border ends there (found in the code, not on a disc). None of
