@@ -26,7 +26,17 @@ import unicodedata
 from struct import pack, pack_into, unpack_from
 
 from .core import demand
-from .latin import fold
+from .latin import GREEK_TYPES, fold, has_greek
+
+
+def _invert_greek(plain: str) -> str:
+    """"PLATEIA IROON" -> "IROON, PLATEIA". For names OSM has in Greek only: the same words
+    are others elsewhere (Lithuania's "Parko gatvė")."""
+    text = plain.upper()
+    for kind in GREEK_TYPES + ("ODOS",):        # ODOS only before a number is left (``greek_name``)
+        if text.startswith(kind + " "):
+            return "%s, %s" % (text[len(kind) + 1:].strip(), kind)
+    return text
 
 
 def disc_text(name: str) -> str:
@@ -34,7 +44,7 @@ def disc_text(name: str) -> str:
     ("Rue de l'Abbaye" -> "ABBAYE, RUE DE L")."""
     from .lit_country import invert_name
     plain = fold(name)
-    text = invert_name(plain).replace("'", " ").replace("-", " ")
+    text = (_invert_greek if has_greek(name) else invert_name)(plain).replace("'", " ").replace("-", " ")
     # only what V19's street names use (A-Z, digits, space and . , / ( ) &): an OSM name
     # with a quote, ";" or "=" (Serbia, Dec 12) has a space there
     return " ".join("".join(c if c.isalnum() or c in DISC_PUNCTUATION else " " for c in text).split())
@@ -49,11 +59,14 @@ MAX_TEXT = 223                  # bytes of a street search text (street_search_w
 def match_key(name: str) -> str:
     """What makes an OSM name and a name of the disc the same street: ``normalize_name``,
     whose key has the words of three letters and more, else the whole name as the disc
-    spells it ("Au", "E 55"). Empty for a name with no letter the disc has (Greek): that
-    is no key. Greece's names all had the empty key of V19's "KO", and 46,000 of tile
-    GR13's 62,500 links took that name (Dec 22)."""
+    spells it ("Au", "E 55"). Empty for a name with no letter the disc has (Georgian):
+    that is no key. Before Greek was transliterated all of Greece's names had the empty
+    key of V19's "KO", and 46,000 of tile GR13's 62,500 links took it (Dec 22)."""
     from .model_osm import normalize_name
-    return normalize_name(name) or disc_text(name).strip(DISC_PUNCTUATION)
+    key = normalize_name(name)
+    if key in ("", "ODOS"):                     # Greece's numbered streets: "14, ODOS"
+        return disc_text(name).strip(DISC_PUNCTUATION)
+    return key
 
 
 def writable(text: str) -> bool:

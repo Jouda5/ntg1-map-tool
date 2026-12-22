@@ -43,6 +43,13 @@ extract) stays as the disc has it, like the disc's empty tiles: Croatia's
 `HR0N` stopped the build until Dec 22. 38 tiles of 12 countries have a block
 but no road on the disc itself.
 
+Greek names (OSM has them in Greek letters) are written as V19 writes Greece:
+ELOT 743 letters, a person's surname first, no "Οδός" before a name, the kind
+of street after a comma in the lists (`VENIZELOU ELEFTHERIOU, LEOFOROS`) and
+first on the map. Against OSM of Dec 2026, 59 % of the Greek-named road
+pieces then have a name that V19 has letter for letter (`latin.greek_name`,
+`street_names.disc_text`).
+
 ## The steps
 
 1. The extracts are cut into tile parts (`osm_xac.write_clips`), kept in the
@@ -387,11 +394,6 @@ Next, by gain:
   own); helps every first build.
 
 ## Open
-
-- Greek street names: OSM writes them in Greek, V19 in Latin letters (AGIAS
-  SOFIAS). `latin.py` has no Greek yet, so the new roads of a Greek build have
-  no names (until Dec 22 nearly all of them took V19's "KO", see
-  `street_names.match_key`).
 
 - ~~More than one split per tile~~ (Dec 11, [TILES.md](TILES.md) "More
   pieces"); a split along another line than a straight cell line is not
