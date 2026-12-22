@@ -28,6 +28,16 @@ class RuleTests(unittest.TestCase):
         self.assertEqual(sn.disc_text('Ulica "Kralja Petra"; 2'), "ULICA KRALJA PETRA 2")
         self.assertEqual(sn.disc_text("A=B (Novi Sad) & C/D"), "A B (NOVI SAD) & C/D")
 
+    def test_match_key(self):
+        self.assertEqual(sn.match_key("Rue de l'Abbaye"), sn.match_key("ABBAYE, RUE DE L"))
+        # names of short words only have a key of their own, not one empty key for all
+        self.assertEqual(sn.match_key("Au"), sn.match_key("AU"))
+        self.assertEqual(len({sn.match_key(n) for n in ("Au", "Öd", "KO", "E 55", "W 6", "W 7")}), 6)
+        # no letter the disc has: no key (Greece, Dec 22: all its streets were named "KO")
+        for name in ("Ερμού", "Λεωφόρος Κηφισίας", "Ι. Μεταξά", "µ"):
+            self.assertEqual(sn.match_key(name), "")
+            self.assertFalse(sn.writable(sn.disc_text(name)))
+
     def test_anchor_key(self):
         self.assertEqual(sn.anchor_key("ABBAYE, RUE DE L"), b"ABBAYE R")
         self.assertEqual(sn.anchor_key("1ER MAI"), bytes([0xE1]) + b"ER MAI\0")

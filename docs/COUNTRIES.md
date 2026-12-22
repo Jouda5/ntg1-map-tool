@@ -388,6 +388,11 @@ Next, by gain:
 
 ## Open
 
+- Greek street names: OSM writes them in Greek, V19 in Latin letters (AGIAS
+  SOFIAS). `latin.py` has no Greek yet, so the new roads of a Greek build have
+  no names (until Dec 22 nearly all of them took V19's "KO", see
+  `street_names.match_key`).
+
 - ~~More than one split per tile~~ (Dec 11, [TILES.md](TILES.md) "More
   pieces"); a split along another line than a straight cell line is not
   done (pieces stay rectangles cut along cell lines).

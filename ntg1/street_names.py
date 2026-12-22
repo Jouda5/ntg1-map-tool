@@ -46,11 +46,21 @@ DISC_PUNCTUATION = " .,/()&"
 MAX_TEXT = 223                  # bytes of a street search text (street_search_writer)
 
 
+def match_key(name: str) -> str:
+    """What makes an OSM name and a name of the disc the same street: ``normalize_name``,
+    whose key has the words of three letters and more, else the whole name as the disc
+    spells it ("Au", "E 55"). Empty for a name with no letter the disc has (Greek): that
+    is no key. Greece's names all had the empty key of V19's "KO", and 46,000 of tile
+    GR13's 62,500 links took that name (Dec 22)."""
+    from .model_osm import normalize_name
+    return normalize_name(name) or disc_text(name).strip(DISC_PUNCTUATION)
+
+
 def writable(text: str) -> bool:
-    """Whether ``disc_text``'s result can be a street name on the disc: not empty (an OSM
-    name in another script, or "µ", has no letter left), no control characters, and not
-    longer than ``MAX_TEXT``."""
-    return 0 < len(text) <= MAX_TEXT and all(" " <= c <= "~" for c in text)
+    """Whether ``disc_text``'s result can be a street name on the disc: a letter or a digit
+    in it (an OSM name in another script, or "µ", has none left, at most its full stops),
+    no control characters, and not longer than ``MAX_TEXT``."""
+    return len(text) <= MAX_TEXT and any(c.isalnum() for c in text) and all(" " <= c <= "~" for c in text)
 
 
 def anchor_key(text: str) -> bytes:

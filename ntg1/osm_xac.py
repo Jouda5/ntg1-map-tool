@@ -982,7 +982,6 @@ def build(disc, tile: str, osm, sides, include=None, report: Optional[dict] = No
     from .geometry import GeometryDecoder
     from .names import NameDecoder
     from .pois import PoiDecoder
-    from .model_osm import normalize_name
     from . import xac_refs
     from .xac_relayout import block_ids, neighbours
     members = {m.name: m for m in disc.members}
@@ -1093,24 +1092,25 @@ def build(disc, tile: str, osm, sides, include=None, report: Optional[dict] = No
     texts = NameDecoder.street_names_by_id(ze[20:], ze_sec) if named_tile else {}
     if not named_tile:
         report["names_no_section"] = True
+    from . import street_names as sn
     by_text = {}
     for nid, t in texts.items():
         if t.get("text"):
-            by_text.setdefault(normalize_name(t["text"]), nid)
-    from . import street_names as sn
+            by_text.setdefault(sn.match_key(t["text"]), nid)
+    by_text.pop("", None)               # no key: the same as no other name
     link_names = {}
     wanted = {}                         # new disc text -> links that carry it
     new_norm = {}                       # normalized OSM name -> new disc text
     for lid, i in nt.link_info.items():
         names = list(i["names"]) if named_tile else []
         if not names and i["tags"] and i["tags"].get("name"):
-            nid = by_text.get(normalize_name(i["tags"]["name"]))
+            nid = by_text.get(sn.match_key(i["tags"]["name"]))
             text = sn.disc_text(i["tags"]["name"])
             if nid is not None:
                 names = [nid]
             elif named_tile and sn.writable(text):     # not a name with nothing the disc can spell ("µ")
                 wanted.setdefault(text, []).append(lid)
-                new_norm[normalize_name(i["tags"]["name"])] = text
+                new_norm[sn.match_key(i["tags"]["name"])] = text
         link_names[lid] = names
     # names that are new: catalog row and MMI parent copied from the nearest old link that
     # has a name (the trailer too, but every trailer is written again once the links have
@@ -1199,7 +1199,7 @@ def build(disc, tile: str, osm, sides, include=None, report: Optional[dict] = No
                 if t == text:
                     name_ids.setdefault(norm, first_new + k)
         placed, unplaced = ohn.place(ohn.address_points(osm), pts, {lid: (l.a, l.b) for lid, l in nt.tile.links.items()},
-                                     street_links, lambda s: name_ids.get(normalize_name(s)))
+                                     street_links, lambda s: name_ids.get(sn.match_key(s)))
         have = HouseNumberDecoder.decode(new_hn, Section("HAUSNUMMERN", 0, len(new_hn), 5, 0))["streets"]
         # a street that shares another's record (an alias) has its numbers there
         alias = name_order.house_aliases(new_hn)
@@ -1959,7 +1959,7 @@ def set_border_slots(member: bytes, changes: dict) -> bytes:
 
 CLIP_MARGIN = 0.1           # degrees around a tile's old roads: its part of the extract
 CACHE_VERSION = 12          # bump when what the per-tile phases of build_group compute changes; 8: templates not learned from links far below a main road, 9: nor from links matched to an address building's outline, 10: a loose piece joined by its ways in the order of their ids (the same in every run), 11: a group's search with a link of no length right from both ends, equal routes by the links' order, 12: a loose piece joined in the order a set of its nodes' ids has, as before 10, the same in every run
-LAYOUT_VERSION = 8          # bump when build() changes (the layouts kept in the cache); 3: Cyrillic names (latin.py), 4: V19 punctuation only, 5: old border pairs can gain a level, 6: their marks survive the second read of the slots, 7: a tail for an old node that has the slot without a node of its own, 8: the roads in a file of their own (KeptRoads)
+LAYOUT_VERSION = 9          # bump when build() changes (the layouts kept in the cache); 3: Cyrillic names (latin.py), 4: V19 punctuation only, 5: old border pairs can gain a level, 6: their marks survive the second read of the slots, 7: a tail for an old node that has the slot without a node of its own, 8: the roads in a file of their own (KeptRoads), 9: names without a key match no other
 _JOB = {}                   # what build_group's worker processes read (inherited by fork)
 
 
