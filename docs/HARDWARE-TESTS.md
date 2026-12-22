@@ -3,7 +3,7 @@
 The real-unit tests from ROADMAP M1b/M1c, ready to run. Record every attempt
 in the log table at the end. Read [BRICK-RISK.md](BRICK-RISK.md) first.
 
-## Next car tests (open since Dec 14)
+## Next car tests (open since Dec 14, still open Dec 22)
 
 Run these first, in this order. Background in the log (Dec 14) and the v7
 sections below.
@@ -863,7 +863,7 @@ parked anywhere, the map moved by hand to each place:
    "Not decoded yet"); a missing or shifted line is that, not the
    divided tiles. Note it with a photo.
 
-## Results so far (Dec 13, 2026)
+## Results so far (Dec 13, 2026; Dec 14–20 added Dec 22)
 
 - **M1b passed:** a burned, unmodified V19 loads. The burner and media chain
   is good, so later failures point at the disc content, not the drive.
@@ -890,10 +890,24 @@ parked anywhere, the map moved by hand to each place:
   line has gaps at some zoom steps, the built-up outline is off, and the
   roundabout's route line looks wrong (above). `benelux-osm` (Dec 10)
   still waits for the car.
+- **`czechia-osm` v7 was not read (Dec 14):** it carried V19's archive
+  IDs and database stamp like v6, so the unit took it for the disc it had
+  loaded. Since then every build gives a changed map its own identity, and
+  **v7b** is read. On v7b the v6 faults checked are gone.
+- **`czechia-osm` v7b guides routes on drives (Dec 14, Dec 20):** to
+  Praha and back, and to a town about 7 km away, guided to the end. Open:
+  the nav box reloaded the disc a few times after the Praha route, the
+  whole head unit reset once while the map was moved near home at the
+  200–500 m scale, the first short routes after the change from v6 reset
+  it (the shared database stamp, fixed for v7e), the car is drawn 5–10 m
+  south, and one turn into a one-way street that OSM has without its
+  `oneway` tag (the data, not the build). v7c, v7e and v8 wait for the
+  car ("Next car tests" at the top); no disc built since Dec 14 (other
+  countries, the road numbers of Dec 22) has been in a car.
 - Still unknown: the unit's software version and hardware revision (section
   0), whether the member CRC and manifest MD5 are checked, which name
-  guidance announces (XAC), guidance on any disc from OSM, the cause of
-  the crashes on v6, and most of the `czechia-osm` checklist.
+  guidance announces (XAC), the cause of the v7b resets, and parts of
+  the `czechia-osm` checklist.
 
 ## Suggested order from here
 

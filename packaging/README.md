@@ -116,8 +116,8 @@ The builds are not signed yet, so the systems warn on first start:
 
 Signing and notarisation (Apple Developer ID, a Windows code-signing certificate) are a
 later step; they need the project owner's accounts. For Windows the plan (Dec 21) is to
-apply to the SignPath Foundation's free signing for open-source projects once the
-repository is public.
+apply to the SignPath Foundation's free signing for open-source projects now that the
+repository is public (since Dec 21).
 
 ## What is inside
 

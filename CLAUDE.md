@@ -61,6 +61,10 @@ Rules:
    e.g. `python3 -m ntg1 …`, `python3 -m unittest discover -s tests -t .`.
    The VM has no pip access and no pytest or flask.
 
+Since Dec 21 the repository is public and `master` on GitHub is protected:
+every change goes through a pull request from a branch (no direct push to
+`master`).
+
 Commit identity used so far: `TNapravnik <tomasnapravnik@seznam.cz>`, plus the
 co-author/session trailer lines required by the harness.
 
