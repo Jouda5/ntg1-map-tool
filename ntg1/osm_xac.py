@@ -2144,6 +2144,18 @@ def too_large(tiles: list, sizes: dict, spare: int, shrink=frozenset()) -> list:
     return out
 
 
+def blocks_wanted(tiles: list, sizes: dict, shrink=frozenset()) -> int:
+    """The spare block numbers the layout of ``tiles`` takes where there are enough
+    (``sizes``, ``shrink``: as for ``too_large``, whose count this follows)."""
+    n = 0
+    for t in tiles:
+        k, bands = sizes[t]
+        if t in shrink:
+            k = min(k, max(1, sum(xac_tile.allot_blocks(bands, 0, xac_tile.MAX_TILE_BLOCKS))))
+        n += max(0, sum(xac_tile.allot_blocks(bands, k, max(0, xac_tile.MAX_TILE_BLOCKS - k))) - k)
+    return n
+
+
 def _tile_stamp(t) -> str:
     """What a tile's input depends on: the old tile, the extract's part, the options."""
     import hashlib
@@ -2165,6 +2177,35 @@ class TileTooLarge(InvalidError):
     def __init__(self, tiles, message: str):
         super().__init__(message)
         self.tiles = list(tiles)
+
+
+class NoBlockNumbers(InvalidError):
+    """The tiles together need more block numbers than the disc has left. All tiles of a
+    disc share one u16 range (``subset.spare_blocks``: 805 are free on the whole V19 disc,
+    many thousands once regions are left out), so splitting a tile does not help: the new
+    piece takes numbers of its own."""
+
+    def __init__(self, need: int, spare: int):
+        super().__init__("Not enough spare block numbers: the new roads need at least %d more, the disc has %d left. "
+                         "Leave out regions to free the numbers of their tiles." % (need, spare))
+        self.need, self.spare = need, spare
+
+
+# links per block for the least a tile can need: more than any tile measured had (Czechia's
+# tiles that grew: 1,590-1,955), as this stops a build for good where a split only costs time
+SURE_LINKS_PER_BLOCK = 2250
+
+
+def least_blocks(links: dict, blocks: dict, over, halves=frozenset()) -> int:
+    """The block numbers a group takes at the very least, known once its roads are read:
+    ``links`` {tile: links of its road graph}, ``blocks`` {tile: (its level-1 blocks, its
+    blocks of all levels)}. A tile in ``over`` is split, and the new piece starts with as
+    many blocks as the tile has (``tile_add.clone_tile``); another tile grows by what its
+    links need beyond its level-1 blocks. ``halves`` use only the blocks they need and are
+    not counted."""
+    over = set(over)
+    return sum(blocks[t][1] for t in over) + sum(
+        max(0, n // SURE_LINKS_PER_BLOCK - blocks[t][0]) for t, n in links.items() if t not in over and t not in halves)
 
 
 class _Cuts:
@@ -2770,6 +2811,12 @@ def build_group(disc, tiles: list, osm, include=None, simplify_m: Optional[float
         if max_links is not None:
             links = {t: (getattr(graphs[t], "counts", None) or (0, len(graphs[t].links)))[1] for t in tiles}
             over = [t for t in tiles if links[t] > max_links]
+            from .subset import tile_table
+            table = tile_table(disc)
+            rows = {t: [table.rows[(table.codes.index(t[6:]), lv)][0] for lv in (1, 2, 3, 4)] for t in tiles}
+            need = least_blocks(links, {t: (rows[t][0], sum(rows[t])) for t in tiles}, over, set(halves))
+            if need > len(spare or ()):
+                raise NoBlockNumbers(need, len(spare or ()))
             if over:
                 raise TileTooLarge(over, "More links than a tile can hold (%d): %s" % (
                     max_links, ", ".join("%s %d" % (t, links[t]) for t in over)))
@@ -3029,8 +3076,13 @@ def build_group(disc, tiles: list, osm, include=None, simplify_m: Optional[float
         return _cached("%s-%s-sizes" % (t, key), estimate, cache)
     if progress:
         progress("checking the size of %d tiles before the layout" % len(tiles))
-    over = too_large(tiles, dict(zip(tiles, _run(sizes_of, tiles, workers))), len(spare), set(halves))
+    sizes = dict(zip(tiles, _run(sizes_of, tiles, workers)))
+    over = too_large(tiles, sizes, len(spare), set(halves))
     if over:
+        # tiles that would fit if the disc had more numbers: no split helps them
+        dense = {t for t, _ in too_large(tiles, sizes, len(tiles) * xac_tile.MAX_TILE_BLOCKS, set(halves))}
+        if any(t not in dense for t, _ in over):
+            raise NoBlockNumbers(blocks_wanted([t for t in tiles if t not in dense], sizes, set(halves)), len(spare))
         raise TileTooLarge([t for t, _ in over], "Too much data for the blocks a tile may have: %s" % "; ".join(
             "%s about %d bytes for %d blocks" % (t, b, k) for t, (b, k) in over))
     # with a cache, each tile's layout is kept too, named by all that came before it
@@ -3134,7 +3186,9 @@ def build_group(disc, tiles: list, osm, include=None, simplify_m: Optional[float
                 laid[t], took[t] = r, numbers_in(r[2])
         theirs, stops = numbers_in_turn(tiles, spare, took)
         if stops is not None:
-            raise TileTooLarge([stops], "%s: %s" % (stops, why.get(stops) or "no block numbers left for its %d more blocks" % len(took[stops])))
+            if took[stops] is not None:         # it fits, but the tiles before it took the numbers
+                raise NoBlockNumbers(sum(len(took[t]) for t in tiles if took[t]), len(spare))
+            raise TileTooLarge([stops], "%s: %s" % (stops, why[stops]))
         if progress:
             progress("putting the layouts of %d tiles together (%d with extra blocks, %d blocks)" % (
                 len(tiles), sum(1 for t in tiles if took[t]), sum(len(took[t]) for t in tiles)))

@@ -171,6 +171,17 @@ class DiscTests(unittest.TestCase):
         self.assertEqual(oc.region_codes(self.disc, {11, 5}, self.table), ["CH", "IR", "LI", "UK"])
         self.assertEqual(len(oc.region_codes(self.disc, {6}, self.table)), 15)
 
+    def test_splits_the_disc_has_no_numbers_for(self):
+        """Known before anything is read from OSM: each piece takes its tile's blocks again."""
+        from ntg1.osm_xac import NoBlockNumbers
+        from ntg1.tile_split import split_tiles
+        parents = [c for c in self.table.codes if c[:2] == "DE"][:109]
+        pairs = list(zip(parents, oc.new_codes(self.table)))
+        with self.assertRaises(NoBlockNumbers) as e:
+            split_tiles(self.disc, pairs, None)
+        self.assertEqual(e.exception.spare, 805)
+        self.assertGreater(e.exception.need, 805)
+
     def test_new_codes_sort_last(self):
         codes = oc.new_codes(self.table)
         self.assertEqual([next(codes), next(codes)], ["ZZ00", "ZZ01"])

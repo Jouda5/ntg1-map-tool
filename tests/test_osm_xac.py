@@ -545,6 +545,35 @@ class TooLargeTests(unittest.TestCase):
         self.assertEqual([t for t, _ in osm_xac.too_large(["H", "T"], sizes, 1, {"H"})], ["T"])
 
 
+class NoBlockNumbersTests(unittest.TestCase):
+    """The checks that stop a build the disc has too few block numbers for."""
+
+    def test_the_least_a_group_needs(self):
+        from ntg1.osm_xac import SURE_LINKS_PER_BLOCK as L, least_blocks
+        links = {"A": 40 * L, "B": 5 * L, "C": 2 * L, "H": 30 * L}
+        blocks = {"A": (20, 23), "B": (3, 4), "C": (6, 7), "H": (20, 23)}
+        # A is split (its 23 blocks again), B grows by 2, C fits, the half H is not counted
+        self.assertEqual(least_blocks(links, blocks, ["A"], {"H"}), 25)
+        self.assertEqual(least_blocks(links, blocks, [], {"A", "H"}), 2)
+
+    def test_the_layouts_blocks(self):
+        from ntg1 import osm_xac
+        from ntg1.xac_tile import BLOCK_BYTES as B
+        sizes = {"A": (2, [3 * B]), "B": (2, [2 * B, B]), "C": (2, [B]), "H": (10, [B]), "I": (10, [4 * B])}
+        tiles = list(sizes)
+        n = osm_xac.blocks_wanted(tiles, sizes, {"H", "I"})
+        self.assertEqual(n, 2)
+        # the count is what too_large needs to pass, no more and no less
+        self.assertEqual(osm_xac.too_large(tiles, sizes, n, {"H", "I"}), [])
+        self.assertTrue(osm_xac.too_large(tiles, sizes, n - 1, {"H", "I"}))
+
+    def test_not_a_tile_to_split(self):
+        from ntg1 import osm_xac
+        e = osm_xac.NoBlockNumbers(900, 805)
+        self.assertNotIsInstance(e, osm_xac.TileTooLarge)     # build_routing would split and go on
+        self.assertIn("at least 900 more, the disc has 805", str(e))
+
+
 class BorderRemapTests(unittest.TestCase):
     def test_every_old_node_at_a_place_gets_a_new_address(self):
         from types import SimpleNamespace as N

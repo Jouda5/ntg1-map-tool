@@ -83,7 +83,12 @@ Marino and the Vatican with Italy, Gibraltar with Spain.
 Block numbers are one u16 range for the whole disc with 806 spare, and the
 extra blocks of a grown tile take temporary numbers from them until the
 renumbering. Czechia alone took 211. A larger country, or several, needs
-the numbers that left-out regions free.
+the numbers that left-out regions free: on the whole disc Germany, Poland
+and the Netherlands ran out of them (Dec 21-22). The build works out the
+least it needs as soon as the roads are read, and again before the splits
+and the layout, and stops with `NoBlockNumbers` when the disc has fewer
+(`osm_xac.least_blocks`): no split can help then, as each new piece starts
+with as many blocks as its tile.
 
 With `--regions` (`build(..., keep_regions=…)`) the kept regions are
 renumbered first, as the subset numbers them (`subset.kept_members`): a
