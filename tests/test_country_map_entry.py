@@ -253,6 +253,31 @@ class CollationTests(unittest.TestCase):
                          ["BYSTRINOVA", "BZENECKA", "BÖHMOVA", "CACOVICE"])
         self.assertLess(last("ZVONKOVA"), last("5. KVETNA"))             # digits after letters in both
 
+    def test_the_letters_of_the_nordic_countries(self):
+        names = ["VESTERVEJ", "ZENITVEJ", "ÆBLEVEJ", "ØSTERGADE", "ÅVEJ", "ÜBERVEJ", "1. MAJ VEJ"]     # Denmark, Norway
+        self.assertEqual(sorted(reversed(names), key=lu.nordic), names)
+        self.assertNotEqual(sorted(names, key=lu.collation_key), names)
+        names = ["WENNERTS VÄG", "VERKSTADSGATAN", "WESTRUPS VÄG", "VETERINÄRVÄGEN", "YRVÄGEN", "ÅKERVÄGEN", "ÄNGSVÄGEN", "ÖSTERGATAN"]
+        self.assertEqual(sorted(reversed(names), key=lu.swedish), names)
+
+    def test_a_country_has_the_order_of_its_own_lists(self):
+        class Commune:
+            def __init__(self, *names):
+                self.names = [(n,) for n in names]
+
+        class Country:
+            key = None
+
+        def chosen(*lists):
+            return lu.choose_collation(Country(), [Commune(*names) for names in lists])
+        self.assertIs(chosen(["MÜHLE", "MUHR"], ["ALLEE", "ZOLL"]), lu.collation_key)
+        self.assertEqual(chosen(["MUZEJNI", "MÜHLOVA"], ["ALEJ", "ZELENA"]).keywords, {"umlauts_last": True})
+        self.assertIs(chosen(["VANGEN", "ÆBLEVEJ", "ØSTERGADE", "ÅVEJ"], ["VEJEN", "WAIS"]), lu.nordic)
+        self.assertIs(chosen(["WENNERTS VÄG", "VERKSTADSGATAN", "ÅKERVÄGEN", "ÄNGSVÄGEN"], ["ASPVÄGEN", "ÅVÄGEN"]), lu.swedish)
+        # Belgium: a few lists out of order do not make another country's rule its own
+        self.assertIs(chosen(*[["AVENUE", "RUE"]] * 9, ["RUE", "AVENUE"]), lu.collation_key)
+        self.assertIs(chosen(["ZENITVEJ", "ÅVEJ"], ["RUE", "AVENUE"]), lu.collation_key)       # nor one that fits no better
+
 
 LIT = "ED722a.LIT"
 DIRECTORY_END = 0x1FF8 + 44401 * 6

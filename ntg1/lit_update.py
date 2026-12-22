@@ -59,15 +59,17 @@ _COORD_BYTES = {8: 2, 12: 3, 16: 4, 24: 6}
 _TEXT_FIELDS = (32, 75, 77, 137, 138)       # token-coded text outside the name pages (none in a country's blocks)
 
 
-def collation_key(text: str, umlauts_last: bool = False) -> list:
+def collation_key(text: str, umlauts_last: bool = False, last: str = "") -> list:
     """The order of the name lists: Ä, Ö, Ü as AE, OE, UE; space and punctuation before
     letters, digits after them (measured on Luxembourg's 630 lists). ``umlauts_last``:
     Ä, Ö, Ü as letters of their own after Z, the order of the Czech lists (all 6,252
-    of them follow it, 19 of them break the other rule)."""
+    of them follow it, 19 of them break the other rule). ``last``: the letters after Z, in
+    their order (``nordic``)."""
     out = []
+    last = last or (UMLAUTS if umlauts_last else "")
     for ch in text:
-        if umlauts_last and ch in UMLAUTS:
-            out.append(100 + ord("Z") + 1 + UMLAUTS.index(ch))
+        if ch in last:
+            out.append(100 + ord("Z") + 1 + last.index(ch))
             continue
         for c in EXPAND.get(ch, ch):
             if c in PUNCTUATION:
@@ -79,6 +81,20 @@ def collation_key(text: str, umlauts_last: bool = False) -> list:
             else:
                 out.append(50 + ord(c) % 40)
     return out
+
+
+def nordic(text: str) -> list:
+    """The order of the lists of Norway (all 500 lists of streets on V19), Denmark (282 of
+    283) and Finland (all 1,073): Æ, Ø, Å, Ä, Ö and Ü after Z. By ``collation_key`` 26, 17
+    and 475 of them are in order: a new VESTERVEJ went behind ÅVEJ, where the V of the
+    letter index does not lead."""
+    return collation_key(text, last="ÆØÅÄÖÜ")
+
+
+def swedish(text: str) -> list:
+    """The order of Sweden's lists (all 984): ``nordic``, and W is a V (WENNERTS VÄG,
+    VERKSTADSGATAN)."""
+    return nordic(text.replace("W", "V"))
 
 
 class _To:
@@ -1218,11 +1234,18 @@ def _bare_name_left(session: Session, c, bare: set) -> int:
 def choose_collation(session: Session, found: list):
     """Set ``session.key`` to the order the country's own lists follow: the one of
     ``collation_key`` under which none of them is out of order (Luxembourg's rule when
-    both or neither fit)."""
-    def fits(key):
-        return all(all(key(a[0]) <= key(b[0]) for a, b in zip(c.names, c.names[1:])) for c in found)
+    both or neither fit), or, where many of them are, the one of the Nordic countries that
+    has nearly all in order (one of Denmark's 283 has A-VEJ before A. C. MEYERS VÆNGE)."""
+    def out(key) -> int:
+        return sum(any(key(a[0]) > key(b[0]) for a, b in zip(c.names, c.names[1:])) for c in found)
     last = functools.partial(collation_key, umlauts_last=True)
-    session.key = last if not fits(collation_key) and fits(last) else collation_key
+    session.key, worst = collation_key, out(collation_key)
+    if worst and not out(last):
+        session.key = last
+    elif 4 * worst > len(found):
+        fewest, best = min((out(key), k) for k, key in enumerate((nordic, swedish)))
+        if 10 * fewest < worst:
+            session.key = (nordic, swedish)[best]
     return session.key
 
 
