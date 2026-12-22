@@ -2179,6 +2179,16 @@ class TileTooLarge(InvalidError):
         self.tiles = list(tiles)
 
 
+class TilesWithoutRoads(InvalidError):
+    """Tiles (``tiles``, names like ``ED722_HR0N``) OSM has no road for: sea, or a corner of
+    the country outside its extract. There is nothing to build them from, so they stay as
+    the disc has them: the caller leaves them out of the group."""
+
+    def __init__(self, tiles):
+        super().__init__("No roads in OSM for %s" % ", ".join(tiles))
+        self.tiles = list(tiles)
+
+
 class NoBlockNumbers(InvalidError):
     """The tiles together need more block numbers than the disc has left. All tiles of a
     disc share one u16 range (``subset.spare_blocks``: 805 are free on the whole V19 disc,
@@ -2758,7 +2768,8 @@ def build_group(disc, tiles: list, osm, include=None, simplify_m: Optional[float
     when a tile has more links than this (the hours of the group's searches are not
     spent on a build that cannot fit). A tile that passes and still needs more blocks
     than it may have stops the build with ``TileTooLarge`` before the layout, together
-    with every other such tile (``too_large``)."""
+    with every other such tile (``too_large``). Tiles OSM has no road for stop it with
+    ``TilesWithoutRoads``: they are for the caller to leave out."""
     from . import higher_levels as hl
     from .costs import CostTables
     from .xac_relayout import overlay
@@ -2808,8 +2819,11 @@ def build_group(disc, tiles: list, osm, include=None, simplify_m: Optional[float
         for t, (sides[t], graphs[t]) in zip(tiles, _run(_graph_job, tiles, workers, weight, size=size, report=progress, done=lambda t, r: P.advance(
                 progress, "roads", 1, "%s: %d nodes, %d links from OSM" % ((t,) + _graph_counts(r[1]))))):
             pass
+        links = {t: (getattr(graphs[t], "counts", None) or (0, len(graphs[t].links)))[1] for t in tiles}
+        bare = [t for t in tiles if not links[t] and t not in halves]
+        if bare:
+            raise TilesWithoutRoads(bare)
         if max_links is not None:
-            links = {t: (getattr(graphs[t], "counts", None) or (0, len(graphs[t].links)))[1] for t in tiles}
             over = [t for t in tiles if links[t] > max_links]
             from .subset import tile_table
             table = tile_table(disc)

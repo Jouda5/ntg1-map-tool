@@ -38,6 +38,11 @@ Italy's (not checked yet). Each extract is read once, cut into the parts of
 its tiles in a process of its own, and a country with several extracts gets
 the parts of each tile joined.
 
+A tile OSM has no road for (sea, or a corner of the country outside its
+extract) stays as the disc has it, like the disc's empty tiles: Croatia's
+`HR0N` stopped the build until Dec 22. 38 tiles of 12 countries have a block
+but no road on the disc itself.
+
 ## The steps
 
 1. The extracts are cut into tile parts (`osm_xac.write_clips`), kept in the

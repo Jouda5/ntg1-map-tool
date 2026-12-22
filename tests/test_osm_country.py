@@ -208,6 +208,36 @@ class SubsetViewTests(unittest.TestCase):
         self.assertTrue(all(table.rows[(model, lv)][0] == 0 for lv in (1, 2, 3, 4)))
 
 
+class TilesWithoutRoadsTests(unittest.TestCase):
+    def test_they_are_left_out_and_the_rest_is_built(self):
+        """Croatia's HR0N: no road in OSM, none on the disc (Dec 22)."""
+        import os
+        import tempfile
+        from unittest import mock
+        from ntg1 import osm_xac
+        disc = support.disc()
+        asked = []
+
+        def build_group(disc, tiles, osm, report=None, **options):
+            asked.append(list(tiles))
+            if "ED722_HR0N" in tiles:
+                raise osm_xac.TilesWithoutRoads(["ED722_HR0N"])
+            report["extra_blocks"] = {}
+            return {"ED722.xah": b""}
+        with tempfile.TemporaryDirectory() as cache:
+            part = os.path.join(cache, "part")
+            open(part, "wb").close()
+            files = {t: part for t in oc.country_tiles(disc, "HR")}
+            report = {}
+            with mock.patch.object(osm_xac, "build_group", build_group), mock.patch.object(oc, "clips", lambda *a: files), \
+                    mock.patch.object(oc, "missing_extracts", lambda *a: []):
+                replaced, added, extra = oc.build_routing(disc, ["HR"], report, cache=cache)
+        self.assertEqual(len(asked), 2)
+        self.assertEqual(set(asked[0]) - set(asked[1]), {"ED722_HR0N"})
+        self.assertEqual(report["country_tiles"], {"HR": asked[1]})     # the map and the entry leave it out too
+        self.assertEqual((replaced, added, extra), ({"ED722.xah": b""}, {}, {}))
+
+
 class EntryTests(unittest.TestCase):
     def test_country_by_code(self):
         from ntg1.lit import LitFile
