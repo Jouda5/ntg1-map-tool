@@ -378,8 +378,14 @@ sets):
   of their own (`BZENECKA` < `BÖHMOVA` < `CACOVICE`, `TRESNOVA` <
   `TRÄGERUV DVUR`); 19 of them break the Luxembourg rule, none this one.
   Czech names are stored without háček and čárka, and `CH` is not a letter
-  of its own. `choose_collation` takes the rule under which none of the
-  country's lists is out of order.
+  of its own. **The Nordic countries** (Dec 22) have Æ, Ø, Å, then Ä, Ö, Ü
+  after Z: all 500 lists of Norway, all 1,073 of Finland, 282 of Denmark's
+  283 (the other has `A-VEJ` < `A. C. MEYERS VÆNGE`). In Sweden W is a V as
+  well (`WENNERTS VÄG` < `VERKSTADSGATAN`): all 984 lists. By the
+  Luxembourg rule 474, 598, 266 and 917 of them are out of order; a new
+  `VESTERVEJ` went behind `ÅVEJ`, where the V of the letter index does not
+  lead. `choose_collation` takes the rule under which none of the country's
+  lists is out of order, or nearly none.
 - *Letter index*: 101 = the number of names, 45 = the first name; one item
   per first letter in list order, each leading to the page that starts
   with the letter's first name, else to that name. A letter with many

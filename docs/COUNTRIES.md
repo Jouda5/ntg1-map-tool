@@ -32,11 +32,26 @@ against the Geofabrik index, Dec 6). They are read from `~/.cache/ntg1/osm`
 under Geofabrik's file names (`czech-republic-latest.osm.pbf`); this step
 does not download. A country can need several extracts: `CS` takes Serbia,
 Montenegro and Kosovo; `UK` takes the United Kingdom, the Isle of Man and
-Guernsey/Jersey (its tiles reach the Channel Islands). Gibraltar, San Marino
+Guernsey/Jersey (its tiles reach the Channel Islands); `SP` takes Spain and,
+since Dec 22, the Canary Islands, which Geofabrik has under Africa: without
+them the islands' tiles silently kept the disc's roads. Of all 38 countries no
+other tile larger than 2 KB lies outside its extracts. Gibraltar, San Marino
 and the Vatican have no extract of their own and are taken from Spain's and
-Italy's (not checked yet). Each extract is read once, cut into the parts of
+Italy's (built Dec 22). Each extract is read once, cut into the parts of
 its tiles in a process of its own, and a country with several extracts gets
 the parts of each tile joined.
+
+A tile OSM has no road for (sea, or a corner of the country outside its
+extract) stays as the disc has it, like the disc's empty tiles: Croatia's
+`HR0N` stopped the build until Dec 22. 38 tiles of 12 countries have a block
+but no road on the disc itself.
+
+Greek names (OSM has them in Greek letters) are written as V19 writes Greece:
+ELOT 743 letters, a person's surname first, no "Οδός" before a name, the kind
+of street after a comma in the lists (`VENIZELOU ELEFTHERIOU, LEOFOROS`) and
+first on the map. Against OSM of Dec 2026, 59 % of the Greek-named road
+pieces then have a name that V19 has letter for letter (`latin.greek_name`,
+`street_names.disc_text`).
 
 ## The steps
 
@@ -83,7 +98,12 @@ Marino and the Vatican with Italy, Gibraltar with Spain.
 Block numbers are one u16 range for the whole disc with 806 spare, and the
 extra blocks of a grown tile take temporary numbers from them until the
 renumbering. Czechia alone took 211. A larger country, or several, needs
-the numbers that left-out regions free.
+the numbers that left-out regions free: on the whole disc Germany, Poland
+and the Netherlands ran out of them (Dec 21-22). The build works out the
+least it needs as soon as the roads are read, and again before the splits
+and the layout, and stops with `NoBlockNumbers` when the disc has fewer
+(`osm_xac.least_blocks`): no split can help then, as each new piece starts
+with as many blocks as its tile.
 
 With `--regions` (`build(..., keep_regions=…)`) the kept regions are
 renumbered first, as the subset numbers them (`subset.kept_members`): a

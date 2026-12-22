@@ -40,7 +40,7 @@ from .link_attributes import decode
 from .model import PEDESTRIAN, distance_m
 from .model_xac import functional_class
 from .osm_tile import _BIAS
-from .latin import fold
+from .latin import fold, greek_name
 
 LAYER_CATEGORIES = {0: 7, 1: 3, 2: 2, 3: 1, 4: 1}       # the highest road category a layer shows
 NAME_LAYERS = (0, 1)                                    # layers whose labels carry street names
@@ -52,9 +52,16 @@ TILE_BYTES, TILE_ELEMENTS = 32000, 1400                 # the original's largest
 SPECK = 300.0                                           # shortest line that touches no other, from layer 1 up (units)
 MOTORWAY = ("motorway", "motorway_link")
 KEPT_ACCENTS = "ÄÖÜ"
-# the countries whose road numbers without letters (Lithuania's 141) are written on the map.
-# The original has such numbers in 13 countries; the others follow when they are looked at
-NUMBERS_ALONE = ("LT",)
+# the countries whose road numbers without letters (Lithuania's 141, Czechia's 35) are written
+# on the map: those where OSM's numbers are the original's (docs/GDB-LIT.md, "Road numbers").
+# Not Poland, Finland and Switzerland: their maps show next to none of the numbers of three digits
+# that OSM gives the secondary roads; not Greece (Greek letters in OSM) and Latvia (P numbers)
+NUMBERS_ALONE = ("BG", "CZ", "DM", "EE", "HU", "LT", "NO", "SK", "SW")
+# the countries whose map shows an E number only on a road without a national number (Czechia's
+# Jizni spojka "E55~E65", the D1 "D1" alone): OSM has the E numbers as ``int_ref``. Elsewhere
+# the original writes E numbers on more roads (Lithuania's A1 is "E85" on 1,118 lines), so
+# the others read ``ref`` alone until they are looked at
+E_WITHOUT_NUMBER = ("CZ",)
 PLAIN_SHIELD = " "                                      # as France's D and Poland's national roads have it
 
 
@@ -85,7 +92,7 @@ def base_attribute(cat: int, tunnel: bool, bridge: bool) -> int:
 def display_text(name: str) -> str:
     """A name as the map writes it: upper case, without accents except Ä, Ö, Ü."""
     out = []
-    for ch in name.upper().replace("’", "'").replace("‘", "'").replace("–", "-").replace("—", "-"):
+    for ch in greek_name(name).upper().replace("’", "'").replace("‘", "'").replace("–", "-").replace("—", "-"):
         if ch in KEPT_ACCENTS or ord(ch) < 128:
             out.append(ch)
         else:
@@ -102,18 +109,28 @@ def number_kind(number: str) -> str:
     return "" if m is None else m.group(1) or "#" * len(m.group(2))
 
 
-def road_numbers(tags: Optional[dict], shields: dict) -> list:
+def road_numbers(tags: Optional[dict], shields: dict, international: bool = False) -> list:
     """The road numbers of a way that the area's maps show: [(shield letter, number)]. Where
     ``shields`` has numbers without letters, two at most and with one shield, as every label
-    of the original's Lithuania: A16 and 130 never stand together."""
+    of the original's Lithuania: A16 and 130 never stand together. ``international``: a way
+    whose ``ref`` gives no number shows its E numbers (OSM's ``int_ref``), as Czechia's map
+    does on the roads without a national number (``E_WITHOUT_NUMBER``)."""
+    out = _numbers((tags or {}).get("ref"), shields)
+    if international and not out:
+        out = _numbers((tags or {}).get("int_ref"), shields)
+    if any(kind[:1] == "#" for kind in shields):
+        return [n for n in out if n[0] == out[0][0]][:2]
+    return out
+
+
+def _numbers(refs: Optional[str], shields: dict) -> list:
+    """[(shield letter, number)] of the numbers of a ``ref`` the shields know."""
     out = []
-    for part in ((tags or {}).get("ref") or "").split(";"):
+    for part in (refs or "").split(";"):
         number = part.replace(" ", "").upper()
         letter = shields.get(number) or shields.get(number_kind(number))
         if letter and (letter, number) not in out:
             out.append((letter, number))
-    if any(kind[:1] == "#" for kind in shields):
-        return [n for n in out if n[0] == out[0][0]][:2]
     return out
 
 
@@ -152,11 +169,28 @@ def shield_letters(gdb, box, area: "Area", layer: int = 0, workers: int = 1, alo
     letter than their kind (Estonia's 10 and 92 are main roads, its other numbers of two
     digits are not). ``workers`` > 1: the clusters' tiles are read in that many forked
     processes (Germany's 10,291 tiles: five minutes in one loop, Dec 17)."""
+    return country_shields(gdb, box, area, {"": (None, alone)}, layer, workers)[""]
+
+
+def country_shields(gdb, box, area: "Area", countries: dict, layer: int = 0, workers: int = 1) -> dict:
+    """``shield_letters`` for each country of a build, read in one pass: {code: shields}.
+    ``countries``: {code: (the country's own ``Area`` or None for all of ``area``, alone)};
+    a line counts for the first country whose area holds all its points. Each country has
+    letters of its own (Czechia's numbers without letters have "ü", Lithuania's "º"), and
+    only the countries in ``NUMBERS_ALONE`` learn those."""
     L = gdb.layer(layer)
     clusters = list(gdb.clusters_in(L, *box))
+    order = list(countries)
+
+    def owner(points) -> Optional[str]:
+        for code in order:
+            own = countries[code][0]
+            if own is None or len(order) == 1 or all(own.inside(p) for p in points):
+                return code
+        return None
 
     def some(span) -> dict:
-        """{(number, letter): lines} of the clusters ``span``."""
+        """{(country, number, letter): lines} of the clusters ``span``."""
         seen = Counter()
         for ci in clusters[span[0]:span[1]]:
             entries, dictionary = gdb.cluster(L, ci)
@@ -172,13 +206,18 @@ def shield_letters(gdb, box, area: "Area", layer: int = 0, workers: int = 1, alo
                     if not is_road(el) or not 0 <= i < len(raw):
                         continue
                     text = expand_tokens(raw[i], dictionary).decode("latin-1")
-                    if "§" not in text or not all(area.inside((origin[0] + (x << L.shift), origin[1] + (y << L.shift)))
-                                                  for x, y, _ in el.points):
+                    if "§" not in text:
+                        continue
+                    points = [(origin[0] + (x << L.shift), origin[1] + (y << L.shift)) for x, y, _ in el.points]
+                    if not all(area.inside(p) for p in points):
+                        continue
+                    code = owner(points)
+                    if code is None:
                         continue
                     for part in text.split("~"):
                         kind = number_kind(part[2:]) if part[1:2] == "§" else ""
-                        if kind and (alone or kind[0] != "#"):
-                            seen[part[2:], part[0]] += 1
+                        if kind and (countries[code][1] or kind[0] != "#"):
+                            seen[code, part[2:], part[0]] += 1
         return dict(seen)
     spans, weight = _cluster_jobs(L, clusters, TILES_A_JOB)
     if workers > 1 and len(spans) > 1:
@@ -186,16 +225,19 @@ def shield_letters(gdb, box, area: "Area", layer: int = 0, workers: int = 1, alo
         parts = run_forked(some, spans, workers, size=lambda span: sum(weight[span[0]:span[1]]) << 14)
     else:
         parts = [some((0, len(clusters)))]
-    numbers, kinds = defaultdict(Counter), defaultdict(Counter)
+    numbers = {code: defaultdict(Counter) for code in order}
+    kinds = {code: defaultdict(Counter) for code in order}
     for part in parts:                      # in the clusters' order: a letter counted first stays first
-        for (number, letter), n in part.items():
-            numbers[number][letter] += n
-            kinds[number_kind(number)][letter] += n
-    out = {kind: c.most_common(1)[0][0] for kind, c in kinds.items()}
-    for number, c in numbers.items() if alone else ():
-        letter = c.most_common(1)[0][0]
-        if letter != out[number_kind(number)]:
-            out[number] = letter
+        for (code, number, letter), n in part.items():
+            numbers[code][number][letter] += n
+            kinds[code][number_kind(number)][letter] += n
+    out = {}
+    for code in order:
+        out[code] = shields = {kind: c.most_common(1)[0][0] for kind, c in kinds[code].items()}
+        for number, c in numbers[code].items() if countries[code][1] else ():
+            letter = c.most_common(1)[0][0]
+            if letter != shields[number_kind(number)]:
+                shields[number] = letter
     return out
 
 
@@ -630,23 +672,32 @@ class Segments:
 def packed_segments(roads, shields: dict) -> Segments:
     """``segments`` of built roads as ``Segments``; the roads are read one after another
     (an iterator will do: a country's are never one list)."""
+    return country_segments([(roads, shields)])
+
+
+def country_segments(groups) -> Segments:
+    """``packed_segments`` of several countries' roads: [(roads, the country's shields)], or
+    [(roads, shields, international)] (``road_numbers``)."""
     out = Segments()
-    names, numbers = {}, {}
-    for a, b, word, pair, tags in roads:
-        if a == b:
-            continue
-        at = decode(word, pair)
-        cat = category(word, tags)
-        sign = {"forward": 1, "backward": -1}.get(at.direction, 0)
-        raw = tags.get("name") if tags else None
-        if raw not in names:
-            names[raw] = (display_text(raw) if raw else None) or None
-        ref = tags.get("ref") if tags else None
-        if ref not in numbers:
-            numbers[ref] = tuple(road_numbers(tags, shields))
-        ramp = bool(at.ramp) or str((tags or {}).get("highway", "")).endswith("_link")
-        out.append((a, b, cat, (0x800 if at.tunnel else 0) | (0x1000 if at.bridge else 0), sign, names[raw],
-                    numbers[ref], bool(at.roundabout), ramp, False))
+    names = {}
+    for roads, shields, *more in groups:
+        international = bool(more and more[0])
+        numbers = {}
+        for a, b, word, pair, tags in roads:
+            if a == b:
+                continue
+            at = decode(word, pair)
+            cat = category(word, tags)
+            sign = {"forward": 1, "backward": -1}.get(at.direction, 0)
+            raw = tags.get("name") if tags else None
+            if raw not in names:
+                names[raw] = (display_text(raw) if raw else None) or None
+            ref = (tags.get("ref"), tags.get("int_ref") if international else None) if tags else None
+            if ref not in numbers:
+                numbers[ref] = tuple(road_numbers(tags, shields, international))
+            ramp = bool(at.ramp) or str((tags or {}).get("highway", "")).endswith("_link")
+            out.append((a, b, cat, (0x800 if at.tunnel else 0) | (0x1000 if at.bridge else 0), sign, names[raw],
+                        numbers[ref], bool(at.roundabout), ramp, False))
     out.even_categories()
     return out
 
@@ -1418,6 +1469,26 @@ def report_area(report: dict) -> Area:
     return Area(list(report["sides"].values()))
 
 
+def build_shields(gdb, report: dict, area: Area, box: tuple, workers: int = 1) -> tuple:
+    """The shields of each country of a ``build_group`` report, learnt from the original's
+    labels inside the country's own tiles (``country_shields``), and the tiles with roads
+    for each: ({code: shields}, [(code, [tile, ...])]). The tiles of no country of
+    ``report["country_tiles"]`` (a report without it) get the letters of the whole area,
+    without numbers alone."""
+    built = [t for t, v in report.items() if isinstance(v, dict) and "roads" in v]
+    of_tile = {t: code for code, tiles in (report.get("country_tiles") or {}).items() for t in tiles}
+    groups = defaultdict(list)
+    for t in built:
+        groups[of_tile.get(t, "")].append(t)
+    sides = report.get("sides") or {}
+    several = len(groups) > 1
+    countries = {code: (Area([sides[t] for t in tiles if t in sides]) if several and code else None,
+                        code in NUMBERS_ALONE)
+                 for code, tiles in sorted(groups.items(), key=lambda kv: kv[0] == "")}
+    shields = country_shields(gdb, box, area, countries, workers=workers) if countries else {}
+    return shields, list(groups.items())
+
+
 def gdb_for_tiles(gdb, report: dict, osm=None, progress=None, include=None, left_out: Optional[list] = None,
                   land_use=None, workers: int = 1, part=None) -> dict:
     """Replacement map tiles for the area of the tiles of a ``build_group`` report
@@ -1428,11 +1499,10 @@ def gdb_for_tiles(gdb, report: dict, osm=None, progress=None, include=None, left
     ``workers``, ``part``: ``rebuild_area``'s). ``report["map"]`` gets the counts per layer."""
     area = report_area(report)
     box = area_box(area)
-    codes = report.get("country_tiles") or ()           # one set of shields for all the countries of a build
-    shields = shield_letters(gdb, box, area, workers=workers, alone=bool(codes) and all(c in NUMBERS_ALONE for c in codes))
+    shields, groups = build_shields(gdb, report, area, box, workers)
     # in arrays, a tile's roads after another: a country's segments are never a list
-    segs = packed_segments((r for v in report.values() if isinstance(v, dict) and "roads" in v for r in v["roads"]),
-                           shields)
+    segs = country_segments((((r for t in tiles for r in report[t]["roads"]), shields[code], code in E_WITHOUT_NUMBER)
+                             for code, tiles in groups))
     if osm is not None:
         from .osm_tile import wanted
         segs.extend(left_out_segments(osm, area, wanted(include) if include is not None else None))

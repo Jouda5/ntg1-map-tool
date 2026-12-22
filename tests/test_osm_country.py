@@ -26,6 +26,9 @@ class TableTests(unittest.TestCase):
             self.assertEqual([os.path.basename(f) for f, _ in missing],
                              ["united-kingdom-latest.osm.pbf", "isle-of-man-latest.osm.pbf",
                               "guernsey-jersey-latest.osm.pbf"])
+            # the Canary Islands are not in Europe's Spain (Dec 22: their tiles stayed V19's)
+            self.assertIn("https://download.geofabrik.de/africa/canary-islands-latest.osm.pbf",
+                          [url for _, url in oc.missing_extracts(["SP"], d)])
         with self.assertRaises(Exception):
             oc.country("XX")
 
@@ -171,6 +174,17 @@ class DiscTests(unittest.TestCase):
         self.assertEqual(oc.region_codes(self.disc, {11, 5}, self.table), ["CH", "IR", "LI", "UK"])
         self.assertEqual(len(oc.region_codes(self.disc, {6}, self.table)), 15)
 
+    def test_splits_the_disc_has_no_numbers_for(self):
+        """Known before anything is read from OSM: each piece takes its tile's blocks again."""
+        from ntg1.osm_xac import NoBlockNumbers
+        from ntg1.tile_split import split_tiles
+        parents = [c for c in self.table.codes if c[:2] == "DE"][:109]
+        pairs = list(zip(parents, oc.new_codes(self.table)))
+        with self.assertRaises(NoBlockNumbers) as e:
+            split_tiles(self.disc, pairs, None)
+        self.assertEqual(e.exception.spare, 805)
+        self.assertGreater(e.exception.need, 805)
+
     def test_new_codes_sort_last(self):
         codes = oc.new_codes(self.table)
         self.assertEqual([next(codes), next(codes)], ["ZZ00", "ZZ01"])
@@ -195,6 +209,36 @@ class SubsetViewTests(unittest.TestCase):
         self.assertGreater(len(subset.spare_blocks(kept)), 64000)
         model = tile_add.empty_model(view)
         self.assertTrue(all(table.rows[(model, lv)][0] == 0 for lv in (1, 2, 3, 4)))
+
+
+class TilesWithoutRoadsTests(unittest.TestCase):
+    def test_they_are_left_out_and_the_rest_is_built(self):
+        """Croatia's HR0N: no road in OSM, none on the disc (Dec 22)."""
+        import os
+        import tempfile
+        from unittest import mock
+        from ntg1 import osm_xac
+        disc = support.disc()
+        asked = []
+
+        def build_group(disc, tiles, osm, report=None, **options):
+            asked.append(list(tiles))
+            if "ED722_HR0N" in tiles:
+                raise osm_xac.TilesWithoutRoads(["ED722_HR0N"])
+            report["extra_blocks"] = {}
+            return {"ED722.xah": b""}
+        with tempfile.TemporaryDirectory() as cache:
+            part = os.path.join(cache, "part")
+            open(part, "wb").close()
+            files = {t: part for t in oc.country_tiles(disc, "HR")}
+            report = {}
+            with mock.patch.object(osm_xac, "build_group", build_group), mock.patch.object(oc, "clips", lambda *a: files), \
+                    mock.patch.object(oc, "missing_extracts", lambda *a: []):
+                replaced, added, extra = oc.build_routing(disc, ["HR"], report, cache=cache)
+        self.assertEqual(len(asked), 2)
+        self.assertEqual(set(asked[0]) - set(asked[1]), {"ED722_HR0N"})
+        self.assertEqual(report["country_tiles"], {"HR": asked[1]})     # the map and the entry leave it out too
+        self.assertEqual((replaced, added, extra), ({"ED722.xah": b""}, {}, {}))
 
 
 class EntryTests(unittest.TestCase):
