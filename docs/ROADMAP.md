@@ -26,6 +26,12 @@ regions are left out (`python3 -m ntg1 osm-regions`,
 so roads never have to meet unmodified tiles. Single countries inside a
 region come after it.
 
+**Changed Dec 21** ([APP.md](APP.md) §12.6): the app keeps the whole of
+Europe and rebuilds the countries the user ticks from OSM, next to the
+original's other countries; regions are left out only when the disc would
+not fit. The builder had done this since Dec 14 (one country rebuilt, the
+rest of its region original, APP.md §12.5).
+
 ## Current goal (from Dec 1, 2026)
 
 Work through the roadmap **without hardware**. Skip, and leave open, every
@@ -111,9 +117,24 @@ work folder of about 6 times the extracts
 ([PERFORMANCE.md](PERFORMANCE.md), "Germany and Poland"; not tried on the
 unit). In the car, `czechia-osm` v7b guides short and long routes (Dec 14
 and Dec 20); resets of the nav box and once of the head unit are still
-open ([HARDWARE-TESTS.md](HARDWARE-TESTS.md), "Next car tests"). Next:
-the first app release for testers (0.2.0, one country rebuilt from OSM
-with the rest of its region original), then those car tests.
+open ([HARDWARE-TESTS.md](HARDWARE-TESTS.md), "Next car tests").
+
+**Dec 21–22:** the repository is public; the app builds only OSM discs, of
+the whole of Europe by default, in its own window (APP.md §12.6); test
+releases 0.2.0 and 0.2.1 are out for testers. A build test of all 38
+countries found and fixed faults that only some countries show (block
+numbers that run out on the whole disc, tiles with no road or no level 2,
+Greek names, the Canary Islands); on Dec 22, 31 countries had built, 9 of
+them only with regions left out ([STATUS.md](STATUS.md) "Where we are").
+Road numbers without letters, as V19 shows them in nine countries
+(Czechia among them), and an outside contributor's fixes for
+Lithuania's destination entry are on master.
+
+**Next:** the final table of the all-country test
+([COUNTRIES.md](COUNTRIES.md)); the car tests that wait (v7c, v7e, v8,
+then a disc from the current master with the road numbers); testers'
+reports from the 0.2.x releases; ferries from OSM and the other open
+points of issue #10.
 
 ### What needs the unit, and what doesn't
 
@@ -144,7 +165,7 @@ burn as soon as the drive works:
 | 4b | Monaco's road tile laid out again, all references moved (`relayout-monaco`) | XAC writer, reference inventory | ready |
 | 5 | Monaco from OSM: XAC, GDB and LIT entries | LIT, attribute meanings, OSM importer | ready (`monaco-osm`: map and destination entry; `monaco-osm-routing`: also routing) |
 | 6 | One small country from OSM (`luxembourg-osm-routing`: routing; `luxembourg-osm`: also map and destination entry) | hierarchy and global writers, M6b | ready; as a country-subset disc: open |
-| 6b | A large country from OSM (`czechia-osm`: routing, map and destination entry) | parallel build | **v5 tested Dec 7**: loads, new streets on the map, short route guided; six faults, fixes on master Dec 7, fault 3 open ([HARDWARE-TESTS.md](HARDWARE-TESTS.md)); **v6 tested Dec 13** (parked): long routes found and drawn, built-up fill shown; crashes on the first route calculations, D1 avoided on Praha → Brno, route-line gaps, a loop on a short route |
+| 6b | A large country from OSM (`czechia-osm`: routing, map and destination entry) | parallel build | **v5 tested Dec 7**: loads, new streets on the map, short route guided; six faults, fixes on master Dec 7, fault 3 open ([HARDWARE-TESTS.md](HARDWARE-TESTS.md)); **v6 tested Dec 13** (parked): long routes found and drawn, built-up fill shown; crashes on the first route calculations, D1 avoided on Praha → Brno, route-line gaps, a loop on a short route; **v7 not read** (Dec 14, same archive IDs as v6); **v7b driven Dec 14 and Dec 20**: short and long routes guided, resets after a Praha route and once while moving the map; v7c, v7e and v8 ready |
 | 6c | A whole region from OSM (`benelux-osm`: regions 1–3, every country from OSM) | general country step, M6b | **ready** (Dec 10); the form of the first app version with OSM data |
 | 6d | The Balkan countries from OSM (`test-balkans-osm`: region 6 with Albania, Bosnia, Serbia and Montenegro, North Macedonia from OSM) | new LIT blocks, romanized names, divided map tiles (v2) | **ready** (Dec 12; v2 Dec 13): checks that a moved country is found in destination entry and, on v2, that clusters with more map tiles draw |
 
@@ -952,12 +973,21 @@ wait for M6c.
       Balkan countries built Dec 12 with new destination-entry blocks).
 - [ ] Read the DVD in the app (raw drive read per OS); today the user makes
       an `.iso` first (help text in the app).
-- [ ] Country picker inside a region (needs per-country subsets, M6b; after
-      the first version with OSM data, which offers whole regions).
+- [x] **One country inside a region** (Dec 14, APP.md §12.5) and **OSM
+      only, whole Europe, own window** (Dec 21, APP.md §12.6): the user
+      ticks countries; the rest of Europe keeps the original map, and
+      regions are left out only to make room. Test releases 0.2.0
+      (Dec 21) and 0.2.1 (Dec 22) on GitHub, packages for six targets,
+      tested by hand on macOS and Windows x64; tester guide
+      [TESTERS.md](TESTERS.md).
 - [ ] A streaming build that runs on ordinary consumer hardware (an
       all-Europe build is large); the download manager exists (A9).
-- [ ] Burning guide (M1b media notes) and read-back check.
-- [ ] Packaged builds run on each target (CI), signing and notarisation;
+- [x] Burning guide (Dec 21: as an image, single-layer DVD-R, low speed,
+      verify; a good burner and media; README, TESTERS.md and the app's
+      Done step).
+- [ ] Read-back check of a burned disc.
+- [ ] Packaged builds run on each target (CI, done; windows-arm64 and
+      Linux checked by CI only), signing and notarisation (not yet);
       ODbL attribution in the app and on the disc when OSM data is used
       (done Dec 11, [ODBL.md](ODBL.md)).
 

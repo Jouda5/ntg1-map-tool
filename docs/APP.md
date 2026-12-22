@@ -15,7 +15,11 @@ Working title: **NTG1 Disc Builder**. Python package: `ntg1app`.
 
 ## 1. What the app can do in version 1, and what it can't
 
-The app only offers what the `ntg1` backend can do today.
+The app only offers what the `ntg1` backend can do today. This section is
+the design of Dec 2 with notes added; since Dec 21 the app builds only
+discs with countries from OpenStreetMap, of the whole of Europe by default
+(§12.6), and the region-only build of the original data stays in the
+backend.
 
 **It can:**
 - Open a V19 image (`ED722`, NAVTEQ Q2/2017 Europe) and check it against the
@@ -31,20 +35,26 @@ The app only offers what the `ntg1` backend can do today.
 - **Experimental, since Dec 6:** the same selection of whole regions with
   every country in them **rebuilt from OpenStreetMap** (routing, map
   display, destination entry), the extracts downloaded on the user's click
-  (§12). Tried end to end for region 3 (Luxembourg) only.
+  (§12). Tried end to end for region 3 (Luxembourg) first; since Dec 14
+  single countries inside a region (§12.5), since Dec 21 the only kind of
+  build (§12.6). Every one of the 38 countries was test-built on Dec 21–22
+  ([COUNTRIES.md](COUNTRIES.md)).
 
 **It can't, because the backend can't yet:**
-- **Build every region from OpenStreetMap for sure.** A region other than 3
-  is an attempt: a country whose destination entry outgrows its blocks is not
-  handled, and a large region takes hours and up to about 11 GB of memory
-  (ROADMAP M6/M6b, [COUNTRIES.md](COUNTRIES.md)). POIs, places and
+- **Build every region from OpenStreetMap for sure.** (Dec 2; since then
+  a country that outgrows its destination-entry blocks moves to new ones,
+  Dec 12, and Germany and Poland build within 16 GB, Dec 19. Some
+  countries fit next to the rest of Europe only with regions left out,
+  Dec 22.) A large build takes hours and much memory
+  (ROADMAP M6/M6b, [COUNTRIES.md](COUNTRIES.md), [PERFORMANCE.md](PERFORMANCE.md)). POIs, places and
   postcodes stay the original's. The image carries the ODbL notice
   `OSM_LICENSE.TXT` (Dec 11, [ODBL.md](ODBL.md)); it holds the user's
   original disc's content too, so it is for the user's own use (§12).
-- Select single countries inside a region (eastern Europe, UK/Ireland,
+- ~~Select single countries inside a region~~ (eastern Europe, UK/Ireland,
   Italy/Greece … are one region each). Decided Dec 6: the first version
   with OSM data offers whole regions too, every country in them from OSM;
-  countries inside a region come after it.
+  countries inside a region come after it. Done for OSM builds Dec 14
+  (§12.5); the original-data subset still works by region.
 - Shrink the destination-entry database (it keeps its 797 MB).
 - Leave out kinds of data inside a kept region: POIs or chosen POI
   categories, house numbers, map-display detail (planned, §11).
@@ -54,7 +64,9 @@ The app only offers what the `ntg1` backend can do today.
 
 **The discs this app makes have not been tested on a head unit yet.** (Dec
 4: a burned unmodified disc and two edited test discs load; the region
-subset discs are not tried.) The app must say so on its first screen and on
+subset discs are not tried. Dec 7–20: Czech discs from OSM, built with the
+CLI the same way, load and guide routes, with resets now and then,
+[HARDWARE-TESTS.md](HARDWARE-TESTS.md).) The app must say so on its first screen and on
 the result screen, until the subset tests in
 [HARDWARE-TESTS.md](HARDWARE-TESTS.md) have passed.
 

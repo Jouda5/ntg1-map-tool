@@ -51,8 +51,7 @@ The packages are not signed yet, so the system blocks the first start:
   ```
 
   On macOS 14 and older: right-click (or Control-click) the app → **Open**.
-- **Windows:** the app is not signed yet (signing is planned once the
-  repository is public), so Windows and browsers warn about it:
+- **Windows:** the app is not signed yet (signing is planned), so Windows and browsers warn about it:
   - Your browser may call the download unsafe or uncommon. Keep it (Firefox:
     the download list → **Allow download**).
   - "Windows protected your PC" (SmartScreen): **More info** → **Run anyway**.
@@ -112,14 +111,17 @@ head unit still restarts now and then, and not every cause is known yet.
 |---|---|
 | **Reading the disc** | Done. Opens and verifies the disc and decodes all three databases: routing (`.xac`: roads, names, house numbers, POIs), the map display (`.gdb`) and destination entry (`.LIT`). |
 | **Writing a disc** | Done. Rebuilds archives and the ISO (layout, CRCs, manifest), round-trips the original byte for byte; a burned copy of the original loads in the car. |
-| **Countries from OpenStreetMap** | Roads and routing (with the long-distance levels), the roads on the map and the streets and house numbers of destination entry. Built so far: Luxembourg, Belgium, the Netherlands, Monaco, Czechia, Germany, Poland, Albania, Bosnia and Herzegovina, Serbia and Montenegro, North Macedonia. |
+| **Countries from OpenStreetMap** | Roads and routing (with the long-distance levels), the roads on the map with their road numbers, and the streets and house numbers of destination entry. Any of the disc's 38 countries can be chosen. A build test of every country (Dec 21–22) found and fixed several faults; on Dec 22, 31 of the 38 had built, 9 of them only on a disc with regions left out (big or dense countries need the room), and the rest were still building ([docs/COUNTRIES.md](docs/COUNTRIES.md)). |
 | **In the car** | Only Czechia from OpenStreetMap so far (Dec 7–20): loads, shows the new streets, guides routes; resets now and then ([docs/HARDWARE-TESTS.md](docs/HARDWARE-TESTS.md)). Other countries are not tried in a car yet. |
-| **The app** | macOS, Windows and Linux, in its own window. **Tested by hand on macOS (Apple silicon and Intel) and Windows x64**; the Windows ARM and Linux packages are built and checked by CI only. OpenStreetMap builds on Windows run one step at a time, so they are slower. Big countries need time and memory: Germany about 9 h and 16 GB ([docs/PERFORMANCE.md](docs/PERFORMANCE.md)). |
+| **The app** | Test releases 0.2.0 and 0.2.1 (Dec 21–22) on [Releases](https://github.com/Jouda5/ntg1-map-tool/releases). macOS, Windows and Linux, in its own window. **Tested by hand on macOS (Apple silicon and Intel) and Windows x64**; the Windows ARM and Linux packages are built and checked by CI only. OpenStreetMap builds on Windows run one step at a time, so they are slower. Big countries need time and memory: Germany about 9 h and 16 GB ([docs/PERFORMANCE.md](docs/PERFORMANCE.md)). |
 
 **Not done yet:** places, postcodes, POIs, map labels and map areas (other
-than built-up areas) still come from the original disc; all of Europe from
-OpenStreetMap does not fit a single-layer DVD (about 5.7 GB); and the discs
-need more car tests.
+than built-up areas) still come from the original disc; ferry routes are
+not taken from OpenStreetMap yet; all of Europe from OpenStreetMap does not
+fit a single-layer DVD (about 5.7 GB), and several countries (Germany,
+Poland, the Netherlands and others) don't fit next to the rest of the
+original Europe either, so regions have to be left out to make room; and the
+discs need more car tests.
 
 More: [docs/STATUS.md](docs/STATUS.md) (full assessment),
 [docs/ROADMAP.md](docs/ROADMAP.md) (plan), [docs/FORMAT.md](docs/FORMAT.md)

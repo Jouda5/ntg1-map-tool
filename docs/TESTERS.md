@@ -116,8 +116,7 @@ The packages are **not signed** yet, so the system warns on the first start:
   On macOS 14 and older, right-click (or Control-click) the app and choose
   **Open** instead. Or, in Terminal:
   `xattr -dr com.apple.quarantine "/path/to/NTG1 Disc Builder.app"`.
-- **Windows:** the app is not signed yet (signing is planned once the
-  repository is public). Your browser may call the download unsafe or
+- **Windows:** the app is not signed yet (signing is planned). Your browser may call the download unsafe or
   uncommon: keep it (Firefox: the download list → **Allow download**).
   SmartScreen says "Windows protected your PC": click **More info**, then
   **Run anyway**. On Windows 11, "Smart App Control blocked an app that may
