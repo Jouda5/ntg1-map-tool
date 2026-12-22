@@ -38,6 +38,8 @@ from .core import demand
 
 HEADER = 1160
 CATEGORIES = 258
+REUSE = 31                  # the most characters a name takes from the one before it: the software
+                            # reads five bits (0c267c4e), and no name of V19's 3,056,361 has more
 
 
 @dataclass
@@ -263,7 +265,7 @@ def select(payload: bytes, keep: list, parent, root=None, encode_all: bool = Fal
             reuse, code = q.reuse, q.code
         else:
             reuse = 0
-            while reuse < min(255, len(prev), len(q.name)) and prev[reuse] == q.name[reuse]:
+            while reuse < min(REUSE, len(prev), len(q.name)) and prev[reuse] == q.name[reuse]:
                 reuse += 1
             code = encode_text(q.name[reuse:], tokens)
         words.append(q.flags << 8 | reuse)

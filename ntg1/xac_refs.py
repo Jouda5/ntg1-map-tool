@@ -448,7 +448,8 @@ def rebuild_pois(payload: bytes, ref_fn, city_fn=None) -> bytes:
     ``ref_fn`` may return None for a POI's main reference: the POI then has **no road**,
     in the form 7,874 local POIs of the disc have (extra byte ``06``, reference 0/0, no
     extension). A tile that is split keeps the whole POI table in both halves; each half
-    links the POIs in its own area."""
+    links the POIs in its own area. A POI that has no road (0/0) gets none: ``ref_fn`` is not
+    asked for it. Widths as ``_width`` says."""
     from .pois import PoiDecoder
     h = PoiDecoder._header(payload)
     base = h["record_offset"]
@@ -475,14 +476,14 @@ def rebuild_pois(payload: bytes, ref_fn, city_fn=None) -> bytes:
                 p += 2
             ow = 1 + (link_flags >> 4 & 1)
             blk, off = payload[p], int.from_bytes(payload[p + 1:p + 1 + ow], "big")
-            target = ref_fn(poi, 0, blk, off)
+            target = ref_fn(poi, 0, blk, off) if blk or off else None
             nb, no = target if target is not None else (0, 0)
-            now = 1 if no < 256 else 2
+            now = _width(no, 2)
             new_flags = (link_flags & ~0x10) | (0x10 if now == 2 else 0)
             if city_fn is not None:
                 city = city_fn(city)
-                demand(0 <= city < 0x10000, "POI city name ID out of range")
-                ncw = 1 if city < 256 else 2
+                demand(0 <= city < 0x8000, "POI city name ID out of range")
+                ncw = _width(city, 2)
                 new_flags = (new_flags & ~1) | (1 if ncw == 2 else 0)
                 rec = bytearray(payload[start:city_at]) + city.to_bytes(ncw, "big") + payload[city_at + cw:p]
             else:
@@ -509,7 +510,7 @@ def rebuild_pois(payload: bytes, ref_fn, city_fn=None) -> bytes:
                 for g in range(0, len(refs), 2):
                     control, parts = 0, bytearray()
                     for slot, (rb, ro) in enumerate(refs[g:g + 2]):
-                        w = 1 if ro < 256 else 2
+                        w = _width(ro, 2)
                         control |= ((w - 1) << 2) << (4 * slot)
                         parts += bytes([rb]) + ro.to_bytes(w, "big")
                     body += bytes([control]) + parts
@@ -533,8 +534,12 @@ def rebuild_pois(payload: bytes, ref_fn, city_fn=None) -> bytes:
 
 
 def _width(value: int, most: int) -> int:
+    """The bytes a POI record gives a number: the fewest that leave its top bit clear, for a
+    block's number, a link's offset and a town's name ID as for the distances. V19 has no
+    exception in 3,056,361 POIs, and its software extends the sign of the first byte (0c2676dc,
+    0c2670a0): written in one byte, the offset 168 was read as 32,680, another road or none."""
     for w in range(1, most + 1):
-        if value < 1 << (8 * w):
+        if value < 1 << (8 * w - 1):
             return w
     demand(False, "POI reference value too large")
 
@@ -564,7 +569,8 @@ def rewrite_global_pois(payload: bytes, changes: dict) -> bytes:
         prefix, off = changes.get(k, (int.from_bytes(payload[p:p + pw], "big"),
                                       int.from_bytes(payload[p + pw:p + pw + ow], "big")))
         k += 1
-        npw, now = max(pw, _width(prefix, 4)), max(ow, _width(off, 2))
+        # (all ones: no such block, ``subset.patch_global_pois``)
+        npw, now = pw if prefix == (1 << 8 * pw) - 1 else max(pw, _width(prefix, 4)), max(ow, _width(off, 2))
         return npw, now, prefix.to_bytes(npw, "big") + off.to_bytes(now, "big")
     new_blocks = []
     for block in range(h["block_count"]):
