@@ -390,6 +390,18 @@ def level2_selection(tile, tables) -> tuple:
     return level_selection(tile, tables, 2)
 
 
+def without_level2(disc, tiles) -> list:
+    """Those of ``tiles`` that have level 1 on the disc and no level 2 (19 tiles of V19:
+    DE4W, FI1X, GR35…). A level the disc has not is not made for them (``build``), so no
+    road of theirs is chosen for one: Greece's GR35, Mount Athos, has no road on the disc
+    and 1002 links in OSM, and the layout refused the through routes found in them
+    (Dec 22)."""
+    from .subset import tile_table
+    table = tile_table(disc, strict=False)
+    number = {"ED722_" + c: t for t, c in enumerate(table.codes)}
+    return [t for t in tiles if t in number and table.rows[(number[t], 1)][0] and not table.rows[(number[t], 2)][0]]
+
+
 def group_selection(tiles: dict, tables, level: int, within: dict, joins=(), also=(),
                     packed: Optional[bool] = None) -> dict:
     """{tile: transit links} at level 3 or 4 for tiles built together (``tiles``: name ->
@@ -2989,6 +3001,13 @@ def build_group(disc, tiles: list, osm, include=None, simplify_m: Optional[float
             for t in tiles:
                 if t not in within:
                     within[t] = level2[t]
+            local = [t for t in without_level2(disc, tiles) if within[t]]
+            for t in local:                     # its roads stay at level 1, no crossing is marked above
+                within[t] = set()
+            report["kept_without_level2"] = local
+            if local and progress:
+                progress("no level 2 on the disc, the new roads stay at level 1: %s" % ", ".join(local))
+            for t in tiles:
                 chosen[t][2] = within[t]
             mark(2, within)
             for t in tiles:                     # levels 3 and 4 are searched within level 2
@@ -3029,6 +3048,8 @@ def build_group(disc, tiles: list, osm, include=None, simplify_m: Optional[float
             stamp.append("new pairs and old pairs whose road changed are one place at levels 3 and 4")
             if len(parts) > 1:
                 stamp.append(["by region"] + parts)     # one region: the key of the builds before
+            if local:
+                stamp.append(["without level 2"] + local)
             if cache is not None:
                 kept = os.path.exists(os.path.join(cache, "group-%s.pkl" % _stamp(*stamp)))
                 for key in ("level3", "level4"):

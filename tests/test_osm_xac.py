@@ -765,6 +765,14 @@ class DiscTests(unittest.TestCase):
         self.assertEqual(unpack_from(">H", raw, r + 16)[0], 0)
         self.assertEqual(raw[r + 20:r + 44], table.empty_row_tail)
 
+    def test_tiles_without_level_2_get_no_road_there(self):
+        """GR35 (Mount Athos, Greece's build of Dec 22) has level 1 and no level 2 on the
+        disc: its new roads are not chosen for one. Tiles with both, with neither and
+        new ones are not among them."""
+        from ntg1 import osm_xac
+        tiles = ["ED722_" + c for c in ("GR13", "GR35", "DE4W", "HR0O", "HR07", "LU00", "ZZ00")]
+        self.assertEqual(osm_xac.without_level2(self.disc, tiles), ["ED722_GR35", "ED722_DE4W", "ED722_HR0O"])
+
     def test_a_tile_with_roads_and_no_street_names(self):
         """CS0U has roads but no ZE-NAMEN, ZE-NAMEN-MMI or HAUSNUMMERN (the only such tile in
         AB/BA/CS/MK); build keeps it without names, and the read-back counts none."""
