@@ -57,6 +57,11 @@ KEPT_ACCENTS = "ÄÖÜ"
 # Not Poland, Finland and Switzerland: their maps show next to none of the numbers of three digits
 # that OSM gives the secondary roads; not Greece (Greek letters in OSM) and Latvia (P numbers)
 NUMBERS_ALONE = ("BG", "CZ", "DM", "EE", "HU", "LT", "NO", "SK", "SW")
+# the countries whose map shows an E number only on a road without a national number (Czechia's
+# Jizni spojka "E55~E65", the D1 "D1" alone): OSM has the E numbers as ``int_ref``. Elsewhere
+# the original writes E numbers on more roads (Lithuania's A1 is "E85" on 1,118 lines), so
+# the others read ``ref`` alone until they are looked at
+E_WITHOUT_NUMBER = ("CZ",)
 PLAIN_SHIELD = " "                                      # as France's D and Poland's national roads have it
 
 
@@ -104,18 +109,28 @@ def number_kind(number: str) -> str:
     return "" if m is None else m.group(1) or "#" * len(m.group(2))
 
 
-def road_numbers(tags: Optional[dict], shields: dict) -> list:
+def road_numbers(tags: Optional[dict], shields: dict, international: bool = False) -> list:
     """The road numbers of a way that the area's maps show: [(shield letter, number)]. Where
     ``shields`` has numbers without letters, two at most and with one shield, as every label
-    of the original's Lithuania: A16 and 130 never stand together."""
+    of the original's Lithuania: A16 and 130 never stand together. ``international``: a way
+    whose ``ref`` gives no number shows its E numbers (OSM's ``int_ref``), as Czechia's map
+    does on the roads without a national number (``E_WITHOUT_NUMBER``)."""
+    out = _numbers((tags or {}).get("ref"), shields)
+    if international and not out:
+        out = _numbers((tags or {}).get("int_ref"), shields)
+    if any(kind[:1] == "#" for kind in shields):
+        return [n for n in out if n[0] == out[0][0]][:2]
+    return out
+
+
+def _numbers(refs: Optional[str], shields: dict) -> list:
+    """[(shield letter, number)] of the numbers of a ``ref`` the shields know."""
     out = []
-    for part in ((tags or {}).get("ref") or "").split(";"):
+    for part in (refs or "").split(";"):
         number = part.replace(" ", "").upper()
         letter = shields.get(number) or shields.get(number_kind(number))
         if letter and (letter, number) not in out:
             out.append((letter, number))
-    if any(kind[:1] == "#" for kind in shields):
-        return [n for n in out if n[0] == out[0][0]][:2]
     return out
 
 
@@ -661,10 +676,12 @@ def packed_segments(roads, shields: dict) -> Segments:
 
 
 def country_segments(groups) -> Segments:
-    """``packed_segments`` of several countries' roads: [(roads, the country's shields)]."""
+    """``packed_segments`` of several countries' roads: [(roads, the country's shields)], or
+    [(roads, shields, international)] (``road_numbers``)."""
     out = Segments()
     names = {}
-    for roads, shields in groups:
+    for roads, shields, *more in groups:
+        international = bool(more and more[0])
         numbers = {}
         for a, b, word, pair, tags in roads:
             if a == b:
@@ -675,9 +692,9 @@ def country_segments(groups) -> Segments:
             raw = tags.get("name") if tags else None
             if raw not in names:
                 names[raw] = (display_text(raw) if raw else None) or None
-            ref = tags.get("ref") if tags else None
+            ref = (tags.get("ref"), tags.get("int_ref") if international else None) if tags else None
             if ref not in numbers:
-                numbers[ref] = tuple(road_numbers(tags, shields))
+                numbers[ref] = tuple(road_numbers(tags, shields, international))
             ramp = bool(at.ramp) or str((tags or {}).get("highway", "")).endswith("_link")
             out.append((a, b, cat, (0x800 if at.tunnel else 0) | (0x1000 if at.bridge else 0), sign, names[raw],
                         numbers[ref], bool(at.roundabout), ramp, False))
@@ -1484,7 +1501,8 @@ def gdb_for_tiles(gdb, report: dict, osm=None, progress=None, include=None, left
     box = area_box(area)
     shields, groups = build_shields(gdb, report, area, box, workers)
     # in arrays, a tile's roads after another: a country's segments are never a list
-    segs = country_segments((((r for t in tiles for r in report[t]["roads"]), shields[code]) for code, tiles in groups))
+    segs = country_segments((((r for t in tiles for r in report[t]["roads"]), shields[code], code in E_WITHOUT_NUMBER)
+                             for code, tiles in groups))
     if osm is not None:
         from .osm_tile import wanted
         segs.extend(left_out_segments(osm, area, wanted(include) if include is not None else None))

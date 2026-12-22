@@ -686,10 +686,19 @@ The other countries have no numbers without letters (Germany's 0.5 % are
 border lines of its neighbours). Scripts: `countries.py`, `osmrefs.py`,
 `simulate.py` in `~/.cache/ntg1/scratch/cznum/` on the Mac Pro.
 
-**E numbers in Czechia.** OSM tags them as `int_ref` (`ref=D1`,
-`int_ref=E 50;E 65`; `ref=34`, `int_ref=E 551`), and `road_numbers` reads
-`ref` only, so the build writes none; V19 has 57 such lines on layer 0
-(`ä§E49~ä§E551`), against 1,272 with a D number.
+**E numbers in Czechia.** V19 writes an E number in Czechia on few roads,
+never next to another number, and as far as checked only where the road has
+no national number: 57 lines on layer 0 (the Jizni spojka `ä§E55~ä§E65`,
+`K BARRANDOVU~ä§E48`, single `ä§E442` pieces), never next to another number,
+against 1,272 with a D number (the D1 is `ö§D1`, never `E50`). OSM tags the E
+numbers as `int_ref` (`ref=D1`, `int_ref=E 50;E 65`; the Jizni spojka
+`ref=MO`, `int_ref=E 55;E 65`). For the countries in
+`gdb_country.E_WITHOUT_NUMBER`, so far Czechia, `road_numbers` reads
+`int_ref` when `ref` gives no number. In the extract of December 2026 that
+puts E numbers on 484 main-road ways (190 of them `E55~E65`), the same
+numbers V19 shows. Other countries show E numbers on more roads (Lithuania's
+A1 is `¸§E85` on most of its length: 1,118 lines), so they read `ref` alone
+until that is looked at.
 
 **A tile's limits.** Over all 103,540 tiles of the file the largest has
 32,117 bytes and the fullest 1,418 elements, so the compiler divides a tile

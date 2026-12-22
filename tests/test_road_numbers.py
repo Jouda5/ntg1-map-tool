@@ -143,7 +143,7 @@ class CountryTests(unittest.TestCase):
             return {code: {"###": code.lower()} for code in countries}
 
         def write(groups):
-            written.append([(list(roads), shields) for roads, shields in groups])
+            written.append([(list(roads), shields, e) for roads, shields, e in groups])
             return []
         road = lambda t: ((0, 0), (1, 1), 0, (), {"ref": t})
         report = {"ED722_LT00": {"roads": [road("141")]}, "ED722_CZ00": {"roads": [road("603")]},
@@ -156,9 +156,27 @@ class CountryTests(unittest.TestCase):
             gc.gdb_for_tiles(None, report)
             gc.gdb_for_tiles(None, {"ED722_CZ00": {"roads": [road("603")]}, "sides": {}})
         self.assertEqual(asked, [{"LT": True, "CZ": True, "DE": False}, {"": False}])
-        self.assertEqual([[(len(r), s) for r, s in groups] for groups in written],
-                         [[(1, {"###": "lt"}), (2, {"###": "cz"}), (1, {"###": "de"})], [(1, {"###": ""})]])
+        self.assertEqual([[(len(r), s, e) for r, s, e in groups] for groups in written],
+                         [[(1, {"###": "lt"}, False), (2, {"###": "cz"}, True), (1, {"###": "de"}, False)],
+                          [(1, {"###": ""}, False)]])
         self.assertEqual(report["map"]["shields"]["CZ"], {"###": "cz"})
+
+    def test_czechias_e_numbers_only_where_no_national_number(self):
+        # V19's Czechia: "ö§D1" on the D1, "ü§34" on road 34, "ä§E55~ä§E65" on the Jizni spojka (no
+        # national number; OSM: ref=MO or none). OSM has the E numbers as int_ref
+        shields = learnt(self.CZECH)
+        numbers = lambda tags: gc.road_numbers(tags, shields, international=True)
+        self.assertEqual(numbers({"ref": "D1", "int_ref": "E 50;E 65"}), [("ö", "D1")])
+        self.assertEqual(numbers({"ref": "34", "int_ref": "E 551"}), [("ü", "34")])
+        self.assertEqual(numbers({"ref": "MO", "int_ref": "E 55;E 65"}), [("ä", "E55"), ("ä", "E65")])
+        self.assertEqual(numbers({"int_ref": "E 55;E 65;E 67"}), [("ä", "E55"), ("ä", "E65")])
+        self.assertEqual(numbers({"ref": "2001", "int_ref": "E 442"}), [("ä", "E442")])    # no map shows 2001
+        self.assertEqual(gc.road_numbers({"int_ref": "E 55"}, shields), [])            # the other countries
+        self.assertEqual(gc.E_WITHOUT_NUMBER, ("CZ",))
+        road = lambda tags: [((0, 0), (9000, 0), 0x2000, (), tags)]          # functional class 2
+        both = gc.country_segments([(road({"ref": "MO", "int_ref": "E 55"}), shields, True),
+                                    (road({"ref": "MO", "int_ref": "E 55"}), shields, False)])
+        self.assertEqual([s[6] for s in both], [(("ä", "E55"),), ()])
 
     def test_a_shield_that_a_token_spoils(self):
         tokens = {ord("º"): b"GATVE", ord("¹"): b"IELA"}
