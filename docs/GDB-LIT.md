@@ -622,9 +622,13 @@ road).
   frequent letter for each number of digits (`gdb_country.number_kind`), with
   the numbers that have another one listed on their own, on none in Finland
   and Estonia and 4 % in Norway.
-- **What a build writes.** Numbers without letters are written for the
-  countries in `gdb_country.NUMBERS_ALONE`, so far Lithuania, when it is
-  built on its own; all others get numbers with letters only, as before.
+- **What a build writes.** Each country of a build learns its shields from
+  the original's labels inside its own tiles (`gdb_country.country_shields`,
+  one pass over the map for all of them), and its roads are written with
+  them. Numbers without letters are written for the countries in
+  `gdb_country.NUMBERS_ALONE` (the table below), also when they are built
+  together with other countries; all others get numbers with letters only,
+  as before.
   There a label has two numbers at most, both with one shield, as on the
   original, and a number whose shield letter is a token of the cluster gets
   the plain shield, a space (`º` is one in 3 of the 24 clusters of layer 0).
@@ -640,6 +644,52 @@ road).
 | Latvia | `Æ` E, `Ç` A, `È` P |
 | Estonia | `´` E, `µ` one digit, 10 and 92, `¶` two digits, `·` three |
 | Czechia, Slovakia | `ä` E, `ö` D, `ü` one to three digits |
+
+**Which countries write them (Dec 22).** For every country, V19's lines on
+layer 0 with a number (a line's country: the cell of its middle point among
+the cells of the country's level-2 routing geometry), against the refs of
+the main roads in the Geofabrik extracts of December 2026 put through
+`road_numbers` with the shields learnt from those lines. *After*: main-road
+ways with a ref that get a number (*before*: with letters only). *Recall*:
+V19's labels whose number the build would write somewhere in the country.
+*Precision*: of the ways that get a number without letters, those whose
+number V19 shows somewhere in the country. No label of V19 has two shields,
+or more than two numbers, in any country.
+
+| Country | V19 numbered lines | without letters | refs: before → after | recall | precision | |
+|---|---|---|---|---|---|---|
+| Czechia | 27,043 | 95 % | 5 → 52 % | 100 % | 97 % | yes |
+| Lithuania | 5,156 | 74 % | 18 → 45 % | 100 % | 100 % | yes |
+| Slovakia | 6,978 | 90 % | 4 → 52 % | 99 % | 96 % | yes |
+| Hungary | 5,943 | 86 % | 8 → 43 % | 99 % | 97 % | yes |
+| Bulgaria | 4,942 | 76 % | 9 → 54 % | 100 % | 98 % | yes |
+| Estonia | 9,158 | 93 % | 0 → 41 % | 21 % | 97 % | yes (1) |
+| Sweden | 22,199 | 81 % | 20 → 46 % | 100 % | 100 % | yes |
+| Norway | 20,314 | 78 % | 18 → 61 % | 97 % | 88 % | yes (2) |
+| Denmark | 3,793 | 73 % | 16 → 100 % | 100 % | 85 % | yes |
+| Poland | 17,962 | 95 % | 12 → 97 % | 99 % | 43 % | no (3) |
+| Finland | 4,650 | 98 % | 0 → 76 % | 100 % | 61 % | no (3) |
+| Switzerland | 11,291 | 69 % | 18 → 82 % | 98 % | 66 % | no (3) |
+| Greece | 4,080 | 13 % | 0 → 0 % | 2 % | 85 % | no (4) |
+| Latvia | 3,653 | 2 % | 58 → 59 % | 22 % | 52 % | no |
+
+(1) Most of Estonia's labels on V19 have three digits (`·§101`), and OSM has
+next to no such refs (11 ways); its main and basic roads (one and two digits)
+match. (2) The same number has both
+shields on 4 % of Norway's labels, even with the exceptions per number.
+(3) The map shows next to none of the numbers of three digits that OSM gives
+the secondary roads: 92 labels in Poland, where OSM has 88,000 secondary
+ways with one, 12 in Finland. Writing them would double the numbers on the
+map; a rule for which roads of a kind get their number is not known yet.
+(4) OSM writes Greece's numbers in Greek letters (`Α1`, `ΕΟ2`).
+The other countries have no numbers without letters (Germany's 0.5 % are
+border lines of its neighbours). Scripts: `countries.py`, `osmrefs.py`,
+`simulate.py` in `~/.cache/ntg1/scratch/cznum/` on the Mac Pro.
+
+**E numbers in Czechia.** OSM tags them as `int_ref` (`ref=D1`,
+`int_ref=E 50;E 65`; `ref=34`, `int_ref=E 551`), and `road_numbers` reads
+`ref` only, so the build writes none; V19 has 57 such lines on layer 0
+(`ä§E49~ä§E551`), against 1,272 with a D number.
 
 **A tile's limits.** Over all 103,540 tiles of the file the largest has
 32,117 bytes and the fullest 1,418 elements, so the compiler divides a tile

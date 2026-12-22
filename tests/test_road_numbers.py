@@ -97,7 +97,9 @@ class ShieldTests(unittest.TestCase):
 
 
 class CountryTests(unittest.TestCase):
-    """Numbers without letters are Lithuania's so far; for the others the map stays as it was."""
+    """Numbers without letters are written for the countries of NUMBERS_ALONE (Czechia,
+    Lithuania and seven more); for the others the map stays as it was. Each country of a build
+    learns its own letters."""
     CZECH = [[roads("ü§35", "ü§3", "ä§E55", "ö§D1"), roads("ö§D1", "HLAVNI~ü§603", "ä§E55~ö§D1", "õ§D2")]]
 
     def test_another_country_learns_the_letters_alone(self):
@@ -108,15 +110,55 @@ class CountryTests(unittest.TestCase):
         self.assertEqual(gc.road_numbers({"ref": "D1;E 55;E65;35"}, shields), [("ö", "D1"), ("ä", "E55"), ("ä", "E65")])
 
     def test_which_countries_have_them(self):
+        for code in ("CZ", "LT", "SK", "SW"):
+            self.assertIn(code, gc.NUMBERS_ALONE)
+        for code in ("DE", "PL", "FI", "CH"):           # Germany has none; the others' OSM numbers more than the map shows
+            self.assertNotIn(code, gc.NUMBERS_ALONE)
+
+    def test_each_country_of_a_build_has_its_own_shields(self):
+        # tile 0 is Lithuania's, tile 1 Czechia's, tile 2 Germany's: one pass over the map
+        gdb, box = a_map([[roads("º§141", "¹§A14", "¸§E85")], [roads("ü§35", "ü§603", "ö§D1", "ä§E55")],
+                          [roads(" §7", "W§B96", "V§A9", "U§E51")]])
+        tile = lambda k: SimpleNamespace(inside=lambda p, k=k: k * SIZE <= p[0] < (k + 1) * SIZE)
+        everywhere = SimpleNamespace(inside=lambda p: True)
+        shields = gc.country_shields(gdb, box, everywhere, {"LT": (tile(0), True), "CZ": (tile(1), True),
+                                                             "DE": (tile(2), False)})
+        self.assertEqual(shields, {"LT": {"###": "º", "A": "¹", "E": "¸"},
+                                   "CZ": {"##": "ü", "###": "ü", "D": "ö", "E": "ä"},
+                                   "DE": {"B": "W", "A": "V", "E": "U"}})
+        # a number of one country is not another's: Czechia's 35, Lithuania's 141
+        self.assertEqual(gc.road_numbers({"ref": "35"}, shields["CZ"]), [("ü", "35")])
+        self.assertEqual(gc.road_numbers({"ref": "35"}, shields["DE"]), [])
+        self.assertEqual(gc.road_numbers({"ref": "141"}, shields["LT"]), [("º", "141")])
+        # one country alone: the same as shield_letters of the whole area
+        self.assertEqual(gc.country_shields(gdb, box, everywhere, {"CZ": (None, True)})["CZ"],
+                         gc.shield_letters(gdb, box, everywhere, alone=True))
+
+    def test_a_build_learns_and_writes_per_country(self):
         from unittest import mock
-        asked = []
+        asked, written = [], []
+
+        def learn(gdb, box, area, countries, **_):
+            asked.append({code: alone for code, (_, alone) in countries.items()})
+            return {code: {"###": code.lower()} for code in countries}
+
+        def write(groups):
+            written.append([(list(roads), shields) for roads, shields in groups])
+            return []
+        road = lambda t: ((0, 0), (1, 1), 0, (), {"ref": t})
+        report = {"ED722_LT00": {"roads": [road("141")]}, "ED722_CZ00": {"roads": [road("603")]},
+                  "ED722_DE00": {"roads": [road("96")]}, "ED722_ZZ00": {"roads": [road("1")]},
+                  "sides": {}, "country_tiles": {"LT": ["ED722_LT00"], "CZ": ["ED722_CZ00", "ED722_ZZ00"],
+                                                 "DE": ["ED722_DE00"]}}
         with mock.patch.object(gc, "report_area", lambda report: None), mock.patch.object(gc, "area_box", lambda area: (0, 0, 1, 1)), \
-                mock.patch.object(gc, "rebuild_area", lambda *a, **k: {}), \
-                mock.patch.object(gc, "shield_letters", lambda *a, **k: asked.append(k["alone"]) or {}):
-            for codes in (("LT",), ("CZ",), ("LT", "LV"), ()):
-                gc.gdb_for_tiles(None, {"country_tiles": {c: [] for c in codes}})
-            gc.gdb_for_tiles(None, {})
-        self.assertEqual(asked, [True, False, False, False, False])
+                mock.patch.object(gc, "rebuild_area", lambda *a, **k: {}), mock.patch.object(gc, "Area", lambda sides: sides), \
+                mock.patch.object(gc, "country_shields", learn), mock.patch.object(gc, "country_segments", write):
+            gc.gdb_for_tiles(None, report)
+            gc.gdb_for_tiles(None, {"ED722_CZ00": {"roads": [road("603")]}, "sides": {}})
+        self.assertEqual(asked, [{"LT": True, "CZ": True, "DE": False}, {"": False}])
+        self.assertEqual([[(len(r), s) for r, s in groups] for groups in written],
+                         [[(1, {"###": "lt"}), (2, {"###": "cz"}), (1, {"###": "de"})], [(1, {"###": ""})]])
+        self.assertEqual(report["map"]["shields"]["CZ"], {"###": "cz"})
 
     def test_a_shield_that_a_token_spoils(self):
         tokens = {ord("º"): b"GATVE", ord("¹"): b"IELA"}
