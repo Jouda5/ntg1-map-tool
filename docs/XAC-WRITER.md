@@ -693,10 +693,10 @@ category, by name within one.
 
 | Region | How it is written |
 |---|---|
-| text stream | a POI's name is front-coded against the name before it (up to 255 characters; the first of every 16 reuses nothing), then its field strings follow. Stored bytes are kept; a name whose predecessor changed is encoded again with the tile's tokens |
+| text stream | a POI's name is front-coded against the name before it (up to 31 characters: the software reads five bits of the count; the first of every 16 reuses nothing), then its field strings follow. Stored bytes are kept; a name whose predecessor changed is encoded again with the tile's tokens |
 | anchors | per 16 POIs: the first eight collation weights of the first name (the firmware's default table, except Å, Æ, Ø: `5B`, `5C`, `5D`) and its stream offset |
 | search trees | `FBB1` (place name ID, size, tree) per place: first for all categories, then after each `FBBT` (category) for that category. The places are every POI's city and the place above it. A tree lists the POIs whose city is its place or lies directly below it and is of a lower order: a district's POIs are in its town's trees too, while the other spelling of a town (also stored as a child) has its own. Trees ascend by place ID. Inside a tree, siblings stand in the order of first occurrence in the table, a sibling list before the lists below it, and a leaf names the 16-POI block of the first match |
-| records | blocks of 16: the category bytes, then the records as stored; a 3-byte start per block |
+| records | blocks of 16: the category bytes, then the records as stored; a 3-byte start per block. A town's name ID, a link's block and offset take the fewest bytes that leave the top bit clear, as the distances do: the software extends the sign of the first byte (Dec 22; 128 to 255 were written in one byte before, so 20 links and 110 towns of Lithuania's 7,808 POIs were read wrong, and 11 names for more than 31 reused characters). The value after dy is the scale of x at the POI's latitude, `round(32768 / (72000 × 0.000009) × cos(lat))`, less the reference point's |
 | category index | 258 × u32: the first POI of category *c*, or of the next category that occurs |
 
 Which prefixes get a child list is the vendor's choice and is not

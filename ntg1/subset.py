@@ -285,7 +285,7 @@ def patch_global_pois(raw: bytes, bmap: dict) -> tuple:
     tiles from OSM have 20-30 blocks each (Balkans build, Dec 12). Then the section is
     written again with that reference wider (``xac_refs.rewrite_global_pois``; the
     records, the block table and the sizes follow) and the member grows."""
-    from .xac_refs import _poi_reference_positions, rewrite_global_pois
+    from .xac_refs import _poi_reference_positions, _width, rewrite_global_pois
     out, lost = bytearray(raw), 0
     grown = []                          # (section at, size, new payload)
     for name, at, size in _sections_of(raw):
@@ -301,7 +301,7 @@ def patch_global_pois(raw: bytes, bmap: dict) -> tuple:
             else:
                 new, lost = (1 << (8 * pw)) - 1, lost + 1
             changes[k] = (new, int.from_bytes(raw[p + pw:p + pw + ow], "big"))
-            if new < 1 << (8 * pw):
+            if block not in bmap or _width(new, 4) <= pw:
                 out[p:p + pw] = new.to_bytes(pw, "big")
             else:
                 wider = True
