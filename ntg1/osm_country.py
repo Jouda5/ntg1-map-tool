@@ -121,7 +121,7 @@ COUNTRIES = {c.code: c for c in (
     Country("EE", "Estonia", "EE", ("europe/estonia",)),
     Country("FI", "Finland", "FI", ("europe/finland",)),
     Country("FR", "France", "FR", ("europe/france",)),
-    Country("GI", "Gibraltar", "GI", ("europe/spain",)),           # no extract of its own (not checked)
+    Country("GI", "Gibraltar", "GI", ("europe/spain",)),           # no extract of its own
     Country("GR", "Greece", "GR", ("europe/greece",)),
     Country("HR", "Croatia", "HR", ("europe/croatia",)),
     Country("HU", "Hungary", "HU", ("europe/hungary",)),
@@ -140,12 +140,13 @@ COUNTRIES = {c.code: c for c in (
     Country("RO", "Romania", "RO", ("europe/romania",)),
     Country("SI", "Slovenia", "SI", ("europe/slovenia",)),
     Country("SK", "Slovakia", "SK", ("europe/slovakia",)),
-    Country("SM", "San Marino", "SM", ("europe/italy",)),          # inside the Italy extract (not checked)
-    Country("SP", "Spain", "ES", ("europe/spain",)),
+    Country("SM", "San Marino", "SM", ("europe/italy",)),          # inside the Italy extract
+    # Geofabrik has the Canary Islands (12 of the tiles with roads) with Africa
+    Country("SP", "Spain", "ES", ("europe/spain", "africa/canary-islands")),
     Country("SW", "Sweden", "SE", ("europe/sweden",)),
     # the UK tiles reach Northern Ireland and the Channel Islands
     Country("UK", "United Kingdom", "GB", ("europe/united-kingdom", "europe/isle-of-man", "europe/guernsey-jersey")),
-    Country("VA", "Vatican City", "VA", ("europe/italy",)),        # inside the Italy extract (not checked)
+    Country("VA", "Vatican City", "VA", ("europe/italy",)),        # inside the Italy extract
 )}
 
 

@@ -26,6 +26,9 @@ class TableTests(unittest.TestCase):
             self.assertEqual([os.path.basename(f) for f, _ in missing],
                              ["united-kingdom-latest.osm.pbf", "isle-of-man-latest.osm.pbf",
                               "guernsey-jersey-latest.osm.pbf"])
+            # the Canary Islands are not in Europe's Spain (Dec 22: their tiles stayed V19's)
+            self.assertIn("https://download.geofabrik.de/africa/canary-islands-latest.osm.pbf",
+                          [url for _, url in oc.missing_extracts(["SP"], d)])
         with self.assertRaises(Exception):
             oc.country("XX")
 

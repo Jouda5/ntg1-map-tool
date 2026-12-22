@@ -32,9 +32,12 @@ against the Geofabrik index, Dec 6). They are read from `~/.cache/ntg1/osm`
 under Geofabrik's file names (`czech-republic-latest.osm.pbf`); this step
 does not download. A country can need several extracts: `CS` takes Serbia,
 Montenegro and Kosovo; `UK` takes the United Kingdom, the Isle of Man and
-Guernsey/Jersey (its tiles reach the Channel Islands). Gibraltar, San Marino
+Guernsey/Jersey (its tiles reach the Channel Islands); `SP` takes Spain and,
+since Dec 22, the Canary Islands, which Geofabrik has under Africa: without
+them the islands' tiles silently kept the disc's roads. Of all 38 countries no
+other tile larger than 2 KB lies outside its extracts. Gibraltar, San Marino
 and the Vatican have no extract of their own and are taken from Spain's and
-Italy's (not checked yet). Each extract is read once, cut into the parts of
+Italy's (built Dec 22). Each extract is read once, cut into the parts of
 its tiles in a process of its own, and a country with several extracts gets
 the parts of each tile joined.
 
