@@ -6,7 +6,7 @@ from dataclasses import dataclass
 from struct import pack
 
 from .core import demand
-from .global_locality_index import DEFAULT_WEIGHTS
+from .poi_table import weights as _weights     # the order of the names, as the software compares them
 
 
 @dataclass(frozen=True)
@@ -46,10 +46,6 @@ def _text(text):
     demand(0 < len(raw) <= 223 and b'\0' not in raw and b'\x02' not in raw,
            'Nonempty NUL/terminator-free street text up to 223 bytes required')
     return raw
-
-
-def _weights(raw):
-    return bytes(value for byte in raw for value in DEFAULT_WEIGHTS[2*byte:2*byte+2] if value)
 
 
 def _node_width(value):

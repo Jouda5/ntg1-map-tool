@@ -81,20 +81,11 @@ def writable(text: str) -> bool:
 
 
 def anchor_key(text: str) -> bytes:
-    """8-byte search key of a name: letters, digits (0xE0 + d) and spaces, commas dropped."""
-    out = bytearray()
-    for ch in text.upper():
-        if ch == ",":
-            continue
-        if ch == "-":
-            ch = " "
-        if ch.isdigit():
-            out.append(0xE0 + int(ch))
-        elif "A" <= ch <= "Z" or ch == " ":
-            out.append(ord(ch))
-        if len(out) == 8:
-            break
-    return bytes(out).ljust(8, b"\0")
+    """8-byte search key of a name, as the software makes it from the name asked for: a digit is
+    0xE0 + d, a hyphen is a blank, commas are dropped, Ä, Ö, Ü are AE, OE, UE, and Å, Æ, Ø have
+    weights of their own after Z (``poi_table.weights``)."""
+    from .poi_table import anchor_key as key
+    return key(text.encode("latin-1"))
 
 
 def tokens_of(payload: bytes) -> list:
