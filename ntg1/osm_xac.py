@@ -619,10 +619,10 @@ def level2_tile(tile, runs, graph, tables, old_level2, dictionary, headers: Opti
                 nodes[n] = xv.LNode(n, x, y, [])
         nodes[a].links.append(("fwd", i))
         nodes[b].links.append(("rev", i))
-    here = collections.defaultdict(list)
+    at_place = collections.defaultdict(list)
     for n, v in nodes.items():
-        here[(v.x, v.y)].append(n)
-    for place, those in here.items():
+        at_place[(v.x, v.y)].append(n)
+    for place, those in at_place.items():
         taken = tails_of(those, old_tails.get(place, ()), tile.border)
         for n in those:
             nodes[n].tail = list(taken.get(n) or new_tails.get(n, []))
@@ -657,8 +657,8 @@ def level2_tile(tile, runs, graph, tables, old_level2, dictionary, headers: Opti
         links[i] = xv.LLink(i, glinks[i].a, glinks[i].b, _L2Payload(i, p, glinks[i].b))
     # every old level-2 border node stays (the neighbours point at it), joined or not
     for (x, y), tails_here in old_tails.items():
-        left = [t for t in tails_here if not any(nodes[n].tail == t for n in here.get((x, y), ()))]
-        for k, tail in enumerate(left if len(tails_here) > 1 or not here.get((x, y)) else ()):
+        left = [t for t in tails_here if not any(nodes[n].tail == t for n in at_place.get((x, y), ()))]
+        for k, tail in enumerate(left if len(tails_here) > 1 or not at_place.get((x, y)) else ()):
             nodes[("border2", x, y) + ((k,) if k else ())] = xv.LNode(("border2", x, y) + ((k,) if k else ()), x, y, [], tail=list(tail))
     if not nodes:
         return None                     # no link and no border node: the tile has no such level

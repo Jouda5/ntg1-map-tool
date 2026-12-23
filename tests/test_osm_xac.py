@@ -587,6 +587,25 @@ class BorderRemapTests(unittest.TestCase):
         # two old nodes, one new: both to it; two and two: in order; no tail: not a border node
         self.assertEqual(got, {0x51c0: (1, 0x257c), 0x51f4: (1, 0x257c), 0x10: (2, 0x30), 0x20: (2, 0x40)})
 
+    def test_the_disc_s_border_nodes_of_a_level_stay(self):
+        """One with a road keeps its tail, one without a road stays as a node by itself; with a turn that is forbidden besides."""
+        import struct
+        from types import SimpleNamespace
+        from unittest import mock
+        from ntg1 import osm_xac, xac_tile
+        tile = xac_tile.TileInput({i: (1230000 + 900 * i, 6190000) for i in range(4)}, {
+            i: xac_tile.TileLink(i, i, i + 1, 0x000010A2, (), ()) for i in range(3)}, {}, forbidden={(1, 0, 1)})
+        graph = xac_tile.routing_graph(tile)
+        graph.border = {0, 3}
+        tables = SimpleNamespace(primaryValues=[50] * 512, auxiliaryValues=[77] * 8)
+        points = [SimpleNamespace(x=1230000, y=6190000), SimpleNamespace(x=1239999, y=6190000)]
+        tails = {0: [1, 2, 3, 4, 5, 6, 7, 8, 9], 1: [1, 12, 13, 4, 5, 6, 7, 8, 9]}
+        old = SimpleNamespace(points=points, records=[SimpleNamespace(pointIndex=0), SimpleNamespace(pointIndex=1)]), \
+            struct.pack(">2H6i4H", 3, 30000, *[0] * 8, 1, 1) + bytes(20)
+        with mock.patch.object(osm_xac, "_old_tail", lambda r: tails[r.pointIndex]):
+            _, _, nodes, _ = osm_xac.level2_tile(tile, [[(i, 0)] for i in range(3)], graph, tables, old, [0x80008000] + [0x18] * 2047)
+        self.assertEqual({n: v.tail for n, v in nodes.items() if v.tail}, {0: tails[0], ("border2", 1239999, 6190000): tails[1]})
+
     def test_two_border_nodes_at_one_place_keep_their_own_neighbours(self):
         """The A4 at Wroclaw and the road of the bridge over it cross on the edge of a tile: a border
         node of each is at the place, at level 2 as well. The tail tells them apart, not the place."""
