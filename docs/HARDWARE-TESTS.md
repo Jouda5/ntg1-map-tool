@@ -3,7 +3,14 @@
 The real-unit tests from ROADMAP M1b/M1c, ready to run. Record every attempt
 in the log table at the end. Read [BRICK-RISK.md](BRICK-RISK.md) first.
 
-## Next car tests (open since Dec 14, still open Dec 22)
+## Next car tests (open since Dec 14, still open Dec 23)
+
+**In the car now: `test-czechia-osm-v9.iso`** (Dec 23, section
+"`czechia-osm` v9" below), the whole of Europe with Czechia from OSM and
+the POI fix. Long and short routes with a destination worked on the first
+day. Still to do on it, over the next days: the POI checks in that
+section. Items 1 to 5 below were written for the region-6 discs v7c, v7e
+and v8; questions 3 and 4 can be answered on v9 too.
 
 Run these first, in this order. Background in the log (Dec 14) and the v7
 sections below.
@@ -202,6 +209,7 @@ nearest known road.
 | 2026-12-14 | `czechia-osm` v7b (`test-czechia-osm-v7b.iso`) | not recorded | not recorded | not recorded | **Loads; first short routes reset the whole head unit, then works.** Inserted after v6: the "loading navigation data" screen, then the new home area (the archive-ID fix works). The first short route from home (destination picked on the map): guidance screen zoomed far out, "route is being calculated", then "can't read DVD", two beeps and a reboot of the whole head unit, then the disc reloaded; three times. After a long route (Brno) every route worked, and every v6 fault checked was gone. Cause: the unit kept v6's loaded map tiles because both discs carry the same database stamp (below). `test-czechia-osm-v7e.iso` is v7b with a new stamp. |
 | 2026-12-14 | `czechia-osm` v7b, drive | not recorded | not recorded | not recorded | **Drive to Praha and back; resets with routes and once while moving the map.** Route from home to Kobyliské náměstí (a complicated junction): the nav box reloaded the disc a few times after the route had been calculated and shown (soft reset). Once the **whole head unit** reset (high beep, black for a while) while the map was being moved near the town about 4 km from home at the 200 m or 500 m scale, with no route. Driving back with the map only (50 m and 100 m scales, no route): smooth, no fault. The car is drawn about 5–10 m south of its true place (at Kobyliské náměstí, arriving from the north, it was shown south of the junction while under its traffic light); looked right when stopped elsewhere. Next: "Next car tests" at the top. |
 | 2026-12-20 | `czechia-osm` v7b, drive | not recorded | not recorded | not recorded | **Drive with destination guidance to a town about 7 km from home: works.** Route calculated and guided to the end, no reset reported. One fault: guidance turned from the main street into a short one-way living street (`highway=living_street`) against its sign. **Cause: the map data, not the build.** OSM has the street with no `oneway` tag (unchanged since 2009) and V19 stores it two-way as well, so v7b's link is two-way (bits 4–3 clear, word `010110c4`, as V19's). In the simulator both discs route into it from that end the same way, and no link of the four routes checked is driven against its one-way bits, so the router honours the bits. Fix: `oneway=yes` on the way in OSM, then a rebuild. |
+| 2026-12-23 | `czechia-osm` v9 (`test-czechia-osm-v9.iso`) | not recorded | not recorded | not recorded | **Loads and routes.** The first route after inserting the disc was a long one: OK. Then short drives with a destination set: no issue so far. The POI checks (section "`czechia-osm` v9") are not reported yet; more driving over the next days. |
 
 ### `czechia-osm` v5 in the car (Dec 7)
 
@@ -779,6 +787,42 @@ its own for those: it carries v7e's fix and v7b's route-line tables):
    Jaroměř): it should stay on the D11 through Hradec to the motorway's
    end, not leave it at the D35 junction for the city roads.
 4. Brno → Ostrava (the route list is enough): over the D1 by Přerov.
+
+### `czechia-osm` v9: the whole disc with the POI fix (Dec 23)
+
+Built Dec 23 on the build Mac from master `f76d9d2` (PRs 11 to 20, with
+#16, POI numbers and names as the software reads them, and #15, road
+numbers without letters): Czechia from OSM **on the whole V19 disc**, the
+rest of Europe original (`osm-countries … CZ`, no `--regions`), from the
+Czech extract of Dec 7 like v5 to v8. Image
+`outputs/test-czechia-osm-v9.iso` (4,671,350,784 bytes, fits a
+single-layer DVD; SHA-256 `0fd36199…0aad58`), read back: all 9 manifest
+MD5s, 5,955 members; 2 h 18 with 3 workers. It has its own database stamp.
+
+**POIs.** The software reads a local POI's link block, link offset and
+town name ID as signed numbers (#16). Counted at the desk over the 84,169
+POIs of the Czech tiles:
+
+| Disc | POI at a wrong town | POI at a wrong road link |
+|---|---|---|
+| V19 | 0 | 0 |
+| v7b | 9,217 | 330 |
+| v8 | 9,217 | 384 |
+| v9 | 0 | 0 |
+
+The wrong towns are mostly Brno (2,975) and České Budějovice (1,132); the
+wrong links mostly Praha 2, 3 and 8, Brno and Kroměříž. Checks in the car:
+
+- **POI by town and category** in Brno and České Budějovice (hotel,
+  hospital, car park), for example Galerie Vaňkovka (shopping centre,
+  Brno) and Hotel Atlas (Kostelní, České Budějovice): found under that
+  town.
+- **Guidance to a POI** that had a wrong link, for example Royal Kanon
+  (Pražská třída, České Budějovice): it ends at the POI, not on a street
+  nearby.
+- **POI names** read whole, without garbled endings.
+- Routes into Germany or Austria go on past the border (v6 to v8 held
+  region 6 only).
 
 ### `test-balkans-osm`: checks (Dec 12, not burned yet)
 

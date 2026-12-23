@@ -69,6 +69,18 @@ class RuleTests(unittest.TestCase):
     def test_anchor_key(self):
         self.assertEqual(sn.anchor_key("ABBAYE, RUE DE L"), b"ABBAYE R")
         self.assertEqual(sn.anchor_key("1ER MAI"), bytes([0xE1]) + b"ER MAI\0")
+        # names that V19 has in Denmark, Norway, Sweden and Finland, with the keys that it has for them
+        self.assertEqual(sn.anchor_key("AGERSØVEJ"), b"AGERS\x5dVE")
+        self.assertEqual(sn.anchor_key("ANLÆGSVEJ"), b"ANL\x5cGSVE")
+        self.assertEqual(sn.anchor_key("ÄNGDALAVÄGEN"), b"AENGDALA")
+        self.assertEqual(sn.anchor_key("ÅS"), b"\x5bS\0\0\0\0\0\0")
+
+    def test_the_names_of_a_tile_stand_in_the_order_of_their_keys(self):
+        from ntg1.street_search_writer import _weights
+        names = ["ALLE", "ÄNGSVÄGEN", "ALUNSJØVEIEN", "ZOFFMANNSVEJ", "ÅBENRAA", "ÆBLEVEJ", "ØSTERGADE", "1 MAJ VEJ"]
+        by_weight = sorted(names, key=lambda n: _weights(n.encode("latin-1")))
+        self.assertEqual(by_weight, ["ÄNGSVÄGEN", "ALLE", "ALUNSJØVEIEN", "ZOFFMANNSVEJ", "ÅBENRAA", "ÆBLEVEJ", "ØSTERGADE", "1 MAJ VEJ"])
+        self.assertEqual(by_weight, sorted(names, key=sn.anchor_key))
 
     def test_encode_text(self):
         tokens = [b"RUE", b"DE\x02", b"AB"] + [b""] * 247

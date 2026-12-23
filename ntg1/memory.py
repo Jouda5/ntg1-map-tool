@@ -11,7 +11,10 @@ which on macOS leaves out compressed pages, and counted inactive pages as free.
 So:
 
 * ``footprint(pid)`` is a process's memory with its compressed and swapped pages (macOS:
-  ``phys_footprint``, what Activity Monitor shows; Linux: resident + swapped);
+  ``phys_footprint``, what Activity Monitor shows; Linux: resident + swapped, what several
+  processes hold split among them);
+* ``own_bytes(pid)`` is what a process alone holds, what a job adds to the memory in use: a
+  forked job begins with all of its parent's pages, and a page is its own once it writes to it;
 * ``available()`` is the memory still there without compressing or swapping: on macOS
   the physical memory less wired, anonymous and compressed pages *at their uncompressed
   size*, so memory squeezed into the compressor counts as used, not as free (and less
@@ -175,6 +178,25 @@ def footprint(pid: Optional[int] = None) -> Optional[int]:
     except (OSError, ValueError):
         pass
     return None
+
+
+def own_bytes(pid: Optional[int] = None) -> Optional[int]:
+    """The bytes a process shares with no other, its swapped pages included: what ends with
+    it, and what a forked job has added since its start. ``footprint`` where the system does
+    not tell them apart; None where unknown or the process is gone.
+
+    A job was measured by its ``footprint``, in which a page that n processes hold counts for
+    a n-th. The disc of Poland and the Baltic countries was put together by a process of 5.6 GB
+    (Dec 23): a job beside it alone was 2.8 GB for that, of which 50 to 120 MB were its own,
+    the estimate for the next went to 2.9 GB, and with 8 GB free the jobs ran one or two at a
+    time instead of twelve. The fewer there were, the larger each looked."""
+    pid = os.getpid() if pid is None else pid
+    try:
+        with open("/proc/%d/smaps_rollup" % pid) as f:
+            return 1024 * sum(int(line.split()[1]) for line in f
+                              if line.startswith(("Private_Clean:", "Private_Dirty:", "SwapPss:")))
+    except (OSError, ValueError):
+        return footprint(pid)
 
 
 _LIBC = None
@@ -570,7 +592,7 @@ def run_forked(fn, items: list, workers: int, order: Optional[list] = None,
     import multiprocessing
     from multiprocessing.connection import wait
     probe = probe or {}
-    avail_of, foot_of = probe.get("available", available), probe.get("footprint", footprint)
+    avail_of, foot_of = probe.get("available", available), probe.get("footprint", own_bytes)
     memory = probe["total"]() if "total" in probe else total()
     keep, low = reserve(memory), critical(memory)
     budget = budget or Budget()

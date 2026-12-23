@@ -137,9 +137,9 @@ def read(payload: bytes) -> list:
 KEY_WEIGHTS = {0xC5: 0x5B, 0xC6: 0x5C, 0xD8: 0x5D}       # Å, Æ, Ø: not the default table's order
 
 
-def anchor_key(name: bytes) -> bytes:
-    """8-byte search key of a name (with or without its terminator): its first collation
-    weights, by the firmware's default table except for three Nordic letters."""
+def weights(name: bytes) -> bytes:
+    """The collation weights of a name (with or without its terminator), by the firmware's
+    default table except for three Nordic letters."""
     from .global_locality_index import DEFAULT_WEIGHTS
     out = bytearray()
     for byte in name.rstrip(b"\x02"):
@@ -147,7 +147,12 @@ def anchor_key(name: bytes) -> bytes:
             out.append(KEY_WEIGHTS[byte])
         else:
             out += bytes(v for v in DEFAULT_WEIGHTS[2 * byte:2 * byte + 2] if v)
-    return bytes(out[:8]).ljust(8, b"\0")
+    return bytes(out)
+
+
+def anchor_key(name: bytes) -> bytes:
+    """8-byte search key of a name: its first collation weights."""
+    return weights(name)[:8].ljust(8, b"\0")
 
 
 # -- search trees ------------------------------------------------------------------------
