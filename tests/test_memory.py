@@ -324,6 +324,31 @@ class TestWithoutFork(unittest.TestCase):
         if f is None and sys.platform not in ("darwin", "win32") and not os.path.exists("/proc"):
             self.skipTest("no way to ask on this system")
         self.assertGreater(f, 1 << 20)
+        self.assertIsNone(M.own_bytes(2 ** 22 + 12345))
+        self.assertGreater(M.own_bytes(), 1 << 20)
+
+    @unittest.skipUnless(CAN_FORK and os.path.exists("/proc/self/smaps_rollup"), "needs fork and Linux's smaps_rollup")
+    def test_a_job_is_measured_by_what_it_alone_holds(self):
+        """A forked job begins with all pages of its parent. Alone beside a large one it
+        holds half of them by ``footprint``, and none of its own: as many as fit the memory
+        are started, whatever the parent holds (Dec 23)."""
+        parent = [bytearray(b"\x01") * (1 << 20) for _ in range(300)]
+        pid = os.fork()
+        if not pid:
+            own = [bytearray(b"\x01") * (1 << 20) for _ in range(40)]
+            time.sleep(60)
+            os._exit(len(own))
+        try:
+            deadline = time.time() + 20
+            while (M.own_bytes(pid) or 0) < 40 << 20 and time.time() < deadline:
+                time.sleep(0.05)
+            own, shared = M.own_bytes(pid), M.footprint(pid)
+        finally:
+            os.kill(pid, signal.SIGKILL)
+            os.waitpid(pid, 0)
+        self.assertEqual(len(parent), 300)
+        self.assertTrue(40 << 20 <= own < 90 << 20, own)
+        self.assertGreater(shared, 170 << 20)
 
 
 @unittest.skipUnless(CAN_FORK, "needs fork")
