@@ -42,8 +42,8 @@ def encode(turns: Iterable, z: Optional[int] = None) -> tuple:
     """(flags, metadata words) for a node with these forbidden turns and z-level; (0, [])
     when there is nothing to store."""
     data = sorted({(t << 4) | f for f, t in turns if f != t})
-    demand(all(f < 15 and t < 15 for f, t in turns), "Link entry index out of range")
-    demand(len(data) <= 28, "Too many turn restrictions at one node")
+    demand(all(f <= MAX_ENTRY and t <= MAX_ENTRY for f, t in turns), "Link entry index out of range")
+    demand(len(data) <= MAX_TURNS, "Too many turn restrictions at one node")
     if len(data) % 2:
         data.append(PAD)
     words = [(data[i] << 8) | data[i + 1] for i in range(0, len(data), 2)]
@@ -53,6 +53,17 @@ def encode(turns: Iterable, z: Optional[int] = None) -> tuple:
         words.append((16 + z) << 8)
         flags |= 0x10
     return flags, words
+
+
+MAX_ENTRY, MAX_TURNS = 14, 28
+
+
+def fitting(turns: Iterable) -> list:
+    """The turns ``encode`` can write: a turn at the 16th link of a node, or a 29th turn,
+    is left out. V19 has seven links at a node at most (3.3 million nodes of 91 tiles); OSM
+    has 26 at the toll station of Spain's AP-6, whose lanes part at one node, and the one
+    turn forbidden there stopped the country's build (Dec 23)."""
+    return sorted({t for t in turns if max(t) <= MAX_ENTRY})[:MAX_TURNS]
 
 
 def from_decoded(decoded) -> set:
@@ -143,7 +154,7 @@ def from_osm(osm, links: dict) -> tuple:
 def node_metadata(tile, forbidden: set) -> dict:
     """{node: (flags, metadata words)} for ``xac_tile.TileInput``, with link entries in the
     order ``xac_tile.build_blocks`` stores them (forward at ``a``, reverse at ``b``, in the
-    order of ``tile.links``)."""
+    order of ``tile.links``); the turns that fit (``fitting``)."""
     entries = {}
     for i, l in tile.links.items():
         entries.setdefault(l.a, []).append(i)
@@ -154,4 +165,4 @@ def node_metadata(tile, forbidden: set) -> dict:
         if idx.count(f) != 1 or idx.count(t) != 1:
             continue                                      # a loop link: ambiguous entry
         per_node.setdefault(node, []).append((idx.index(f), idx.index(t)))
-    return {n: encode(turns) for n, turns in per_node.items()}
+    return {n: encode(turns) for n, turns in ((n, fitting(v)) for n, v in per_node.items()) if turns}

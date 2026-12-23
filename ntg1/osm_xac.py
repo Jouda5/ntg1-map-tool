@@ -656,13 +656,16 @@ def level2_tile(tile, runs, graph, tables, old_level2, dictionary, headers: Opti
             nodes[("border2", x, y)] = xv.LNode(("border2", x, y), x, y, [], tail=list(tail))
     if not nodes:
         return None                     # no link and no border node: the tile has no such level
-    from .turn_restrictions import encode
+    from .turn_restrictions import encode, fitting
     per_node = {}
     for n, f, t in forbidden2:
         here = [i for _, i in nodes[n].links]
         if here.count(f) == 1 and here.count(t) == 1:
             per_node.setdefault(n, []).append((here.index(f), here.index(t)))
     for n, turns in per_node.items():
+        turns = fitting(turns)
+        if not turns:
+            continue
         nodes[n].extended = True
         nodes[n].flags, nodes[n].metadata = encode(turns)
     # blocks: the curve order cut into equal parts, as many as the old tile has or the
