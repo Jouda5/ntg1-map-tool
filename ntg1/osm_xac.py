@@ -260,19 +260,22 @@ TRAVEL = {0: 0, 0x08: 1, 0x10: -1, 0x18: 2}     # attribute bits 4-3 -> travel a
 OUTSIDE_M = 300.0           # border nodes that lead outside this near each other: one crossing
 
 
-def new_motorways(nt: NewTile) -> dict:
-    """{link: 0} of motorways opened since the disc that have no disc road under them and a
-    lower class in their tile. A tile gives a new road the class of the disc's roads under
-    OSM's roads of its kind there: where the disc has no motorway, that of the main roads
-    a new one was built over. Poland's S61 (opened to 2025 from Lomza to Elk) had class 1
-    in three tiles and 0 before and behind them: a long route takes class 0 alone far from
-    its ends, so Suwalki to Warszawa went via Bialystok, 325 km instead of 294. The group
-    class networks decide what such a road is in the end: a stub that joins nothing sinks."""
+def low_motorways(nt: NewTile) -> dict:
+    """{link: 0} of the tile's motorways (by OSM, and not restricted) with a lower class, on a
+    road of the disc or not. The disc has motorways of class 1 (Czechia's D4, D6, D7, D10), and
+    one opened since takes the class of the disc's roads under OSM's motorways of its tile, that
+    of a main road where the disc has no motorway there: Poland's S61 had class 1 in three tiles
+    and 0 before and behind them. A long route takes class 0 alone far from its ends, so
+    Suwalki to Warszawa went via Bialystok, 325 km instead of 294.
+
+    The new pieces alone will not do: a motorway of class 1 on the disc got class 0 wherever OSM's
+    line has no disc road under it, and in Czechia the D1 from Vyskov to Hulin stayed at
+    class 1, as its new pieces beyond joined the network another way (Dec 23). The group's class
+    networks decide what a motorway is in the end: a stub that joins nothing sinks."""
     out = {}
     for lid, l in nt.tile.links.items():
-        info = nt.link_info[lid]
-        if 0 < l.word & 7 < ae.CLOSED_CLASS and not info["old"] and (info["tags"] or {}).get("highway") == "motorway" \
-                and not ae.restricted(info["tags"]):
+        tags = nt.link_info[lid]["tags"] or {}
+        if 0 < l.word & 7 < ae.CLOSED_CLASS and tags.get("highway") == "motorway" and not ae.restricted(tags):
             out[lid] = 0
     return out
 
@@ -281,9 +284,9 @@ def class_view(nt: NewTile) -> tuple:
     """What ``group_classes`` needs of a tile: ({link: (node a, node b, length, class,
     travel, the class of OSM's road type)} for its main roads (by OSM's type or a class
     <= 3; a road OSM restricts only by its class), {old border node: place}, {link: class}
-    raised before the group search (``new_motorways``))."""
+    raised before the group search (``low_motorways``))."""
     tile, pieces = nt.tile, {}
-    raised = new_motorways(nt)
+    raised = low_motorways(nt)
     for lid, l in tile.links.items():
         tags = nt.link_info[lid]["tags"]
         main = None if ae.restricted(tags) else ae.main_road_class(tags)
@@ -2987,7 +2990,7 @@ def build_group(disc, tiles: list, osm, include=None, simplify_m: Optional[float
         # ``group_classes`` is given): building Germany again from its cache read 443 inputs
         # for their views and searched 17 minutes at 7.6 GB, in each round of splits.
         bases = {t: _base_name(t, graphs[t].new_border, getattr(graphs[t], "moved", None)) for t in tiles} if cache is not None else {}
-        kept = cache and os.path.join(cache, "classes-%s.pkl" % _stamp(CACHE_VERSION, sorted(bases.items()), pairs, "new motorways"))
+        kept = cache and os.path.join(cache, "classes-%s.pkl" % _stamp(CACHE_VERSION, sorted(bases.items()), pairs, "motorways at 0"))
         if kept and os.path.exists(kept) and all(os.path.exists(os.path.join(cache, name + ".pkl")) for name in bases.values()):
             classes, report["classes_driven"] = _load(os.path.basename(kept)[:-4], cache)
             _JOB["classes"] = classes

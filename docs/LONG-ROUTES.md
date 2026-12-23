@@ -560,7 +560,38 @@ above. It also makes the D1 between Vyškov and Hulín class 0 (V19: class
 1, when the D1 ended there; OSM has it complete, and its new class-0
 pieces towards Přerov were stranded): 112 km of motorway rise from class
 1 to 0 by it. V19's other class-1 motorways (D4, D6, D7, D10, 1,049 km
-in all) stay as they are, as nothing of class 0 is stranded on them.
+in all) stayed as they are, as nothing of class 0 is stranded on them;
+since Dec 23 they rise too (next paragraph).
+
+**Every motorway enters the rule with class 0 (Dec 23).** The rule joins
+what is stranded; a motorway of class 1 between two parts that are
+joined another way stays a gap. Poland's S61 (opened to 2025 from Łomża
+to Ełk) had class 1 in three tiles without a motorway on the disc, and
+Suwałki → Warszawa went via Białystok, 325 km instead of 294.
+`osm_xac.low_motorways` therefore gives every motorway of class 1–5
+that OSM does not restrict class 0 before the rule runs, whether the disc
+has a road under it or not. To raise only the pieces without a disc road is not enough:
+one motorway then has two classes, and in Czechia the new pieces of other
+motorways joined the D1 beyond Hulín to the network, so the D1 from
+Vyškov to Hulín was not needed and stayed at class 1. What joins no
+class-0 road still sinks. Czech motorways, km of links (both
+carriageways) at class 0, on the inputs of the v9 build:
+
+| | v9 | only pieces without a disc road | every motorway |
+|---|---|---|---|
+| D1 (737) | 737 | 663 | 737 |
+| D4 (152) | 0 | 0 | 150 |
+| D6 (221) | 0 | 125 | 125 |
+| D7 (125) | 0 | 0 | 77 |
+| D10 (141) | 0 | 0 | 132 |
+| D35 (254) | 57 | 138 | 194 |
+| D48 (131) | 34 | 34 | 131 |
+| D49 (33) | 0 | 33 | 33 |
+| D55 (100) | 42 | 99 | 99 |
+
+The parts of the D6, D7 and D35 left at class 1 are sections no class-0
+road reaches yet. Not yet checked: routes on an image with this rule, in
+the simulator or the car, and countries other than Czechia.
 
 **Not solved: a new border crossing.** A road that reaches the border
 where the disc has no border node (the D11 at Královec, the I/6's new
