@@ -578,14 +578,38 @@ class BorderRemapTests(unittest.TestCase):
     def test_every_old_node_at_a_place_gets_a_new_address(self):
         from types import SimpleNamespace as N
         from ntg1.osm_xac import _by_place
-        old = [N(x=5, y=5, sectionOffset=0, recordOffset=0x51c0), N(x=5, y=5, sectionOffset=0, recordOffset=0x51f4),
-               N(x=7, y=7, sectionOffset=0, recordOffset=0x10), N(x=7, y=7, sectionOffset=0, recordOffset=0x20),
-               N(x=9, y=9, sectionOffset=0, recordOffset=0x30)]
-        nodes = [N(x=5, y=5, tail=True), N(x=7, y=7, tail=True), N(x=7, y=7, tail=True), N(x=9, y=9, tail=False)]
+        old = N(points=[N(x=5, y=5, sectionOffset=0, recordOffset=0x51c0), N(x=5, y=5, sectionOffset=0, recordOffset=0x51f4),
+                        N(x=7, y=7, sectionOffset=0, recordOffset=0x10), N(x=7, y=7, sectionOffset=0, recordOffset=0x20),
+                        N(x=9, y=9, sectionOffset=0, recordOffset=0x30)], records=[])
+        nodes = [N(x=5, y=5, tail=[1]), N(x=7, y=7, tail=[1]), N(x=7, y=7, tail=[1]), N(x=9, y=9, tail=[])]
         addresses = {("N", 0): (1, 0x257c), ("N", 1): (2, 0x40), ("N", 2): (2, 0x30), ("N", 3): (3, 0)}
         got = {p.recordOffset: v for p, v in _by_place(old, addresses, nodes)}
         # two old nodes, one new: both to it; two and two: in order; no tail: not a border node
         self.assertEqual(got, {0x51c0: (1, 0x257c), 0x51f4: (1, 0x257c), 0x10: (2, 0x30), 0x20: (2, 0x40)})
+
+    def test_two_border_nodes_at_one_place_keep_their_own_neighbours(self):
+        """The A4 at Wroclaw and the road of the bridge over it cross on the edge of a tile: a border
+        node of each is at the place, at level 2 as well. The tail tells them apart, not the place."""
+        from types import SimpleNamespace as N
+        from unittest import mock
+        from ntg1 import osm_xac as ox
+        motorway, bridge = [0, 43799, 33230, 43827, 57728, 43828, 33082, 43829, 218], [0, 43805, 60306, 43827, 57770, 0, 32768, 0, 0]
+        border = {"mw": list(motorway), "br": list(bridge)}
+        self.assertEqual(ox.tails_of(["br", "mw"], [motorway, bridge], border), {"mw": motorway, "br": bridge})
+        # the bridge's road is not in the disc's level: it does not take the motorway's tail
+        self.assertEqual(ox.tails_of(["br", "mw"], [motorway], border), {"mw": motorway})
+        self.assertEqual(ox.tails_of(["br"], [motorway, bridge], border), {"br": bridge})
+        # one of each is one road, and one tail that no node has at level 1 goes where it did
+        self.assertEqual(ox.tails_of(["a"], [motorway], {}), {"a": motorway})
+        self.assertEqual(ox.tails_of(["a", "b"], [motorway], {}), {"a": motorway, "b": motorway})
+        # the new addresses the other way round than the old ones
+        old = N(points=[N(x=5, y=5, sectionOffset=0, recordOffset=0x10), N(x=5, y=5, sectionOffset=0, recordOffset=0x20)],
+                records=[N(pointIndex=0), N(pointIndex=1)])
+        nodes = {"mw": N(x=5, y=5, tail=motorway), "br": N(x=5, y=5, tail=bridge)}
+        addresses = {("N", "br"): (0, 0x30), ("N", "mw"): (0, 0x40)}
+        with mock.patch.object(ox, "_old_tail", lambda r: [motorway, bridge][r.pointIndex]):
+            got = {p.recordOffset: v for p, v in ox._by_place(old, addresses, nodes)}
+        self.assertEqual(got, {0x10: (0, 0x40), 0x20: (0, 0x30)})
 
 
 class PairEndsTests(unittest.TestCase):

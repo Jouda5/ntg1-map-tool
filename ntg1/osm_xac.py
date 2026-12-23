@@ -585,15 +585,14 @@ def level2_tile(tile, runs, graph, tables, old_level2, dictionary, headers: Opti
     from .quantity_codec import decode_base4
     from .attributes import AttributeDictionary  # noqa: F401
     old_decoded, old_raw = old_level2
-    pos = {p.recordOffset: i for i, p in enumerate(old_decoded.points)}
-    old_tails = {}
+    old_tails = collections.defaultdict(list)       # place -> the tails of the level's old border nodes there
     for r in old_decoded.records:
         if r.pointIndex is not None:
             t = _old_tail(r)
             if t:
                 p = old_decoded.points[r.pointIndex]
                 if region is None or region((p.x, p.y)):
-                    old_tails[(p.x, p.y)] = t
+                    old_tails[(p.x, p.y)].append(t)
     new_tails = new_tails or {}
     nodes, links, cache, payloads, glinks = {}, {}, {}, {}, {}
     for i, run in enumerate(runs):
@@ -617,9 +616,16 @@ def level2_tile(tile, runs, graph, tables, old_level2, dictionary, headers: Opti
         for n in (a, b):
             if n not in nodes:
                 x, y = tile.nodes[n]
-                nodes[n] = xv.LNode(n, x, y, [], tail=list(old_tails.get((x, y)) or new_tails.get(n, [])))
+                nodes[n] = xv.LNode(n, x, y, [])
         nodes[a].links.append(("fwd", i))
         nodes[b].links.append(("rev", i))
+    here = collections.defaultdict(list)
+    for n, v in nodes.items():
+        here[(v.x, v.y)].append(n)
+    for place, those in here.items():
+        taken = tails_of(those, old_tails.get(place, ()), tile.border)
+        for n in those:
+            nodes[n].tail = list(taken.get(n) or new_tails.get(n, []))
     # routing records over the level-2 links, by the level-1 rules with the runs' stored
     # length and cost (docs/XAC-ROUTING.md)
     from math import cos, radians
@@ -650,10 +656,10 @@ def level2_tile(tile, runs, graph, tables, old_level2, dictionary, headers: Opti
         p.tail = to_group + from_group
         links[i] = xv.LLink(i, glinks[i].a, glinks[i].b, _L2Payload(i, p, glinks[i].b))
     # every old level-2 border node stays (the neighbours point at it), joined or not
-    present = {(v.x, v.y) for v in nodes.values()}
-    for (x, y), tail in old_tails.items():
-        if (x, y) not in present:
-            nodes[("border2", x, y)] = xv.LNode(("border2", x, y), x, y, [], tail=list(tail))
+    for (x, y), tails_here in old_tails.items():
+        left = [t for t in tails_here if not any(nodes[n].tail == t for n in here.get((x, y), ()))]
+        for k, tail in enumerate(left if len(tails_here) > 1 or not here.get((x, y)) else ()):
+            nodes[("border2", x, y) + ((k,) if k else ())] = xv.LNode(("border2", x, y) + ((k,) if k else ()), x, y, [], tail=list(tail))
     if not nodes:
         return None                     # no link and no border node: the tile has no such level
     from .turn_restrictions import encode, fitting
@@ -708,6 +714,23 @@ def level2_tile(tile, runs, graph, tables, old_level2, dictionary, headers: Opti
     if layout is not None:
         layout["added"] = added
     return out, addresses, nodes, links
+
+
+def tails_of(nodes: list, tails, border: dict) -> dict:
+    """{node: tail} for the nodes of a level at one place and the tails of the disc's border
+    nodes of the level there. As a rule one of each. Where two roads cross on the edge of a
+    tile, a border node of each is at the place: the tail that leads to the same node of the
+    neighbour as the node's own does at level 1 (``border``) is its. By the place alone both
+    had the one tail, and the neighbours' slots the other's address: the A4 at Wroclaw ran on
+    into the road of the bridge over it, and a route to Katowice took 548 km, not 196."""
+    if len(nodes) == 1 and len(tails) == 1:
+        return {nodes[0]: tails[0]}
+    own = {n: border[n] for n in nodes if len(border.get(n) or ()) == 9}
+    out = {n: next(t for t in tails if t[1:3] == tail[1:3]) for n, tail in own.items() if any(t[1:3] == tail[1:3] for t in tails)}
+    left = [t for t in tails if not any(t is x for x in out.values())]
+    if len(left) == 1 and not out:                  # one tail and no node that has it at level 1: as before
+        out = {n: left[0] for n in nodes}
+    return out
 
 
 def run_cost(graph, tables, tile, run) -> float:
@@ -1437,7 +1460,7 @@ def build(disc, tile: str, osm, sides, include=None, report: Optional[dict] = No
               for p in [next(q for q in old.points if q.recordOffset == key)]}
     vo2 = [s.offset for s in disc.inspect(m2).sections if s.name == "VEKTORBLOCK"]
     remap2 = {} if empty2 else {("N", (vo2.index(p.sectionOffset), (p.recordOffset - p.sectionOffset) // 2)): v
-                                for p, v in _by_place(g2.points, addr2, nodes2)}
+                                for p, v in _by_place(g2, addr2, nodes2)}
     report["border_level1"], report["border_level2"] = len(remap1), len(remap2)
 
     # levels 3 and 4: the tile's units in the region containers, built like level 2
@@ -1466,7 +1489,7 @@ def build(disc, tile: str, osm, sides, include=None, report: Optional[dict] = No
         unit["refs"] = encode_references(lruns, laddr, back, offs, address_of, *lists)
         unit["box"] = unpack_from(">4i", pay, 4)
         remap = {("N", (0, (q.recordOffset - q.sectionOffset) // 2)): v
-                 for q, v in _by_place(old_dec.points, laddr, lnodes)}
+                 for q, v in _by_place(old_dec, laddr, lnodes)}
         higher.append((takes.get(level, [unit["id"]]), remap, [unit["id"]]))
         report["border_level%d" % level] = len(remap)
     for level in emptied:
@@ -1854,23 +1877,35 @@ def _empty_xah_rows(xah: bytes, tile_number: int, levels, empty_tail: bytes) -> 
     return bytes(out)
 
 
-def _by_place(old_points, addresses: dict, nodes) -> list:
+def _by_place(old, addresses: dict, nodes) -> list:
     """(old point, new address) for the new border nodes of a level: each to the old
-    nodes at its place. Two or more nodes can share a place (a tile has two level-2
-    nodes on one point in Czechia): equal counts pair in order, otherwise every old one
-    goes to the first new one, so that no neighbour's slot keeps an old address."""
+    nodes at its place. ``old``: the disc's decoded blocks of the level. Two or more nodes can
+    share a place (a tile has two level-2 nodes on one point in Czechia): each old one goes to
+    the new one with its tail (``tails_of``); without tails to tell by, equal counts pair in
+    order, otherwise every old one goes to the first new one, so that no neighbour's slot
+    keeps an old address."""
     old_at = collections.defaultdict(list)
-    for p in old_points:
+    for p in old.points:
         old_at[(p.x, p.y)].append(p)
     new_at = collections.defaultdict(list)
     for nid, v in addresses.items():
         if nid[0] == "N" and isinstance(v, tuple) and nodes[nid[1]].tail:
-            new_at[(nodes[nid[1]].x, nodes[nid[1]].y)].append(v)
-    out = []
+            new_at[(nodes[nid[1]].x, nodes[nid[1]].y)].append((v, nodes[nid[1]].tail))
+    tails, out = None, []
     for place, news in new_at.items():
         olds = sorted(old_at.get(place, ()), key=lambda p: (p.sectionOffset, p.recordOffset))
-        news = sorted(news)
-        out += zip(olds, news) if len(olds) == len(news) else [(p, news[0]) for p in olds]
+        rest = sorted(v for v, _ in news)
+        if len(olds) > 1:
+            if tails is None:
+                tails = {old.points[r.pointIndex].recordOffset: _old_tail(r) for r in old.records if r.pointIndex is not None}
+            slot = {tuple(tail[1:3]): v for v, tail in sorted(news, key=lambda x: x[0], reverse=True) if len(tail) == 9}
+            named = [(p, slot[tuple(tails[p.recordOffset][1:3])]) for p in olds
+                     if tuple((tails.get(p.recordOffset) or ())[1:3]) in slot]
+            out += named
+            done, used = {p.recordOffset for p, _ in named}, {v for _, v in named}
+            olds = [p for p in olds if p.recordOffset not in done]
+            rest = [v for v in rest if v not in used] or rest
+        out += zip(olds, rest) if len(olds) == len(rest) else [(p, rest[0]) for p in olds]
     return out
 
 
@@ -2004,7 +2039,7 @@ def set_border_slots(member: bytes, changes: dict) -> bytes:
 
 CLIP_MARGIN = 0.1           # degrees around a tile's old roads: its part of the extract
 CACHE_VERSION = 12          # bump when what the per-tile phases of build_group compute changes; 8: templates not learned from links far below a main road, 9: nor from links matched to an address building's outline, 10: a loose piece joined by its ways in the order of their ids (the same in every run), 11: a group's search with a link of no length right from both ends, equal routes by the links' order, 12: a loose piece joined in the order a set of its nodes' ids has, as before 10, the same in every run
-LAYOUT_VERSION = 12         # bump when build() changes (the layouts kept in the cache); 3: Cyrillic names (latin.py), 4: V19 punctuation only, 5: old border pairs can gain a level, 6: their marks survive the second read of the slots, 7: a tail for an old node that has the slot without a node of its own, 8: the roads in a file of their own (KeptRoads), 9: Lithuanian street names (lithuanian.py), 10: Lithuania: a street's record by its place (street_records.py), 12: the numbers and names of POIs as the software reads them (xac_refs._width; 11 is taken by #11)
+LAYOUT_VERSION = 13         # bump when build() changes (the layouts kept in the cache); 3: Cyrillic names (latin.py), 4: V19 punctuation only, 5: old border pairs can gain a level, 6: their marks survive the second read of the slots, 7: a tail for an old node that has the slot without a node of its own, 8: the roads in a file of their own (KeptRoads), 9: Lithuanian street names (lithuanian.py), 10: Lithuania: a street's record by its place (street_records.py), 12: the numbers and names of POIs as the software reads them (xac_refs._width; 11 is taken by #11), 13: two border nodes at one place each with its own slots at levels 2-4
 _JOB = {}                   # what build_group's worker processes read (inherited by fork)
 
 
