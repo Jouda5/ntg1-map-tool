@@ -19,6 +19,17 @@ class RuleTests(unittest.TestCase):
         self.assertEqual(tr.decode(flags, words), ([(1, 0)], -1))
         self.assertEqual(tr.decode(0x10, [0x1100]), ([], 1))
 
+    def test_a_turn_beyond_the_15th_link_is_left_out(self):
+        """The toll station of Spain's AP-6: 26 links at a node, a turn forbidden from the
+        last to the second (Dec 23: it stopped the country's build)."""
+        from types import SimpleNamespace as Obj
+        links = {i: Obj(a=0, b=i + 1) for i in range(26)}
+        self.assertEqual(tr.node_metadata(Obj(links=links), {(0, 25, 1)}), {})
+        self.assertEqual(tr.node_metadata(Obj(links=links), {(0, 25, 1), (0, 14, 2)}), {0: tr.encode([(14, 2)])})
+        many = [(f, t) for f in range(7) for t in range(7) if f != t]
+        self.assertEqual(len(tr.decode(*tr.encode(tr.fitting(many)))[0]), 28)
+        self.assertEqual(tr.fitting(many[:20]), sorted(many[:20]))
+
     def test_from_osm(self):
         class Osm:
             relations = {1: ({"type": "restriction", "restriction": "no_left_turn"},

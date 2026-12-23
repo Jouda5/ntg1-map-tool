@@ -896,7 +896,7 @@ class DiscTests(unittest.TestCase):
         members = {m.name: m for m in v.members}
         g = GeometryDecoder.decode(v, members["ED722_MO00_1.xac"])
         self.assertEqual((g.notes, len(g.edges)), ([], report["links"]))
-        self.assertEqual(sum(1 for p in g.pois if p.get("linkRecordOffset")), len(g.pois))
+        self.assertEqual(self.without_road(g), self.without_road(self.original()))
         levels = ox.check_levels(v, "ED722_MO00")
         self.assertEqual(levels[2]["paths"], report["level2_links"])
         names = ox.check_names(v, "ED722_MO00")
@@ -907,6 +907,16 @@ class DiscTests(unittest.TestCase):
             self.assertTrue(all(nxy == xy for xy, _, nxy in r[key]), key)
         self.assertTrue(all(x[1] is not None for x in r["global ED722_0.poi"]))
         self.assertTrue(all(l is not None for _, _, links in r["house"] for l in links))
+
+    def original(self):
+        from ntg1.geometry import GeometryDecoder
+        return GeometryDecoder.decode(self.disc, next(m for m in self.disc.members if m.name == "ED722_MO00_1.xac"))
+
+    @staticmethod
+    def without_road(decoded):
+        """The number of POIs, and of those on no road: three of Monaco's on the disc, which
+        stay so (``xac_refs``, Dec 22)."""
+        return len(decoded.pois), sum(1 for p in decoded.pois if not p.get("linkRecordOffset"))
 
     @unittest.skipUnless(os.path.exists(OSM), "Monaco OSM extract not downloaded")
     def test_monaco_from_osm(self):
@@ -924,7 +934,7 @@ class DiscTests(unittest.TestCase):
         members = {m.name: m for m in v.members}
         g = GeometryDecoder.decode(v, members["ED722_MO00_1.xac"])
         self.assertEqual((g.notes, len(g.edges)), ([], report["links"]))
-        self.assertEqual(sum(1 for p in g.pois if p.get("linkRecordOffset")), len(g.pois))
+        self.assertEqual(self.without_road(g), self.without_road(self.original()))
         m2 = members["ED722_MO00_2.xac"]
         g2 = GeometryDecoder.decode(v, m2)
         self.assertEqual(g2.notes, [])

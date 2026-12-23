@@ -162,6 +162,11 @@ metadata words after its coordinates: bits 11–8 of the prefix word count
 | restriction | one byte per forbidden turn, `(to << 4) \| from`; `from` and `to` index the node's link entries in stored order (forward and reverse entries alike); `0xFF` pads the last word |
 | z-level | `(16 + level) << 8`: `0x1100` on bridges (OSM layer 1), `0x0F00`/`0x0E00` in tunnels (layers −1, −2) |
 
+An index has four bits. V19 has seven links at a node at most; OSM's toll
+stations have more (26 at the AP-6 in Spain), and a turn at the 16th link or
+beyond is left out (`turn_restrictions.fitting`, Dec 23; until then it stopped
+the build).
+
 No byte names a U-turn, and turns that a one-way forbids anyway are left
 out (under 1 % of the stored ones are redundant). Bytes are mostly, not
 always, sorted. Five tiles checked: no index out of range, `0xFF` only as
