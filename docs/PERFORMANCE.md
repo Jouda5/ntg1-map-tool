@@ -1189,6 +1189,14 @@ SHA-256 `40eb8f0d…2145e`).
   bytes with the early ones and says where they differ
   (`report["sizes_before_levels"]`); `NTG1_SIZES=both` stops the build
   there, `NTG1_SIZES=late` is the build as it was, with the old image.
+  Checked on Bosnia (Dec 24, a fresh cache each): with the check and
+  with `NTG1_SIZES=late` the same two tiles are split (`BA0B`, `BA0E`),
+  before the searches and after them, and the same image is written
+  (`2f9a9f29f89f…aa520db37`); `NTG1_SIZES=both` found the bytes equal in
+  every tile, there and in Luxembourg, whose check image stays
+  `cc2ec6092f97…f21b70a20`. The early check took 22 s for 22 tiles on
+  four workers. Bosnia's searches take seconds, so the time gained
+  shows only in a big country, which is still to be built.
   Not covered: a tile that passes both checks and whose layout then
   needs smaller blocks than 30,000 bytes (`BLOCK_LESS`) and more than 34
   of them. That was one tile each in France, Ireland, Sweden and Bulgaria
