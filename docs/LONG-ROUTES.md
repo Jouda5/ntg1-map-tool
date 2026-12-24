@@ -590,8 +590,16 @@ carriageways) at class 0, on the inputs of the v9 build:
 | D55 (100) | 42 | 99 | 99 |
 
 The parts of the D6, D7 and D35 left at class 1 are sections no class-0
-road reaches yet. Not yet checked: routes on an image with this rule, in
-the simulator or the car, and countries other than Czechia.
+road reaches yet.
+
+On a full Czech image with the rule (Dec 24) the original software, in
+the emulator, calculates 16 long routes over exactly the roads it takes
+on v9, link for link: Praha to Ostrava, Olomouc, Brno, Trutnov, Liberec,
+Chomutov, Karlovy Vary, Cheb, Strakonice and České Budějovice, Brno to
+Ostrava and Zlín, Plzeň to Ostrava, Hradec Králové to Olomouc, Liberec to
+Brno and Strakonice to Chomutov. So in Czechia the rule breaks none of
+them and improves none either. Not yet checked: the S61 route it was made
+for, on an image with this rule, and the car.
 
 **Not solved: a new border crossing.** A road that reaches the border
 where the disc has no border node (the D11 at Královec, the I/6's new
