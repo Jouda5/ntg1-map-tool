@@ -87,8 +87,7 @@ static void most_deliver(Most *t)
 static int most_receive(Most *t, const uint8_t message[20])
 {
     if (t->rx_count == 64) return -1;
-    memcpy(t->rx[(t->rx_head + t->rx_count++) % 64], message, 20);
-    most_deliver(t);
+    memcpy(t->rx[(t->rx_head + t->rx_count++) % 64], message, 20);     /* most_line delivers it */
     return 0;
 }
 
@@ -129,7 +128,7 @@ static void most_write(Most *t, uint8_t v)
     if (a != MOST_MSGC) { t->reg[a] = v; return; }
     t->reg[a] = v & 0x40;                           /* only "receive buffer enable" stays */
     t->reg[MOST_MSGS] &= (uint8_t)~(v & 0x0F);      /* bits 0-3 reset the status bits of the same place */
-    if (v & 0x40) { t->rx_free = 1; most_deliver(t); }
+    if (v & 0x40) t->rx_free = 1;       /* the next one comes when the line is down (most_line) */
     if (v & MOST_MSGC_STX) {
         const uint8_t *x = t->reg + MOST_XCMB;      /* priority, type, target, 17 data bytes */
         t->sent++;

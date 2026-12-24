@@ -543,7 +543,9 @@ class Transceiver(unittest.TestCase):
         self.assertEqual(self.get(MSGS) & 0x01, 0x01)
         self.assertEqual(bytes(self.get(RCMB, 20)), two)
 
-    def test_a_received_message_interrupts_once_at_level_9(self):
+    def counting(self):
+        """The processor on a loop, with a handler that counts the interrupts at 0x0C004000, keeps the last one's
+        event at 0x0C004004 and has the FPGA forget the edge."""
         vbr, counter = 0x0C003000, 0x0C004000
         main = Asm(BASE)
         main.lit(0, vbr).w(0x402E)                          # ldc r0,vbr
@@ -560,6 +562,10 @@ class Transceiver(unittest.TestCase):
         cpu.set(PC, BASE)
         self.lib.sh3_most_ring(self.m, 1)
         self.put(IE, 0x01)
+        return cpu, counter
+
+    def test_a_received_message_interrupts_once_at_level_9(self):
+        cpu, counter = self.counting()
         self.lib.sh3_most_receive(self.m, bytes(20))
         self.assertEqual(cpu.run(1000), LIMIT, cpu.message())
         self.assertEqual(cpu.word(counter), 0)              # not let through by the FPGA
@@ -574,6 +580,21 @@ class Transceiver(unittest.TestCase):
         self.put(MSGC, 0x40)                                # buffer free: the second message, a new edge
         self.assertEqual(cpu.run(1000), LIMIT, cpu.message())
         self.assertEqual(cpu.word(counter), 2)
+
+    def test_each_waiting_message_is_an_edge(self):
+        """The software has the FPGA forget the edge, then takes the message and gives the buffer back in one write.
+        With the next message in the buffer within that write the line stayed up, and it was never told again."""
+        cpu, counter = self.counting()
+        self.lib.sh3_device_write(self.m, I_ENA, 2, 0x02)
+        for n in range(1, 4):
+            self.assertEqual(self.lib.sh3_most_receive(self.m, bytes([n] * 20)), 0)
+        for n in range(1, 4):
+            self.assertEqual(cpu.run(1000), LIMIT, cpu.message())
+            self.assertEqual((cpu.word(counter), bytes(self.get(RCMB, 20))), (n, bytes([n] * 20)))
+            self.put(MSGC, 0x41)
+        self.assertEqual(self.get(MSGS) & 0x01, 0)          # nothing more
+        self.assertEqual(cpu.run(1000), LIMIT, cpu.message())
+        self.assertEqual(cpu.word(counter), 3)
 
 
 class HeadUnit(unittest.TestCase):
