@@ -131,8 +131,10 @@ Road numbers without letters, as V19 shows them in nine countries
 names, records and road numbers, the Nordic street lists, the POI records;
 #12–#14, #16, #17) are on master.
 
-**Next:** the final table of the all-country test
-([COUNTRIES.md](COUNTRIES.md)); the car tests that wait (v7c, v7e, v8,
+The all-country test ended on Dec 24: all 38 build, 13 of them only with
+regions left out ([COUNTRIES.md](COUNTRIES.md)).
+
+**Next:** the car tests that wait (v7c, v7e, v8,
 then a disc from the current master with the road numbers); testers'
 reports from the 0.2.x releases; ferries from OSM and the other open
 points of issue #10.

@@ -141,13 +141,13 @@ The app walks you through six steps.
    counts the OpenStreetMap roads, which take more room than the original
    ones (Germany about a third more), and the DVD has only about 30 MB to
    spare: if the disc gets too big, click **Leave out regions to make room**
-   and untick regions you don't need. **Germany, Poland and the Netherlands
-   do not fit into a disc of all of Europe**: leave out regions when you pick
-   one of them. The list shows which countries were
-   built before (Luxembourg, Belgium, the
-   Netherlands, Monaco, Czechia, Germany, Poland, Albania, Bosnia and
-   Herzegovina, Serbia and Montenegro, North Macedonia). **A good first test: one small or
-   medium country you drive in, with the rest of Europe original.**
+   and untick regions you don't need. **Austria, France, Germany, Greece, Ireland,
+   Italy, the Netherlands, Norway, Poland, Romania, Serbia and Montenegro,
+   Sweden and the United Kingdom do not fit into a disc of all of Europe**:
+   leave out regions when you pick one of them. Every country was built once
+   on its own (Dec 24); several together may still not fit. **A good first
+   test: one small or medium country you drive in, with the rest of Europe
+   original.**
 3. Click **Download the missing files**. The app downloads the countries'
    OpenStreetMap extracts from Geofabrik and checks them.
 4. **Save as**: the folder and name of the new image. The app shows the
@@ -186,7 +186,8 @@ If a build fails, the screen says what failed. The log file is in the
 - **Disc size:** a single-layer DVD holds 4,700,372,992 bytes; the app's
   size meter shows the estimate, with the extra room the OpenStreetMap
   roads take. All of Europe with Czechia or Luxembourg from OpenStreetMap
-  fits; with Germany or Poland it does not, so leave out regions you don't
+  fits; with Germany, Poland or another of the 13 countries named in
+  section 4 it does not, so leave out regions you don't
   drive in (with only its own region, Germany's disc was 1.45 GB).
   **Dual-layer discs (DVD+R DL) have not been tried in the unit.** If you
   try one anyway, say so in the report.

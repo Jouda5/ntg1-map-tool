@@ -37,7 +37,7 @@ backend.
   display, destination entry), the extracts downloaded on the user's click
   (§12). Tried end to end for region 3 (Luxembourg) first; since Dec 14
   single countries inside a region (§12.5), since Dec 21 the only kind of
-  build (§12.6). Every one of the 38 countries was test-built on Dec 21–22
+  build (§12.6). Every one of the 38 countries was test-built on Dec 21–24
   ([COUNTRIES.md](COUNTRIES.md)).
 
 **It can't, because the backend can't yet:**
