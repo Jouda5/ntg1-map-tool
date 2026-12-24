@@ -201,5 +201,63 @@ class NumberTests(unittest.TestCase):
         self.assertEqual(found, {(7, 1): {"L": {1}, "R": set()}})
 
 
+class OtherCountryTileTests(unittest.TestCase):
+    """Not Lithuania only: Monaco's tile, with a new street name in two of its places."""
+
+    def test_a_new_name_in_two_places_is_two_records(self):
+        from tests.support import disc, require_iso
+        require_iso()
+        from ntg1 import name_order, osm_xac as ox
+        from ntg1.geometry import GeometryDecoder
+        from ntg1.model import native
+        from ntg1.osm_pbf import OsmData
+        d = disc()
+        member = next(m for m in d.members if m.name == "ED722_MO00_1.xac")
+        secs = {s.name: s for s in d.inspect(member).sections if s.name != "VEKTORBLOCK"}
+
+        def names(data: bytes, where: dict) -> list:
+            ze, mmi = (data[where[n].offset:where[n].offset + where[n].size] for n in ("ZE-NAMEN", "ZE-NAMEN-MMI"))
+            return name_order.read_parents(mmi[20:], name_order.read_names(ze[20:]))
+        old = names(d.read(member.offset, member.size), secs)
+        old_g = GeometryDecoder.decode(d, member)
+        place = lambda e: {old[t["nameID"]].parent & name_order.NO_PARENT for t in e.streetNames if t["nameID"] < len(old)}
+        middle = lambda e: tuple((old_g.points[e.from_].__dict__[c] + old_g.points[e.to].__dict__[c]) / 2 for c in "xy")
+        named = [(middle(e), next(iter(place(e)))) for e in old_g.edges if len(place(e)) == 1]
+        nearest = lambda p: min(named, key=lambda n: (n[0][0] - p[0]) ** 2 + (n[0][1] - p[1]) ** 2)[1]
+        unnamed = [e for e in old_g.edges if not e.streetNames and e.from_ != e.to]
+        pair = next((a, b) for a in unnamed for b in unnamed if nearest(middle(a)) != nearest(middle(b))
+                    and abs(middle(a)[0] - middle(b)[0]) + abs(middle(a)[1] - middle(b)[1]) > 1000)
+
+        def lonlat(x, y):
+            lon, lat = x / 72000, y * 0.000009
+            for _ in range(3):
+                nx, ny = native(lon, lat)
+                lon, lat = lon + (x - nx) / 72000, lat + (y - ny) * 0.000009
+            return lon, lat
+        osm, ids = OsmData(), {}
+        for k, e in enumerate(old_g.edges):
+            ends = [(old_g.points[i].x, old_g.points[i].y) for i in (e.from_, e.to)]
+            if ends[0] == ends[1]:
+                continue
+            for xy in ends:
+                if xy not in ids:
+                    ids[xy] = len(ids) + 1
+                    osm.nodes[ids[xy]] = lonlat(*xy)
+            tags = {"highway": "residential"}
+            if e is pair[0] or e is pair[1]:
+                tags["name"] = "Rue NTG Essai"
+            osm.ways[k + 1] = (tags, [ids[xy] for xy in ends])
+        new = ox.build(d, "ED722_MO00", osm, ox.tile_sides(d, "ED722_MO00"))["ED722_MO00_1.xac"]
+
+        class Where:
+            def __init__(self, name):
+                self.offset = new.find(name.encode().ljust(16))
+                self.size = int.from_bytes(new[self.offset + 16:self.offset + 20], "big") + 20
+        records_ = names(new, {n: Where(n) for n in ("ZE-NAMEN", "ZE-NAMEN-MMI")})
+        made = [r for r in records_ if "NTG ESSAI" in r.text]
+        self.assertEqual(len(made), 2)
+        self.assertEqual(len({r.parent & name_order.NO_PARENT for r in made}), 2)
+
+
 if __name__ == "__main__":
     unittest.main()

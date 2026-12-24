@@ -38,10 +38,11 @@ from typing import Optional
 
 from .lit import LitError
 from .lit_build import controls_for
-from .lit_country import _TYPE_WORDS, _all_refs, house_struct
+from .lit_country import _TYPE_WORDS, _all_refs, add_house_numbers
 from .lit_records import Field, Record, Ref, Struct, decode_block, from_plain, house_numbers, plain, sharing
 from .lit_writer import encode_block, encode_text, set_page_names
 from .model import distance_m
+from .osm_house_numbers import MAX_M, _scale
 
 TOWN, STREET, GROUP, PAGE, SET, INDEX, END = 3, 7, 6, 48, 49, 50, 128
 PAGE_ITEMS = 50             # most names on a page
@@ -406,7 +407,7 @@ class Session:
         and a number (``_numbers``), and a country's millions of items are a few thousand
         different ones: Poland has 2.28 million, 3,385 different, and they were two fifths
         of a session's fields and a third of its lists (Dec 16). Nothing changes such an
-        item in place: new numbers are a new structure (``lit_country.house_struct``),
+        item in place: new numbers are a new structure (``lit_country.add_house_numbers``),
         which goes through here too."""
         if numbers is None:
             return None
@@ -1722,6 +1723,11 @@ class _RoadGrid:
         self.cells, self.which = _in_order(cells, which, 32)
 
     def near(self, p, metres: float) -> bool:
+        segments = self.around(p, metres)
+        return bool(segments) and _nearest_on(segments, p)[0] <= metres
+
+    def around(self, p, metres: float) -> list:
+        """The roads in the cells within ``metres`` of ``p``."""
         reach = int(metres // self.cell) + 1
         cx, cy = p[0] // self.cell, p[1] // self.cell
         r, cells, segments = self.roads, self.cells, []
@@ -1730,7 +1736,27 @@ class _RoadGrid:
             hi = bisect.bisect_right(cells, gx * _X + cy + reach + _Y, lo)
             for i in self.which[lo:hi]:
                 segments.append(((r.ax[i], r.ay[i]), (r.bx[i], r.by[i])))
-        return bool(segments) and _nearest_on(segments, p)[0] <= metres
+        return segments
+
+
+def _link_side(grid: _RoadGrid, p, own: Optional[set] = None) -> Optional[tuple]:
+    """(the link nearest to the house at ``p``, whether the house is on its left), of the
+    links ``own`` of its street, or of all links near it; None without a link there."""
+    if own is not None and len(own) <= 32:          # most streets: no need to ask the grid
+        some = own
+    else:
+        some = grid.around(p, MAX_M)
+        if own is not None:
+            some = [sg for sg in some if sg in own] or own
+    k, best = _scale(p[1]), None
+    for (ax, ay), (bx, by) in some:
+        dx, dy, px, py = (bx - ax) * k, by - ay, (p[0] - ax) * k, p[1] - ay
+        size = dx * dx + dy * dy
+        t = 0.0 if size == 0 else max(0.0, min(1.0, (px * dx + py * dy) / size))
+        d = (px - t * dx) ** 2 + (py - t * dy) ** 2
+        if best is None or d < best[0]:
+            best = d, (((ax, ay), (bx, by)), dx * py - dy * px > 0)
+    return best and best[1]
 
 
 def update_streets(lit, first: int, last: int, roads: list, addresses: list, incoming: dict,
@@ -1844,7 +1870,7 @@ def _streets_in_session(lit, first: int, last: int, roads, addresses, incoming: 
             # house numbers the records lack, each to the record nearest to it
             have = {id(r): _numbers(r) for _, _, _, r, _ in near}
             known = set().union(*[v for v in have.values() if v])
-            extra = defaultdict(set)
+            extra, links = defaultdict(dict), set(st["segments"])     # id(record) -> {number: its side of a link}
             for point, number in st["numbers"]:
                 if number in known or number >= 1 << 20:
                     continue
@@ -1852,7 +1878,7 @@ def _streets_in_session(lit, first: int, last: int, roads, addresses, incoming: 
                 if have[id(r)] is None:
                     count["numbers_not_added"] += 1
                 else:
-                    extra[id(r)].add(number)
+                    extra[id(r)].setdefault(number, _link_side(all_roads, point, links))
             for d, c, i, r, pos in near:
                 more = extra.get(id(r))
                 if not more or id(r) in numbered:
@@ -1860,7 +1886,7 @@ def _streets_in_session(lit, first: int, last: int, roads, addresses, incoming: 
                 if not s.room(s.where[id(r)], 2 * len(more) + 4):
                     count["numbers_not_added"] += len(more)
                     continue
-                hs = s.shared(house_struct(have[id(r)] | more))
+                hs = s.shared(add_house_numbers(r.get(52, 10), more))
                 r.fields = [f for f in r.fields if not (f.id == 52 and f.sub == 10)] + [Field(52, 10, hs)]
                 s.touch(r, 2 * len(more) + 4)
                 count["numbers_added"] += len(more)
@@ -1912,8 +1938,11 @@ def _streets_in_session(lit, first: int, last: int, roads, addresses, incoming: 
             continue
         block = s.where[id(spot_record)]
         position = s.stored(block, anchor)
-        numbers = {n for _, n in st["numbers"] if n < 1 << 20}
-        hs = s.shared(house_struct(numbers)) if numbers else None
+        numbers, links = {}, set(st["segments"])
+        for point, n in st["numbers"]:
+            if 0 < n < 1 << 20 and n not in numbers:
+                numbers[n] = _link_side(all_roads, point, links)
+        hs = s.shared(add_house_numbers(None, numbers)) if numbers else None
         need = 10 + (2 * len(numbers) + 4 if hs else 0)
         if position is None:
             count["new_outside_the_block_area"] += 1
@@ -1948,7 +1977,7 @@ def _streets_in_session(lit, first: int, last: int, roads, addresses, incoming: 
                 _widen(s, loc, anchor)
 
     # addresses of villages without street names: on the record named like the village
-    extra = defaultdict(set)
+    extra = defaultdict(dict)
     for point, place, number in places:
         if number >= 1 << 20:
             continue
@@ -1957,7 +1986,7 @@ def _streets_in_session(lit, first: int, last: int, roads, addresses, incoming: 
         if not near:
             count["place_numbers_without_record"] += 1
             continue
-        extra[id(min(near, key=lambda n: n[0])[1])].add(number)
+        extra[id(min(near, key=lambda n: n[0])[1])].setdefault(number, _link_side(all_roads, point))
     records_by_id = {id(r): r for keyed in by_key.values() for _, _, r, _ in keyed}
     for rid, more in extra.items():
         r = records_by_id[rid]
@@ -1965,13 +1994,13 @@ def _streets_in_session(lit, first: int, last: int, roads, addresses, incoming: 
         if have is None:
             count["numbers_not_added"] += len(more)
             continue
-        more = more - have
+        more = {n: side for n, side in more.items() if n not in have}
         if not more:
             continue
         if not s.room(s.where[rid], 2 * len(more) + 4):
             count["numbers_not_added"] += len(more)
             continue
-        hs = s.shared(house_struct(have | more))
+        hs = s.shared(add_house_numbers(r.get(52, 10), more))
         r.fields = [f for f in r.fields if not (f.id == 52 and f.sub == 10)] + [Field(52, 10, hs)]
         s.touch(r, 2 * len(more) + 4)
         count["place_numbers_added"] += len(more)

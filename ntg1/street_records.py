@@ -31,26 +31,19 @@ of a place; in 0.7 % a street more than 300 m away.
 Records of one text whose roads meet are pieces of one street and name each other in the
 auxiliary table of ``ZE-NAMEN-MMI`` (``Records.meeting``, ``name_order.with_pieces``).
 
-For the countries in ``STYLES`` so far; the tiles of all others get the first record of a
-name, or one new record for each new name, as before.
+Used for the tiles of every country. Measured with the disc's software in an emulator on
+Lithuania and Luxembourg.
 """
 from __future__ import annotations
 
 import collections
 import math
 
-from .latin import current_style
 from .lit_update import JOIN_M
 from .name_order import NO_PARENT, NameRecord
 
-STYLES = ("lt",)                        # ``latin.STYLE_OF`` of the countries whose streets of one name are told apart
 STREET, VILLAGE = 11, 9                 # low byte of a name's class
 VILLAGE_M = 200.0
-
-
-def wanted() -> bool:
-    """Whether the tile being built is of a country in ``STYLES``."""
-    return current_style() in STYLES
 
 
 def _metres(y: float) -> tuple:
