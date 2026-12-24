@@ -83,9 +83,16 @@ class FinderTests(unittest.TestCase):
         self.assertIn("osm_xac", names)
 
     def test_the_source_of_a_module(self):
+        import types
         from ntg1 import costs
-        self.assertEqual(compiled.source_path(costs), os.path.join(compiled.PACKAGE, "costs.py"))
+        source = os.path.join(compiled.PACKAGE, "costs.py")
+        fake = types.ModuleType("ntg1.costs")
+        fake.__file__ = os.path.join(compiled.DIRECTORY, "costs" + SUFFIX)
+        self.assertEqual(compiled.source_path(fake), source)
+        fake.__file__ = os.path.join(tempfile.gettempdir(), "no-such-dir", "costs.pyc")     # the packaged app
+        self.assertIsNone(compiled.source_path(fake))
         self.assertIsNone(compiled.source_path(os))
+        self.assertEqual(compiled.source_path(costs) or costs.__file__, source)
 
 
 class BuildTests(unittest.TestCase):

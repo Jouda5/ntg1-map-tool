@@ -140,11 +140,13 @@ def told() -> Optional[str]:
 
 
 def source_path(module) -> Optional[str]:
-    """The ``.py`` of a module of the package, also when it runs compiled."""
-    name = getattr(module, "__name__", "")
-    head, _, last = name.rpartition(".")
-    path = os.path.join(PACKAGE, last + ".py")
-    return path if head == "ntg1" and os.path.exists(path) else None
+    """The ``.py`` of a module that runs compiled from ``ntg1/_compiled``; None for any
+    other module (its ``__file__`` is its source, or it has none)."""
+    file = getattr(module, "__file__", None) or ""
+    if os.path.dirname(os.path.abspath(file)) != DIRECTORY or not file.endswith(suffix()):
+        return None
+    path = os.path.join(PACKAGE, os.path.basename(file)[:-len(suffix())] + ".py")
+    return path if os.path.exists(path) else None
 
 
 # -- compiling -----------------------------------------------------------------------------------
