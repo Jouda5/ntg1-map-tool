@@ -513,7 +513,7 @@ class PlanTests(unittest.TestCase):
             self.assertEqual(plan["extracts"][0]["url"], "https://download.geofabrik.de/europe/luxembourg-latest.osm.pbf")
             self.assertEqual(plan["folder"], os.path.join(tmp, "osm"))
             east = osm.plan(d, SimpleNamespace(table=tile_table(d)), [6])
-            self.assertFalse(east["tested"])
+            self.assertTrue(east["tested"])             # every country since Dec 24
             self.assertEqual(len(east["countries"]), 15)
             self.assertIn("europe/kosovo", [e["path"] for e in east["extracts"]])
             self.assertEqual(len(east["region_countries"]), 15)
