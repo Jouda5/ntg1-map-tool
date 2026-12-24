@@ -598,8 +598,22 @@ on v9, link for link: Praha to Ostrava, Olomouc, Brno, Trutnov, Liberec,
 Chomutov, Karlovy Vary, Cheb, Strakonice and České Budějovice, Brno to
 Ostrava and Zlín, Plzeň to Ostrava, Hradec Králové to Olomouc, Liberec to
 Brno and Strakonice to Chomutov. So in Czechia the rule breaks none of
-them and improves none either. Not yet checked: the S61 route it was made
-for, on an image with this rule, and the car.
+them and improves none either.
+
+In Poland it does what it was made for. On an image of master 23c3128 with
+the rule (Dec 24), against the Polish image of Dec 16 without it, both in
+the emulator:
+
+| | Dec 16 | with the rule |
+|---|---|---|
+| Suwałki → Warszawa | 324.6 km | 287.8 km |
+| Warszawa → Suwałki | 325.3 km | 289.2 km |
+| Suwałki → Kraków | 624.0 km | 587.2 km |
+
+The other nine routes take the same roads on both: Ełk and Białystok to
+Warszawa, Warszawa to Gdańsk, Kraków, Wrocław, Lublin and Rzeszów, Katowice
+to Gdańsk and Lublin to Rzeszów. No route has a link against its one-way
+direction. Not yet checked: the car.
 
 **Not solved: a new border crossing.** A road that reaches the border
 where the disc has no border node (the D11 at Královec, the I/6's new
