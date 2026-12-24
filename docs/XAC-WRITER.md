@@ -654,6 +654,12 @@ road on a link of the disc still keeps the link's names; for the others:
    records in Lithuania); not where a street has a piece in another tile
    already, whose row would not name the new piece.
 
+**House numbers along a link** (measured with the disc's software in an
+emulator): the unit puts the first number of a group's range at the link's
+start and the last at its end, the others in proportion, and a number alone
+at the middle. A range of OSM numbers is therefore written from high to low
+where the numbers fall along the link.
+
 **House numbers from OSM** (`ntg1/osm_house_numbers.py`). A record per
 street holds groups: a flags byte (low nibble the left side, high
 nibble the right, of the link's stored direction), the numbers, and a chain
