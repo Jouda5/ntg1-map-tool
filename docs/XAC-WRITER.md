@@ -624,11 +624,8 @@ the generated ones, but both lead every prefix of every eligible name to a
 block at or before its first match (2,985 to 75,508 prefixes per tile, no
 failure), with the firmware's traversal (docs/archive/REA-FBB-TRAVERSAL.md).
 
-**Which record a road gets.** In every country but Lithuania a new road of a
-name gets the first record of its text, and all new streets of one name in a
-tile one new record, with the parent of the nearest old street.
-
-**Lithuania: each street its own record** (`ntg1/street_records.py`, Dec 22). A street's
+**Each street its own record** (`ntg1/street_records.py`, Lithuania first, then
+every country). A street's
 record is a text and a place (its parent in `ZE-NAMEN-MMI`: a village or
 district, class 9, or a town, class 8), so one name has a record for each
 place that has a street of it: V19's 21 Lithuanian tiles hold 19,436
@@ -654,6 +651,11 @@ road on a link of the disc still keeps the link's names; for the others:
    records in Lithuania); not where a street has a piece in another tile
    already, whose row would not name the new piece.
 
+Until every country had this, a road outside Lithuania got the first record
+of its text, and all new streets of one name in a tile one record. Luxembourg
+built from V19 both ways, 300 addresses asked in the disc's software: 8 of the
+267 numbers found led more than 1 km away before, 2 with a record per place.
+
 **House numbers from OSM** (`ntg1/osm_house_numbers.py`). A record per
 street holds groups: a flags byte (low nibble the left side, high
 nibble the right, of the link's stored direction), the numbers, and a chain
@@ -663,7 +665,7 @@ address points (`addr:housenumber` with `addr:street`, on nodes and
 buildings; the leading digits, as the disc stores no letter suffixes) go to
 the nearest link that has a street of that name, within 80 m, on its left or
 right. The disc's own numbers whose road is gone go to the nearest link of
-the same record. In Lithuania the link can have any of the records of the
+the same record. The link can have any of the records of the
 name, a record with streets in two places has the numbers of both, and the
 disc's numbers go to the nearest road when the record's next link is more
 than 300 m away.
