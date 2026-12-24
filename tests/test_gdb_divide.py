@@ -171,6 +171,23 @@ class DivideTests(unittest.TestCase):
         self.assertEqual(results[0], results[1])
         self.assertEqual(stats["full_not_divided"], 1)
 
+    def test_a_tile_may_be_as_large_as_the_original_was(self):
+        # the centre of Madrid has 32,117 bytes on V19: a build that only comes near it
+        # (France's, Dec 24) stopped, with nothing of its own there to leave out
+        rng = random.Random(5)
+        data = random_tile(rng, CELL << 2, 12, 60)
+        gdb, entry = one_tile(data, 2, 12)
+        outside = SimpleNamespace(inside=lambda p: False)
+        for limits in ((len(data) - 50, 1400), (32000, len(parse_tile_elements(data, 12)) - 3)):
+            with Limits(*limits):
+                same = gc.rebuild_tile(gdb, 0, entry, {}, gc._Index([], 320), outside, Counter(), None, gc.Room(0))
+                stats = Counter()
+                full = gc.rebuild_tile(gdb, 0, entry, {}, gc._Index(random_lines(rng, CELL << 2, 40), 320), outside,
+                                       stats, None, gc.Room(0))
+            self.assertEqual(measure([(12, same)]), measure([(12, data)]))
+            self.assertLessEqual(len(full), max(limits[0], len(data)))          # and no larger with new roads
+            self.assertGreater(stats["roads_left_out"], 0)
+
     def test_an_area_is_cut_with_its_edge_flags(self):
         square = [(10, 10, 0), (300, 10, 0), (300, 300, 0), (10, 300, 0)]
         south = gc._clip_polygon(square, (0, 0, 320, 160))

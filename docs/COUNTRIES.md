@@ -280,6 +280,74 @@ are in [PERFORMANCE.md](PERFORMANCE.md), "Germany and Poland".
   as a 16 GB computer, never short of memory. Work folder 7.7 GB.
 - Neither has been tried on the unit.
 
+## Results (Dec 21–24): every country
+
+Each of the 38 countries was built alone on the Mac Pro (48 GB, several
+builds at once, mostly with six workers each), first into the whole disc and, where that
+stopped, onto a disc of only its region. Every image was read back with its
+checksums right. **All 38 build: 25 into the whole disc, 13 only with regions
+left out.** Those 13 need more block numbers than the disc of all of Europe
+has free (805, less what the splits before took; "whole disc: 897 of 652"
+means at least 897 wanted and 652 left). A build says so early since Dec 22.
+
+| Country | Disc | Time | Memory | Image |
+|---|---|---|---|---|
+| Albania (`AB`) | whole | 18 min | 6.9 GB | 4,683,225,088 |
+| Andorra (`AN`) | whole | 8 min | 7.0 GB | 4,669,485,056 |
+| Austria (`AU`) | region 4 only (whole disc: 806 of 805) | 3 h 01 min | 6.8 GB | 1,006,981,120 |
+| Belgium (`BE`) | whole | 1 h 53 min | 9.0 GB | — |
+| Bosnia and Herzegovina (`BA`) | whole | 25 min | 7.4 GB | 4,688,402,432 |
+| Bulgaria (`BG`) | whole | 49 min | 7.2 GB | 4,685,838,336 |
+| Croatia (`HR`) | whole | 44 min | 5.9 GB | 4,671,680,512 |
+| Czechia (`CZ`) | whole | 1 h 23 min | 7.2 GB | — |
+| Denmark (`DM`) | whole | 1 h 26 min | 10.4 GB | 4,671,930,368 |
+| Estonia (`EE`) | whole | 19 min | 6.6 GB | 4,678,416,384 |
+| Finland (`FI`) | whole | 2 h 41 min | 7.9 GB | 4,616,036,352 |
+| France (`FR`) | region 0 only (whole disc: 884 of 805) | 22 h 05 min | 18.2 GB | 1,629,589,504 |
+| Germany (`DE`) | region 14 only | 16 h 36 min | 13.3 GB | — |
+| Gibraltar (`GI`) | whole | 20 min | 11.6 GB | 4,670,208,000 |
+| Greece (`GR`) | region 15 only (whole disc: 897 of 652) | 2 h 47 min | 6.0 GB | 1,415,217,152 |
+| Hungary (`HU`) | whole | 1 h 04 min | 6.4 GB | 4,671,635,456 |
+| Ireland (`IR`) | region 11 only (whole disc: 104 of 102) | 1 h 29 min | 7.7 GB | 1,207,924,736 |
+| Italy (`IT`) | region 15 only (whole disc: 1710 of 805) | 9 h 25 min | 12.1 GB | 1,420,085,248 |
+| Latvia (`LV`) | whole | 26 min | 5.7 GB | 4,681,961,472 |
+| Liechtenstein (`LI`) | whole | 8 min | 5.7 GB | 4,670,083,072 |
+| Lithuania (`LT`) | whole | 36 min | 6.0 GB | — |
+| Luxembourg (`LU`) | whole | 20 min | 5.7 GB | — |
+| Monaco (`MO`) | whole | 8 min | 4.9 GB | — |
+| Netherlands (`NL`) | region 2 only | 3 h 01 min | 7.4 GB | — |
+| North Macedonia (`MK`) | whole | 12 min | 5.6 GB | — |
+| Norway (`NO`) | region 8 only (whole disc: 1344 of 805) | 2 h 13 min | 7.6 GB | 1,023,275,008 |
+| Poland (`PL`) | region 6 only | 3 h 36 min | 9.1 GB | — |
+| Portugal (`PO`) | whole | 2 h 46 min | 5.9 GB | 4,647,366,656 |
+| Romania (`RO`) | region 6 only (whole disc: 666 of 393) | 1 h 21 min | 4.5 GB | 1,389,619,200 |
+| San Marino (`SM`) | whole | 23 min | 15.1 GB | 4,670,406,656 |
+| Serbia and Montenegro (`CS`) | region 6 only | 47 min | 5.6 GB | — |
+| Slovakia (`SK`) | whole | 54 min | 5.3 GB | 4,675,749,888 |
+| Slovenia (`SI`) | whole | 53 min | 5.6 GB | 4,678,389,760 |
+| Spain (`SP`) | whole | 4 h 13 min | 8.9 GB | 4,556,077,056 |
+| Sweden (`SW`) | region 10 only (whole disc: 381 of 331) | 3 h 53 min | 6.0 GB | 1,053,943,808 |
+| Switzerland (`CH`) | whole | 2 h 36 min | 7.4 GB | 4,667,676,672 |
+| United Kingdom (`UK`) | region 11 only (whole disc: 3263 of 805) | 7 h 26 min | 12.4 GB | 1,308,561,408 |
+| Vatican City (`VA`) | whole | 20 min | 16.2 GB | 4,670,240,768 |
+
+- The times are not those of a build on its own: several ran together, and
+  some started from the steps a stopped build had kept (Greece's first pass,
+  Spain).
+- Memory: the peak of the whole build with its workers, sampled every 30 s
+  (a shorter peak can be missing), or of its main process where that is
+  more. The build starts fewer steps at once when less memory is free.
+- Every whole-disc image recorded fits a single-layer DVD (4,700,372,992
+  bytes); `—`: the size was not recorded.
+- Of all these, only Czechia's data has been tried on a drive so far
+  ([HARDWARE-TESTS.md](HARDWARE-TESTS.md)).
+- Faults found and fixed: tiles without a road on the disc and in OSM
+  (Croatia), names without a comparison key and tiles without level 2
+  (Greece), Greek street names in Latin letters, the Canary Islands' own
+  extract (#11), and a turn restriction at a toll station whose 26 lanes part
+  at one node (Spain, #20), and central Madrid's map tile, the largest on
+  the original, over our own limit (France).
+
 ## Build time and memory (Dec 6)
 
 The build is pure Python on the CPU. The app has to run on ordinary
@@ -418,8 +486,8 @@ Next, by gain:
 - Build time and memory for large regions (Czechia: 2 h 16 min on the Mac
   Pro, 10.7 GB at the peak; Benelux destination entry 33 GB), and restarts
   that repeat uncached work ([PERFORMANCE.md](PERFORMANCE.md)). Since
-  Dec 19 Germany and Poland fit a 16 GB computer (above); France, Italy
-  and all of region 6 at once have not been built.
+  Dec 19 Germany and Poland fit a 16 GB computer (above); France and Italy
+  were built on Dec 23–24, all of region 6 at once has not been.
 - ~~ODbL attribution before any image is distributed~~: the notice
   `OSM_LICENSE.TXT` on every disc from OSM (Dec 11, [ODBL.md](ODBL.md));
   its hardware test (`licence-file`) is open.

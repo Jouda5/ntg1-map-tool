@@ -21,19 +21,18 @@ are in git history (the Dec 1 snapshot commit and earlier). The plan forward is 
     are published as pre-releases for six targets, with a tester guide
     ([TESTERS.md](TESTERS.md)) and issue forms for car tests and build
     problems.
-  - **A build test of all 38 countries** (Dec 21–22, on the Mac Pro;
-    results in [COUNTRIES.md](COUNTRIES.md) when it ends): on Dec 22, 32
-    had built, 10 of them (Germany, Poland, the Netherlands,
-    Serbia and Montenegro, Austria, Romania, Greece, Norway, Sweden,
-    Ireland) only
-    on a disc of their own region. On the whole disc Germany, Poland and
-    the Netherlands run out of block numbers, which the build now reports
-    early (`NoBlockNumbers`) instead of splitting tiles in vain. Fixed on
+  - **A build test of all 38 countries** (Dec 21–24, on the Mac Pro;
+    [COUNTRIES.md](COUNTRIES.md), "Results (Dec 21–24)"): all 38 build,
+    25 of them into the disc of all of Europe. The other 13 (Austria,
+    France, Germany, Greece, Ireland, Italy, the Netherlands, Norway,
+    Poland, Romania, Serbia and Montenegro, Sweden, the United Kingdom)
+    run out of block numbers there, which the build now reports early
+    (`NoBlockNumbers`), and build on a disc of their own region. Fixed on
     the way: tiles where neither the disc nor OSM has a road (Croatia),
     street names with no comparison key, tiles without level 2 (Greece's
     Mount Athos), Greek street names written in Latin letters as V19
-    spells them, and Spain's Canary Islands, which have an extract of
-    their own (#11).
+    spells them, Spain's Canary Islands, which have an extract of their
+    own (#11), and a turn restriction that the format cannot hold (#20).
   - **Road numbers on the map** (#14, #15, [GDB-LIT.md](GDB-LIT.md) "Road
     numbers"): in nine countries (Czechia, Slovakia, Hungary, Bulgaria,
     Lithuania, Estonia, Denmark, Norway, Sweden) V19 shows most road
