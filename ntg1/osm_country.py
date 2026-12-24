@@ -737,8 +737,9 @@ def _module_code(module) -> bytes:
     """The source of ``module``; in the packaged app, where the modules are archived and
     their ``__file__`` does not exist, its compiled code (fixed for one app version)."""
     import marshal
+    from . import compiled
     try:
-        with open(module.__file__, "rb") as f:
+        with open(compiled.source_path(module) or module.__file__, "rb") as f:     # the source also of a compiled module
             return f.read()
     except (OSError, TypeError):
         return marshal.dumps(module.__loader__.get_code(module.__name__))

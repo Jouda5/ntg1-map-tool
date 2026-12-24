@@ -2937,6 +2937,10 @@ def build_group(disc, tiles: list, osm, include=None, simplify_m: Optional[float
     told = native.refresh()             # before any job: a library left behind by an update
     if told and progress is not None:
         progress(told)
+    from . import compiled
+    told = compiled.told()
+    if told and progress is not None:
+        progress(told)
     scratch = None
     if clips is None and (workers > 1 or cache is not None):
         import tempfile
@@ -3087,7 +3091,7 @@ def build_group(disc, tiles: list, osm, include=None, simplify_m: Optional[float
         new_border = {t: set(graphs[t].new_border) for t in tiles}
         moved = {t: dict(getattr(graphs[t], "moved", {})) for t in tiles}
         key_of = {(t, n): graphs[t].free_cuts[n] for v in pairs for t, n in v}
-        del graphs
+        graphs = None                   # (not del: inner functions name it, and Cython refuses that)
         _JOB.pop("graphs")
         # the new border node pairs: one place at levels 3 and 4 wherever both tiles are
         # searched together; at level 2 only between the halves of a split tile, the other
@@ -3207,7 +3211,7 @@ def build_group(disc, tiles: list, osm, include=None, simplify_m: Optional[float
         else:
             for key in ("level2", "level3", "level4"):          # one tile: no search over a group
                 P.finish(progress, key)
-        del group
+        group = None                    # (as graphs above)
         stamps = _JOB.get("stamps")
     finally:
         if "saved" in locals():

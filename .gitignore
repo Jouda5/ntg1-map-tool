@@ -5,6 +5,7 @@
 # Python
 __pycache__/
 ntg1/_route_search-*
+ntg1/_compiled/
 tools/sh/sh3emu
 tools/sh/libsh3emu*
 *.pyc
