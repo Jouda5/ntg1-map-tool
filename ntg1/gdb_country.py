@@ -1482,6 +1482,8 @@ def build_shields(gdb, report: dict, area: Area, box: tuple, workers: int = 1) -
         groups[of_tile.get(t, "")].append(t)
     sides = report.get("sides") or {}
     several = len(groups) > 1
+    if several and hasattr(sides, "back"):
+        sides = sides.back()        # in a file while the map runs (osm_country._Aside): read it once
     countries = {code: (Area([sides[t] for t in tiles if t in sides]) if several and code else None,
                         code in NUMBERS_ALONE)
                  for code, tiles in sorted(groups.items(), key=lambda kv: kv[0] == "")}
