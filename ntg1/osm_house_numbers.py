@@ -16,6 +16,9 @@ the numbers the disc does not have on that street. Steps:
    a -> b direction.
 3. Per link and side, the numbers become runs of every second number (nibble 3) where
    they step by 2, else single numbers; one group per link pairs the left and right runs.
+   The unit puts the first number of a run at the link's start and the last at its end, the
+   others in proportion, and a number alone at the middle. So a run is written from high to
+   low where the numbers fall along the link.
 4. ``append_groups`` adds the groups at the end of each street's record. Records written by
    ``xac_refs.rebuild_house_numbers`` start with an absolute reference, and the new groups
    use absolute references only, so no front-coded delta changes meaning.
@@ -100,14 +103,24 @@ def _scale(lat_native: float) -> float:
     return (111320 / 72000 * math.cos(math.radians(lat))) / (111320 * 0.000009)
 
 
-def place(points: list, nodes: dict, links: dict, street_links: dict, street_ids, piece: Optional[dict] = None) -> tuple:
+def _along(point: tuple, a: tuple, b: tuple) -> float:
+    """Where a house stands along the link from ``a`` to ``b``: 0 at its start, 1 at its end."""
+    k = _scale(point[1])
+    dx, dy = (b[0] - a[0]) * k, b[1] - a[1]
+    size = dx * dx + dy * dy
+    return 0.5 if size == 0 else max(0.0, min(1.0, ((point[0] - a[0]) * k * dx + (point[1] - a[1]) * dy) / size))
+
+
+def place(points: list, nodes: dict, links: dict, street_links: dict, street_ids, piece: Optional[dict] = None,
+          along: Optional[dict] = None) -> tuple:
     """Assign points to links. ``nodes``: id -> (x, y); ``links``: id -> (a, b);
     ``street_links``: name ID -> [link ids]; ``street_ids(street)``: the name IDs of the
     streets of that name (one each: ``street_records``), of which the nearest gets the
     number. ``piece``: {(name ID, link id): k} where one name ID has several streets apart;
     a number is placed once on each. Returns ({(name ID, link id): {"L": set, "R": set}},
-    unplaced count)."""
-    best_of = {}                        # (name ID, its street, number) -> (distance, link, side)
+    unplaced count). ``along`` gets {(name ID, link id): {number: where its house is along
+    the link}}."""
+    best_of = {}                        # (name ID, its street, number) -> (distance, link, side, the house)
     unplaced = 0
     reach = MAX_M / (111320 * 0.000009)             # south-north, native units
     for (x, y), street, number in points:
@@ -124,7 +137,7 @@ def place(points: list, nodes: dict, links: dict, street_links: dict, street_ids
             t = 0.0 if L == 0 else max(0.0, min(1.0, (px * dx + py * dy) / L))
             d = math.hypot(px - t * dx, py - t * dy) * 111320 * 0.000009
             if best is None or d < best[0]:
-                best, nid = (d, lid, "L" if dx * py - dy * px > 0 else "R"), i
+                best, nid = (d, lid, "L" if dx * py - dy * px > 0 else "R", (x, y)), i
         if best is None or best[0] > MAX_M:
             unplaced += 1
             continue
@@ -132,25 +145,35 @@ def place(points: list, nodes: dict, links: dict, street_links: dict, street_ids
         if spot not in best_of or best[0] < best_of[spot][0]:
             best_of[spot] = best        # a number tagged twice (entrance and building)
     found = defaultdict(lambda: {"L": set(), "R": set()})
-    for (nid, _, number), (_, lid, side) in best_of.items():
+    for (nid, _, number), (_, lid, side, point) in best_of.items():
         found[(nid, lid)][side].add(number)
+        if along is not None:
+            along.setdefault((nid, lid), {})[number] = _along(point, *(nodes[n] for n in links[lid]))
     return dict(found), unplaced
 
 
-def runs(numbers) -> list:
-    """Sorted numbers -> NumberRanges: steps of 2 join into a run, others stay single."""
+def runs(numbers, along: Optional[dict] = None) -> list:
+    """Sorted numbers -> NumberRanges: steps of 2 join into a run, others stay single.
+    ``along``: {number: where its house is along the link (0 to 1)}; a run whose numbers
+    fall along the link is written from high to low."""
     out = []
     for n in sorted(numbers):
         if out and n - out[-1][1] == 2:
             out[-1][1] = n
         else:
             out.append([n, n])
+    if along:
+        for run in out:
+            some = [(n, along[n]) for n in range(run[0], run[1] + 1, 2)]
+            middle = sum(n for n, _ in some) / len(some)
+            if sum((n - middle) * t for n, t in some) < 0:
+                run.reverse()
     return [NumberRange(a, b, 2 if a != b else 1) for a, b in out]
 
 
-def link_groups(left: set, right: set) -> list:
-    """[(left range or None, right range or None)] for one link."""
-    lr, rr = runs(left), runs(right)
+def link_groups(left: set, right: set, along: Optional[dict] = None) -> list:
+    """[(left range or None, right range or None)] for one link; ``along``: as for ``runs``."""
+    lr, rr = runs(left, along), runs(right, along)
     return [(lr[i] if i < len(lr) else None, rr[i] if i < len(rr) else None)
             for i in range(max(len(lr), len(rr)))]
 
@@ -165,10 +188,11 @@ def covered(groups: list) -> set:
 
 
 def encode_street(items: list) -> tuple:
-    """``items``: [(left set, right set, (block, word))] -> (record bytes, sides added)."""
+    """``items``: [(left set, right set, (block, word), and maybe where the houses are along
+    the link, as for ``runs``)] -> (record bytes, sides added)."""
     body, sides = bytearray(), 0
-    for left, right, ref in items:
-        for lg, rg in link_groups(left, right):
+    for left, right, ref, *along in items:
+        for lg, rg in link_groups(left, right, *along):
             body += encode_group(lg, rg, [ref])
             sides += (lg is not None) + (rg is not None)
     return bytes(body), sides

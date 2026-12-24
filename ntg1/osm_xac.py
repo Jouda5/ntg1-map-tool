@@ -1258,8 +1258,9 @@ def build(disc, tile: str, osm, sides, include=None, report: Optional[dict] = No
             street_ids = streets.ids
             piece = {(nid, lid): k for nid, lids in street_links.items() for k, street in enumerate(
                 street_records.pieces({lid: roads[lid] for lid in lids})) for lid in street}
+        along, where = {}, collections.defaultdict(dict)        # where the houses are along their links
         placed, unplaced = ohn.place(ohn.address_points(osm), pts, {lid: (l.a, l.b) for lid, l in nt.tile.links.items()},
-                                     street_links, street_ids, piece)
+                                     street_links, street_ids, piece, along)
         have = HouseNumberDecoder.decode(new_hn, Section("HAUSNUMMERN", 0, len(new_hn), 5, 0))["streets"]
         lid_at = {ref: lid for lid, ref in link_of.items()}
 
@@ -1274,13 +1275,14 @@ def build(disc, tile: str, osm, sides, include=None, report: Optional[dict] = No
             slot = merged.setdefault((alias.get(nid, nid), lid), {"L": set(), "R": set()})
             slot["L"] |= sides_["L"]
             slot["R"] |= sides_["R"]
+            where[alias.get(nid, nid), lid].update(along[nid, lid])
         per_street = collections.defaultdict(list)
         added = 0
         for (nid, lid), sides_ in sorted(merged.items(), key=lambda kv: (kv[0][0], link_of[kv[0][1]])):
             known = there(nid, lid)
             left, right = sides_["L"] - known, sides_["R"] - known
             if left or right:
-                per_street[nid].append((left, right, link_of[lid]))
+                per_street[nid].append((left, right, link_of[lid], where[nid, lid]))
                 added += len(left) + len(right)
         extra, sides_added = {}, 0
         for nid, items in per_street.items():
@@ -2039,7 +2041,7 @@ def set_border_slots(member: bytes, changes: dict) -> bytes:
 
 CLIP_MARGIN = 0.1           # degrees around a tile's old roads: its part of the extract
 CACHE_VERSION = 12          # bump when what the per-tile phases of build_group compute changes; 8: templates not learned from links far below a main road, 9: nor from links matched to an address building's outline, 10: a loose piece joined by its ways in the order of their ids (the same in every run), 11: a group's search with a link of no length right from both ends, equal routes by the links' order, 12: a loose piece joined in the order a set of its nodes' ids has, as before 10, the same in every run
-LAYOUT_VERSION = 14         # bump when build() changes (the layouts kept in the cache); 3: Cyrillic names (latin.py), 4: V19 punctuation only, 5: old border pairs can gain a level, 6: their marks survive the second read of the slots, 7: a tail for an old node that has the slot without a node of its own, 8: the roads in a file of their own (KeptRoads), 9: Lithuanian street names (lithuanian.py), 10: Lithuania: a street's record by its place (street_records.py), 12: the numbers and names of POIs as the software reads them (xac_refs._width; 11 is taken by #11), 13: names with Å, Æ, Ø, Ä, Ö in the software's order (poi_table.weights), 14: two border nodes at one place each with its own slots at levels 2-4
+LAYOUT_VERSION = 15         # bump when build() changes (the layouts kept in the cache); 3: Cyrillic names (latin.py), 4: V19 punctuation only, 5: old border pairs can gain a level, 6: their marks survive the second read of the slots, 7: a tail for an old node that has the slot without a node of its own, 8: the roads in a file of their own (KeptRoads), 9: Lithuanian street names (lithuanian.py), 10: Lithuania: a street's record by its place (street_records.py), 12: the numbers and names of POIs as the software reads them (xac_refs._width; 11 is taken by #11), 13: names with Å, Æ, Ø, Ä, Ö in the software's order (poi_table.weights), 14: two border nodes at one place each with its own slots at levels 2-4, 15: ranges of house numbers as they run along the link
 _JOB = {}                   # what build_group's worker processes read (inherited by fork)
 
 
