@@ -434,6 +434,11 @@ Done (Dec 6), each giving the same image byte for byte:
   another number. A tile's job runs with Python's garbage collector off
   (`NTG1_COLLECTOR=on` leaves it on). Neither changes an image
   (docs/PERFORMANCE.md, Dec 24).
+- A tile is split when it could need more than 34 blocks, before levels
+  3 and 4 are searched over its region, not when the search has shown
+  that it does: a few more tiles are split (about 3 % in Germany) and no
+  region is searched a second time for a tile found too large afterwards.
+  `NTG1_SIZES=late` builds as before Dec 24 (docs/PERFORMANCE.md).
 
 Progress (Dec 7, `ntg1/progress.py`): `osm-countries` / `osm-regions`
 print every line with the build's percentage, the time it has run, an

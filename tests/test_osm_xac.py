@@ -588,6 +588,52 @@ class TooLargeTests(unittest.TestCase):
         self.assertEqual([t for t, _ in osm_xac.too_large(["H", "T"], sizes, 1, {"H"})], ["T"])
 
 
+class MayBeTooLargeTests(unittest.TestCase):
+    """The size check before levels 3 and 4 are searched (``osm_xac.may_be_too_large``)."""
+
+    def test_a_block_more_for_each_level_the_network_is_cut_at(self):
+        from ntg1 import osm_xac
+        from ntg1.xac_tile import BLOCK_BYTES as B, MAX_TILE_BLOCKS as M
+        early = {"fits": (20, (M - 4) * B, B, B, 2),            # M - 4 + 2 for the cuts + 1 + 1
+                 "cut twice": (20, (M - 3) * B, B, B, 2),       # one block too many, if both cuts fall badly
+                 "cut once": (20, (M - 3) * B, B, B, 1),
+                 "no level above": (20, (M - 2) * B, B, B, 0),
+                 "no network": (20, 0, B, (M - 1) * B, 2),      # nothing to cut: no block for the cuts
+                 "a byte over": (20, (M - 4) * B + 1, B, B, 2)}
+        over = osm_xac.may_be_too_large(list(early), early)
+        self.assertEqual([t for t, _ in over], ["cut twice", "a byte over"])
+        self.assertEqual(dict(over)["cut twice"], ((M - 1) * B, M + 1))
+
+    def test_a_tile_it_passes_fits_however_the_levels_fall(self):
+        import random
+        from ntg1 import osm_xac
+        from ntg1.xac_tile import BLOCK_BYTES as B, MAX_TILE_BLOCKS as M
+        rnd = random.Random(7)
+        for _ in range(3000):
+            levels = rnd.choice((0, 1, 2))
+            network, middle, rest = (rnd.choice((0, rnd.randrange(1, 16 * B))) for _ in range(3))
+            early = {"T": (rnd.randrange(1, M + 1), network, middle, rest, levels)}
+            if osm_xac.may_be_too_large(["T"], early) or not network + middle + rest:
+                continue
+            # the network's bytes cut into its bands at any two places (one band for each level it has)
+            cuts = sorted(rnd.randrange(network + 1) for _ in range(levels))
+            bands = [b - a for a, b in zip([0] + cuts, cuts + [network])]
+            bands = [0] * (3 - len(bands)) + bands
+            slot = rnd.randrange(3)
+            sizes = {"T": (early["T"][0], bands + [middle if i == slot else 0 for i in range(3)] + [rest])}
+            self.assertEqual(osm_xac.too_large(["T"], sizes, 10 * M), [], sizes)
+            self.assertEqual(osm_xac.too_large(["T"], sizes, 10 * M, {"T"}), [], sizes)
+
+    def test_the_tiles_it_stops_are_those_that_could_fail(self):
+        # a tile it stops has a way of falling into bands that the check after the searches refuses
+        from ntg1 import osm_xac
+        from ntg1.xac_tile import BLOCK_BYTES as B, MAX_TILE_BLOCKS as M
+        early = {"T": (20, (M - 3) * B, B, B, 2)}
+        self.assertTrue(osm_xac.may_be_too_large(["T"], early))
+        sizes = {"T": (20, [1, 1, (M - 3) * B - 2, B, 0, 0, B])}
+        self.assertEqual([t for t, _ in osm_xac.too_large(["T"], sizes, 10 * M)], ["T"])
+
+
 class NoBlockNumbersTests(unittest.TestCase):
     """The checks that stop a build the disc has too few block numbers for."""
 

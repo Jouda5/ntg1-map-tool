@@ -1054,6 +1054,11 @@ def build(disc, tile: str, osm, sides, include=None, report: Optional[dict] = No
 
     ``sizes_only``: return only (the tile's blocks, the estimated bytes of each band) as
     ``xac_tile.build_blocks`` would lay them out (``osm`` is not needed then).
+    ``sizes_only="early"``: the same before levels 3 and 4 are chosen (``prepared`` names
+    level 2 alone): (the tile's blocks, the bytes of the first three bands together, of
+    the middle band and of the rest, how many of levels 3 and 4 the tile has). The first
+    three bands hold the level-2 network, cut where levels 3 and 4 will be chosen in it:
+    their sum is known now, how it falls into blocks is not (``may_be_too_large``).
 
     ``own_only``: return (the tile's own two members, what ``_shared`` needs to make the
     changes in the members of others) and leave those to the caller: ``build_group`` lays
@@ -1084,6 +1089,7 @@ def build(disc, tile: str, osm, sides, include=None, report: Optional[dict] = No
         # their border nodes, and the old tile's slots (same record offsets) follow them
         nt, chosen = prepared
         records = {r.recordOffset: r for r in old.records}
+        as_given = {n: nt.tile.border[n] for n in nt.old_of_border} if sizes_only == "early" else None
         for n, key in nt.old_of_border.items():
             nt.tile.border[n] = _with_marks(_old_tail(records[key]), nt.tile.border[n])
     old1 = _sections_of(disc, m1)
@@ -1101,6 +1107,13 @@ def build(disc, tile: str, osm, sides, include=None, report: Optional[dict] = No
             _, off, size = unit_entry(raw, number, True)
             demand(unpack_from(">I", raw, off + 16)[0] + 20 == size, "Level-%d unit with several blocks" % level)
             units[level] = {"b": names, "v": names[0][:-1] + "v", "block": raw[off:off + size], "id": first_id}
+    if sizes_only == "early":
+        networks = {2: (chosen[2], set().union(*(level_border(nt.tile, lv) for lv in [2] + sorted(units))))}
+        sizes = xac_tile.build_blocks(nt.tile, [v[20:76] for v in old_vec], dictionary, tables,
+                                      bands=block_bands(nt.tile, networks), sizes_only=True)
+        if as_given:                    # the tile goes on to the searches as it came
+            nt.tile.border.update(as_given)
+        return len(old_vec), sum(sizes[:3]), sum(sizes[3:6]), sizes[6], len(units)
     selection, within = {}, None        # level -> (transit links, runs, kept nodes, graph)
     for level in [2] + sorted(units):
         selection[level] = level_selection(nt.tile, tables, level, within, chosen.get(level))
@@ -2299,6 +2312,25 @@ def too_large(tiles: list, sizes: dict, spare: int, shrink=frozenset()) -> list:
     return out
 
 
+def may_be_too_large(tiles: list, early: dict) -> list:
+    """[(tile, (bytes, blocks it could need))] for the tiles that could need more than
+    ``xac_tile.MAX_TILE_BLOCKS`` blocks, whatever roads levels 3 and 4 take
+    (``early[t]``: ``build(..., sizes_only="early")``). The level-2 network's bytes go into
+    up to three bands, one for each of levels 4, 3 and 2 the tile has, and every band
+    starts a block: next to the blocks their sum needs, one more for each of levels 3 and
+    4. A tile this passes fits whatever the searches over the group find (``too_large``
+    with all the numbers it asks for), so no tile is found too large after them, when a
+    split means searching the whole region again; a tile it stops could have fitted (in
+    Germany one tile in thirty), and is split all the same."""
+    out, per = [], xac_tile.BLOCK_BYTES
+    for t in tiles:
+        _, network, middle, rest, levels = early[t]
+        need = sum(-(-b // per) for b in (network, middle, rest)) + (levels if network else 0)
+        if need > xac_tile.MAX_TILE_BLOCKS:
+            out.append((t, (network + middle + rest, need)))
+    return out
+
+
 def blocks_wanted(tiles: list, sizes: dict, shrink=frozenset()) -> int:
     """The spare block numbers the layout of ``tiles`` takes where there are enough
     (``sizes``, ``shrink``: as for ``too_large``, whose count this follows)."""
@@ -3133,7 +3165,7 @@ def build_group(disc, tiles: list, osm, include=None, simplify_m: Optional[float
                             marks.append((t, n, level))
                         elif not _placeholder(group[t].border[n], level):
                             tails.add((t, n, level))
-        chosen = {t: {} for t in tiles}
+        chosen, early = {t: {} for t in tiles}, None
         saved, hl.WORKERS = hl.WORKERS, max(workers, 1)     # the searches over the group
         saved_threads, hl.THREADS = hl.THREADS, hl.search_threads()     # the compiled ones: by the cores
         saved_hook = hl.PROGRESS
@@ -3157,6 +3189,41 @@ def build_group(disc, tiles: list, osm, include=None, simplify_m: Optional[float
             for t in tiles:                     # levels 3 and 4 are searched within level 2
                 if isinstance(group[t], _GroupTile):        # without a cache: the tile's input itself
                     group[t].keep(within[t])
+
+            # every tile's size before levels 3 and 4 are searched: a tile found too large
+            # after them is split and the whole region searched again (France: 2 h 27 min a
+            # round, three rounds). What the searches decide of a tile's size is only how
+            # its level-2 network falls into the blocks of three bands, so a tile that
+            # could come out too large is split now (``may_be_too_large``).
+            # ``NTG1_SIZES=late`` leaves the sizes to the check after the searches, as before.
+            if os.environ.get("NTG1_SIZES", "") != "late":
+                def early_of(t):
+                    h = halves.get(t)
+
+                    def estimate():
+                        if cache is None:
+                            nt = inputs[t]
+                        else:
+                            nt = apply_classes(_load(_base_name(t, new_border[t], moved[t]), cache), classes.get(t, {}))
+                            for tm, n, level in marks:
+                                if tm == t:
+                                    nt.tile.border[n][2 * level] |= 1
+                        return build(disc, t, None, sides[t], include, {}, simplify_m, prepared=(nt, {2: within[t]}),
+                                     half={"region": regions[t], "takes_over": h.get("takes_over")} if h else None,
+                                     sizes_only="early")
+                    if cache is None:
+                        return estimate()
+                    key = _stamp(CACHE_VERSION, LAYOUT_VERSION, include_key, simplify_m, t, _input_name(t, new_border[t], moved[t]),
+                                 sorted(map(repr, within[t])), sorted(repr(m) for m in marks if m[0] == t), bool(h))
+                    return _cached("%s-%s-early" % (t, key), estimate, cache)
+                if progress:
+                    progress("checking the size of %d tiles before levels 3 and 4" % len(tiles))
+                early = dict(zip(tiles, _run(early_of, tiles, workers)))
+                over = may_be_too_large(tiles, early)
+                if over:
+                    raise TileTooLarge([t for t, _ in over], "Too much data for the blocks a tile may have, whatever "
+                                       "levels 3 and 4 take: %s" % "; ".join("%s about %d bytes, up to %d blocks" % (t, b, k)
+                                                                             for t, (b, k) in over))
 
             # the disc chooses levels 3 and 4 per region (L3 GRUPPEN in ED722.xah are the 16
             # regions): tiles of different regions are searched apart, so a crossing between
@@ -3258,6 +3325,14 @@ def build_group(disc, tiles: list, osm, include=None, simplify_m: Optional[float
     if progress:
         progress("checking the size of %d tiles before the layout" % len(tiles))
     sizes = dict(zip(tiles, _run(sizes_of, tiles, workers)))
+    if early is not None:               # what the check before the searches counted on
+        off = [t for t in tiles if early[t][1:4] != (sum(sizes[t][1][:3]), sum(sizes[t][1][3:6]), sizes[t][1][6])]
+        report["sizes_before_levels"] = {"tiles": len(tiles), "other_after": off}
+        if off and progress:
+            progress("the bands' bytes before levels 3 and 4 are not those after them: %s" % ", ".join(
+                "%s %s, then %s" % (t, list(early[t][1:4]), sizes[t][1]) for t in off[:12]))
+        demand(not off or os.environ.get("NTG1_SIZES", "") != "both",
+               "A tile's bytes before levels 3 and 4 are not its bytes after them")
     over = too_large(tiles, sizes, len(spare), set(halves))
     if over:
         # tiles that would fit if the disc had more numbers: no split helps them

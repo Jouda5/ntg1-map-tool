@@ -1166,6 +1166,35 @@ SHA-256 `40eb8f0d…2145e`).
   assembly after them the same in both. Again after master `23c3128` was
   merged in: master and this change with `NTG1_SEARCH=both` wrote the
   same image (`cc2ec6092f97…f21b70a20`), and the 698 unit tests pass.
+- **A tile's size decided before levels 3 and 4** (Dec 24; this one
+  changes which tiles are split, and so the image). A tile too large for
+  34 blocks was found by the size check after the searches over the
+  group, and a split there means the next round searches the whole
+  region again: in nearly every country that splits tiles (Germany,
+  Poland, Italy, the Netherlands…), once; France's level 3 took 2 h 27 min
+  a round. What the searches decide of a tile's size is little: the bytes
+  of its level-2 network, its middle band and the rest are known when
+  level 2 is, and levels 3 and 4 only cut the network's bytes into up to
+  three bands, each of which starts a block. So `build_group` now checks
+  every tile before the searches (`build(..., sizes_only="early")`, in
+  the workers, kept per tile; `osm_xac.may_be_too_large`) and splits a
+  tile that *could* need more than 34 blocks: the blocks its three sums
+  need and one more for each of levels 3 and 4 the tile has. A tile that
+  passes fits however the levels fall, so the check after the searches
+  finds no tile too large any more (it still counts the spare block
+  numbers); a tile that is stopped could have fitted, and is split all
+  the same. On the kept caches' final rounds that is 14 of Germany's 443
+  tiles (3 %), 4 of 124 in Benelux, 2 of 99 in the four Balkan countries
+  and none of Czechia's 66. The check after the searches compares its
+  bytes with the early ones and says where they differ
+  (`report["sizes_before_levels"]`); `NTG1_SIZES=both` stops the build
+  there, `NTG1_SIZES=late` is the build as it was, with the old image.
+  Not covered: a tile that passes both checks and whose layout then
+  needs smaller blocks than 30,000 bytes (`BLOCK_LESS`) and more than 34
+  of them. That was one tile each in France, Ireland, Sweden and Bulgaria
+  on Dec 21 to 24, and still costs a round; counting every tile at 28,000
+  bytes a block would catch them and split three times as many tiles
+  (41 in Germany), so it is not done.
 
 ## Next, by gain
 
