@@ -1163,7 +1163,9 @@ SHA-256 `40eb8f0d…2145e`).
   and 2,107 s, 5.99 and 5.93 GB): Luxembourg is the collector's gain
   alone, its group is searched in seconds. The tiles' jobs up to the
   group's levels took 3 min 56 s and 3 min 20 s; entry, the map and the
-  assembly after them the same in both.
+  assembly after them the same in both. Again after master `23c3128` was
+  merged in: master and this change with `NTG1_SEARCH=both` wrote the
+  same image (`cc2ec6092f97…f21b70a20`), and the 698 unit tests pass.
 
 ## Next, by gain
 
@@ -1375,8 +1377,10 @@ SHA-256 was `40eb8f0d…2145e` (v5); since `c0459ac` (levels 3 and 4 chosen
 per region) it was `f41e3642c422…88c00c59`; since `f7fd877` (unreadable
 house-number records dropped) `b8842cdf697c…a13478`; since `b724c02`
 (links matched to roads only) it was `01fe020ac7bd…c7009d`. Master of
-Dec 24 (`d859f18`; changes merged since did not note theirs here) writes
-`a61e0f14aac7…20f8c6d4`. When the value in this paragraph is in doubt,
+Dec 24 (`d859f18`; changes merged since did not note theirs here) wrote
+`a61e0f14aac7…20f8c6d4`, and since `23c3128` (house numbers by the side
+of a link, street records by place) it is `cc2ec6092f97…f21b70a20`.
+When the value in this paragraph is in doubt,
 build master beside the change, with its library built
 (`python3 -m ntg1 build-native`; an export without one searches in
 Python, the same image in more than twice the time).
