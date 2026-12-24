@@ -1142,9 +1142,28 @@ SHA-256 `40eb8f0d…2145e`).
     search takes 20 bytes a state, so the searches over a group now run
     on the processors but one (`NTG1_SEARCH_THREADS` sets another
     number): as many as the workers in any case, more as the free memory
-    holds them. The result does not depend on the count. How it scales
-    on the Mac Pro is still to be measured on a free computer (Dec 24
-    ran beside three builds).
+    holds them. The result does not depend on the count. One part of
+    Poland's level 3 (352 searches) on the free Mac Pro, the whole call
+    of `transit_marks`: the arrays on 6 threads 43.8 s (as a build with
+    six workers ran it), the plan on 6 threads 34.0 s, on 11 25.3 s, on
+    23 21.7 s; the arrays on 23 threads 27.5 s; the plan on one thread
+    122 s. Each time twice, within 0.4 s, the marks the same. So the
+    searches themselves take about 106 s of one thread and go by the
+    threads (about 18 s on 6, 5 s on 23), and about 16 s of every call
+    is the part's arrays being made in Python, one thread whatever the
+    count: now three quarters of the call, and the next thing to move
+    into C (the loop of `transit_marks` over the links: `travel`,
+    `primary_index`, the headings).
+  Checked on Dec 24 with the Luxembourg build from its clips alone, on
+  the free Mac Pro: master `d859f18`, this change, and this change with
+  `NTG1_SEARCH=both` under another `PYTHONHASHSEED` wrote the same image
+  (`a61e0f14aac7…20f8c6d4`); so did master without its compiled library
+  (26 min 27 s, the searches in Python). Master 11 min 58 s (user time
+  2,223 s, peak 6.04 GB), this change 11 min 01 s and 11 min 07 s (2,079
+  and 2,107 s, 5.99 and 5.93 GB): Luxembourg is the collector's gain
+  alone, its group is searched in seconds. The tiles' jobs up to the
+  group's levels took 3 min 56 s and 3 min 20 s; entry, the map and the
+  assembly after them the same in both.
 
 ## Next, by gain
 
@@ -1355,7 +1374,12 @@ and compare the two caches file by file. The expected
 SHA-256 was `40eb8f0d…2145e` (v5); since `c0459ac` (levels 3 and 4 chosen
 per region) it was `f41e3642c422…88c00c59`; since `f7fd877` (unreadable
 house-number records dropped) `b8842cdf697c…a13478`; since `b724c02`
-(links matched to roads only) it is `01fe020ac7bd…c7009d`.
+(links matched to roads only) it was `01fe020ac7bd…c7009d`. Master of
+Dec 24 (`d859f18`; changes merged since did not note theirs here) writes
+`a61e0f14aac7…20f8c6d4`. When the value in this paragraph is in doubt,
+build master beside the change, with its library built
+(`python3 -m ntg1 build-native`; an export without one searches in
+Python, the same image in more than twice the time).
 Remove the check image and cache afterwards (disk).
 
 **Same result, two implementations.** For a function rewritten for speed,
