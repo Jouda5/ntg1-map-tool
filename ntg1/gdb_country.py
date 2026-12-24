@@ -1271,8 +1271,12 @@ def rebuild_tile(gdb, layer: int, entry, dictionary: dict, index: _Index, area: 
                        kept, new,
                        [(e, e.points, True) for e in others if e.form == FORM_POINT])
 
+    # a tile may be as large as the original's own (the centre of Madrid on layer 0 has
+    # 32,117 bytes, mostly points: a build next to it, France's, must leave it as it is)
+    most_bytes, most_elements = max(TILE_BYTES, len(data)), max(TILE_ELEMENTS, len(elements))
+
     def over(data, count: int) -> bool:
-        return len(data) > TILE_BYTES or count > TILE_ELEMENTS
+        return len(data) > most_bytes or count > most_elements
 
     def shed(c: _Content, bits: int) -> bytes:
         """The content made to fit one tile."""
@@ -1290,7 +1294,7 @@ def rebuild_tile(gdb, layer: int, entry, dictionary: dict, index: _Index, area: 
             data, count = _assemble(c, raw, dictionary, bits)
         while over(data, count) and c.fill:
             c.fill.sort(key=lambda x: len(x[1]))
-            n = max(len(data) - TILE_BYTES, 0) // 12 + max(count - TILE_ELEMENTS, 0) + 1
+            n = max(len(data) - most_bytes, 0) // 12 + max(count - most_elements, 0) + 1
             stats["fill_left_out"] += min(n, len(c.fill))
             del c.fill[:n]
             data, count = _assemble(c, raw, dictionary, bits)
@@ -1307,7 +1311,7 @@ def rebuild_tile(gdb, layer: int, entry, dictionary: dict, index: _Index, area: 
             if any_road:
                 spare = sorted(c.new, key=lambda x: (-(x[0] & 0xFF), x[4]))
             while over(data, count) and spare:
-                n = max(len(data) - TILE_BYTES, 0) // 12 + max(count - TILE_ELEMENTS, 0) + 8
+                n = max(len(data) - most_bytes, 0) // 12 + max(count - most_elements, 0) + 8
                 gone, spare = spare[:n], spare[n:]
                 gone_ids = {id(x) for x in gone}
                 c.new = [x for x in c.new if id(x) not in gone_ids]
@@ -1318,7 +1322,7 @@ def rebuild_tile(gdb, layer: int, entry, dictionary: dict, index: _Index, area: 
                 data, count = _assemble(c, raw, dictionary, bits)
         if over(data, count) or isinstance(data, Oversize):
             raise GdbError("layer %d tile %08x: %d bytes and %d elements, more than a tile holds (%d, %d)"
-                           % (layer, entry.key, len(data), count, TILE_BYTES, TILE_ELEMENTS))
+                           % (layer, entry.key, len(data), count, most_bytes, most_elements))
         stats["new"] += len(c.new)
         stats["most_elements"] = max(stats["most_elements"], count)
         return data
@@ -1332,7 +1336,7 @@ def rebuild_tile(gdb, layer: int, entry, dictionary: dict, index: _Index, area: 
         divisible = room is not None and room.tiles >= 1 and (pot_x if across else pot_y) > 0 \
             and pot_x - pot_y in (0, 1)
         count = c.count()
-        if not (divisible and count > TILE_ELEMENTS):
+        if not (divisible and count > most_elements):
             data, count = _assemble(c, raw, dictionary, bits)
             if not over(data, count):
                 stats["new"] += len(c.new)

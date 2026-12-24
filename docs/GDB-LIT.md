@@ -702,7 +702,10 @@ until that is looked at.
 
 **A tile's limits.** Over all 103,540 tiles of the file the largest has
 32,117 bytes and the fullest 1,418 elements, so the compiler divides a tile
-before 32 KB. `rebuild_tile` keeps to 32,000 bytes and 1,400 elements:
+before 32 KB. `rebuild_tile` keeps to 32,000 bytes and 1,400 elements, or
+to the tile's own size on the original where that is more (since Dec 24:
+the largest is the centre of Madrid, on which France's build stopped
+although it changes nothing there):
 where a tile would pass them, the least of its roads give way, unnamed
 before named and short before long: those only the map has, then
 restricted local roads, then unnamed local roads (on an overview layer,
