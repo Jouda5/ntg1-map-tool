@@ -95,6 +95,29 @@ class AsideTests(unittest.TestCase):
         self.assertEqual(list(report["sides"]), list(sides))    # in the tiles' order
         self.assertFalse(os.path.exists(seen["path"]))
 
+    def test_the_shields_of_several_countries_read_their_areas_from_the_file(self):
+        # a build of several countries (CZ,SK,HU, Dec 24) stopped in the map: build_shields
+        # asked the _Aside for each tile's area
+        from unittest import mock
+        from ntg1 import gdb_country
+        sides = {"ED722_CZ00": "cz", "ED722_SK00": "sk", "ED722_AU00": "au"}
+        report = {"sides": sides, "ED722_CZ00": {"roads": []}, "ED722_SK00": {"roads": []},
+                  "country_tiles": {"CZ": ["ED722_CZ00"], "SK": ["ED722_SK00"]}}
+        seen = {}
+
+        def inner(disc, rep, *args):
+            with mock.patch.object(gdb_country, "Area", list), \
+                    mock.patch.object(gdb_country, "country_shields",
+                                      lambda gdb, box, area, countries, workers=1: seen.update(countries) or {}):
+                seen["groups"] = gdb_country.build_shields(None, rep, None, None)[1]
+            return "tiles", "blocks"
+
+        with mock.patch.object(oc, "_map_and_entry", inner):
+            oc.map_and_entry(None, report)
+        self.assertEqual(seen["CZ"], (["cz"], "CZ" in gdb_country.NUMBERS_ALONE))
+        self.assertEqual(seen["SK"], (["sk"], "SK" in gdb_country.NUMBERS_ALONE))
+        self.assertEqual(report["sides"], sides)
+
     def test_they_are_back_after_a_failure_too(self):
         from unittest import mock
         report = {"sides": {"t": 1}}
