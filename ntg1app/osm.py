@@ -28,10 +28,11 @@ from .jobs import JobCancelled
 
 AVAILABLE = True                        # every system since Dec 14 (Windows: in one process)
 WINDOWS = os.name == "nt"
-# countries built from OSM and read back in full (docs/COUNTRIES.md "Results"; Germany and
-# Poland Dec 18-19, docs/PERFORMANCE.md; Czechia also driven in the car): an attempt at any
-# other country may stop on time, memory or a dense area the builder can't fit yet
-TRIED_COUNTRIES = {"LU", "BE", "NL", "MO", "CZ", "DE", "PL", "AB", "BA", "CS", "MK"}
+# countries built from OSM and read back in full, each on its own: all of them since Dec 24
+# (docs/COUNTRIES.md "Results"; Czechia also driven in the car)
+TRIED_COUNTRIES = {"AB", "AN", "AU", "BA", "BE", "BG", "CH", "CS", "CZ", "DE", "DM", "EE", "FI", "FR", "GI", "GR", "HR",
+                   "HU", "IR", "IT", "LI", "LT", "LU", "LV", "MK", "MO", "NL", "NO", "PL", "PO", "RO", "SI", "SK",
+                   "SM", "SP", "SW", "UK", "VA"}
 # the build's own work folder (<cache>/build/<codes>) grows to about this many times the
 # extracts, with the tiles' parts compressed and what a build no longer reads removed
 # (Dec 19: Germany 4.9 GB -> 24.1 GB, Poland 2.4 GB -> 7.7 GB, Czechia 0.96 GB -> 6.0 GB;

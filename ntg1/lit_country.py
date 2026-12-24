@@ -14,13 +14,14 @@ reference from outside still lands on the same name.
 """
 from __future__ import annotations
 
+import heapq
 import unicodedata
 from dataclasses import dataclass, field
 from typing import Optional
 
 from .lit import LitError, TokenTable
 from .lit_build import controls_for
-from .lit_records import Block, Field, Record, Ref, Struct, decode_block
+from .lit_records import Block, Field, Record, Ref, Struct, decode_block, house_numbers
 from .lit_writer import encode_block, encode_text
 from .latin import fold
 
@@ -436,32 +437,70 @@ def _plain(text: str) -> str:
     return fold(text).upper()
 
 
+MOST_ITEMS = 137                # of one record's numbers: the most that V19 has
+
+
+def _number_runs(numbers) -> list:
+    """[(first, last)]: the numbers as runs of every second one."""
+    out = []
+    for n in sorted(numbers, key=lambda n: (n & 1, n)):
+        if out and n - out[-1][1] == 2:
+            out[-1] = out[-1][0], n
+        else:
+            out.append((n, n))
+    return out
+
+
+def _range_items(a: int, b: int) -> list:
+    """The items of structure 4098 for the numbers ``a``, ``a`` + 2 ... ``b``."""
+    if a == b:
+        return [[Field(139, 0, 0), Field(515, 0, a << 2)]]
+    kind, n = (1, a // 2) if a % 2 == 0 else (2, (a - 1) // 2)
+    return [[Field(139, 0, 0), Field(515, 0, (n << 2) | kind)], [Field(139, 0, 0), Field(515, 0, (b - a) // 2)]]
+
+
+def range_struct(ranges) -> Struct:
+    """Structure 4098 for runs (first, last) of every second number, sorted by start."""
+    return Struct(4098, [Field(89, 0, 0), Field(88, 0, 0)], [item for r in sorted(ranges) for item in _range_items(*r)])
+
+
 def house_struct(numbers) -> Optional[Struct]:
     """Structure 4098 for a set of house numbers: runs of even and odd numbers, sorted by start."""
-    nums = sorted(set(n for n in numbers if 0 < n < (1 << 20)))
-    if not nums:
-        return None
-    runs = []
-    for parity in (0, 1):
-        seq = [n for n in nums if n % 2 == parity]
-        start = prev = None
-        for n in seq + [None]:
-            if n is not None and prev is not None and n == prev + 2:
-                prev = n
-                continue
-            if start is not None:
-                runs.append((start, prev))
-            start = prev = n
-    runs.sort()
-    items = []
-    for a, b in runs:
-        if a == b:
-            items.append([Field(139, 0, 0), Field(515, 0, a << 2)])
-        else:
-            kind, n = (1, a // 2) if a % 2 == 0 else (2, (a - 1) // 2)
-            items.append([Field(139, 0, 0), Field(515, 0, (n << 2) | kind)])
-            items.append([Field(139, 0, 0), Field(515, 0, (b - a) // 2)])
-    return Struct(4098, [Field(89, 0, 0), Field(88, 0, 0)], items)
+    nums = set(n for n in numbers if 0 < n < (1 << 20))
+    return range_struct(_number_runs(nums)) if nums else None
+
+
+def add_house_numbers(old: Optional[Struct], numbers: dict) -> Struct:
+    """Structure 4098 with the ranges of ``old`` (packed form) as they are and ``numbers``
+    {house number: the side of the link its house is on} added. The unit takes any number
+    of a range to where the routing tile has the first one, so a new range has the numbers
+    of one side of one link only, as the disc's ranges do. A record that would have more
+    than ``MOST_ITEMS`` items gets ranges over 2, 4, 8 ... such sides instead."""
+    sides: dict = {}
+    for n, side in numbers.items():
+        sides.setdefault(side, []).append(n)
+    ranges = sorted((r for some in sides.values() for r in _number_runs(some)), key=lambda r: (r[0] & 1, r[0]))
+    kept, at = [], 0
+    while old is not None and at < len(old.items):      # (first number, its items) of each old range
+        value = next(f.value for f in old.items[at] if f.id == 515)
+        kind, size = value & 3, 2 if value & 3 else 1
+        kept.append(((value >> 2) * (2 if kind in (1, 2) else 1) + (kind == 2), old.items[at:at + size]))
+        at += size
+    room, span, out = MOST_ITEMS - at, 1, ranges
+    while sum(1 if a == b else 2 for a, b in out) > room and span < len(ranges):
+        span, out, joined = 2 * span, [], 0
+        for a, b in ranges:
+            if out and joined < span and a - out[-1][1] == 2:
+                out[-1], joined = (out[-1][0], b), joined + 1
+            else:
+                out.append((a, b))
+                joined = 1
+    new = [(a, _range_items(a, b)) for a, b in sorted(out)]
+    if at + sum(len(some) for _, some in new) > 255:    # the count is one byte: one run over all of them
+        had = () if old is None else (n for a, b, step in house_numbers(old) for n in range(a, b + 1, step))
+        return house_struct(set(had) | set(numbers))
+    fields = old.fields if old is not None else [Field(89, 0, 0), Field(88, 0, 0)]
+    return Struct(4098, fields, [item for _, some in heapq.merge(kept, new, key=lambda x: x[0]) for item in some])
 
 
 def streets_from_model(block: Block, model, towns: Optional[list] = None) -> tuple:
@@ -517,8 +556,7 @@ def streets_from_model(block: Block, model, towns: Optional[list] = None) -> tup
             s.position = _stored(block, anchor)
             old = set()
             if s.house_numbers is not None:
-                from .lit_records import house_numbers as _hn
-                for a, b, step in _hn(s.house_numbers):
+                for a, b, step in house_numbers(s.house_numbers):
                     old.update(range(a, b + 1, step))
             hs = house_struct(old | set(numbers))
             if hs is not None:

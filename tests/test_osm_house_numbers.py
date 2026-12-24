@@ -69,6 +69,26 @@ class RuleTests(unittest.TestCase):
         self.assertEqual(found, {(7, 1): {"L": {1}, "R": {2}}})
         self.assertEqual(unplaced, 1)
 
+    def _groups(self, houses: list) -> list:
+        """The decoded groups of one link from (0, 0) to (1000, 0) with ``houses`` [(x, y, number)]."""
+        along = {}
+        found, _ = ohn.place([((x, y), "X", n) for x, y, n in houses], {"a": (0, 0), "b": (1000, 0)},
+                             {1: ("a", "b")}, {7: [1]}, lambda s: [7], along=along)
+        data, sides = ohn.encode_street([(found[7, 1]["L"], found[7, 1]["R"], (1, 32), along[7, 1])])
+        sec = ohn.append_groups(_section([b""]), {0: data}, sides)
+        groups = HouseNumberDecoder.decode(sec, Section("HAUSNUMMERN", 0, len(sec), 5, 0))["streets"][0]
+        return [(g.left.numbers(), g.right.numbers()) for g in groups]
+
+    def test_numbers_that_fall_along_the_link(self):
+        self.assertEqual(self._groups([(100, 20, 61), (500, 20, 59), (900, 20, 57)]), [([61, 59, 57], [])])
+
+    def test_each_side_in_its_own_direction(self):
+        houses = [(100, 20, 39), (900, 20, 41), (100, -20, 62), (900, -20, 60)]
+        self.assertEqual(self._groups(houses), [([39, 41], [62, 60])])
+
+    def test_one_number(self):
+        self.assertEqual(self._groups([(900, 20, 5)]), [([5], [])])
+
     def test_append_groups_decodes(self):
         rec0 = bytes([0x01, 5, 0x40, 0x10, 0x00])       # number 5 left, block 0 word 16
         sec = _section([rec0, b""])

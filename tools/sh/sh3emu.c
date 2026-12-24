@@ -290,6 +290,13 @@ static void most_line(Machine *m)
     int pin = most_int(&m->most);
     if (pin && !m->most_pin) m->most_latch = 1;
     m->most_pin = pin;
+    /* The next waiting message only when the line is down, so that its arrival is an edge: on a ring a message
+       takes time to arrive. Delivered within the write that freed the buffer it left the line up, and the
+       software, which had acknowledged the latch already, never heard of it or of any later one. */
+    if (!pin) {
+        most_deliver(&m->most);
+        if (most_int(&m->most)) { m->most_latch = 1; m->most_pin = 1; }
+    }
     m->check_irq = 1;
 }
 

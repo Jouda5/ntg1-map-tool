@@ -12,7 +12,9 @@ import { COUNTRY_COLOURS, countryStatus, keptOriginal, keptRegions, osmCountries
 
 const DEBOUNCE = 300;
 // countries built from OSM before (osm.TRIED_COUNTRIES; the plan says it for the chosen ones)
-const TRIED = new Set(["LU", "BE", "NL", "MO", "CZ", "DE", "PL", "AB", "BA", "CS", "MK"]);
+const TRIED = new Set(["AB", "AN", "AU", "BA", "BE", "BG", "CH", "CS", "CZ", "DE", "DM", "EE", "FI", "FR", "GI", "GR",
+                       "HR", "HU", "IR", "IT", "LI", "LT", "LU", "LV", "MK", "MO", "NL", "NO", "PL", "PO", "RO", "SI",
+                       "SK", "SM", "SP", "SW", "UK", "VA"]);
 
 export function mount(root, ctx) {
   const analysis = ctx.store.get().server.analysis;

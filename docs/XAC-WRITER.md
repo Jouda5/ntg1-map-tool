@@ -655,6 +655,11 @@ Until every country had this, a road outside Lithuania got the first record
 of its text, and all new streets of one name in a tile one record. Luxembourg
 built from V19 both ways, 300 addresses asked in the disc's software: 8 of the
 267 numbers found led more than 1 km away before, 2 with a record per place.
+**House numbers along a link** (measured with the disc's software in an
+emulator): the unit puts the first number of a group's range at the link's
+start and the last at its end, the others in proportion, and a number alone
+at the middle. A range of OSM numbers is therefore written from high to low
+where the numbers fall along the link.
 
 **House numbers from OSM** (`ntg1/osm_house_numbers.py`). A record per
 street holds groups: a flags byte (low nibble the left side, high

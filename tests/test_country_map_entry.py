@@ -10,6 +10,8 @@ from collections import Counter
 from ntg1 import gdb_country as gc
 from ntg1.lit import LitError
 from ntg1 import lit_update as lu
+from ntg1.lit_country import house_struct
+from ntg1.lit_records import house_numbers
 
 MOTORWAY_WORD = 0x0001                  # functional class 2, both ways
 LOCAL_WORD = 0x0004                     # functional class 5
@@ -342,6 +344,34 @@ class LuxembourgEntryTests(unittest.TestCase):
         self.assertLess(abs(px - (x + 400)) + abs(py - (y + 300)), 150)
         old = next(n for n in bech.names if n[0] == text)
         self.assertIn(missing, lu._numbers(old[3][0]))
+
+    def test_house_numbers_in_a_range_per_side_of_a_link(self):
+        """A record of the disc whose ranges one run could hold two of, on a street of three
+        links: what OSM adds is a range per link side, and the disc's ranges stay."""
+        s = lu.Session(self.lit, self.first, self.last)
+        items = lambda hn: [tuple((f.id, f.value) for f in item) for item in hn.items]
+        found = ((c, n) for c in lu.communes(s) for n in c.names if len(n[3]) == 1 and lu._numbers(n[3][0]))
+        _, (text, _, _, (record,)) = next((c, n) for c, n in found
+                                          if len(house_struct(lu._numbers(n[3][0])).items) < len(n[3][0].get(52, 10).items))
+        x, y = s.native(record, record.get(34))
+        had, disc = lu._numbers(record), items(record.get(52, 10))
+        self.assertLess(max(had), 1000)
+        name = text.title()
+        roads = [((x + 90 * k - 135, y), (x + 90 * k - 45, y), 0, (), {"name": name}) for k in range(3)]
+        house = lambda link, side, n: ((x + 90 * link - 90 + n % 7, y + side), name, n)
+        addresses = [house(0, 10, 1001), house(0, 10, 1003), house(1, 10, 1005), house(1, 10, 1007),
+                     house(2, 10, 1009), house(0, -10, 1002), house(0, -10, 1004), house(1, -10, 1006)]
+        report = {}
+        blocks = lu.update_streets(self.lit, self.first, self.last, roads, addresses, self.incoming, report)
+        self.assertEqual(report["numbers_added"], 8)
+        after = lu.Session(lu.Patched(self.lit, blocks), self.first, self.last)
+        hn = next(n[3][0] for c in lu.communes(after) for n in c.names
+                  if n[0] == text and n[3] and 1001 in (lu._numbers(n[3][0]) or ())).get(52, 10)
+        ranges = [r[:2] for r in house_numbers(hn)]
+        self.assertEqual([r for r in ranges if r[0] > 1000],
+                         [(1001, 1003), (1002, 1004), (1005, 1007), (1006, 1006), (1009, 1009)])
+        new = items(hn)
+        self.assertEqual(new[:len(disc)], disc)                 # byte for byte, in their order
 
     def test_a_name_the_original_has_without_a_street_record(self):
         """A name of a street list that leads to no street record: Lithuania's V19 list

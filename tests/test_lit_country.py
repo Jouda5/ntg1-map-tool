@@ -7,7 +7,8 @@ from tests.support import member, member_range, require_iso
 
 from ntg1.lit import LitFile
 from ntg1.lit_build import check_controls, controls_for
-from ntg1.lit_country import (extract_streets, house_struct, invert_name, rebuild_streets, _pages, _similar)
+from ntg1.lit_country import (MOST_ITEMS, add_house_numbers, extract_streets, house_struct, invert_name, range_struct,
+                              rebuild_streets, _pages, _similar)
 from ntg1.lit_records import decode_block, house_numbers
 from ntg1.lit_writer import encode_block
 
@@ -21,6 +22,21 @@ class RuleTests(unittest.TestCase):
         self.assertEqual(invert_name("Rue de l'Abbaye"), "ABBAYE, RUE DE L")
         self.assertEqual(invert_name("Avenue Princesse Grace"), "PRINCESSE GRACE, AVENUE")
         self.assertEqual(invert_name("Larvotto"), "LARVOTTO")
+
+    def test_added_numbers_leave_the_disc_ranges_as_they_are(self):
+        old = range_struct([(1, 3), (5, 7), (20, 20)])          # two ranges that one could be
+        new = add_house_numbers(old, {9: "a", 11: "a", 13: "b", 4: "c"})
+        self.assertEqual([x[:2] for x in house_numbers(new)], [(1, 3), (4, 4), (5, 7), (9, 11), (13, 13), (20, 20)])
+        values = [item[-1].value for item in new.items]
+        self.assertEqual([v for v in values if v in [i[-1].value for i in old.items]][:2],
+                         [item[-1].value for item in old.items][:2])
+        self.assertTrue(all(any(item is i for i in new.items) for item in old.items))
+
+    def test_a_record_with_very_many_links(self):
+        numbers = {n: n // 2 for n in range(1, 801, 2)}         # 400 numbers, each on a link of its own
+        new = add_house_numbers(None, numbers)
+        self.assertLessEqual(len(new.items), MOST_ITEMS)
+        self.assertEqual({n for a, b, step in house_numbers(new) for n in range(a, b + 1, step)}, set(numbers))
 
     def test_house_struct(self):
         s = house_struct([1, 3, 5, 2, 4, 9])

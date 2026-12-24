@@ -407,9 +407,13 @@ change:
   their own rule, `ntg1/lithuanian.py`) lies within 400 m of
   it. Such a record stays. It moves onto the street only when no road at
   all is left within 60 m of its old position. House numbers that OSM has
-  for the street and the records lack go to the nearest record, written
-  as runs of even and of odd numbers (records with explicit ranges are
-  left alone).
+  for the street and the records lack go to the nearest record (records
+  with explicit ranges are left alone). The unit takes any number of a
+  range to where the routing tile has the range's first number, so a new
+  range has only the numbers of one side of one link, every second one, as
+  the disc's ranges do, and the disc's ranges stay as they are. A record
+  that would have more than 137 items (the most on V19) gets ranges over
+  2, 4, 8 ... link sides instead.
 - *Village addresses* (`addr:place` and no street; Czechia has 1.41 M):
   the original keeps them in a street record named like the village (4,363
   Czech records carry a town's name). Each number goes to the nearest
