@@ -1202,10 +1202,10 @@ SHA-256 `40eb8f0d…2145e`).
   2 h 21 min with the cut (8 min 30 s); with `NTG1_SIZES=late` 6 tiles
   are split after them, 149 tiles, 2 h 10 min on the first build's
   clips. Both reach the layout 54 min after the cut; from there the build
-  with four more tiles took about 3 min longer. The reason is the change
-  before this one: Poland's levels 3 and 4 over the group now take about
-  2 min on 23 threads (they took most of an hour on Dec 22), so a round
-  thrown away after them costs little more than the early check does.
+  with four more tiles took about 3 min longer. Poland's levels 3 and 4
+  over the group take about 2 min on 23 threads (about 5 min with six
+  workers on Dec 22), so a round thrown away after them costs no more
+  than the early check does, twice 2 min here.
   Both discs verify. Where the check would still pay: a computer with
   few cores, where the searches are slow again; not measured.
   Not covered: a tile that passes both checks and whose layout then
