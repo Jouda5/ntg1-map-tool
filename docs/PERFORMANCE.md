@@ -1107,8 +1107,56 @@ SHA-256 `40eb8f0d…2145e`).
   `max(8 GB, 6 GB + 2 × extracts)` instead of 12 GB for everything: 8 GB
   for Luxembourg or Czechia, 10.5 GB for Poland, 15.1 GB for Germany
   (`ntg1app/osm.py`).
+- **The collector off in a tile's job** (Dec 24). A job makes millions of
+  small objects that live until it ends, and Python's cyclic collector
+  went through them thousands of times to free next to nothing (7,168
+  young collections in one Polish tile's road job). `osm_xac._run` now
+  turns it off for a job: for good in a forked job (`_in_worker`), for
+  the time of the job where it runs in the build's own process (one
+  worker, Windows). A median Polish tile (`PL0V`) from its roads to its
+  members, in one process: 186 s to 158 s (roads 48.8 to 41.3, input 40.8
+  to 34.8, level 2 9.4 to 8.3, sizes and layout 79.8 to 69.1), the same
+  13 members; its peak 1.55 to 1.67 GB, which the jobs' estimates learn
+  from the peaks as before. `NTG1_COLLECTOR=on` leaves the collector on.
+  Not measured yet: destination entry, the map and the classes over the
+  group, whose jobs do not go through `_run`.
+- **The searches over a group: a plan, and threads by the cores** (Dec
+  24). Two changes to `higher_levels.transit_marks`:
+  - *A plan of each part* (`ntg1_plan_new_1`, `ntg1_plan_search_1` in
+    `route_search.c`). The search read nine arrays, five or six places
+    far apart at every step. A plan numbers a part's states node by node,
+    so the states entered at a node are one run, and keeps what a step
+    reads of a state in one record (40 bytes) and what a search writes
+    in another (16 bytes, each thread its own). The steps and their order
+    are the old search's, so the marks are the same: Poland's level 3
+    (1.28 million links, 2.3 million states) 0.57 s to 0.38 s a search,
+    1.5 times. Tried and no better: nodes in breadth-first or Hilbert
+    order, a heap with four children, the bend without `fmod`.
+    `NTG1_SEARCH=both` runs both searches for every call and demands the
+    same marks; `NTG1_SEARCH=arrays` is the search as it was.
+  - *Threads by the cores* (`higher_levels.THREADS`, `search_threads`).
+    The search ran on as many threads as the build has workers, and
+    workers go by what a Python job takes: France's level 3 ran on 6 of
+    the Mac Pro's 24 threads, 2 h 27 min a round and three rounds, and a
+    build without fork (Windows, one worker) on one. A thread of the
+    search takes 20 bytes a state, so the searches over a group now run
+    on the processors but one (`NTG1_SEARCH_THREADS` sets another
+    number): as many as the workers in any case, more as the free memory
+    holds them. The result does not depend on the count. How it scales
+    on the Mac Pro is still to be measured on a free computer (Dec 24
+    ran beside three builds).
 
 ## Next, by gain
+
+Where the time of the big countries went on Dec 21 to 24 (the builds of
+every country, three at once with six workers each), and what follows
+from it, was looked into on Dec 24 (the report "OSM build speed: where
+the time goes and what to change"). In short:
+roads from OSM are 27 to 45 % of a build and each tile's graph is made
+about 2.2 times (the tiles built again with their border nodes' roads
+agreed start from nothing); levels 3 and 4 over a region are searched
+again in every round of splits (France: three rounds); destination entry
+and the map still wait for the layout (item 2 below).
 
 ### 0. What the main process carries into entry and the map (Benelux)
 
@@ -1318,7 +1366,8 @@ input built to have ties (see `MatchTests` in
 `tests/test_higher_levels.py`). A build can check itself on a whole
 country: `NTG1_LAYOUTS=both` lays the tiles out at the same time and one
 after another and compares every member, `NTG1_CLASSES=both` searches the
-class networks compiled and in Python.
+class networks compiled and in Python, `NTG1_SEARCH=both` searches every
+part of a group on its plan and on the arrays.
 
 **Profiling.** cProfile around `osm_xac.build_group` for one or two
 tiles, `workers=1`, `cache=None`, with the tiles' clips from a build

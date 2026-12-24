@@ -23,6 +23,7 @@ from __future__ import annotations
 
 import heapq
 import math
+import os
 from dataclasses import dataclass, field
 from struct import unpack_from
 
@@ -157,6 +158,43 @@ def _best_routes(graph: Graph, cost: dict, bend: list, source) -> tuple:
 
 WORKERS = 1             # processes for the searches from the border nodes (``workers``)
 PARALLEL_FROM = 64      # ... used only when a search has at least this many border nodes
+# threads of the compiled search, None: as many as ``WORKERS``. A build's worker
+# processes go by what a tile's job takes in Python, a gigabyte and more each; a thread
+# of the compiled search shares the network and takes 20 bytes a state for itself. So
+# the searches over a group run on ``search_threads()`` whatever the build's workers are
+# (``osm_xac.build_group`` sets it): France's level 3 ran on 6 threads of 24 for 2 h 27
+# min a round, and a build without fork (Windows: one worker) on one.
+THREADS = None
+
+
+def search_threads() -> int:
+    """The threads for the compiled searches over a group: the computer's processors but
+    one, or ``NTG1_SEARCH_THREADS``. The result of a search does not depend on them."""
+    try:
+        n = int(os.environ.get("NTG1_SEARCH_THREADS") or 0)
+    except ValueError:
+        n = 0
+    return n if n > 0 else max(1, (os.cpu_count() or 1) - 1)
+
+
+def _threads(each: int = 0) -> int:
+    """The threads for a compiled search now: ``THREADS`` (``WORKERS`` without). More
+    than ``WORKERS`` only as far as the free memory holds them, a thread taking ``each``
+    bytes for itself; ``WORKERS`` of them run whatever is free, as they did before there
+    was ``THREADS`` (beside other builds a computer's free memory stays near what
+    ``memory.reserve`` keeps, and a search would run on one thread for hours)."""
+    n = max(1, WORKERS if THREADS is None else THREADS)
+    least = min(n, max(1, WORKERS))
+    if n == least or each <= 0:
+        return n
+    from . import memory
+    try:
+        free = memory.available()
+    except Exception:                   # no measure on this system: as told
+        free = None
+    if free is None:
+        return n
+    return int(max(least, min(n, (free - memory.reserve()) // each)))
 
 
 def _processes() -> int:
@@ -307,13 +345,15 @@ class _NativeSearch:
 
 
 def _through_native(lib, graph: Graph, cost: dict, bend: list) -> set:
-    """``_through_routes`` with the compiled search; with ``WORKERS`` > 1 the sources are
-    shared out among threads (the library runs without Python's lock). With ``PROGRESS``
-    the sources go in more, smaller parts, each counted as it is done."""
+    """``_through_routes`` with the compiled search; with more than one thread
+    (``_threads``) the sources are shared out among them (the library runs without
+    Python's lock). With ``PROGRESS`` the sources go in more, smaller parts, each counted
+    as it is done."""
     border = sorted(graph.border, key=str)
     search = _NativeSearch(lib, graph, cost, bend)
     parts_per_worker = 4 if PROGRESS is None else 32
-    if WORKERS <= 1 or len(border) < 2 * WORKERS:
+    threads = _threads(20 * search.n_states + len(search.links))
+    if threads <= 1 or len(border) < 2 * threads:
         if PROGRESS is None or len(border) < 64:
             used = search.through(border, border)
             _count(len(border))
@@ -325,10 +365,10 @@ def _through_native(lib, graph: Graph, cost: dict, bend: list) -> set:
             _count(len(c))
         return used
     from concurrent.futures import ThreadPoolExecutor, as_completed
-    n = WORKERS * parts_per_worker
+    n = threads * parts_per_worker
     chunks = [c for c in (border[k::n] for k in range(n)) if c]
     used = set()
-    with ThreadPoolExecutor(WORKERS) as pool:
+    with ThreadPoolExecutor(threads) as pool:
         futures = {pool.submit(search.through, c, border): len(c) for c in chunks}
         for f in as_completed(futures):
             used |= f.result()
@@ -467,12 +507,19 @@ def transit_marks(net: PackedGraph, tables: CostTables, levels=(7,), avoid_tunne
     (the links of a class and below, with or without the tunnels) is a mask of its links
     there. A part's links stand in the network's order, as ``transit_links`` has them
     with ``in_order``: of two routes that cost the same to the last bit both forms take
-    the same one."""
+    the same one.
+
+    A part is searched on a plan of it where the library has that (``native.search_plan``,
+    ``route_search.c``: the same search, the part laid out for it once, 1.5 times as
+    fast). ``NTG1_SEARCH=arrays`` searches on the arrays as before; ``NTG1_SEARCH=both``
+    does both for every call and demands the same marks."""
     import ctypes
     from array import array
     from . import native
     through = native.through_kept()
     demand(through is not None, "The compiled route search is not built (python3 -m ntg1 build-native)")
+    mode = os.environ.get("NTG1_SEARCH", "")
+    planned = None if mode == "arrays" else native.search_plan()
     n_links, n_nodes = len(net), len(net.x)
     a, b, word, x, y = net.a, net.b, net.word, net.x, net.y
     primary, bend = tables.primaryValues, tables.auxiliaryValues
@@ -557,30 +604,54 @@ def transit_marks(net: PackedGraph, tables: CostTables, levels=(7,), avoid_tunne
         kept = bytearray(kind.translate(table))
         kept_ptr = ptr(kept, u8)
         targets = array("i", [net.border[name] for name in border])
+        plan, each = None, 20 * len(st_link)
+        if planned is not None:
+            plan = ctypes.c_void_p()
+            rc = planned[0](*fixed, kept_ptr, ctypes.byref(plan))
+            demand(rc != -1, "The route search ran out of memory")
+            if rc:                              # not a network a plan can hold: on the arrays
+                plan = None
+            else:
+                each = planned[3](plan)
 
-        def search(sources, kept_ptr=kept_ptr, targets=targets) -> bytes:
+        def search(sources, kept_ptr=kept_ptr, targets=targets, plan=plan) -> bytes:
             srcs = array("i", [net.border[name] for name in sources])
             marks = (u8 * max(1, n_links))()
-            rc = through(*fixed, ptr(srcs, i32), len(srcs), ptr(targets, i32), len(targets), kept_ptr, marks)
+            if plan is None:
+                rc = through(*fixed, ptr(srcs, i32), len(srcs), ptr(targets, i32), len(targets), kept_ptr, marks)
+            else:
+                rc = planned[1](plan, ptr(srcs, i32), len(srcs), ptr(targets, i32), len(targets), marks)
             demand(rc == 0, "The route search ran out of memory")
+            if plan is not None and mode == "both":
+                same = (u8 * max(1, n_links))()
+                rc = through(*fixed, ptr(srcs, i32), len(srcs), ptr(targets, i32), len(targets), kept_ptr, same)
+                demand(rc == 0, "The route search ran out of memory")
+                demand(bytes(same) == bytes(marks), "The search on a plan and the search on the arrays "
+                       "differ (NTG1_SEARCH=both): %d and %d links from %d border nodes"
+                       % (sum(bytes(marks)), sum(bytes(same)), len(srcs)))
             return bytes(marks)
-        parts_per_worker = 4 if PROGRESS is None else 32
-        if WORKERS <= 1 or len(border) < 2 * WORKERS:
-            n = 1 if PROGRESS is None or len(border) < 64 else parts_per_worker
-            for c in (border[k::n] for k in range(n)):
-                if c or n == 1:
-                    used |= int.from_bytes(search(c), "little")
-                    _count(len(c))
-            continue
-        from concurrent.futures import ThreadPoolExecutor, as_completed
-        n = WORKERS * parts_per_worker
-        with ThreadPoolExecutor(WORKERS) as pool:
-            # a part's result is let go as soon as it is counted in
-            futures = {pool.submit(search, c): len(c) for c in (border[k::n] for k in range(n)) if c}
-            for f in as_completed(futures):
-                used |= int.from_bytes(f.result(), "little")
-                _count(futures.pop(f))
-                del f
+        try:
+            parts_per_worker = 4 if PROGRESS is None else 32
+            threads = _threads(each + n_links)
+            if threads <= 1 or len(border) < 2 * threads:
+                n = 1 if PROGRESS is None or len(border) < 64 else parts_per_worker
+                for c in (border[k::n] for k in range(n)):
+                    if c or n == 1:
+                        used |= int.from_bytes(search(c), "little")
+                        _count(len(c))
+                continue
+            from concurrent.futures import ThreadPoolExecutor, as_completed
+            n = threads * parts_per_worker
+            with ThreadPoolExecutor(threads) as pool:
+                # a part's result is let go as soon as it is counted in
+                futures = {pool.submit(search, c): len(c) for c in (border[k::n] for k in range(n)) if c}
+                for f in as_completed(futures):
+                    used |= int.from_bytes(f.result(), "little")
+                    _count(futures.pop(f))
+                    del f
+        finally:
+            if plan is not None:
+                planned[2](plan)
     return used.to_bytes(max(1, n_links), "little")[:n_links]
 
 
