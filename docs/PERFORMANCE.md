@@ -1195,8 +1195,19 @@ SHA-256 `40eb8f0d…2145e`).
   (`2f9a9f29f89f…aa520db37`); `NTG1_SIZES=both` found the bytes equal in
   every tile, there and in Luxembourg, whose check image stays
   `cc2ec6092f97…f21b70a20`. The early check took 22 s for 22 tiles on
-  four workers. Bosnia's searches take seconds, so the time gained
-  shows only in a big country, which is still to be built.
+  four workers.
+  **Poland (Dec 24–25, Mac Pro, region 6, 16 workers, from nothing, each
+  once on a free machine): no time gained.** With the check, 10 tiles are
+  split before the searches (2 min for 143 tiles), 153 tiles in the end,
+  2 h 21 min with the cut (8 min 30 s); with `NTG1_SIZES=late` 6 tiles
+  are split after them, 149 tiles, 2 h 10 min on the first build's
+  clips. Both reach the layout 54 min after the cut; from there the build
+  with four more tiles took about 3 min longer. The reason is the change
+  before this one: Poland's levels 3 and 4 over the group now take about
+  2 min on 23 threads (they took most of an hour on Dec 22), so a round
+  thrown away after them costs little more than the early check does.
+  Both discs verify. Where the check would still pay: a computer with
+  few cores, where the searches are slow again; not measured.
   Not covered: a tile that passes both checks and whose layout then
   needs smaller blocks than 30,000 bytes (`BLOCK_LESS`) and more than 34
   of them. That was one tile each in France, Ireland, Sweden and Bulgaria
