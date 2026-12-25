@@ -73,6 +73,13 @@ def restricted(tags: dict) -> bool:
     return tags.get("access") in RESTRICTED or tags.get("motor_vehicle") in RESTRICTED
 
 
+def open_to_cars(tags: dict) -> bool:
+    """Whether OSM lets cars use the road: not a footway, path, pedestrian street or the
+    like (``model_osm`` makes those closed links), and no access restriction."""
+    from .model_osm import FUNCTIONAL_CLASS
+    return FUNCTIONAL_CLASS.get((tags or {}).get("highway")) not in (None, PEDESTRIAN) and not restricted(tags)
+
+
 def routing_class(tags: dict) -> int:
     hw = (tags or {}).get("highway", "road")
     cls = ROUTING_CLASS.get(hw, 4)
@@ -764,6 +771,12 @@ def may_inherit(tags: dict, pair: tuple, word: Optional[int] = None) -> bool:
     of class 6), and one such piece cuts the road out of its class network
     (docs/LONG-ROUTES.md).
 
+    Nor does a road that OSM has open to cars take the word of a disc link closed to them
+    (direction bits 4-3 both set): such links were footpaths or streets being built in
+    2017, and ``inherit`` never opens them (harkis123 in #10: in Lithuania 480 pieces of
+    open residential streets, 31 km, and slip roads at three places stayed closed, and
+    35 km of roads were cut off behind them).
+
     Nor does a service road or a track take the word of a through road (routing class
     0-3): the stub that is left of a road moved to a new junction, or a parking lane
     beside a main road, would get the main road's class, road numbers and street name,
@@ -775,6 +788,8 @@ def may_inherit(tags: dict, pair: tuple, word: Optional[int] = None) -> bool:
         return False
     if word is None:
         return True
+    if tags and word & 0x18 == 0x18 and open_to_cars(tags):
+        return False
     if (tags or {}).get("highway") in MINOR_HIGHWAYS and word & 7 <= THROUGH_CLASS:
         return False
     if str((tags or {}).get("highway", "")).endswith("_link"):
