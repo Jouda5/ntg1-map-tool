@@ -116,15 +116,20 @@ def field_bits(link, tags: dict, cls: Optional[int] = None) -> int:
     return w
 
 
-def pair_words(link, template: Optional[tuple] = None) -> tuple:
-    """Pair words (without continuation bits) for a link that needs them, else ()."""
-    if not (link.roundabout or link.tunnel or link.bridge or link.unpaved or link.ramp):
+def pair_words(link, template: Optional[tuple] = None, cls: int = CLOSED_CLASS) -> tuple:
+    """Pair words (without continuation bits) for a link that needs them, else ().
+    ``cls``: the link's routing class. Bit 1 of word 0 (unpaved) is on links of class 6
+    alone on V19 (Czechia: 20,118 of 20,118; harkis123 counted 342,611 of 342,611 in every
+    14th tile): an unpaved public road has no mark of its own. Bit 2 of word 0 (pedestrian
+    zone) is on links closed to cars alone (Czechia 7,846 of 7,846)."""
+    unpaved = link.unpaved and cls == CLOSED_CLASS
+    if not (link.roundabout or link.tunnel or link.bridge or unpaved or link.ramp):
         return ()
     w0, w1 = (template or (0, 0))
-    w0 &= ~(0x100 | 0x800 | 0x400 | 0x2) & 0x7FFF
+    w0 &= ~(0x100 | 0x800 | 0x400 | 0x2 | (0 if link.direction == "closed" else 0x4)) & 0x7FFF
     w1 &= ~0x80 & 0x7FFF
     w0 |= (0x100 if link.roundabout else 0) | (0x800 if link.tunnel else 0) | \
-        (0x400 if link.bridge else 0) | (0x2 if link.unpaved else 0)
+        (0x400 if link.bridge else 0) | (0x2 if unpaved else 0)
     w1 |= 0x80 if link.ramp else 0
     return (w0, w1)
 
@@ -168,8 +173,10 @@ class Templates:
             rest = word & ~SET_BY_FIELDS
             words[k][rest] += 1
             by_class[word & 7][rest] += 1
-            if pair:
-                pairs[k][tuple(w & 0x7FFF for w in pair)] += 1
+            # a link without pair words counts as well: else the few that have them speak for
+            # all (harkis123, #10: in Lithuania 25,000 new unpaved roads were marked as roads
+            # of rest areas, bit 13 of word 1, and 17,000 tracks as pedestrian, bit 2 of word 0)
+            pairs[k][tuple(w & 0x7FFF for w in pair) if pair else (0, 0)] += 1
         t = Templates()
         top = lambda d: {k: c.most_common(1)[0][0] for k, c in d.items()}
         t.classes, t.speeds, t.words, t.pairs, t.by_class = map(top, (classes, speeds, words, pairs, by_class))
@@ -203,8 +210,11 @@ def encode(link, tags: dict, templates: Optional[Templates] = None, lst: tuple =
             import copy
             link = copy.copy(link)
             link.speed_category = speed
-    word = field_bits(link, tags, k[0]) | (rest & ~SET_BY_FIELDS)
-    pair = pair_words(link, templates.pairs.get(k) if templates else None)
+    # bit 11 with 12 makes a car park's road (kind 6): V19 has it on classes 5 and 6 alone, and
+    # never kind 7 (Czechia: 1,145 links of kind 6, none of them above class 5; harkis123, #10)
+    car_park = 0x800 if k[0] < CLOSED_CLASS - 1 or link.ramp else 0       # bit 11 not taken
+    word = field_bits(link, tags, k[0]) | (rest & ~(SET_BY_FIELDS | car_park))
+    pair = pair_words(link, templates.pairs.get(k) if templates else None, k[0])
     if pair:
         word |= 0x40000000
     if lst:

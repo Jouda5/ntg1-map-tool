@@ -203,6 +203,32 @@ class RuleTests(unittest.TestCase):
                      {"highway": "footway"}, {"highway": "pedestrian"}, None):
             self.assertTrue(ae.may_inherit(tags, (), closed), tags)
 
+    def test_no_car_park_kind_on_a_main_road(self):
+        """Bits 12-10 of a new road: kind 6 (a car park's road) on classes 5 and 6 alone, kind 7
+        never, as on V19 (harkis123, #10)."""
+        kind = lambda w: w >> 10 & 7
+        for highway, cls, want in (("trunk", 2, 4), ("residential", 4, 4), ("service", 6, 6)):
+            t = ae.Templates.learn([(link(), {"highway": highway}, 0x00011800 | cls, ())] * 9)
+            self.assertEqual(kind(ae.encode(link(), {"highway": highway}, t)[0]), want, highway)
+        t = ae.Templates.learn([(link(ramp=True), {"highway": "primary_link"}, 0x00011C02, ())] * 9)
+        self.assertEqual(kind(ae.encode(link(ramp=True), {"highway": "primary_link"}, t)[0]), 5)
+
+    def test_unpaved_and_pedestrian_zone_marks(self):
+        """Unpaved (bit 1 of pair word 0) on class 6 alone; the pedestrian zone's bit 2 on links
+        closed to cars alone (V19 Czechia: 20,118 and 7,846 links, no exception)."""
+        self.assertEqual(ae.pair_words(link(unpaved=True), None, 4), ())
+        self.assertEqual(ae.pair_words(link(unpaved=True), None, 6), (0x2, 0))
+        self.assertEqual(ae.pair_words(link(unpaved=True, bridge=True), None, 4), (0x400, 0))
+        for direction, want in (("both", 0x2), ("closed", 0x6)):
+            self.assertEqual(ae.pair_words(link(unpaved=True, direction=direction), (0x6, 0))[0], want)
+
+    def test_pair_words_learned_from_every_link_of_a_kind(self):
+        """A few links with pair words do not speak for the many without (harkis123, #10)."""
+        tags = {"highway": "track"}
+        rows = [(link(unpaved=True), tags, 0x00011806, ())] * 9 + [(link(unpaved=True), tags, 0x40011806, (0x2, 0x2000))]
+        t = ae.Templates.learn(rows)
+        self.assertEqual(ae.encode(link(unpaved=True), tags, t)[1], (0x2, 0))
+
     def test_templates_do_not_learn_a_main_road_from_a_link_far_below_it(self):
         # the only motorway of the tile was opened after 2017: the disc links under it are
         # the building site's (class 6, slow); elsewhere a few pieces of a real motorway
