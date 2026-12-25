@@ -44,6 +44,23 @@ class RuleTests(unittest.TestCase):
         for p in payloads:
             self.assertEqual(xv.encode_block(xv.parse_block(p)), p)
 
+    def test_no_minor_road_flag_on_a_main_road(self):
+        # pair word 0 bit 12, which V19 has only on roads of class 3-6, is not written on a
+        # link of class 0-2 (attribute_encode.pair_for_class): the unit avoids such a link
+        # far from start and destination (road 11 in Zilina, Dec 25)
+        nodes = {"a": (1000, 5000000), "b": (1100, 5000000), "c": (1100, 5000100)}
+        links = {1: xt.TileLink(1, "a", "b", 0x400910A2, (0x1400, 0x0080)),
+                 2: xt.TileLink(2, "b", "c", 0x420110A4, (0x1000, 0))}
+        dictionary = [0x020110A4] + [0] * 2046 + [0x80008000]
+
+        class Tables:
+            primaryValues = [50] * 512
+            auxiliaryValues = [77] * 8
+        payloads, _ = xt.build_blocks(xt.TileInput(nodes, links), [bytes(56)], dictionary, Tables)
+        back = xt.read_back(payloads, dictionary)
+        got = {e.attributeDecoding["expandedDictionaryWord"] & 7: tuple(w & 0x7FFF for w in e.attributeDecoding["pairWords"])
+               for e in back.edges}
+        self.assertEqual(got, {2: (0x0400, 0x0080), 4: (0x1000, 0)})
 
     def test_a_block_over_32_kb_is_laid_out_again_with_less_in_each(self):
         # the sizes that decide the blocks are estimates: when one comes out over the

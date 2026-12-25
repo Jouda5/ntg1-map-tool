@@ -9,6 +9,8 @@ processor, so one checkout can serve several computers. ``NTG1_NATIVE=0`` turns 
 
 ``ntg1_through_kept`` (Dec 17) searches a part of a network given as a mask of its links;
 a library built before serves the searches as before (``through_kept`` is None).
+``ntg1_through_turns_1`` (Dec 25) does the same with turn restrictions; a network that has
+some is searched in Python by a library built before it (``through_turns`` is None).
 
 The library also holds the member checksum (``fldb_crc.c``, used by ``fldb_crc.update``
 when the library has it: one built before Dec 15 does not, and still serves the search)
@@ -142,6 +144,14 @@ def through_kept():
     return getattr(lib, "_ntg1_through_kept", None) if lib is not None else None
 
 
+def through_turns():
+    """``ntg1_through_turns_1`` of the library (the search with turn restrictions, in the
+    whole network or a part of it), or None when the library is not built, is turned off
+    or was built before it was there."""
+    lib = library()
+    return getattr(lib, "_ntg1_through_turns", None) if lib is not None else None
+
+
 def library():
     """The loaded library (ctypes), or None when it is not built or turned off."""
     global _LIB, _TRIED
@@ -170,6 +180,15 @@ def library():
         kept.restype = ctypes.c_int
         kept.argtypes = lib.ntg1_through.argtypes[:-1] + [ctypes.POINTER(ctypes.c_uint8)] * 2
     lib._ntg1_through_kept = kept
+    try:
+        turns = lib.ntg1_through_turns_1
+    except AttributeError:                                      # built before Dec 25
+        turns = None
+    else:
+        turns.restype = ctypes.c_int
+        turns.argtypes = lib.ntg1_through.argtypes[:-1] + [ctypes.POINTER(ctypes.c_uint8), i32, i32, i32,
+                                                           ctypes.POINTER(ctypes.c_uint8)]
+    lib._ntg1_through_turns = turns
     try:
         crc = lib.ntg1_fldb_crc_1
     except AttributeError:                                      # built before the checksum was there

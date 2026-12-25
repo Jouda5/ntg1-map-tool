@@ -42,6 +42,25 @@ class RuleTests(unittest.TestCase):
         self.assertIn("up", used)             # east goes over the detour
         self.assertIn(1, used)                # west still uses the main road
 
+    def test_a_forbidden_turn_is_not_taken(self):
+        """A turn restriction is respected like a one-way: east over the main road would
+        turn from link 0 into link 1 at node 1, which is forbidden, so east goes over the
+        detour; west may still turn from 1 into 0. Before Dec 25 the search drove through
+        forbidden turns, and a level kept a forbidden U-turn onto a slip road instead of the
+        legal way (roads 47 and 45 at Hodmezovasarhely)."""
+        g = grid_graph()
+        g.forbidden = {(1, 0, 1)}
+        cost = hl.link_costs(g, Tables)
+        _, prev = hl._best_routes(g, cost, Tables.auxiliaryValues, 0)
+        self.assertNotEqual(prev.get((1, 0)), (0, 0))      # link 1 eastwards is not entered from link 0
+        self.assertEqual(hl.transit_links(g, Tables), {0, 1, 2, 3, "up", "down"})
+        search = hl._Search(g, cost, Tables.auxiliaryValues)
+        self.assertEqual(search.best_routes(0), hl._best_routes(g, cost, Tables.auxiliaryValues, 0))
+        g.forbidden = {(1, 1, 0)}                    # the other way: west goes round
+        self.assertEqual(hl.transit_links(g, Tables), {0, 1, 2, 3, "up", "down"})
+        g.forbidden = set()
+        self.assertEqual(hl.transit_links(g, Tables), {0, 1, 2, 3})
+
     def test_levels_and_options_add_alternatives(self):
         g = grid_graph()
         for i in range(4):
@@ -147,6 +166,41 @@ class RuleTests(unittest.TestCase):
                 self.assertEqual(hl._through_native(lib, g, cost, tables.auxiliaryValues), python, seed)
             finally:
                 hl.WORKERS = saved
+
+    def test_compiled_search_with_turn_restrictions_is_the_python_search(self):
+        """With forbidden turns at many nodes the compiled search (``ntg1_through_turns_1``)
+        finds the same links as the Python one, which differ from those without them."""
+        import random
+        from ntg1 import native
+        lib = native.library()
+        if lib is None or native.through_turns() is None:
+            self.skipTest("the route search is not compiled (python3 -m ntg1 build-native)")
+        changed = 0
+        for seed in range(12):
+            rnd = random.Random(50 + seed)
+            links, xy = {}, {}
+            for x in range(12):
+                for y in range(12):
+                    xy[(x, y)] = (500.0 * x + rnd.choice((0, 0, 40, -70)), 500.0 * y + rnd.choice((0, 0, 30)))
+                    for dx, dy in ((1, 0), (0, 1), (1, 1)):
+                        if x + dx < 12 and y + dy < 12 and rnd.random() < (0.9 if dx + dy == 1 else 0.15):
+                            word = rnd.choice((LOCAL, MAIN, LOCAL | 0x10, MAIN | 0x08))
+                            links[(x, y, dx, dy)] = GLink((x, y, dx, dy), (x, y), (x + dx, y + dy), word)
+            border = {(0, y) for y in range(12)} | {(11, y) for y in range(12)} | {(5, 0), (6, 11)}
+            g = Graph(links, xy, border=border)
+            g.forbidden = {(n, i, j) for n, at in g.at.items() for i, _ in at for j, _ in at
+                           if i != j and rnd.random() < 0.15}
+            tables = type("T", (), {"primaryValues": [rnd.choice((10, 50, 77)) for _ in range(512)],
+                                    "auxiliaryValues": [rnd.choice((0, 3, 77)) for _ in range(8)]})
+            cost = hl.link_costs(g, tables)
+            nodes = sorted((n for n in g.border if n in g.at), key=str)
+            g.border = set(nodes)
+            python = hl._Search(g, cost, tables.auxiliaryValues).through(nodes, nodes)
+            self.assertEqual(hl._NativeSearch(lib, g, cost, tables.auxiliaryValues).through(nodes, nodes), python, seed)
+            self.assertEqual(hl._through_routes(g, cost, tables.auxiliaryValues), python, seed)
+            free = Graph(links, xy, border=set(nodes))
+            changed += hl._Search(free, cost, tables.auxiliaryValues).through(nodes, nodes) != python
+        self.assertGreater(changed, 6)
 
     def test_compiled_search_on_a_disc_tile(self):
         require_iso()

@@ -784,3 +784,39 @@ level-3 slot (157 on v7): dead ends of a tile's own level 3, as the
 searches leave them. A road that reaches the country's border at a new
 place still ends there. And the rule itself: what the disc's levels 3 and
 4 hold beyond the through routes of the group.
+
+## Two detours on the Czech, Slovak and Hungarian disc (Dec 25)
+
+A check of long routes between large towns, run in the emulator on an OSM
+disc of Czechia, Slovakia and Hungary against V19, found most routes
+within 3 % of V19's length (the new D1 tunnels at Žilina and the R4/M30 at
+Košice–Miskolc are improvements). Two were not.
+
+**Ostrava → Žilina, 132.6 km against 108.8.** From about 2 km away the unit
+would not drive road 11 south of Brodno into Žilina: a route from Brodno
+to the town took side streets or a 24 km loop over the D3, and a start
+1.5 km before the junction gave a 28 km route. Short routes near the place
+were direct. The unit's own search was tested on copies of the image with
+single words changed: the link of road 11 into the town (2017's class-6
+slip road there, whose words the new road inherited and kept at class 0)
+carries **pair word 0 bit 12**; with that bit cleared every route is direct.
+V19 sets the bit only on roads of class 3 to 6 (13 tiles of eight
+countries: none of 11,753 links of class 0–2 with pair words, 1,013 of
+25,549 of class 3–6, most class-6 slip roads among them), and the unit
+avoids such a link far from start and destination, as a road for local
+traffic. The tile writer now leaves the bit off a link of class 0–2
+(`attribute_encode.pair_for_class`); the image had 67 such links in the
+Žilina tile alone.
+
+**Szeged → Debrecen, 251.2 km against 217.6**, with an 11 km out-and-back
+at Hódmezővásárhely. The junction of the new road 47 bypass and road 45
+(not in V19) is legal at level 1, and short routes through it are direct.
+But the level-2 network had only the slip road from road 47 westbound to
+road 45: the selection of the long-distance levels
+(`higher_levels.transit_links`, `transit_marks`) ignored turn
+restrictions, so for traffic from the west it took the forbidden U-turn
+onto that slip road (OSM `only_straight_on`) and left out the legal slip
+road to the south roundabout. The unit knows the restriction and turned
+at the next roundabout east. The searches (Python and compiled,
+`ntg1_through_turns_1`) now skip forbidden turns at every level; with
+them the same search takes the legal slip road.

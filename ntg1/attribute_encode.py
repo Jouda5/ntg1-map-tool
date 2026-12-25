@@ -737,6 +737,24 @@ def connect_directed(pieces: dict, anchors=(), levels=LEVELS, report: Optional[d
 
 ROUNDABOUT_TAGS = ("roundabout", "circular")
 PAIR_ROUNDABOUT = 0x100                 # pair word 0 bit 8
+PAIR_MINOR = 0x1000                     # pair word 0 bit 12: a minor road (below)
+MINOR_FROM_CLASS = 3
+
+
+def pair_for_class(word: int, pair: tuple) -> tuple:
+    """The pair words a link of this attribute word may carry: without pair word 0 bit 12
+    on a road of routing class 0-2.
+
+    V19 sets that bit only on roads of class 3 to 6 (13 tiles of eight countries: none of
+    11,753 links of class 0-2 with pair words, 1,013 of 25,549 of class 3-6, among them 86
+    of 116 class-6 slip roads), and the unit avoids such a link far from the route's start and
+    destination. A road that inherits the words of such a link and becomes a main road
+    keeps its class but not the bit: in Zilina road 11 into the town took the pair words
+    of 2017's class-6 slip road, and from 2 km away the unit left road 11 for side
+    streets, or made a 28 km loop over the D3 (docs/LONG-ROUTES.md, Dec 25)."""
+    if not pair or word & 7 >= MINOR_FROM_CLASS or not pair[0] & PAIR_MINOR:
+        return pair
+    return (pair[0] & ~PAIR_MINOR,) + tuple(pair[1:])
 
 
 def is_roundabout(tags: dict) -> bool:

@@ -128,8 +128,10 @@ def link_costs(graph: Graph, tables: CostTables) -> dict:
 
 def _best_routes(graph: Graph, cost: dict, bend: list, source) -> tuple:
     """Cheapest way from a node to every (link, entry end), with the bend penalty of the
-    cost model. Returns (cost, predecessor) by state."""
+    cost model, and no turn that ``graph.forbidden`` forbids. Returns (cost, predecessor)
+    by state."""
     dist, prev, queue, n = {}, {}, [], 0
+    forbidden = graph.forbidden
     for i, e in graph.at[source]:
         if travel(graph.links[i].word, e) in (0, 1):
             dist[(i, e)] = cost[i]
@@ -142,8 +144,9 @@ def _best_routes(graph: Graph, cost: dict, bend: list, source) -> tuple:
         i, e = state
         heading = graph.heading(i, e)
         per_degree = bend[graph.links[i].cls]
-        for j, f in graph.at[graph.links[i].node(1 - e)]:
-            if j == i or travel(graph.links[j].word, f) not in (0, 1):
+        node = graph.links[i].node(1 - e)
+        for j, f in graph.at[node]:
+            if j == i or travel(graph.links[j].word, f) not in (0, 1) or (node, i, j) in forbidden:
                 continue
             turn = abs((graph.heading(j, f) - heading + 180) % 360 - 180)
             nd = d + cost[j] + per_degree * turn
@@ -183,6 +186,7 @@ class _Search:
 
     def __init__(self, graph: Graph, cost: dict, bend: list):
         self.graph, self.cost = graph, cost
+        self.forbidden = graph.forbidden
         self.heading, self.rate, self.exit = {}, {}, {}
         for i, l in graph.links.items():
             for e in (0, 1):
@@ -200,7 +204,7 @@ class _Search:
             dist[(i, e)] = c
             push(queue, (c, n, (i, e)))
             n += 1
-        heading, rate, exit_, enter = self.heading, self.rate, self.exit, self.enter
+        heading, rate, exit_, enter, forbidden = self.heading, self.rate, self.exit, self.enter, self.forbidden
         while queue:
             d, _, state = pop(queue)
             if d > dist[state]:
@@ -208,8 +212,9 @@ class _Search:
             i = state[0]
             h = heading[state]
             per_degree = rate[i]
-            for j, f, c, hj in enter[exit_[state]]:
-                if j == i:
+            node = exit_[state]
+            for j, f, c, hj in enter[node]:
+                if j == i or (forbidden and (node, i, j) in forbidden):
                     continue
                 nd = d + c + per_degree * abs((hj - h + 180) % 360 - 180)
                 if nd < dist.get((j, f), float("inf")):
@@ -285,6 +290,9 @@ class _NativeSearch:
             ar_ptr.append(len(ar_state))
         self.arrays = (st_link, st_exit, st_head, st_rate, en_ptr, en_state, en_cost, ar_ptr, ar_state)
         self.n_nodes, self.n_states = len(nodes), len(state)
+        self.turns = turn_arrays(len(nodes), ((node_index[n], link_index[f], link_index[t])
+                                              for n, f, t in graph.forbidden
+                                              if n in node_index and f in link_index and t in link_index))
 
     def through(self, sources, border) -> set:
         import ctypes
@@ -298,12 +306,34 @@ class _NativeSearch:
                                ctypes.POINTER(kind))
         i32, dbl = ctypes.c_int32, ctypes.c_double
         st_link, st_exit, st_head, st_rate, en_ptr, en_state, en_cost, ar_ptr, ar_state = self.arrays
-        rc = self.lib.ntg1_through(self.n_nodes, self.n_states, ptr(st_link, i32), ptr(st_exit, i32),
-                                   ptr(st_head, dbl), ptr(st_rate, dbl), ptr(en_ptr, i32), ptr(en_state, i32),
-                                   ptr(en_cost, dbl), ptr(ar_ptr, i32), ptr(ar_state, i32),
-                                   ptr(srcs, i32), len(srcs), ptr(targets, i32), len(targets), used)
+        fixed = (self.n_nodes, self.n_states, ptr(st_link, i32), ptr(st_exit, i32),
+                 ptr(st_head, dbl), ptr(st_rate, dbl), ptr(en_ptr, i32), ptr(en_state, i32),
+                 ptr(en_cost, dbl), ptr(ar_ptr, i32), ptr(ar_state, i32),
+                 ptr(srcs, i32), len(srcs), ptr(targets, i32), len(targets))
+        if self.turns is None:
+            rc = self.lib.ntg1_through(*fixed, used)
+        else:
+            fb_ptr, fb_from, fb_to = self.turns
+            demand(self.lib._ntg1_through_turns is not None, "The compiled route search is older than turn restrictions")
+            rc = self.lib._ntg1_through_turns(*fixed, None, ptr(fb_ptr, i32), ptr(fb_from, i32), ptr(fb_to, i32), used)
         demand(rc == 0, "The route search ran out of memory")
         return {self.links[k] for k in range(len(self.links)) if used[k]}
+
+
+def turn_arrays(n_nodes: int, turns):
+    """The forbidden turns (node, from link, to link), as numbers, for the compiled search:
+    (fb_ptr, fb_from, fb_to) with each node's turns at fb_ptr[node] .. fb_ptr[node + 1];
+    None when there is none."""
+    from array import array
+    turns = sorted(set(turns))
+    if not turns:
+        return None
+    fb_ptr = array("i", bytes(4 * (n_nodes + 1)))
+    for n, _, _ in turns:
+        fb_ptr[n + 1] += 1
+    for n in range(n_nodes):
+        fb_ptr[n + 1] += fb_ptr[n]
+    return fb_ptr, array("i", [f for _, f, _ in turns]), array("i", [t for _, _, t in turns])
 
 
 def _through_native(lib, graph: Graph, cost: dict, bend: list) -> set:
@@ -345,7 +375,9 @@ def _through_routes(graph: Graph, cost: dict, bend: list) -> set:
     global _SHARED
     from . import native
     lib = native.library()
-    if lib is not None:
+    # a library built before turn restrictions were searched: the Python search for a
+    # network that has some
+    if lib is not None and (not graph.forbidden or native.through_turns() is not None):
         return _through_native(lib, graph, cost, bend)
     border = sorted(graph.border, key=str)
     search = _Search(graph, cost, bend)
@@ -384,7 +416,10 @@ def is_tunnel(link) -> bool:
 
 
 def transit_links(graph: Graph, tables: CostTables, levels=(7,), avoid=(), in_order: bool = False) -> set:
-    """Links on a cheapest legal route between any two border nodes.
+    """Links on a cheapest legal route between any two border nodes: one-ways respected,
+    and no turn that ``graph.forbidden`` forbids (Dec 25: before, a level could keep a
+    forbidden U-turn onto a slip road and leave out the legal way; the unit, which knows
+    the restriction, then drove an 11 km loop at Hodmezovasarhely, docs/LONG-ROUTES.md).
 
     ``levels``: also search with only the links of class <= level, as the router does far
     from start and destination. ``avoid``: tests for links a route option excludes (for
@@ -413,7 +448,8 @@ def transit_links(graph: Graph, tables: CostTables, levels=(7,), avoid=(), in_or
     used = set()
     for keep in keeps:
         part = Graph({i: l for i, l in graph.links.items() if i in keep} if in_order
-                     else {i: graph.links[i] for i in keep}, graph.xy)
+                     else {i: graph.links[i] for i in keep}, graph.xy,
+                     forbidden={t for t in graph.forbidden if t[1] in keep and t[2] in keep})
         part.border = {n for n in graph.border if n in part.at}
         used |= _through_routes(part, cost, tables.auxiliaryValues)
     return used
@@ -429,8 +465,9 @@ class PackedGraph:
     ``node()`` gives a new node's number; ``place(node, x, y)`` sets where it is, in
     metres (the last call for a node counts, as with ``Graph.xy``); ``link(a, b, word,
     tunnel)`` adds a link between two nodes, in the order a ``Graph``'s dict would have
-    them. ``border``: {name: node} of the outer border nodes (the name as the object
-    form has it: the searches start from them in the order of ``str(name)``)."""
+    them. ``forbid(node, from link, to link)`` adds a turn restriction (``Graph.forbidden``).
+    ``border``: {name: node} of the outer border nodes (the name as the object form has
+    it: the searches start from them in the order of ``str(name)``)."""
 
     def __init__(self):
         from array import array
@@ -438,6 +475,7 @@ class PackedGraph:
         self.tunnel = bytearray()
         self.x, self.y = array("d"), array("d")
         self.border = {}
+        self.turns = []
 
     def node(self) -> int:
         self.x.append(0.0)
@@ -453,6 +491,9 @@ class PackedGraph:
         self.word.append(word)
         self.tunnel.append(1 if tunnel else 0)
         return len(self.a) - 1
+
+    def forbid(self, node: int, from_link: int, to_link: int) -> None:
+        self.turns.append((node, from_link, to_link))
 
     def __len__(self) -> int:
         return len(self.a)
@@ -473,6 +514,10 @@ def transit_marks(net: PackedGraph, tables: CostTables, levels=(7,), avoid_tunne
     from . import native
     through = native.through_kept()
     demand(through is not None, "The compiled route search is not built (python3 -m ntg1 build-native)")
+    turns = turn_arrays(len(net.x), net.turns)
+    if turns is not None:
+        demand(native.through_turns() is not None, "The compiled route search is older than turn restrictions "
+               "(python3 -m ntg1 build-native)")
     n_links, n_nodes = len(net), len(net.x)
     a, b, word, x, y = net.a, net.b, net.word, net.x, net.y
     primary, bend = tables.primaryValues, tables.auxiliaryValues
@@ -561,7 +606,11 @@ def transit_marks(net: PackedGraph, tables: CostTables, levels=(7,), avoid_tunne
         def search(sources, kept_ptr=kept_ptr, targets=targets) -> bytes:
             srcs = array("i", [net.border[name] for name in sources])
             marks = (u8 * max(1, n_links))()
-            rc = through(*fixed, ptr(srcs, i32), len(srcs), ptr(targets, i32), len(targets), kept_ptr, marks)
+            if turns is None:
+                rc = through(*fixed, ptr(srcs, i32), len(srcs), ptr(targets, i32), len(targets), kept_ptr, marks)
+            else:
+                rc = native.through_turns()(*fixed, ptr(srcs, i32), len(srcs), ptr(targets, i32), len(targets),
+                                            kept_ptr, *(ptr(a, i32) for a in turns), marks)
             demand(rc == 0, "The route search ran out of memory")
             return bytes(marks)
         parts_per_worker = 4 if PROGRESS is None else 32

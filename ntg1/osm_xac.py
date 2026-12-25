@@ -453,7 +453,10 @@ def group_selection(tiles: dict, tables, level: int, within: dict, joins=(), als
                 xy[node] = (nodes[n][0] * kx, nodes[n][1] * ky)
                 ends.append(node)
             links[(t, i)] = GLink((t, i), ends[0], ends[1], l.word, tuple(l.pair))
-    graph = Graph(links, xy)
+    # the tiles' turn restrictions: the routes chosen must be legal (higher_levels.transit_links)
+    forbidden = {(joined.get((t, n), (t, n)), (t, f), (t, to)) for t, tile in tiles.items()
+                 for n, f, to in getattr(tile, "forbidden", ()) if (t, f) in links and (t, to) in links}
+    graph = Graph(links, xy, set(), forbidden)
     graph.border = {tn for group in at.values() if len(group) == 1 for tn in group
                     if tn in graph.at and tn not in inner}
     graph.border |= {tn for tn in map(tuple, also) if tn[0] in tiles and tn in graph.at and tn not in inner}
@@ -486,7 +489,7 @@ def _group_selection_packed(tiles: dict, tables, level: int, within: dict, at: d
     named = {}                                      # name -> node, of the nodes above
     for t, tile in tiles.items():
         names, may, nodes, links = names_of.get(t, {}), asked.get(t, ()), tile.nodes, tile.links
-        local = {}
+        local, index = {}, {}
         for i in within[t]:
             l = links[i]
             ends = []
@@ -507,7 +510,10 @@ def _group_selection_packed(tiles: dict, tables, level: int, within: dict, at: d
                 elif n in names:                    # a shared place is where its last link has it
                     net.place(k, nodes[n][0] * kx, nodes[n][1] * ky)
                 ends.append(k)
-            net.link(ends[0], ends[1], l.word, bool(l.pair and l.pair[0] & PAIR_TUNNEL))
+            index[i] = net.link(ends[0], ends[1], l.word, bool(l.pair and l.pair[0] & PAIR_TUNNEL))
+        for n, f, to in sorted(getattr(tile, "forbidden", ()), key=str):    # the tile's turn restrictions
+            if n in local and f in index and to in index:
+                net.forbid(local[n], index[f], index[to])
     border = [tn for group in at.values() if len(group) == 1 for tn in group if tn in named and tn not in inner]
     border += [tn for tn in also if tn[0] in tiles and tn in named and tn not in inner]
     net.border = {tn: named[tn] for tn in border}
@@ -2538,12 +2544,14 @@ class _GroupTile:
     the tile. As objects, Germany's 443 tiles were 5 GB in the main process from the
     inputs to the levels (a half of a split tile comes with all its links), and what was
     left of them between the build's lasting data kept 3 GB from going back afterwards
-    (Dec 17). ``border`` is held as it is: the search marks the tails (``mark``)."""
+    (Dec 17). ``border`` is held as it is: the search marks the tails (``mark``); so are the
+    turn restrictions (``forbidden``), a few hundred a tile."""
 
     def __init__(self, tile, links: set):
         need = {n for i in links for n in (tile.links[i].a, tile.links[i].b)} | set(tile.border)
         first = next(iter(tile.nodes))
         self.border = {n: list(tail) for n, tail in tile.border.items()}
+        self.forbidden = set(tile.forbidden)        # turn restrictions: the routes chosen must be legal
         self._pack({n: xy for n, xy in tile.nodes.items() if n in need or n == first},
                    {i: tile.links[i] for i in links})
 
