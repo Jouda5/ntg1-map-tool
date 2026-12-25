@@ -292,6 +292,30 @@ class GroupSelectionTests(unittest.TestCase):
         self.assertGreater(chosen[3], 2, chosen)
         self.assertGreater(chosen[4], 0, chosen)
 
+    def test_old_junctions_are_search_ends(self):
+        """``places``: the network's node nearest each old junction (within ``PLACE_M``)
+        is a search end too, so a level joins them without a crossing at all."""
+        needs_library(self)
+        size = 7
+        some = 0
+        for seed in range(6):
+            rnd = random.Random(500 + seed)
+            group, within = tiles(rnd, size=size)
+            t = tables(rnd)
+            for y in range(size):               # no crossing out of the group
+                group["T0"].border.pop(100 + y, None)
+                group["T2"].border.pop(100 + (size - 1) * size + y, None)
+            a, b = group["T0"].nodes[100 + 2 * size + 3], group["T2"].nodes[100 + 4 * size + 2]
+            places = [(a[0] + 200, a[1] - 100), (b[0] - 150, b[1] + 250), (10 ** 7, 10 ** 7)]
+            for level in (3, 4):
+                want = ox.group_selection(group, t, level, within, places=places, packed=False)
+                self.assertEqual(ox.group_selection(group, t, level, within, places=places, packed=True), want)
+                some += bool(want["T0"] and want["T2"])
+        self.assertGreater(some, 2)
+        near = {("A", 1): (0.0, 0.0), ("A", 2): (2500.0, 0.0), ("B", 1): (2500.0, 10.0)}
+        self.assertEqual(ox._nearest_nodes(near, [(100.0, 0.0), (2400.0, 0.0), (2500.0, 5.0), (9000.0, 0.0)], 1.0, 1.0, 2000.0),
+                         [("A", 1), ("A", 2)])
+
     def test_the_port_of_an_old_crossing(self):
         """``old_ports``: from a border node along the old road through nodes with two
         roads, to the first junction or end."""

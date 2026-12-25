@@ -118,6 +118,7 @@ def old_border_nodes(disc, member_name: str, old=None) -> tuple:
 
 
 PORT_M = 10000.0        # a crossing no road reaches: its port is joined to the network this near
+PLACE_M = 2000.0        # an old junction of level 4 is joined to the network this near
 
 
 def old_ports(disc, member_name: str, keys) -> dict:
@@ -482,7 +483,7 @@ def without_level2(disc, tiles) -> list:
 
 
 def group_selection(tiles: dict, tables, level: int, within: dict, joins=(), also=(),
-                    packed: Optional[bool] = None, ports: Optional[dict] = None) -> dict:
+                    packed: Optional[bool] = None, ports: Optional[dict] = None, places=()) -> dict:
     """{tile: transit links} at level 3 or 4 for tiles built together (``tiles``: name ->
     TileInput, ``within``: name -> the links of the level below). The disc chooses these
     levels over a group of tiles, a country or several (docs/XAC-ROUTING.md): the tiles are
@@ -499,6 +500,10 @@ def group_selection(tiles: dict, tables, level: int, within: dict, joins=(), als
     the node of the network nearest the port stands in for the crossing at this level.
     Without it a country whose crossings of a level are ferries has none: the Baltic
     group kept 16 level-4 links of V19's 1,008, all at the Polish border (Dec 25).
+    ``places``: (x, y) of the old disc's junctions of this level (``old_junctions``); the
+    network's node nearest each, within ``PLACE_M``, is a search end as well, so the level
+    joins the places V19's did (with ports alone the Baltic level 4 ran Kaunas-Klaipeda-
+    Siauliai, not Kaunas-Siauliai: Vilnius-Siauliai was 470 km).
 
     With the compiled search (``native.through_kept``) the network is made as arrays
     (``_group_selection_packed``); ``packed=False`` makes it of objects as before, the
@@ -522,6 +527,8 @@ def group_selection(tiles: dict, tables, level: int, within: dict, joins=(), als
     kx, ky = 111195.0 / 72000.0 * cos(radians(lat0)), 0.000009 * 111195.0
     if ports:
         also = list(also) + port_nodes(tiles, level, within, joined, ports, kx, ky)
+    if places:
+        also = list(also) + place_nodes(tiles, within, joined, places, kx, ky)
     if packed is None:
         from . import native
         packed = native.through_kept() is not None
@@ -556,6 +563,20 @@ def port_nodes(tiles: dict, level: int, within: dict, joined: dict, ports: dict,
     """(tile, node) of the level-below network nearest each port of ``ports`` whose border
     node has a slot for ``level`` and no road of that network, at most ``PORT_M`` away. A
     place two tiles share is left out: it is no border node of its own."""
+    near, ended = _network_nodes(tiles, within, joined, kx, ky)
+    want = [xy for (t, n), xy in sorted(ports.items(), key=repr)
+            if t in tiles and (t, n) not in ended and n in level_border(tiles[t], level)]
+    return _nearest_nodes(near, want, kx, ky, PORT_M)
+
+
+def place_nodes(tiles: dict, within: dict, joined: dict, places, kx: float, ky: float) -> list:
+    """(tile, node) of the level-below network nearest each of ``places`` (x, y), at most
+    ``PLACE_M`` away: the old disc's junctions of the level (``old_junctions``)."""
+    near, _ = _network_nodes(tiles, within, joined, kx, ky)
+    return _nearest_nodes(near, list(places), kx, ky, PLACE_M)
+
+
+def _network_nodes(tiles: dict, within: dict, joined: dict, kx: float, ky: float) -> tuple:
     near, ended = {}, set()
     for t, tile in tiles.items():
         nodes, links = tile.nodes, tile.links
@@ -564,13 +585,32 @@ def port_nodes(tiles: dict, level: int, within: dict, joined: dict, ports: dict,
                 ended.add((t, n))
                 if (t, n) not in joined:
                     near[(t, n)] = (nodes[n][0] * kx, nodes[n][1] * ky)
-    out = []
-    for (t, n), (x, y) in sorted(ports.items(), key=repr):
-        if t not in tiles or (t, n) in ended or n not in level_border(tiles[t], level):
-            continue
-        x, y = x * kx, y * ky
-        best = min(near, key=lambda tn: (near[tn][0] - x) ** 2 + (near[tn][1] - y) ** 2, default=None)
-        if best is not None and math.hypot(near[best][0] - x, near[best][1] - y) <= PORT_M and best not in out:
+    return near, ended
+
+
+def _nearest_nodes(near: dict, points: list, kx: float, ky: float, limit: float) -> list:
+    """The node of ``near`` nearest each point, if within ``limit`` metres; each once, in
+    the points' order. A grid of 2 km cells keeps it quick for many points."""
+    if not near or not points:
+        return []
+    cell = 2000.0
+    grid = collections.defaultdict(list)
+    for tn, (x, y) in near.items():
+        grid[(int(x // cell), int(y // cell))].append(tn)
+    reach = int(limit // cell) + 1
+    out, seen = [], set()
+    for px, py in points:
+        x, y = px * kx, py * ky
+        cx, cy = int(x // cell), int(y // cell)
+        best, bd = None, limit * limit
+        for i in range(cx - reach, cx + reach + 1):
+            for j in range(cy - reach, cy + reach + 1):
+                for tn in grid.get((i, j), ()):
+                    d = (near[tn][0] - x) ** 2 + (near[tn][1] - y) ** 2
+                    if d <= bd and (best is None or d < bd or repr(tn) < repr(best)):
+                        best, bd = tn, d
+        if best is not None and best not in seen:
+            seen.add(best)
             out.append(best)
     return out
 
@@ -2960,6 +3000,45 @@ def _group_ports(disc, group: dict, tiles: list, whole: dict, within: dict) -> d
             out[(t, keys[key])] = xy
     return out
 
+def old_junctions(disc, tiles: list, whole: dict, level: int) -> list:
+    """(x, y) of the old disc's junctions at ``level`` (nodes of three or more links in a
+    tile's unit of ``ED722_<region>_<level>.b``) in these tiles, sorted."""
+    from .attributes import AttributeDictionary
+    from .subset import tile_table
+    from . import xac_vector as xv
+    table = tile_table(disc, strict=False)
+    index = {"ED722_" + c: i for i, c in enumerate(table.codes)}
+    numbers = collections.defaultdict(set)              # region -> tile numbers
+    for t in tiles:
+        w = whole.get(t, t)
+        i = index.get(w if w.startswith("ED722_") else "ED722_" + w)
+        if i is not None and table.region.get(i) is not None:
+            numbers[table.region[i]].add(i)
+    if not numbers:
+        return []
+    members = {m.name: m for m in disc.members}
+    words = AttributeDictionary.decode(disc).words
+    out = set()
+    for region, wanted in numbers.items():
+        m = members.get("ED722_%d_%d.b" % (region, level))
+        if m is None:
+            continue
+        raw = disc.read(m.offset, m.size)
+        for k in range(unpack_from(">H", raw, 22)[0]):
+            at = 24 + 16 * k
+            number = unpack_from(">H", raw, at)[0]
+            off, size = unpack_from(">2I", raw, at + 4)
+            if number not in wanted or size <= 20 + xv.HEADER_BYTES or raw[off:off + 11] != b"VEKTORBLOCK":
+                continue
+            _, nodes, links, _ = xv.tile_graph([raw[off + 20:off + size]], words, level)
+            degree = collections.Counter()
+            for l in links.values():
+                if l.a != l.b:
+                    degree[(nodes[l.a].x, nodes[l.a].y)] += 1
+                    degree[(nodes[l.b].x, nodes[l.b].y)] += 1
+            out.update(p for p, d in degree.items() if d >= 3)
+    return sorted(out)
+
 def _level_groups(disc, tiles: list, whole: dict) -> list:
     """The tiles split by the disc's region (a split tile's new half by its parent's), in
     tile order: the groups over which levels 3 and 4 are chosen."""
@@ -3257,6 +3336,9 @@ def build_group(disc, tiles: list, osm, include=None, simplify_m: Optional[float
                 ports = _group_ports(disc, group, tiles, whole, within)
                 if ports and progress:
                     progress("crossings without a road (ferries), joined at their ports: %d" % len(ports))
+                places = {4: old_junctions(disc, tiles, whole, 4)}
+                if progress:
+                    progress("the old disc's junctions of level 4 in the group: %d" % len(places[4]))
                 levels = {}
                 for level in (3, 4):
                     key = "level%d" % level
@@ -3267,7 +3349,7 @@ def build_group(disc, tiles: list, osm, include=None, simplify_m: Optional[float
                         for part in parts:
                             chosen_level.update(group_selection({t: group[t] for t in part}, tables, level,
                                                                 {t: within[t] for t in part}, every + old_pairs,
-                                                                ports=ports))
+                                                                ports=ports, places=places.get(level, ())))
                         within = chosen_level
                         for t in tiles:
                             if isinstance(group[t], _GroupTile):
@@ -3285,6 +3367,7 @@ def build_group(disc, tiles: list, osm, include=None, simplify_m: Optional[float
                 stamp.append(["classes"] + sorted((t, sorted(c.items(), key=repr)) for t, c in classes.items()))
             stamp.append("new pairs and old pairs whose road changed are one place at levels 3 and 4")
             stamp.append("crossings without a road count at their ports at levels 3 and 4")
+            stamp.append("the old junctions of level 4 are search ends at level 4")
             if len(parts) > 1:
                 stamp.append(["by region"] + parts)     # one region: the key of the builds before
             if local:
