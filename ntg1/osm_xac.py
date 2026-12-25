@@ -116,6 +116,41 @@ def old_border_nodes(disc, member_name: str, old=None) -> tuple:
     return border, inward
 
 
+
+PORT_M = 10000.0        # a crossing no road reaches: its port is joined to the network this near
+
+
+def old_ports(disc, member_name: str, keys) -> dict:
+    """{record offset: (x, y)} for border nodes (``keys``) that no road of the new tile
+    reaches: the far end of the old road from each, followed through nodes with two
+    roads. Such a crossing is a ferry in nearly every case (Tallinn-Helsinki leaves
+    EE03 at sea, 41 km from the port), and the far end is its port."""
+    from .geometry import GeometryDecoder
+    keys = set(keys)
+    if not keys:
+        return {}
+    member = next((m for m in disc.members if m.name == member_name), None)
+    if member is None:
+        return {}
+    old = GeometryDecoder.decode(disc, member, plain=True)
+    index = {p.recordOffset: i for i, p in enumerate(old.points)}
+    at = collections.defaultdict(list)
+    for e in old.edges:
+        at[e.from_].append(e.to)
+        at[e.to].append(e.from_)
+    ports = {}
+    for key in keys & set(index):
+        start = index[key]
+        prev, cur = None, start
+        for _ in range(100000):
+            nxt = [n for n in at[cur] if n != prev]
+            if cur != start and len(at[cur]) != 2 or not nxt or nxt[0] == start:
+                break                   # a junction, the road's end or back where it began
+            prev, cur = cur, nxt[0]
+        if cur != start:
+            ports[key] = (old.points[cur].x, old.points[cur].y)
+    return ports
+
 def new_tile_input(disc, member_name: str, osm, sides, templates: Optional[ae.Templates] = None,
                    include=None, simplify_m: Optional[float] = None, graph=None, region=None) -> NewTile:
     """``graph``: the tile's ``osm_tile.tile_graph_from_osm`` when the caller has it
@@ -447,7 +482,7 @@ def without_level2(disc, tiles) -> list:
 
 
 def group_selection(tiles: dict, tables, level: int, within: dict, joins=(), also=(),
-                    packed: Optional[bool] = None) -> dict:
+                    packed: Optional[bool] = None, ports: Optional[dict] = None) -> dict:
     """{tile: transit links} at level 3 or 4 for tiles built together (``tiles``: name ->
     TileInput, ``within``: name -> the links of the level below). The disc chooses these
     levels over a group of tiles, a country or several (docs/XAC-ROUTING.md): the tiles are
@@ -459,7 +494,11 @@ def group_selection(tiles: dict, tables, level: int, within: dict, joins=(), als
     road that crosses where the disc has no border node; at level 2 only between the
     halves of a split tile, which is searched as the whole it was). ``also``: (tile,
     node) that are outer border nodes of the level without a slot for it (at level 2 a
-    half's new border nodes towards other tiles).
+    half's new border nodes towards other tiles). ``ports``: {(tile, node): (x, y)} for
+    border nodes of the old disc that no new road reaches, with their port (``old_ports``):
+    the node of the network nearest the port stands in for the crossing at this level.
+    Without it a country whose crossings of a level are ferries has none: the Baltic
+    group kept 16 level-4 links of V19's 1,008, all at the Polish border (Dec 25).
 
     With the compiled search (``native.through_kept``) the network is made as arrays
     (``_group_selection_packed``); ``packed=False`` makes it of objects as before, the
@@ -481,6 +520,8 @@ def group_selection(tiles: dict, tables, level: int, within: dict, joins=(), als
             inner.update((a, b))
     lat0 = next(iter(next(iter(tiles.values())).nodes.values()))[1] * 0.000009
     kx, ky = 111195.0 / 72000.0 * cos(radians(lat0)), 0.000009 * 111195.0
+    if ports:
+        also = list(also) + port_nodes(tiles, level, within, joined, ports, kx, ky)
     if packed is None:
         from . import native
         packed = native.through_kept() is not None
@@ -508,6 +549,29 @@ def group_selection(tiles: dict, tables, level: int, within: dict, joins=(), als
     out = {t: set() for t in tiles}
     for t, i in used:
         out[t].add(i)
+    return out
+
+
+def port_nodes(tiles: dict, level: int, within: dict, joined: dict, ports: dict, kx: float, ky: float) -> list:
+    """(tile, node) of the level-below network nearest each port of ``ports`` whose border
+    node has a slot for ``level`` and no road of that network, at most ``PORT_M`` away. A
+    place two tiles share is left out: it is no border node of its own."""
+    near, ended = {}, set()
+    for t, tile in tiles.items():
+        nodes, links = tile.nodes, tile.links
+        for i in within[t]:
+            for n in (links[i].a, links[i].b):
+                ended.add((t, n))
+                if (t, n) not in joined:
+                    near[(t, n)] = (nodes[n][0] * kx, nodes[n][1] * ky)
+    out = []
+    for (t, n), (x, y) in sorted(ports.items(), key=repr):
+        if t not in tiles or (t, n) in ended or n not in level_border(tiles[t], level):
+            continue
+        x, y = x * kx, y * ky
+        best = min(near, key=lambda tn: (near[tn][0] - x) ** 2 + (near[tn][1] - y) ** 2, default=None)
+        if best is not None and math.hypot(near[best][0] - x, near[best][1] - y) <= PORT_M and best not in out:
+            out.append(best)
     return out
 
 
@@ -2878,6 +2942,24 @@ def _split_level2(group: dict, tables, tiles: list, whole: dict, joins, progress
     return within
 
 
+def _group_ports(disc, group: dict, tiles: list, whole: dict, within: dict) -> dict:
+    """{(tile, node): port} for the border nodes of levels 3 and 4 that no road of the
+    level-2 network reaches (``old_ports``), for ``group_selection``."""
+    out = {}
+    for t in tiles:
+        tile = group[t]
+        links = tile.links
+        ended = {n for i in within[t] for n in (links[i].a, links[i].b)}
+        keys = {n[1]: n for n in level_border(tile, 3) | level_border(tile, 4)
+                if isinstance(n, tuple) and len(n) == 2 and n[0] == "border" and n not in ended}
+        if not keys:
+            continue
+        w = whole.get(t, t)
+        name = (w if w.startswith("ED722_") else "ED722_" + w) + "_1.xac"
+        for key, xy in old_ports(disc, name, keys).items():
+            out[(t, keys[key])] = xy
+    return out
+
 def _level_groups(disc, tiles: list, whole: dict) -> list:
     """The tiles split by the disc's region (a split tile's new half by its parent's), in
     tile order: the groups over which levels 3 and 4 are chosen."""
@@ -3172,6 +3254,9 @@ def build_group(disc, tiles: list, osm, include=None, simplify_m: Optional[float
             parts = _level_groups(disc, tiles, whole)
 
             def higher(within=within):
+                ports = _group_ports(disc, group, tiles, whole, within)
+                if ports and progress:
+                    progress("crossings without a road (ferries), joined at their ports: %d" % len(ports))
                 levels = {}
                 for level in (3, 4):
                     key = "level%d" % level
@@ -3181,7 +3266,8 @@ def build_group(disc, tiles: list, osm, include=None, simplify_m: Optional[float
                         chosen_level = {}
                         for part in parts:
                             chosen_level.update(group_selection({t: group[t] for t in part}, tables, level,
-                                                                {t: within[t] for t in part}, every + old_pairs))
+                                                                {t: within[t] for t in part}, every + old_pairs,
+                                                                ports=ports))
                         within = chosen_level
                         for t in tiles:
                             if isinstance(group[t], _GroupTile):
@@ -3198,6 +3284,7 @@ def build_group(disc, tiles: list, osm, include=None, simplify_m: Optional[float
             if classes:
                 stamp.append(["classes"] + sorted((t, sorted(c.items(), key=repr)) for t, c in classes.items()))
             stamp.append("new pairs and old pairs whose road changed are one place at levels 3 and 4")
+            stamp.append("crossings without a road count at their ports at levels 3 and 4")
             if len(parts) > 1:
                 stamp.append(["by region"] + parts)     # one region: the key of the builds before
             if local:

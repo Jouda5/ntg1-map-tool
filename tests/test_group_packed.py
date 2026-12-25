@@ -259,6 +259,57 @@ class GroupSelectionTests(unittest.TestCase):
                              ox.group_selection(part, t, 3, within, joins, also, packed=False))
         self.assertGreater(some, 2000)
 
+    def test_a_crossing_without_a_road_counts_at_its_port(self):
+        """A group whose crossings of a level are all ferries (the Baltic countries at
+        level 4) has no outer border node with a road. Each ferry's port stands in for
+        it (``ports``): the node of the network nearest the port, if near enough."""
+        needs_library(self)
+        size = 7
+        slot4 = [0, 1, 0x8002, 1, 0x8002, 1, 0x8002, 1, 0x8002]
+        chosen = {3: 0, 4: 0}
+        for seed in range(6):
+            rnd = random.Random(400 + seed)
+            group, within = tiles(rnd, size=size)
+            t = tables(rnd)
+            for y in range(size):               # no crossing out of the group by road
+                group["T0"].border.pop(100 + y, None)
+                group["T2"].border.pop(100 + (size - 1) * size + y, None)
+            ports = {}
+            for name, n, port in (("T0", 900, 100 + 3), ("T2", 901, 100 + (size - 1) * size + 3)):
+                tile = group[name]
+                x, y = tile.nodes[port]
+                tile.nodes[n] = (x + (-20000 if name == "T0" else 20000), y)     # at sea
+                tile.border[n] = list(slot4)
+                ports[(name, n)] = (x + rnd.randrange(-300, 300), y + rnd.randrange(-300, 300))
+            for level in (3, 4):
+                none = ox.group_selection(group, t, level, within, packed=True)
+                self.assertEqual(sum(map(len, none.values())), 0, (seed, level))
+                want = ox.group_selection(group, t, level, within, ports=ports, packed=False)
+                self.assertEqual(ox.group_selection(group, t, level, within, ports=ports, packed=True), want)
+                chosen[level] += bool(want["T0"] and want["T2"])     # across: as the tiles' joins allow
+            far = {tn: (x - 20000, y) if tn[0] == "T0" else (x + 20000, y) for tn, (x, y) in ports.items()}
+            self.assertEqual(ox.group_selection(group, t, 4, within, ports=far, packed=True), none)
+        self.assertGreater(chosen[3], 2, chosen)
+        self.assertGreater(chosen[4], 0, chosen)
+
+    def test_the_port_of_an_old_crossing(self):
+        """``old_ports``: from a border node along the old road through nodes with two
+        roads, to the first junction or end."""
+        from types import SimpleNamespace as P
+        points = [P(recordOffset=10 * i, x=i * 100, y=0) for i in range(6)]
+        edges = [P(from_=0, to=1), P(from_=1, to=2), P(from_=2, to=3), P(from_=3, to=4), P(from_=3, to=5)]
+        old = P(points=points, edges=edges)
+        disc = P(members=[P(name="ED722_XX00_1.xac")])
+        saved = __import__("ntg1.geometry", fromlist=["GeometryDecoder"]).GeometryDecoder.decode
+        geometry = __import__("ntg1.geometry", fromlist=["GeometryDecoder"])
+        geometry.GeometryDecoder.decode = staticmethod(lambda d, m, plain=False: old)
+        try:
+            self.assertEqual(ox.old_ports(disc, "ED722_XX00_1.xac", [0, 40]), {0: (300, 0), 40: (300, 0)})
+            self.assertEqual(ox.old_ports(disc, "ED722_YY00_1.xac", [0]), {})
+            self.assertEqual(ox.old_ports(disc, "ED722_XX00_1.xac", []), {})
+        finally:
+            geometry.GeometryDecoder.decode = saved
+
     def test_the_default_is_the_array_form_with_the_library(self):
         needs_library(self)
         rnd = random.Random(5)
