@@ -79,6 +79,7 @@ payload's "more words follow" marker, not an attribute.
 | word 0, bit 10 | bridge (weaker) | 45 % / 0 % |
 | word 0, bit 1 | unpaved road (also private / service roads) | tracks and unpaved 98 % / 16 % |
 | word 0, bit 2 | pedestrian-related | footways etc. 32 % / 0 % |
+| word 0, bit 12 | minor road: V19 has it only on roads of class 3–6; the unit avoids such a link far from start and destination (written only on class 3–7, Dec 25, [LONG-ROUTES.md](LONG-ROUTES.md)) | |
 | word 1, bit 7 | ramp | 98 % / 25 % |
 
 ## List (bit 29)

@@ -11,7 +11,9 @@
  *   ``abs((hj - h + 180) % 360 - 180)`` (Python's % of floats takes the divisor's sign),
  *   and no fused multiply-add (FP_CONTRACT off, and -ffp-contract=off when built);
  * - of equal arrivals at a target the first in the caller's order is taken, and a
- *   route traced back stops at a state traced before from the same source.
+ *   route traced back stops at a state traced before from the same source;
+ * - a forbidden turn (turn restrictions: at a node, from one link into another) is not
+ *   taken, as the Python search skips (node, link, next link) in ``Graph.forbidden``.
  */
 #ifdef _MSC_VER
 #pragma fp_contract(off)
@@ -100,6 +102,14 @@ static double bend(double rate, double h, double hj) {
     return rate * turn;
 }
 
+static int forbidden(const int32_t *fb_from, const int32_t *fb_to, int32_t f0, int32_t f1,
+                     int32_t from, int32_t to) {
+    for (int32_t k = f0; k < f1; k++)
+        if (fb_from[k] == from && fb_to[k] == to)
+            return 1;
+    return 0;
+}
+
 /* States are (link, entry end) pairs numbered 0 .. n_states-1, nodes 0 .. n_nodes-1.
  * st_link, st_exit, st_head, st_rate: each state's link, the node it leaves the link at,
  *   its heading, and the bend rate of its link's class.
@@ -108,6 +118,8 @@ static double bend(double rate, double h, double hj) {
  * ar_ptr[node] .. ar_ptr[node + 1]: the states that arrive at the node, in order.
  * sources: the nodes to search from; border: the targets (a source is skipped as its
  *   own target). used_links[link] is set to 1 for each link on a traced route.
+ * fb_ptr[node] .. fb_ptr[node + 1] (fb_ptr may be NULL): the forbidden turns at the node,
+ *   from link fb_from[k] into link fb_to[k].
  * Returns 0, or -1 when memory runs out. */
 static int through(int32_t n_states,
                    const int32_t *st_link, const int32_t *st_exit, const double *st_head,
@@ -116,7 +128,9 @@ static int through(int32_t n_states,
                    const int32_t *ar_ptr, const int32_t *ar_state,
                    const int32_t *sources, int32_t n_sources,
                    const int32_t *border, int32_t n_border,
-                   const uint8_t *kept, uint8_t *used_links) {
+                   const uint8_t *kept,
+                   const int32_t *fb_ptr, const int32_t *fb_from, const int32_t *fb_to,
+                   uint8_t *used_links) {
     int rc = 0;
     double *dist = (double *)malloc((size_t)(n_states ? n_states : 1) * sizeof(double));
     int32_t *prev = (int32_t *)malloc((size_t)(n_states ? n_states : 1) * sizeof(int32_t));
@@ -150,9 +164,12 @@ static int through(int32_t n_states,
                 continue;
             int32_t link = st_link[s], node = st_exit[s];
             double h = st_head[s], rate = st_rate[s];
+            int32_t f0 = fb_ptr ? fb_ptr[node] : 0, f1 = fb_ptr ? fb_ptr[node + 1] : 0;
             for (int32_t k = en_ptr[node]; k < en_ptr[node + 1]; k++) {
                 int32_t t = en_state[k];
                 if (st_link[t] == link || (kept && !kept[st_link[t]]))
+                    continue;
+                if (f1 > f0 && forbidden(fb_from, fb_to, f0, f1, link, st_link[t]))
                     continue;
                 double nd = it.d + en_cost[k];
                 nd = nd + bend(rate, h, st_head[t]);
@@ -205,7 +222,7 @@ EXPORT int ntg1_through(int32_t n_nodes, int32_t n_states,
                         uint8_t *used_links) {
     (void)n_nodes;
     return through(n_states, st_link, st_exit, st_head, st_rate, en_ptr, en_state, en_cost, ar_ptr, ar_state,
-                   sources, n_sources, border, n_border, NULL, used_links);
+                   sources, n_sources, border, n_border, NULL, NULL, NULL, NULL, used_links);
 }
 
 /* The same search in a part of the network: kept[link] is 0 for a link that is not
@@ -222,5 +239,25 @@ EXPORT int ntg1_through_kept(int32_t n_nodes, int32_t n_states,
                              const uint8_t *kept, uint8_t *used_links) {
     (void)n_nodes;
     return through(n_states, st_link, st_exit, st_head, st_rate, en_ptr, en_state, en_cost, ar_ptr, ar_state,
-                   sources, n_sources, border, n_border, kept, used_links);
+                   sources, n_sources, border, n_border, kept, NULL, NULL, NULL, used_links);
+}
+
+/* The same search with turn restrictions (Dec 25): fb_ptr has n_nodes + 1 entries, the
+ * forbidden turns at each node as (fb_from, fb_to) link pairs; kept may be NULL. The
+ * selection of the long-distance levels ignored them before, so a level could keep a
+ * U-turn onto a slip road that the unit may not make and leave out the legal way
+ * (Hodmezovasarhely, roads 47 and 45: an 11 km loop on Szeged - Debrecen). */
+EXPORT int ntg1_through_turns_1(int32_t n_nodes, int32_t n_states,
+                                const int32_t *st_link, const int32_t *st_exit, const double *st_head,
+                                const double *st_rate,
+                                const int32_t *en_ptr, const int32_t *en_state, const double *en_cost,
+                                const int32_t *ar_ptr, const int32_t *ar_state,
+                                const int32_t *sources, int32_t n_sources,
+                                const int32_t *border, int32_t n_border,
+                                const uint8_t *kept,
+                                const int32_t *fb_ptr, const int32_t *fb_from, const int32_t *fb_to,
+                                uint8_t *used_links) {
+    (void)n_nodes;
+    return through(n_states, st_link, st_exit, st_head, st_rate, en_ptr, en_state, en_cost, ar_ptr, ar_state,
+                   sources, n_sources, border, n_border, kept, fb_ptr, fb_from, fb_to, used_links);
 }
