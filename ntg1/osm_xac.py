@@ -118,7 +118,7 @@ def old_border_nodes(disc, member_name: str, old=None) -> tuple:
 
 
 PORT_M = 10000.0        # a crossing no road reaches: its port is joined to the network this near
-PLACE_M = 2000.0        # an old junction of level 4 is joined to the network this near
+PLACE_M = 2000.0        # an old junction of level 3 or 4 is joined to the network this near
 
 
 def old_ports(disc, member_name: str, keys) -> dict:
@@ -504,6 +504,9 @@ def group_selection(tiles: dict, tables, level: int, within: dict, joins=(), als
     network's node nearest each, within ``PLACE_M``, is a search end as well, so the level
     joins the places V19's did (with ports alone the Baltic level 4 ran Kaunas-Klaipeda-
     Siauliai, not Kaunas-Siauliai: Vilnius-Siauliai was 470 km).
+    A country inside a group needs it at level 3 too: no best route between the western
+    Balkans' outer crossings runs through Bosnia, which kept 18 level-3 links of V19's 568,
+    and Banja Luka-Sarajevo was 1,305 km (Dec 26).
 
     With the compiled search (``native.through_kept``) the network is made as arrays
     (``_group_selection_packed``); ``packed=False`` makes it of objects as before, the
@@ -3336,9 +3339,10 @@ def build_group(disc, tiles: list, osm, include=None, simplify_m: Optional[float
                 ports = _group_ports(disc, group, tiles, whole, within)
                 if ports and progress:
                     progress("crossings without a road (ferries), joined at their ports: %d" % len(ports))
-                places = {4: old_junctions(disc, tiles, whole, 4)}
+                places = {level: old_junctions(disc, tiles, whole, level) for level in (3, 4)}
                 if progress:
-                    progress("the old disc's junctions of level 4 in the group: %d" % len(places[4]))
+                    progress("the old disc's junctions in the group: %d at level 3, %d at level 4"
+                             % (len(places[3]), len(places[4])))
                 levels = {}
                 for level in (3, 4):
                     key = "level%d" % level
@@ -3367,7 +3371,7 @@ def build_group(disc, tiles: list, osm, include=None, simplify_m: Optional[float
                 stamp.append(["classes"] + sorted((t, sorted(c.items(), key=repr)) for t, c in classes.items()))
             stamp.append("new pairs and old pairs whose road changed are one place at levels 3 and 4")
             stamp.append("crossings without a road count at their ports at levels 3 and 4")
-            stamp.append("the old junctions of level 4 are search ends at level 4")
+            stamp.append("the old junctions of levels 3 and 4 are search ends at their level")
             if len(parts) > 1:
                 stamp.append(["by region"] + parts)     # one region: the key of the builds before
             if local:
