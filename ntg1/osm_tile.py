@@ -47,6 +47,7 @@ INWARD_COS = 0.7             # ... and has to agree this well with the old road'
 JOIN_WAYS = 40               # left-out ways searched for the way from a border node to a road
 REJECTED = None              # set to a list to collect why border nodes were not put on a road
 CONNECT_M = 60.0
+ISOLATED_M = 3000.0          # a piece of road that joins nothing is left out up to this length (``drop_isolated``)
 VEHICLE = {"motorway", "motorway_link", "trunk", "trunk_link", "primary", "primary_link", "secondary",
            "secondary_link", "tertiary", "tertiary_link", "unclassified", "residential", "living_street",
            "service", "track", "road", "pedestrian"}
@@ -97,6 +98,7 @@ class OsmTileGraph:
     on_road: int = 0                    # old border nodes found on a road and cut there
     ways_added: int = 0                 # left-out ways taken in for the border nodes
     added: set = field(default_factory=set)
+    isolated: tuple = (0, 0, 0.0)       # pieces of road left out that join nothing: (pieces, links, metres)
 
 
 def _metres(lat: float):
@@ -784,7 +786,62 @@ def _tile_graph_from_osm(osm, sides: Sides, old_border: dict,
             break
         extra |= more
     g.ways_added = len(extra)
+    drop_isolated(g)
     return g
+
+
+def drop_isolated(g: OsmTileGraph, most_m: float = ISOLATED_M) -> int:
+    """Leave out (in place) the pieces of road that cars cannot leave: the parts of the
+    graph over links open to cars that hold no border node and no road leaving the tile
+    (``free_cuts``), up to ``most_m`` metres of road (an island without its ferry stays),
+    when none of its roads has a name (a street stays in destination entry, and the unit
+    can still be led to it from the other end of a trip). Returns the links left out;
+    ``g.isolated`` = (pieces, links, metres).
+
+    A trip that starts beside such a piece fails: the software starts on the nearest link,
+    whatever it is joined to (Scout-Error -5, then CalcError:No-Route; harkis123 in #10,
+    Lithuania: 133 pieces, mostly service roads). V19 has a few (Czechia: 202 pieces,
+    74 km), a build from OpenStreetMap many more (v10: 6,760 pieces, 1,851 km): car parks
+    and service roads that OSM joins by footways only or not at all."""
+    from .model import PEDESTRIAN
+    from .model_osm import FUNCTIONAL_CLASS
+    g.isolated = (0, 0, 0.0)
+    ends = set(g.border) | set(g.free_cuts)
+    if not ends or not g.links:
+        return 0
+    car = [l for l in g.links if l[3] is None or FUNCTIONAL_CLASS.get(l[3].get("highway")) != PEDESTRIAN]
+    parent = {}
+
+    def find(x):
+        while parent.setdefault(x, x) != x:
+            parent[x] = parent[parent[x]]
+            x = parent[x]
+        return x
+    for _, a, b, _, _ in car:
+        parent[find(a)] = find(b)
+    reached = {find(n) for n in ends if n in parent}
+    lat0 = next(iter(g.nodes.values()))[1] * 0.000009
+    kx, ky = _metres(lat0)
+    named = {find(l[1]) for l in car if l[3] and l[3].get("name")}
+    metres, links = {}, {}
+    for l in car:
+        root = find(l[1])
+        if root in reached or root in named:
+            continue
+        (ax, ay), (bx, by) = g.nodes[l[1]], g.nodes[l[2]]
+        metres[root] = metres.get(root, 0.0) + math.hypot((bx - ax) * kx, (by - ay) * ky)
+        links.setdefault(root, []).append(l[0])
+    gone = {i for root, ids in links.items() if metres[root] <= most_m for i in ids}
+    if not gone:
+        return 0
+    kept = [l for l in g.links if l[0] not in gone]
+    g.links = [(i,) + l[1:] for i, l in enumerate(kept)]
+    used = {n for l in g.links for n in l[1:3]} | ends
+    for n in [n for n in g.nodes if n not in used]:
+        del g.nodes[n]
+    pieces = [root for root in links if metres[root] <= most_m]
+    g.isolated = (len(pieces), len(gone), sum(metres[r] for r in pieces))
+    return len(gone)
 
 
 def _set_order(keys) -> list:
