@@ -1206,14 +1206,70 @@ SHA-256 `40eb8f0d…2145e`).
   over the group take about 2 min on 23 threads (about 5 min with six
   workers on Dec 22), so a round thrown away after them costs no more
   than the early check does, twice 2 min here.
-  Both discs verify. Where the check would still pay: a computer with
-  few cores, where the searches are slow again; not measured.
-  Not covered: a tile that passes both checks and whose layout then
+  Both discs verify.
+  **France (Dec 26, Mac Pro, region 0, 16 workers, from nothing, once,
+  the machine to itself): about 55 min gained, for 12 more tiles.** The
+  check stopped 40 of 523 tiles before the searches, in 7 min; on Dec 23
+  the check after them found 28 too large. One round of levels 3 and 4
+  over France takes 60 min on 23 threads (58 min for level 3's 21,423
+  searches, 2 min for level 4; 2 h 27 min with six workers on Dec 23),
+  and the check after them 7 min. The old order was not built again: it
+  would have searched 523 tiles, checked, split and searched 563 once
+  more, so one round of searches and one late check more, less the
+  10 min of the early checks. `NTG1_SIZES=both` found no tile's bytes
+  different after the searches. The whole build: 9 h 44 min, 564 tiles,
+  1,633,140,736 bytes, `4b7a63fc91db…afc636f667`, verified, peak
+  10.0 GB, 25 GB of cache (22 h 05 min, 552 tiles and 1,629,589,504
+  bytes on Dec 23, with six workers and the code before the collector
+  and the search changes). Its steps: the cut 24 min, roads 28 min, 24
+  tiles split for their links at 55 min, the roads agreed and the tiles'
+  inputs until 2 h 20 min, the 40 tiles split until 3 h 00 min, searches
+  until 4 h 03 min, the layouts until 5 h 07 min, where FR0B was found
+  too large (below): split, searched again until 6 h 19 min, laid out
+  again and put together until 7 h 35 min; destination entry 80 min, the
+  map 35 min, the image 14 min. The Mac Pro held back jobs for memory in
+  the roads and at the start of each layout: 18 GB of its 48 were free
+  for the build (a virtual machine of another program holds 13 GB).
+  Not covered by the check: a tile that passes it and whose layout then
   needs smaller blocks than 30,000 bytes (`BLOCK_LESS`) and more than 34
   of them. That was one tile each in France, Ireland, Sweden and Bulgaria
-  on Dec 21 to 24, and still costs a round; counting every tile at 28,000
-  bytes a block would catch them and split three times as many tiles
-  (41 in Germany), so it is not done.
+  on Dec 21 to 24; counting every tile at 28,000 bytes a block would
+  catch them and split three times as many tiles (41 in Germany), so it
+  is not done. The next two changes are for these tiles.
+- **Block sizes between two before a tile is given up as too large**
+  (Dec 26; `xac_tile.BLOCK_STEP`). The sizes that cut a tile into blocks
+  are estimates, and where a block comes out over the format's 32 KB the
+  tile is laid out again with 2,000 bytes less in each. A tile that has
+  not the blocks for that was given up there, split, and its whole
+  region searched again. France's FR0B: 898,658 bytes in 5 bands, 33
+  blocks at 30,000 bytes, one of them too large, 36 at 28,000, and a
+  tile may have 34. That one tile cost France's build 2 h 09 min on Dec
+  26 (the layouts of all 563 tiles thrown away, FR0B split, 60 min of
+  searches, the layouts again), and a round on Dec 23. Now the sizes
+  between the two are tried first, 500 bytes apart: FR0B takes its 34
+  blocks at 29,500. Tiles that were laid out before are laid out the
+  same, so the image changes only where a build split such a tile.
+  Checked on France's cache of Dec 26: with this change FR0B is laid out
+  whole (10 spare numbers, 34 blocks) and the layouts of the 563 tiles
+  go together without the third round. That build was stopped there,
+  before entry and the map (the Mac Pro was needed), so France without
+  the third round is an estimate: 9 h 44 min less 2 h 09 min, about
+  7 h 35 min. Not built: the image with FR0B whole, and Ireland, Sweden
+  and Bulgaria, whose tile may or may not fit a size in between.
+- **The tiles that can still be too large are laid out first** (Dec 26;
+  `osm_xac.at_risk_of_blocks`, `layouts_that_decide`). The tiles are
+  laid out at the same time, and a tile with too much data stopped the
+  build only when all were done: FR0B was found 13 min into France's
+  layouts, the other 562 tiles took 43 min more, and all were laid out
+  again after the split. Only a tile whose bands no longer fit at the
+  next block size below can end so (34 of France's 564). Those are laid
+  out first; when one has too much data,
+  only the tiles before it in the tiles' order are laid out as well,
+  because they decide whether the spare block numbers run out before it,
+  and the build stops with the same tile and the same message as before.
+  When none has, the rest follow and nothing else changes. Measured only
+  as the 43 min above; with the change before it, France has no such
+  tile left.
 
 ## Next, by gain
 
