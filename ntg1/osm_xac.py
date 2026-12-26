@@ -1707,6 +1707,60 @@ def numbers_in_turn(tiles: list, spare: list, took: dict) -> tuple:
     return out, None
 
 
+def at_risk_of_blocks(tiles: list, sizes: dict, spare: int, shrink=frozenset()) -> set:
+    """The tiles that the layout can still find too large after ``too_large`` has passed
+    them (``sizes``, ``spare``, ``shrink`` as there; here every tile is given all the
+    spare numbers, as when the tiles are laid out at the same time): those whose bands no
+    longer fit once a block has to hold less than ``xac_tile.BLOCK_BYTES``. The sizes are
+    estimates; where a block of a tile comes out over the format's 32 KB the tile is laid
+    out again with less in each block (``xac_tile.BLOCK_LESS``), and a tile that has no
+    blocks left for that stops the build (France's FR0B, 898,658 bytes in 5 bands: it
+    fits 34 blocks of 30,000 bytes and not of 28,000)."""
+    out, less = set(), xac_tile.BLOCK_BYTES - xac_tile.BLOCK_LESS[1]
+    for t in tiles:
+        k, bands = sizes[t]
+        try:
+            if t in shrink:
+                k = min(k, max(1, sum(xac_tile.allot_blocks(bands, 0, xac_tile.MAX_TILE_BLOCKS, less))))
+            xac_tile.allot_blocks(bands, k, max(0, min(spare, xac_tile.MAX_TILE_BLOCKS - k)), less)
+        except xac_tile.TooMuchData:
+            out.add(t)
+    return out
+
+
+def layouts_that_decide(tiles: list, spare: list, first, lay_out, took_of) -> tuple:
+    """({tile: its layout}, the tile with too much data that stops the build or None) with
+    as few tiles laid out as decide it. ``lay_out(tiles)`` gives {tile: layout} of some
+    tiles, ``took_of(layout)`` the spare numbers a layout took, None for too much data.
+
+    The tiles in ``first`` (``at_risk_of_blocks``) are laid out before the others. When
+    one of them has too much data, only the tiles before it in the tiles' order are laid
+    out as well: they decide whether it is the one that stops the build
+    (``numbers_in_turn``), and the tiles after it are not looked at. The layout of the
+    whole group went on to its end before (France, Dec 26: FR0B was found after 13
+    minutes, the other 552 tiles took 43 minutes more, and all were laid out again with
+    FR0B split). Where the numbers run out before that tile, and where no tile of
+    ``first`` has too much data, all are laid out as before: the result is None and the
+    caller goes by ``numbers_in_turn`` over all of them, so the build ends in every case
+    as it did."""
+    done = {}
+
+    def run(some):
+        some = [t for t in some if t not in done]
+        if some:
+            done.update(lay_out(some))
+    run([t for t in tiles if t in first])
+    large = [t for t in tiles if t in done and took_of(done[t]) is None]
+    if large:
+        upto = tiles[:tiles.index(large[0]) + 1]
+        run(upto)
+        stops = numbers_in_turn(upto, spare, {t: took_of(done[t]) for t in upto})[1]
+        if took_of(done[stops]) is None:
+            return done, stops
+    run(tiles)
+    return done, None
+
+
 def with_numbers(laid: tuple, numbers: dict) -> tuple:
     """A tile's layout (its own members, state, report from ``build(..., own_only=True)``)
     with its extra block numbers exchanged: ``numbers`` {the number it took: the number
@@ -3426,14 +3480,28 @@ def build_group(disc, tiles: list, osm, include=None, simplify_m: Optional[float
         P.plan_units(progress, "layout", {t: size(t) / 1e6 for t in tiles}, workers=workers,
                      cached=None if cache is None else [t for t in tiles if have(t)])
         P.start(progress, "layout", len(tiles))
-        jobs = [(t, spare) for t in tiles if cache is None or not have(t)]
-        results = dict(zip((t for t, _ in jobs), _run(
-            lay_out_own, jobs, workers, lambda job: weight(job[0]), size=lambda job: size(job[0]), report=progress,
-            done=lambda job, result: P.advance(progress, "layout", 1, "%s laid out" % job[0]))))
+
+        def lay_out(some):
+            jobs = [(t, spare) for t in some if cache is None or not have(t)]
+            results = dict(zip((t for t, _ in jobs), _run(
+                lay_out_own, jobs, workers, lambda job: weight(job[0]), size=lambda job: size(job[0]), report=progress,
+                done=lambda job, result: P.advance(progress, "layout", 1, "%s laid out" % job[0]))))
+            for t in some:
+                if t not in results:
+                    P.advance(progress, "layout", 1, "%s laid out (from the cache)" % t)
+                    results[t] = numbers_in(_cached(own_name(t, spare), None, cache)[2])
+            return results
+
+        def took_of(r):
+            return None if isinstance(r, str) else r if isinstance(r, list) else numbers_in(r[2])
+        # the tiles that can still have too much data first: one that has stops the build
+        # before the others are laid out (``layouts_that_decide``)
+        results, stops = layouts_that_decide(tiles, spare, at_risk_of_blocks(tiles, sizes, len(spare), set(halves)),
+                                             lay_out, took_of)
+        if stops is not None:
+            raise TileTooLarge([stops], "%s: %s" % (stops, results[stops]))
         for t in tiles:
-            if t not in results:
-                P.advance(progress, "layout", 1, "%s laid out (from the cache)" % t)
-            r = results[t] if t in results else numbers_in(_cached(own_name(t, spare), None, cache)[2])
+            r = results[t]
             if isinstance(r, str):      # too much data
                 took[t], why[t] = None, r
             elif isinstance(r, list):
