@@ -487,7 +487,8 @@ class RuleTests(unittest.TestCase):
         # north end of the A2 over Preseka the ramps from the northbound carriageway to the
         # road beside it are drawn towards the motorway: the carriageway had no way out. A
         # group of such links with a node that cannot be both entered and left is two-way;
-        # an untagged ramp that works one way, a tagged one and one at the border stay
+        # an untagged ramp that works one way, a tagged one, one at the border and one
+        # closed to traffic stay
         from ntg1 import osm_xac as ox
         mw, ramp = {"highway": "motorway", "oneway": "yes"}, {"highway": "motorway_link"}
         road = {"highway": "secondary"}
@@ -502,6 +503,8 @@ class RuleTests(unittest.TestCase):
         tagged = [(l, a, b, dict(t, oneway="yes") if t is ramp else t, w) for l, a, b, t, w in links]
         self.assertEqual(ox.two_way_traps(tagged, border={15}), set())
         self.assertEqual(ox.two_way_traps(links), {11, 12, 16})
+        closed = [(l, a, b, dict(t, access="no") if l == 12 else t, w) for l, a, b, t, w in links]
+        self.assertEqual(ox.two_way_traps(closed, border={15}), set())
 
     def test_classes_over_a_group_of_tiles(self):
         # A motorway (class 0, one-way west -> east) crosses from tile A into tile B at an

@@ -295,16 +295,18 @@ def two_way_traps(glinks, border=()) -> set:
     (``model_osm._oneway``), and where that leaves a node that can be entered and not left
     (or left and not entered), the mapper meant no direction. Over a tile's graph
     (``glinks``: [(link, a, b, tags, way)]): the untagged slip-road links joined among
-    themselves are a group, and a group with a node outside the largest strongly
-    connected part of the drivable links (not a ``border`` node: the network goes on
-    beyond) is two-way as a whole.
+    themselves are a group, and a group with such a node (not a ``border`` node: the
+    network goes on beyond) is two-way as a whole, unless a link of it is closed to
+    traffic (``attribute_encode.restricted``). A ramp that is one half of a pair leads
+    on, and stays one-way.
 
     At the north end of the open A2 over the Preseka pass (MK00, 41.480,20.818, OSM of
     Dec 2026) the northbound carriageway leaves over ramps to road R2246 that OSM draws
     towards the motorway: one-way, the northbound A2 had no way out at all. The class
     networks over the group could not join the 13 km of motorway, sank it to class 4
     (``connect_directed``), and Skopje-Ohrid ran 425 km over Demir Hisar against V19's
-    184 (Dec 26). In the western Balkans 26 of 48 untagged slip-road links are such."""
+    184 (Dec 26). In the OSM extracts of Dec 2026 that group of 5 ways is the only one
+    in North Macedonia, Croatia, Albania, Kosovo, Greece, Romania and Czechia."""
     from .model_osm import link_from_tags
     travel, untagged = {}, []
     for lid, a, b, tags, wid in glinks:
@@ -317,43 +319,15 @@ def two_way_traps(glinks, border=()) -> set:
             untagged.append(lid)
     if not untagged:
         return set()
-    fwd, bwd = collections.defaultdict(list), collections.defaultdict(list)
+    out, into = collections.Counter(), collections.Counter()
     for a, b, d in travel.values():
         if d in (0, 1):
-            fwd[a].append(b)
-            bwd[b].append(a)
+            out[a] += 1
+            into[b] += 1
         if d in (0, -1):
-            fwd[b].append(a)
-            bwd[a].append(b)
-    # the largest strongly connected part (Kosaraju, without recursion)
-    order, seen = [], set()
-    for root in list(fwd):
-        if root in seen:
-            continue
-        seen.add(root)
-        work = [(root, iter(fwd[root]))]
-        while work:
-            u, it = work[-1]
-            v = next(it, None)
-            if v is None:
-                work.pop()
-                order.append(u)
-            elif v not in seen:
-                seen.add(v)
-                work.append((v, iter(fwd[v])))
-    comp = {}
-    for root in reversed(order):
-        if root in comp:
-            continue
-        comp[root] = root
-        work = [root]
-        while work:
-            u = work.pop()
-            for v in bwd[u]:
-                if v not in comp:
-                    comp[v] = root
-                    work.append(v)
-    big = collections.Counter(comp.values()).most_common(1)[0][0] if comp else None
+            out[b] += 1
+            into[a] += 1
+    tags_of = {lid: tags for lid, a, b, tags, wid in glinks}
     parent, at = {}, {}
 
     def find(x):
@@ -368,7 +342,8 @@ def two_way_traps(glinks, border=()) -> set:
     for lid in untagged:
         groups[find(lid)].add(lid)
     return {lid for g in groups.values()
-            if any(comp.get(n) != big and n not in border for x in g for n in travel[x][:2]) for lid in g}
+            if not any(ae.restricted(tags_of[x]) for x in g)
+            and any(n not in border and not (out[n] and into[n]) for x in g for n in travel[x][:2]) for lid in g}
 
 
 def unlike_at(links: dict, info: dict, disc_classes: dict) -> None:
