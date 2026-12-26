@@ -292,6 +292,36 @@ class GroupSelectionTests(unittest.TestCase):
         self.assertGreater(chosen[3], 2, chosen)
         self.assertGreater(chosen[4], 0, chosen)
 
+    def test_a_place_with_the_slot_on_one_side_is_one_place(self):
+        """The disc gives a border pair the slot of a level on one side only in places (the
+        A2 out of Bucharest at level 3: RO0E has it, RO0F not). The two nodes are one place
+        at that level: a road across it is chosen, as V19's level 3 runs there."""
+        slot3 = [0, 1, 0x8002, 1, 0x8002, 1, 0x8002, 0, 0]
+        slot2 = [0, 1, 0x8002, 1, 0x8002, 0, 0x8000, 0, 0x8000]
+        word = WORDS[1]
+
+        def tile(x0, left, right):
+            nodes = {1: (x0, 0), 2: (x0 + 3000, 0), 3: (x0 + 6000, 0)}
+            links = {1: NS(a=1, b=2, word=word, pair=()), 4: NS(a=2, b=3, word=word, pair=())}
+            return NS(nodes=nodes, links=links, border={1: left, 3: right}, forbidden=set())
+
+        t = tables(random.Random(1))
+        for packed in (False, True):
+            if packed:
+                needs_library(self)
+            for a, b in ((slot3, slot2), (slot2, slot3)):
+                group = {"T0": tile(0, slot3, a), "T1": tile(6000, b, slot3)}
+                within = {k: set(v.links) for k, v in group.items()}
+                got = ox.group_selection(group, t, 3, within, packed=packed)
+                self.assertEqual(got, {"T0": {1, 4}, "T1": {1, 4}}, (packed, a is slot3))
+            # neither side has it: two places, as the disc has them, and no way across
+            group = {"T0": tile(0, slot3, slot2), "T1": tile(6000, slot2, slot3)}
+            within = {k: set(v.links) for k, v in group.items()}
+            got = ox.group_selection(group, t, 3, within, packed=packed)
+            self.assertEqual(got, {"T0": set(), "T1": set()}, packed)
+        self.assertEqual(ox.one_side_slots({(1, 2): [("A", 5)]}, {(1, 2): [("A", 6), ("B", 7)], (3, 4): [("C", 1)]}),
+                         {(1, 2): [("A", 5), ("B", 7)]})
+
     def test_old_junctions_are_search_ends(self):
         """``places``: the network's node nearest each old junction (within ``PLACE_M``)
         is a search end too, so a level joins them without a crossing at all."""

@@ -482,6 +482,25 @@ def without_level2(disc, tiles) -> list:
     return [t for t in tiles if t in number and table.rows[(number[t], 1)][0] and not table.rows[(number[t], 2)][0]]
 
 
+def one_side_slots(at: dict, partners: dict) -> dict:
+    """``at`` ({place: [(tile, border node with a slot for the level)]}) with each place's
+    partners in other tiles added (``partners``: the same for the nodes without the slot).
+
+    The disc gives a pair of border nodes the slot of a level on one side only in places:
+    on the A2 out of Bucharest the nodes at 44.4065,26.2169 and 44.4066,26.2181 have a
+    level-3 slot in RO0E and none in RO0F, and V19's level 3 runs through both. Taken by
+    their own slots the RO0E node was an outer crossing and the RO0F one nothing, so the
+    three short RO0F pieces between them joined nothing at level 3, the search left them
+    out, and every long trip from central Bucharest left north over Ploiesti
+    (Bucharest-Iasi 657 km against V19's 386, Dec 26). A place is one place at the level
+    when a side has the slot; a place where neither has it stays apart, as the disc has it."""
+    out = {}
+    for place, group in at.items():
+        have = {t for t, _ in group}
+        out[place] = group + [tn for tn in partners.get(place, ()) if tn[0] not in have]
+    return out
+
+
 def group_selection(tiles: dict, tables, level: int, within: dict, joins=(), also=(),
                     packed: Optional[bool] = None, ports: Optional[dict] = None, places=()) -> dict:
     """{tile: transit links} at level 3 or 4 for tiles built together (``tiles``: name ->
@@ -515,11 +534,14 @@ def group_selection(tiles: dict, tables, level: int, within: dict, joins=(), als
     from . import higher_levels as hl
     from .local_records import GLink, Graph
     at = collections.defaultdict(list)              # place -> [(tile, border node of the level)]
+    partners = collections.defaultdict(list)        # place -> [(tile, border node without the level)]
     for t, tile in tiles.items():
         nodes = tile.nodes                          # once a tile: a _GroupTile makes them anew each time
-        for n in level_border(tile, level):
-            at[nodes[n]].append((t, n))
+        of_level = level_border(tile, level)
+        for n in tile.border:
+            (at if n in of_level else partners)[nodes[n]].append((t, n))
     del nodes
+    at = one_side_slots(at, partners)
     joined = {tn: group[0] for group in at.values() if len(group) > 1 for tn in group}
     inner = set()
     for a, b in joins:
@@ -3372,6 +3394,7 @@ def build_group(disc, tiles: list, osm, include=None, simplify_m: Optional[float
             stamp.append("new pairs and old pairs whose road changed are one place at levels 3 and 4")
             stamp.append("crossings without a road count at their ports at levels 3 and 4")
             stamp.append("the old junctions of levels 3 and 4 are search ends at their level")
+            stamp.append("a border place is one place at a level when one side has its slot")
             if len(parts) > 1:
                 stamp.append(["by region"] + parts)     # one region: the key of the builds before
             if local:
