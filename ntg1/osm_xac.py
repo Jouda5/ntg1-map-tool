@@ -174,10 +174,16 @@ def new_tile_input(disc, member_name: str, osm, sides, templates: Optional[ae.Te
     if graph is None:
         graph = osm_tile.tile_graph_from_osm(osm, sides, old_border, inward=inward, **options)
     templates = templates or learn_templates(disc, member_name, osm)
-    segs = [(lid, graph.nodes[a], graph.nodes[b]) for lid, a, b, tags, wid in graph.links if wid is not None]
+    # slip roads OSM leaves without a direction that cannot be driven one way (two_way_traps)
+    glinks = graph.links
+    trapped = two_way_traps(glinks, set(graph.border) | set(graph.free_cuts) | set(graph.new_border))
+    if trapped:
+        glinks = [(lid, a, b, dict(tags, oneway="no") if lid in trapped else tags, wid)
+                  for lid, a, b, tags, wid in glinks]
+    segs = [(lid, graph.nodes[a], graph.nodes[b]) for lid, a, b, tags, wid in glinks if wid is not None]
     matched = ae.match_segments(segs, old)
     # a piece of a new roundabout on a plain old road (or the reverse) is not that road
-    tags_of = {lid: tags for lid, a, b, tags, wid in graph.links}
+    tags_of = {lid: tags for lid, a, b, tags, wid in glinks}
     matched = {lid: m for lid, m in matched.items()
                if ae.may_inherit(tags_of[lid], tuple(m[0].attributeDecoding["pairWords"] or ()),
                                  m[0].attributeDecoding["expandedDictionaryWord"])}
@@ -188,7 +194,7 @@ def new_tile_input(disc, member_name: str, osm, sides, templates: Optional[ae.Te
         edges_at[e.to].append((e, 1))
 
     links, info = {}, {}
-    for lid, a, b, tags, wid in graph.links:
+    for lid, a, b, tags, wid in glinks:
         if wid is None:                 # connector to an unreached border node
             key = graph.border[a]
             e, end = edges_at[position[key]][0]
@@ -215,7 +221,7 @@ def new_tile_input(disc, member_name: str, osm, sides, templates: Optional[ae.Te
     # template's. Otherwise the road class changes back and forth along one road, which
     # cuts the long-distance links there and sends the class-limited searches elsewhere.
     by_way = collections.defaultdict(list)
-    for lid, a, b, tags, wid in graph.links:
+    for lid, a, b, tags, wid in glinks:
         if wid is not None:
             by_way[wid].append(lid)
     for lids in by_way.values():
@@ -238,7 +244,7 @@ def new_tile_input(disc, member_name: str, osm, sides, templates: Optional[ae.Te
     # no class network counts it, and none of the rules below raises it
     shut = {lid for lid, l in links.items() if l.word & 7 >= ae.CLOSED_CLASS and ae.restricted(info[lid]["tags"])}
     pieces = {}
-    for lid, a, b, tags, wid in graph.links:
+    for lid, a, b, tags, wid in glinks:
         if wid is not None and lid not in shut:
             (ax, ay), (bx, by) = graph.nodes[a], graph.nodes[b]
             known = info[lid]["old"] or "like" in info[lid]
@@ -265,12 +271,12 @@ def new_tile_input(disc, member_name: str, osm, sides, templates: Optional[ae.Te
     for n in new_border:                # the slots are filled when both tiles are laid out
         border[n] = list(NEW_BORDER_TAIL)
     from .turn_restrictions import from_osm
-    forbidden, _ = from_osm(osm, {lid: (a, b, wid, links[lid].word) for lid, a, b, tags, wid in graph.links})
+    forbidden, _ = from_osm(osm, {lid: (a, b, wid, links[lid].word) for lid, a, b, tags, wid in glinks})
     tile = xac_tile.TileInput(dict(graph.nodes), links, border, forbidden=forbidden)
     # how the old border nodes are attached: on a road of the new graph, by a connector
     # link, or not at all; "higher": the latter two among the nodes of levels 2-4, where
     # long-distance routes enter and leave the tile
-    loose = {graph.border[a] for _, a, _, _, wid in graph.links if wid is None} | set(graph.unmatched_border)
+    loose = {graph.border[a] for _, a, _, _, wid in glinks if wid is None} | set(graph.unmatched_border)
     joined = {"road": len(old_border) - len(loose),
               "connector": len(loose) - len(graph.unmatched_border), "alone": len(graph.unmatched_border),
               "higher": sum(1 for n, key in graph.border.items() if key in loose and (border[n][3] or border[n][4] & 0x7FFF)),
@@ -281,6 +287,88 @@ def new_tile_input(disc, member_name: str, osm, sides, templates: Optional[ae.Te
               "classes_joined": sum(1 for i in info.values() if "joined" in i)}
     return NewTile(tile, info, dict(graph.border), {n: graph.free_cuts[n] for n in new_border}, joined,
                    templates=templates)
+
+
+def two_way_traps(glinks, border=()) -> set:
+    """The links of OSM slip roads (``motorway_link``) without a ``oneway`` tag that are
+    to be two-way: OSM's default makes such a link one-way in its drawn direction
+    (``model_osm._oneway``), and where that leaves a node that can be entered and not left
+    (or left and not entered), the mapper meant no direction. Over a tile's graph
+    (``glinks``: [(link, a, b, tags, way)]): the untagged slip-road links joined among
+    themselves are a group, and a group with a node outside the largest strongly
+    connected part of the drivable links (not a ``border`` node: the network goes on
+    beyond) is two-way as a whole.
+
+    At the north end of the open A2 over the Preseka pass (MK00, 41.480,20.818, OSM of
+    Dec 2026) the northbound carriageway leaves over ramps to road R2246 that OSM draws
+    towards the motorway: one-way, the northbound A2 had no way out at all. The class
+    networks over the group could not join the 13 km of motorway, sank it to class 4
+    (``connect_directed``), and Skopje-Ohrid ran 425 km over Demir Hisar against V19's
+    184 (Dec 26). In the western Balkans 26 of 48 untagged slip-road links are such."""
+    from .model_osm import link_from_tags
+    travel, untagged = {}, []
+    for lid, a, b, tags, wid in glinks:
+        if wid is None or not tags:
+            travel[lid] = (a, b, 0)
+            continue
+        d = link_from_tags(lid, a, b, [], tags, wid).direction
+        travel[lid] = (a, b, {"both": 0, "forward": 1, "backward": -1}.get(d, 2))
+        if tags.get("highway") == "motorway_link" and "oneway" not in tags and travel[lid][2] in (1, -1):
+            untagged.append(lid)
+    if not untagged:
+        return set()
+    fwd, bwd = collections.defaultdict(list), collections.defaultdict(list)
+    for a, b, d in travel.values():
+        if d in (0, 1):
+            fwd[a].append(b)
+            bwd[b].append(a)
+        if d in (0, -1):
+            fwd[b].append(a)
+            bwd[a].append(b)
+    # the largest strongly connected part (Kosaraju, without recursion)
+    order, seen = [], set()
+    for root in list(fwd):
+        if root in seen:
+            continue
+        seen.add(root)
+        work = [(root, iter(fwd[root]))]
+        while work:
+            u, it = work[-1]
+            v = next(it, None)
+            if v is None:
+                work.pop()
+                order.append(u)
+            elif v not in seen:
+                seen.add(v)
+                work.append((v, iter(fwd[v])))
+    comp = {}
+    for root in reversed(order):
+        if root in comp:
+            continue
+        comp[root] = root
+        work = [root]
+        while work:
+            u = work.pop()
+            for v in bwd[u]:
+                if v not in comp:
+                    comp[v] = root
+                    work.append(v)
+    big = collections.Counter(comp.values()).most_common(1)[0][0] if comp else None
+    parent, at = {}, {}
+
+    def find(x):
+        while parent.setdefault(x, x) != x:
+            parent[x] = parent[parent[x]]
+            x = parent[x]
+        return x
+    for lid in untagged:
+        for n in travel[lid][:2]:
+            parent[find(lid)] = find(at.setdefault(n, lid))
+    groups = collections.defaultdict(set)
+    for lid in untagged:
+        groups[find(lid)].add(lid)
+    return {lid for g in groups.values()
+            if any(comp.get(n) != big and n not in border for x in g for n in travel[x][:2]) for lid in g}
 
 
 def unlike_at(links: dict, info: dict, disc_classes: dict) -> None:
@@ -2250,7 +2338,7 @@ def set_border_slots(member: bytes, changes: dict) -> bytes:
 
 
 CLIP_MARGIN = 0.1           # degrees around a tile's old roads: its part of the extract
-CACHE_VERSION = 16          # bump when what the per-tile phases of build_group compute changes; 8: templates not learned from links far below a main road, 9: nor from links matched to an address building's outline, 10: a loose piece joined by its ways in the order of their ids (the same in every run), 11: a group's search with a link of no length right from both ends, equal routes by the links' order, 12: a loose piece joined in the order a set of its nodes' ids has, as before 10, the same in every run, 13: no road OSM has open to cars takes the word of a disc link closed to them, 14: pieces of road that join nothing left out (osm_tile.drop_isolated), 15: no car park kind above class 5, unpaved on class 6 alone, the pedestrian zone on closed links alone, pair words learned from every link of a kind, 16: a piece like its way's disc piece is a changed road at an old border node where the disc's link has another class (unlike_at)
+CACHE_VERSION = 17          # bump when what the per-tile phases of build_group compute changes; 8: templates not learned from links far below a main road, 9: nor from links matched to an address building's outline, 10: a loose piece joined by its ways in the order of their ids (the same in every run), 11: a group's search with a link of no length right from both ends, equal routes by the links' order, 12: a loose piece joined in the order a set of its nodes' ids has, as before 10, the same in every run, 13: no road OSM has open to cars takes the word of a disc link closed to them, 14: pieces of road that join nothing left out (osm_tile.drop_isolated), 15: no car park kind above class 5, unpaved on class 6 alone, the pedestrian zone on closed links alone, pair words learned from every link of a kind, 16: a piece like its way's disc piece is a changed road at an old border node where the disc's link has another class (unlike_at), 17: untagged slip roads that cannot be driven one way are two-way (two_way_traps)
 LAYOUT_VERSION = 18         # bump when build() changes (the layouts kept in the cache); 3: Cyrillic names (latin.py), 4: V19 punctuation only, 5: old border pairs can gain a level, 6: their marks survive the second read of the slots, 7: a tail for an old node that has the slot without a node of its own, 8: the roads in a file of their own (KeptRoads), 9: Lithuanian street names (lithuanian.py), 10: Lithuania: a street's record by its place (street_records.py), 12: the numbers and names of POIs as the software reads them (xac_refs._width; 11 is taken by #11), 13: names with Å, Æ, Ø, Ä, Ö in the software's order (poi_table.weights), 14: two border nodes at one place each with its own slots at levels 2-4, 15: a street's record by its place in every country, 16: ranges of house numbers as they run along the link, 17: the attribute words of levels 2-4 from their level-1 links, the highest level in those of level 1, 18: no forbidden turn in the selection of levels 2-4, no minor-road flag (pair word 0 bit 12) on a road of class 0-2
 _JOB = {}                   # what build_group's worker processes read (inherited by fork)
 

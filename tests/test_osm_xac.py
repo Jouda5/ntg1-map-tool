@@ -482,6 +482,27 @@ class RuleTests(unittest.TestCase):
         nt = NS(tile=NS(links=links), link_info=info, old_of_border={0: 100, 1: 108, 3: 124})
         self.assertEqual(ox._changed_at(nt), {0})
 
+    def test_untagged_slip_roads_that_trap_are_two_way(self):
+        # OSM's default makes a motorway_link without a oneway tag one-way as drawn. At the
+        # north end of the A2 over Preseka the ramps from the northbound carriageway to the
+        # road beside it are drawn towards the motorway: the carriageway had no way out. A
+        # group of such links with a node that cannot be both entered and left is two-way;
+        # an untagged ramp that works one way, a tagged one and one at the border stay
+        from ntg1 import osm_xac as ox
+        mw, ramp = {"highway": "motorway", "oneway": "yes"}, {"highway": "motorway_link"}
+        road = {"highway": "secondary"}
+        links = [(1, 1, 2, road, 10), (2, 2, 3, road, 10), (3, 3, 1, road, 10),          # a two-way road
+                 (4, 1, 5, ramp, 11), (5, 5, 6, mw, 12), (6, 6, 7, ramp, 13), (7, 7, 3, ramp, 13),
+                 (8, 8, 6, ramp, 14), (9, 2, 8, mw, 15),                                    # works one way
+                 (14, 2, 9, dict(ramp, oneway="yes"), 20), (10, 9, 10, mw, 16),            # a motorway that ...
+                 (11, 10, 11, ramp, 17), (12, 12, 11, ramp, 18), (13, 12, 2, road, 19),     # ... ends at 11
+                 (15, 3, 13, road, 21), (16, 13, 15, ramp, 22)]                             # to the border (15)
+        self.assertEqual(ox.two_way_traps(links, border={15}), {11, 12})
+        self.assertEqual(ox.two_way_traps(links[:9]), set())
+        tagged = [(l, a, b, dict(t, oneway="yes") if t is ramp else t, w) for l, a, b, t, w in links]
+        self.assertEqual(ox.two_way_traps(tagged, border={15}), set())
+        self.assertEqual(ox.two_way_traps(links), {11, 12, 16})
+
     def test_classes_over_a_group_of_tiles(self):
         # A motorway (class 0, one-way west -> east) crosses from tile A into tile B at an
         # old border node pair; in B a piece of it took a service road's class. A second
