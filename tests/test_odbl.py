@@ -91,6 +91,35 @@ class RootFile(unittest.TestCase):
         self.addCleanup(d.close)
         return d
 
+    def test_binary_root_file_is_checked_after_add_and_replace(self):
+        from ntg1.build import DiscBuilder
+        path = self.source
+        for i, data in enumerate((b"sample", b"new sample")):
+            builder = DiscBuilder(self.open(path))
+            builder.add_root_file("EXTRA.BIN", data)
+            path = os.path.join(self.dir.name, "extra%d.iso" % i)
+            builder.write(path)
+            disc = self.open(path)
+            disc.verify_full_integrity(use_cache=False)
+            self.assertEqual(disc.expectedMD5["extra.bin"], hashlib.md5(data).hexdigest())
+            self.assertEqual(disc.verifiedMD5Count, 4)
+
+    def test_existing_archive_and_manifest_are_not_extra_files(self):
+        from ntg1.build import DiscBuilder
+        builder = DiscBuilder(self.open(self.source))
+        for name in ("SDB_1.DB", "W211_High_1.md5"):
+            with self.assertRaises(ValueError):
+                builder.add_root_file(name, b"")
+        self.assertEqual(builder.root_files, {})
+
+    def test_attachment_name_must_be_ascii_before_uppercasing(self):
+        from ntg1.build import DiscBuilder
+        builder = DiscBuilder(self.open(self.source))
+        for name in ("straße.bin", "ı.bin"):
+            with self.subTest(name=name), self.assertRaises(ValueError):
+                builder.add_root_file(name, b"data")
+        self.assertEqual(builder.root_files, {})
+
     def test_unchanged_layout_is_byte_identical(self):
         from ntg1.iso import IsoTemplate
         raw = _read(self.source)
