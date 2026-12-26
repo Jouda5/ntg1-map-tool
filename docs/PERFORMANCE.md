@@ -1270,6 +1270,11 @@ SHA-256 `40eb8f0d…2145e`).
   When none has, the rest follow and nothing else changes. Measured only
   as the 43 min above; with the change before it, France has no such
   tile left.
+  Checked on Dec 26 with these two changes and the early size check
+  together: the Luxembourg build from its clips alone, with
+  `NTG1_SEARCH=both` and `NTG1_SIZES=both`, writes the image of master
+  (`cc2ec6092f97…f21b70a20`, 14 min 13 s on four workers), and the 704
+  unit tests pass.
 
 ## Next, by gain
 
