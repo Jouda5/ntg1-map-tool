@@ -460,6 +460,28 @@ class RuleTests(unittest.TestCase):
                 old_of_border={0: 100, 1: 108, 2: 116, 3: 124, 4: 132, 5: 140})
         self.assertEqual(ox._changed_at(nt), {1, 2, 5})
 
+    def test_a_like_piece_at_an_old_border_node_with_another_class(self):
+        # A piece that took its word from another piece of its way ("like") is the disc's
+        # road at an old border node only where the disc's link there has its class. The
+        # A1 northbound at Tempi: V19 has a class-6 link at the GR32/GR33 crossing, the
+        # piece took class 0 from further along the motorway; that pair is decided again
+        # at levels 3 and 4, a like piece of the disc's class (or away from the border)
+        # stays the disc's road
+        from types import SimpleNamespace as NS
+        from ntg1 import osm_xac as ox
+        tags = {"highway": "motorway"}
+        links = {0: NS(a=0, b=9, word=0x08), 1: NS(a=1, b=9, word=0x08), 2: NS(a=8, b=9, word=0x08),
+                 3: NS(a=3, b=9, word=0x08)}
+        info = {0: dict(tags=tags, old=None, names=[], like=7),           # at node 0: the disc has class 6
+                1: dict(tags=tags, old=None, names=[], like=7),           # at node 1: the disc has class 0
+                2: dict(tags=tags, old=None, names=[], like=7),           # at no old border node
+                3: dict(tags=tags, old=(40, True), names=[])}             # the disc's own link
+        ox.unlike_at(links, info, {0: {6}, 1: {0, 6}, 3: {6}})
+        self.assertEqual([lid for lid in links if "unlike" in info[lid]], [0])
+        self.assertEqual(info[0]["unlike"], [6])
+        nt = NS(tile=NS(links=links), link_info=info, old_of_border={0: 100, 1: 108, 3: 124})
+        self.assertEqual(ox._changed_at(nt), {0})
+
     def test_classes_over_a_group_of_tiles(self):
         # A motorway (class 0, one-way west -> east) crosses from tile A into tile B at an
         # old border node pair; in B a piece of it took a service road's class. A second

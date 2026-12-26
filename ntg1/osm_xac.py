@@ -227,6 +227,10 @@ def new_tile_input(disc, member_name: str, osm, sides, templates: Optional[ae.Te
                 like = links[lids[min(have, key=lambda h: abs(h - k))]]
                 links[lid] = xac_tile.TileLink(lid, links[lid].a, links[lid].b, like.word, like.pair, like.lst)
                 info[lid]["like"] = like.id
+    # ... which is the disc's road at an old border node only where the disc's link there has
+    # that class (unlike_at)
+    unlike_at(links, info, {n: {e.attributeDecoding["expandedDictionaryWord"] & 7 for e, _ in edges_at[position[key]]}
+                            for n, key in graph.border.items()})
     # A piece of a numbered road whose class would still come from a template: the class
     # of the nearest piece of that road that has the disc's (attribute_encode.even_classes)
     import math
@@ -277,6 +281,28 @@ def new_tile_input(disc, member_name: str, osm, sides, templates: Optional[ae.Te
               "classes_joined": sum(1 for i in info.values() if "joined" in i)}
     return NewTile(tile, info, dict(graph.border), {n: graph.free_cuts[n] for n in new_border}, joined,
                    templates=templates)
+
+
+def unlike_at(links: dict, info: dict, disc_classes: dict) -> None:
+    """Note ``"unlike"`` (the disc's classes there) on a piece that took its word from
+    another piece of its way (``"like"``) and ends at an old border node where the
+    disc's link has another class (``disc_classes``: {old border node: classes of the
+    disc's links at it}). Such a piece is not the road the disc's slots there were
+    chosen for (``_changed_at``): the A1 northbound at the Tempi tunnels crosses from
+    GR32 into GR33 at 39.9682,22.6414, where V19 has a class-6 link and no level-3 slot;
+    the piece took the motorway's class 0 from further along its way. Left as the disc's
+    road, the pair stayed apart at level 3, level 3 had no northbound A1 through Tempi
+    (the old road EO1 beside it, class 0 on the disc, is class 3 now), and the
+    class-limited searches far from start and destination sent Larisa-Thessaloniki over
+    Kozani and the Egnatia (313 km against V19's 154, Dec 26)."""
+    for lid, l in links.items():
+        if "like" not in info[lid]:
+            continue
+        for n in (l.a, l.b):
+            have = disc_classes.get(n)
+            if have and l.word & 7 not in have:
+                info[lid]["unlike"] = sorted(have)
+                break
 
 
 def _with_class(links: dict, info: dict, templates, lid, cls: int, why: str) -> None:
@@ -2224,7 +2250,7 @@ def set_border_slots(member: bytes, changes: dict) -> bytes:
 
 
 CLIP_MARGIN = 0.1           # degrees around a tile's old roads: its part of the extract
-CACHE_VERSION = 15          # bump when what the per-tile phases of build_group compute changes; 8: templates not learned from links far below a main road, 9: nor from links matched to an address building's outline, 10: a loose piece joined by its ways in the order of their ids (the same in every run), 11: a group's search with a link of no length right from both ends, equal routes by the links' order, 12: a loose piece joined in the order a set of its nodes' ids has, as before 10, the same in every run, 13: no road OSM has open to cars takes the word of a disc link closed to them, 14: pieces of road that join nothing left out (osm_tile.drop_isolated), 15: no car park kind above class 5, unpaved on class 6 alone, the pedestrian zone on closed links alone, pair words learned from every link of a kind
+CACHE_VERSION = 16          # bump when what the per-tile phases of build_group compute changes; 8: templates not learned from links far below a main road, 9: nor from links matched to an address building's outline, 10: a loose piece joined by its ways in the order of their ids (the same in every run), 11: a group's search with a link of no length right from both ends, equal routes by the links' order, 12: a loose piece joined in the order a set of its nodes' ids has, as before 10, the same in every run, 13: no road OSM has open to cars takes the word of a disc link closed to them, 14: pieces of road that join nothing left out (osm_tile.drop_isolated), 15: no car park kind above class 5, unpaved on class 6 alone, the pedestrian zone on closed links alone, pair words learned from every link of a kind, 16: a piece like its way's disc piece is a changed road at an old border node where the disc's link has another class (unlike_at)
 LAYOUT_VERSION = 18         # bump when build() changes (the layouts kept in the cache); 3: Cyrillic names (latin.py), 4: V19 punctuation only, 5: old border pairs can gain a level, 6: their marks survive the second read of the slots, 7: a tail for an old node that has the slot without a node of its own, 8: the roads in a file of their own (KeptRoads), 9: Lithuanian street names (lithuanian.py), 10: Lithuania: a street's record by its place (street_records.py), 12: the numbers and names of POIs as the software reads them (xac_refs._width; 11 is taken by #11), 13: names with Å, Æ, Ø, Ä, Ö in the software's order (poi_table.weights), 14: two border nodes at one place each with its own slots at levels 2-4, 15: a street's record by its place in every country, 16: ranges of house numbers as they run along the link, 17: the attribute words of levels 2-4 from their level-1 links, the highest level in those of level 1, 18: no forbidden turn in the selection of levels 2-4, no minor-road flag (pair word 0 bit 12) on a road of class 0-2
 _JOB = {}                   # what build_group's worker processes read (inherited by fork)
 
@@ -2910,14 +2936,15 @@ def _link_at(nt) -> dict:
 def _changed_at(nt) -> set:
     """The old border nodes whose road is not the disc's road of 2017 any more: a link
     there has no disc link under it (a road built since, or one too far from the disc's
-    link to take its attributes: ``attribute_encode.may_inherit``), or a rule has given
-    it another class (``ramp_classes``, ``connect_classes``, ``group_classes``). The
-    disc's slots at such a node were chosen for another road."""
+    link to take its attributes: ``attribute_encode.may_inherit``), a piece that took
+    another piece's word has another class than the disc's link there (``unlike_at``),
+    or a rule has given it another class (``ramp_classes``, ``connect_classes``,
+    ``group_classes``). The disc's slots at such a node were chosen for another road."""
     out = set()
     for i, l in nt.tile.links.items():
         info = nt.link_info[i]
         as_on_disc = info["tags"] is None or info["old"] or "like" in info
-        if not as_on_disc or any(why in info for why in ("ramp", "joined", "driven")):
+        if not as_on_disc or any(why in info for why in ("ramp", "joined", "driven", "unlike")):
             out.update(n for n in (l.a, l.b) if n in nt.old_of_border)
     return out
 
