@@ -10,6 +10,10 @@ processor, so one checkout can serve several computers. ``NTG1_NATIVE=0`` turns 
 ``ntg1_through_kept`` (Dec 17) searches a part of a network given as a mask of its links;
 a library built before serves the searches as before (``through_kept`` is None).
 
+The search on a plan (``ntg1_plan_new_1`` and the rest, Dec 24) is the same search with a
+part of a network laid out for it once (``route_search.c``); ``search_plan`` is None for a
+library built before.
+
 The library also holds the member checksum (``fldb_crc.c``, used by ``fldb_crc.update``
 when the library has it: one built before Dec 15 does not, and still serves the search)
 and the passes over the whole network of ``attribute_encode.connect_directed``
@@ -142,6 +146,14 @@ def through_kept():
     return getattr(lib, "_ntg1_through_kept", None) if lib is not None else None
 
 
+def search_plan():
+    """(new, search, free, bytes) of the library: the search of ``through_kept`` on a plan
+    of a part of a network (``route_search.c``), or None when the library is not built, is
+    turned off or was built before they were there."""
+    lib = library()
+    return getattr(lib, "_ntg1_search_plan", None) if lib is not None else None
+
+
 def library():
     """The loaded library (ctypes), or None when it is not built or turned off."""
     global _LIB, _TRIED
@@ -170,6 +182,20 @@ def library():
         kept.restype = ctypes.c_int
         kept.argtypes = lib.ntg1_through.argtypes[:-1] + [ctypes.POINTER(ctypes.c_uint8)] * 2
     lib._ntg1_through_kept = kept
+    try:
+        plan_new, plan_search, plan_free, plan_bytes = (lib.ntg1_plan_new_1, lib.ntg1_plan_search_1,
+                                                        lib.ntg1_plan_free_1, lib.ntg1_plan_search_bytes_1)
+    except AttributeError:                                      # built before Dec 24
+        lib._ntg1_search_plan = None
+    else:
+        plan_new.restype = plan_search.restype = ctypes.c_int
+        plan_new.argtypes = lib.ntg1_through.argtypes[:11] + [ctypes.POINTER(ctypes.c_uint8),
+                                                              ctypes.POINTER(ctypes.c_void_p)]
+        plan_search.argtypes = [ctypes.c_void_p, i32, ctypes.c_int32, i32, ctypes.c_int32,
+                                ctypes.POINTER(ctypes.c_uint8)]
+        plan_free.restype, plan_free.argtypes = None, [ctypes.c_void_p]
+        plan_bytes.restype, plan_bytes.argtypes = ctypes.c_int64, [ctypes.c_void_p]
+        lib._ntg1_search_plan = (plan_new, plan_search, plan_free, plan_bytes)
     try:
         crc = lib.ntg1_fldb_crc_1
     except AttributeError:                                      # built before the checksum was there

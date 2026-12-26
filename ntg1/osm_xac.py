@@ -2112,16 +2112,22 @@ def _run(fn, items: list, workers: int, weight=None, done=None, size=None, repor
     ``done(item, result)`` is called in this process as each item is finished (progress).
     Only as many run at once as the memory holds (``memory.run_forked``: ``size(item)``,
     what an item's memory grows with, default ``weight``); ``report``: a progress callable
-    told when items are held back or stopped for memory."""
+    told when items are held back or stopped for memory. An item is worked on with
+    Python's garbage collector off (``_collector_off``)."""
+    import gc
     from .memory import can_fork
     if workers <= 1 or len(items) <= 1 or not can_fork():
         out = []
         for x in items:
-            out.append(fn(x))
+            off = _collector_off()
+            try:
+                out.append(fn(x))
+            finally:
+                if off:
+                    gc.enable()
             if done:
                 done(x, out[-1])
         return out
-    import gc
     from .memory import run_forked
     order = sorted(range(len(items)), key=lambda i: -(weight(items[i]) if weight else 0))
     gc.freeze()                         # the workers' collector leaves this process's objects alone
@@ -2148,9 +2154,27 @@ def _budget_of(fn):
     return _BUDGETS.setdefault(key, Budget())
 
 
+def _collector_off() -> bool:
+    """Turns Python's cyclic garbage collector off for the time of one tile's job; True
+    when it was on (the caller turns it on again: a job in this process). A job makes
+    millions of small objects that stay until it ends, and the collector looked through
+    them thousands of times to free next to nothing: 15 % of a median Polish tile's time
+    from its roads to its members (186 s to 158 s, the same bytes, Dec 24). What the
+    collector alone can free (objects that point at each other) stays until the job's
+    process ends, or until this process collects again: that tile's peak was 8 % higher.
+    ``NTG1_COLLECTOR=on`` leaves the collector as it is (to compare)."""
+    import gc
+    if os.environ.get("NTG1_COLLECTOR", "") == "on" or not gc.isenabled():
+        return False
+    gc.disable()
+    return True
+
+
 def _in_worker():
     from . import higher_levels as hl
     hl.WORKERS = 1                      # a worker process cannot have workers of its own
+    hl.THREADS = None
+    _collector_off()                    # for good: the process does one job and ends
 
 
 def _osm_of(t):
@@ -3088,6 +3112,7 @@ def build_group(disc, tiles: list, osm, include=None, simplify_m: Optional[float
                             tails.add((t, n, level))
         chosen = {t: {} for t in tiles}
         saved, hl.WORKERS = hl.WORKERS, max(workers, 1)     # the searches over the group
+        saved_threads, hl.THREADS = hl.THREADS, hl.search_threads()     # the compiled ones: by the cores
         saved_hook = hl.PROGRESS
         if len(tiles) > 1:
             within = {}
@@ -3165,6 +3190,8 @@ def build_group(disc, tiles: list, osm, include=None, simplify_m: Optional[float
         if "saved" in locals():
             hl.WORKERS = saved
             hl.PROGRESS = saved_hook
+        if "saved_threads" in locals():
+            hl.THREADS = saved_threads
         osm_of = dict(clips) if clips else None
         _JOB.clear()
 

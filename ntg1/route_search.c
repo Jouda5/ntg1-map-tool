@@ -224,3 +224,232 @@ EXPORT int ntg1_through_kept(int32_t n_nodes, int32_t n_states,
     return through(n_states, st_link, st_exit, st_head, st_rate, en_ptr, en_state, en_cost, ar_ptr, ar_state,
                    sources, n_sources, border, n_border, kept, used_links);
 }
+
+/* -- the same search on a plan -------------------------------------------------------
+ *
+ * ``through`` above reads a state's link, exit node, heading and rate, a node's list of
+ * entered states and their costs, and a state's cost so far, predecessor and stamp from
+ * nine arrays: every step of a search over a country touches five or six places far
+ * apart in memory, and waits for each. A plan lays one part of a network (``kept``) out
+ * for the search once:
+ * - a state is entered at one node only, so the kept states are numbered node by node,
+ *   in each node's order, and the states entered at a node are one run of numbers;
+ * - a state's record (Entry) holds what a step reads of it: the cost of its link, its
+ *   heading and rate, its link, and the run of the node where it leaves the link;
+ * - what a search writes of a state (Reach: cost so far, predecessor, stamp) is a
+ *   record of its own, in an array each call makes for itself: a plan is only read, so
+ *   any number of threads search on one.
+ * A step then reads one Entry, and the Entry and the Reach of each state of one run,
+ * side by side. Poland's level 3 (1.28 million links): 1.5 times as fast (Dec 24).
+ *
+ * The steps and their order are those of ``through``: the states of a run stand in the
+ * node's order, the queue goes by (cost, push number) and never by a state's number,
+ * the arrivals at a target are tried in the caller's order. So the result is the same,
+ * link for link (tests/test_search_plan.py; NTG1_SEARCH=both checks every call of a
+ * build). */
+
+typedef struct {
+    double cost, head, rate;
+    int32_t link, run, end;
+} Entry;
+
+typedef struct {
+    double dist;
+    int32_t prev, seen;
+} Reach;
+
+typedef struct {
+    int32_t n_nodes, n_states;      /* n_states: the kept ones */
+    Entry *entries;                 /* by the new numbers */
+    int32_t *run;                   /* run[node] .. run[node + 1]: the states entered at the node */
+    int32_t *ar_ptr, *ar_state;     /* as the caller's, with the new numbers and the kept states only */
+} Plan;
+
+EXPORT void ntg1_plan_free_1(void *plan) {
+    Plan *p = (Plan *)plan;
+    if (!p)
+        return;
+    free(p->entries);
+    free(p->run);
+    free(p->ar_ptr);
+    free(p->ar_state);
+    free(p);
+}
+
+/* The plan of the network of ``ntg1_through_kept``'s arguments (``kept`` NULL: all of
+ * it), in *plan. Returns 0; -1 when memory runs out; -2 for a network whose states are
+ * not each entered at one place of one node's list (the caller then searches with
+ * ``ntg1_through_kept``). The caller's arrays are not needed after the call. */
+EXPORT int ntg1_plan_new_1(int32_t n_nodes, int32_t n_states,
+                           const int32_t *st_link, const int32_t *st_exit, const double *st_head,
+                           const double *st_rate,
+                           const int32_t *en_ptr, const int32_t *en_state, const double *en_cost,
+                           const int32_t *ar_ptr, const int32_t *ar_state,
+                           const uint8_t *kept, void **plan) {
+    int rc = 0;
+    int32_t m = 0, arrivals = 0;
+    Plan *p = (Plan *)calloc(1, sizeof(Plan));
+    int32_t *number = (int32_t *)malloc((size_t)(n_states ? n_states : 1) * sizeof(int32_t));
+    *plan = NULL;
+    if (!p || !number) {
+        rc = -1;
+        goto done;
+    }
+    for (int32_t s = 0; s < n_states; s++)
+        number[s] = -1;
+    p->n_nodes = n_nodes;
+    p->run = (int32_t *)malloc((size_t)(n_nodes + 1) * sizeof(int32_t));
+    p->ar_ptr = (int32_t *)malloc((size_t)(n_nodes + 1) * sizeof(int32_t));
+    if (!p->run || !p->ar_ptr) {
+        rc = -1;
+        goto done;
+    }
+    for (int32_t node = 0; node < n_nodes; node++) {
+        p->run[node] = m;
+        for (int32_t k = en_ptr[node]; k < en_ptr[node + 1]; k++) {
+            int32_t s = en_state[k];
+            if (s < 0 || s >= n_states || st_exit[s] < 0 || st_exit[s] >= n_nodes) {
+                rc = -2;
+                goto done;
+            }
+            if (kept && !kept[st_link[s]])
+                continue;
+            if (number[s] >= 0) {       /* entered twice: no run can hold it */
+                rc = -2;
+                goto done;
+            }
+            number[s] = m++;
+        }
+    }
+    p->run[n_nodes] = m;
+    p->n_states = m;
+    p->entries = (Entry *)calloc((size_t)(m ? m : 1), sizeof(Entry));
+    if (!p->entries) {
+        rc = -1;
+        goto done;
+    }
+    for (int32_t node = 0; node < n_nodes; node++)
+        for (int32_t k = en_ptr[node]; k < en_ptr[node + 1]; k++) {
+            int32_t s = en_state[k];
+            if (number[s] < 0)
+                continue;
+            Entry *e = &p->entries[number[s]];
+            e->cost = en_cost[k];
+            e->head = st_head[s];
+            e->rate = st_rate[s];
+            e->link = st_link[s];
+            e->run = p->run[st_exit[s]];
+            e->end = p->run[st_exit[s] + 1];
+        }
+    /* the arrivals: a state that is not kept, or kept and entered nowhere, is never
+     * reached, and ``through`` passes it over */
+    for (int32_t k = 0; k < ar_ptr[n_nodes]; k++)
+        if (ar_state[k] >= 0 && ar_state[k] < n_states && number[ar_state[k]] >= 0)
+            arrivals++;
+    p->ar_state = (int32_t *)malloc((size_t)(arrivals ? arrivals : 1) * sizeof(int32_t));
+    if (!p->ar_state) {
+        rc = -1;
+        goto done;
+    }
+    arrivals = 0;
+    for (int32_t node = 0; node < n_nodes; node++) {
+        p->ar_ptr[node] = arrivals;
+        for (int32_t k = ar_ptr[node]; k < ar_ptr[node + 1]; k++)
+            if (ar_state[k] >= 0 && ar_state[k] < n_states && number[ar_state[k]] >= 0)
+                p->ar_state[arrivals++] = number[ar_state[k]];
+    }
+    p->ar_ptr[n_nodes] = arrivals;
+done:
+    free(number);
+    if (rc)
+        ntg1_plan_free_1(p);
+    else
+        *plan = p;
+    return rc;
+}
+
+/* The bytes one call of ``ntg1_plan_search_1`` takes for itself while it runs (without
+ * its queue, which stays small): what a thread more costs. */
+EXPORT int64_t ntg1_plan_search_bytes_1(const void *plan) {
+    const Plan *p = (const Plan *)plan;
+    return (int64_t)(p->n_states ? p->n_states : 1) * (int64_t)(sizeof(Reach) + sizeof(int32_t));
+}
+
+/* ``ntg1_through_kept`` on a plan: sources, border and used_links as there (nodes and
+ * links by the caller's numbers). Returns 0, or -1 when memory runs out. */
+EXPORT int ntg1_plan_search_1(const void *plan,
+                              const int32_t *sources, int32_t n_sources,
+                              const int32_t *border, int32_t n_border,
+                              uint8_t *used_links) {
+    const Plan *p = (const Plan *)plan;
+    const Entry *entries = p->entries;
+    int rc = 0;
+    size_t m = (size_t)(p->n_states ? p->n_states : 1);
+    Reach *reach = (Reach *)calloc(m, sizeof(Reach));
+    int32_t *traced = (int32_t *)calloc(m, sizeof(int32_t));
+    Heap heap = {NULL, 0, 0};
+    if (!reach || !traced) {
+        rc = -1;
+        goto done;
+    }
+    for (int32_t q = 0; q < n_sources; q++) {
+        int32_t stamp = q + 1, source = sources[q];
+        int64_t n = 0;
+        heap.size = 0;
+        for (int32_t s = p->run[source]; s < p->run[source + 1]; s++) {
+            reach[s].dist = entries[s].cost;
+            reach[s].prev = -1;
+            reach[s].seen = stamp;
+            if (push(&heap, entries[s].cost, n++, s)) {
+                rc = -1;
+                goto done;
+            }
+        }
+        while (heap.size > 0) {
+            Item it = pop(&heap);
+            if (it.d > reach[it.s].dist)
+                continue;
+            const Entry *from = &entries[it.s];
+            int32_t link = from->link, end = from->end;
+            double h = from->head, rate = from->rate;
+            for (int32_t t = from->run; t < end; t++) {
+                const Entry *e = &entries[t];
+                if (e->link == link)
+                    continue;
+                double nd = it.d + e->cost;
+                nd = nd + bend(rate, h, e->head);
+                Reach *r = &reach[t];
+                if (r->seen != stamp || nd < r->dist) {
+                    r->dist = nd;
+                    r->prev = it.s;
+                    r->seen = stamp;
+                    if (push(&heap, nd, n++, t)) {
+                        rc = -1;
+                        goto done;
+                    }
+                }
+            }
+        }
+        for (int32_t b = 0; b < n_border; b++) {
+            int32_t target = border[b];
+            if (target == source)
+                continue;
+            int32_t best = -1;
+            for (int32_t k = p->ar_ptr[target]; k < p->ar_ptr[target + 1]; k++) {
+                int32_t s = p->ar_state[k];
+                if (reach[s].seen == stamp && (best < 0 || reach[s].dist < reach[best].dist))
+                    best = s;
+            }
+            while (best >= 0 && traced[best] != stamp) {
+                traced[best] = stamp;
+                used_links[entries[best].link] = 1;
+                best = reach[best].prev;
+            }
+        }
+    }
+done:
+    free(reach);
+    free(traced);
+    free(heap.items);
+    return rc;
+}
