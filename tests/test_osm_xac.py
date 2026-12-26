@@ -503,6 +503,49 @@ class RuleTests(unittest.TestCase):
         self.assertEqual((report["levels"][0]["parts_left"], report["outside_places"]), (3, 2))
         self.assertEqual(ox.group_classes(views, [[("A", 1), ("B", 1)]]), {"B": {1: 0}})
 
+    def test_every_motorway_has_the_class_of_a_motorway(self):
+        """The disc has no motorway in tile B, and a new one took the class of the main road beside it
+        there (Poland's S61): it is of class 0 between the tiles A and C, also where another road of class 0
+        joins them, and so is one that the disc has with class 1. A stub that joins nothing sinks."""
+        from types import SimpleNamespace as NS
+        from ntg1 import osm_xac as ox
+        from ntg1.xac_tile import TileLink
+        mw = {"highway": "motorway", "oneway": "yes"}
+        out, back, minor = 0x08 | 0x20, 0x10 | 0x20, 0x01
+
+        def tile(x, words, old, border):
+            nodes = {0: (x, 0), 1: (x + 50000, 0), 2: (x, 20), 3: (x + 50000, 20)}
+            links = {i: TileLink(i, a, b, w | words) for i, a, b, w in ((0, 0, 1, out), (1, 2, 3, back))}
+            info = {i: dict(tags=mw, old=(8 * i, True) if old else None, names=[]) for i in links}
+            return ox.NewTile(NS(nodes=nodes, links=links), info, {n: 100 + n for n in border})
+        a, b, c = tile(0, 0, True, (0, 1, 2, 3)), tile(50000, minor, False, (0, 1, 2, 3)), tile(100000, 0, True, (0, 1, 2, 3))
+        views = {k: ox.class_view(t) for k, t in zip("ABC", (a, b, c))}
+        self.assertEqual(ox.low_motorways(b), {0: 0, 1: 0})
+        self.assertEqual((ox.low_motorways(a), ox.group_classes(views)), ({}, {"B": {0: 0, 1: 0}}))
+        # a road of class 0 around it (the way via Bialystok) joins A and C already: no part of the
+        # network is stranded for want of the motorway, which is of class 0 all the same
+        b.tile.nodes[6] = (75000, 40000)
+        for i, (n, m) in enumerate(((0, 6), (6, 1), (2, 6), (6, 3)), 4):
+            b.tile.links[i] = TileLink(i, n, m, 0x20)
+            b.link_info[i] = dict(tags={"highway": "trunk"}, old=(8 * i, True), names=[])
+        unraised = ({i: p[:3] + (b.tile.links[i].word & 7,) + p[4:] for i, p in ox.class_view(b)[0].items()}, ox.class_view(b)[1])
+        self.assertEqual(ox.group_classes(dict(views, B=unraised)), {})
+        self.assertEqual(ox.group_classes(dict(views, B=ox.class_view(b))), {"B": {0: 0, 1: 0}})
+        # one carriageway on a road of the disc of class 1, the other on none (the D10): both alike
+        b.link_info[0] = dict(b.link_info[0], old=(8, True))
+        self.assertEqual(ox.group_classes(dict(views, B=ox.class_view(b))), {"B": {0: 0, 1: 0}})
+        # one OSM closes, and one the disc has as a road being built, stay as they are
+        b.link_info[1] = dict(b.link_info[1], tags=dict(mw, access="no"))
+        b.tile.links[0] = TileLink(0, 0, 1, out | 0x06)
+        self.assertEqual(ox.low_motorways(b), {})
+        # 2 km of one carriageway that end in a field: nobody can drive on or back, so it sinks again
+        b = tile(50000, 0, True, (0, 1, 2, 3))
+        b.tile.nodes[5] = (75000, -2000)
+        b.tile.links[2] = TileLink(2, 0, 5, out | minor)
+        b.link_info[2] = dict(tags=mw, old=None, names=[])
+        self.assertEqual(ox.low_motorways(b), {2: 0})
+        self.assertEqual(ox.group_classes(dict(views, B=ox.class_view(b))), {"B": {2: 4}})
+
     def test_replace_unit(self):
         from struct import pack, unpack_from
         from ntg1 import osm_xac as ox
