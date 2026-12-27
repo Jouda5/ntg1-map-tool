@@ -844,8 +844,8 @@ def iter_names(lit, ref: Ref, cache: Optional[dict] = None) -> Iterator[tuple]:
 
     ``ref`` points at a name page (type 48: the list is that page) or at a
     letter index (type 50). A letter index gives the first name (field 45)
-    and the number of names (field 101); the names fill consecutive type-48
-    pages, and its letter items point at the first name of each letter.
+    and the number of names (field 101). The pages can span blocks and
+    contain intervening letter indexes, which do not count as names.
     """
     cache = {} if cache is None else cache
     hit = lit.resolve(ref, cache)
@@ -863,8 +863,24 @@ def iter_names(lit, ref: Ref, cache: Optional[dict] = None) -> Iterator[tuple]:
         block, page, start = first
         index = block.records.index(page)
         start = start or 0
-        while left > 0 and index < len(block.records):
+        limit = None
+        while left > 0:
+            if index >= len(block.records) or block.records[index].type == 128:
+                number = block.index + 1
+                if limit is None:
+                    # A Patched view can include blocks not yet in the header.
+                    limit = len(lit.blocks())
+                if number >= limit:
+                    break
+                block = cache.get(number)
+                if block is None:
+                    block = cache[number] = lit.decode_block(number)
+                index, start = 0, 0
+                continue
             page = block.records[index]
+            if page.type == 50:
+                index, start = index + 1, 0
+                continue
             if page.type != 48:
                 break
             names = block.names(page)
