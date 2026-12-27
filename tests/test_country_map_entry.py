@@ -415,9 +415,9 @@ class LuxembourgEntryTests(unittest.TestCase):
         self.assertEqual(new[:len(disc)], disc)                 # byte for byte, in their order
 
     def test_a_name_the_original_has_without_a_street_record(self):
-        """A name of a street list that leads to no street record: Lithuania's V19 list
-        has one (it leads to a set, Dec 21). In the original it is let be, and counted; a
-        name the update leaves so is a fault."""
+        """A name of a street list that leads to no street record. None is known in the
+        original since groups with items are read right (Lithuania seemed to have one), but
+        one would be let be, and counted; a name the update leaves so is a fault."""
         from ntg1.lit_records import Field
         s = lu.Session(self.lit, self.first, self.last)
         c = next(c for c in lu.communes(s) if c.usable and len(c.names) > 3)

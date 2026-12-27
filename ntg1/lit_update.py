@@ -1219,8 +1219,9 @@ def _commune_name(session: Session, c) -> str:
 
 def _bare_names(session: Session, found: list) -> list:
     """(block, entry) of what the names of the communes' lists lead to where that is no
-    street record (``Commune.names`` with no records), inside the country. The original
-    has a few: Lithuania one, a name that leads to a set of two items (V19, Dec 21)."""
+    street record (``Commune.names`` with no records), inside the country. None is known in
+    the original: Lithuania's one (V19, Dec 21) leads to a set of two groups with items,
+    whose records were not found before ``Session.members``."""
     return sorted({(ref.block, ref.entry) for c in found for _, _, item, records in c.names
                    for ref in [item[-1].value] if not records and isinstance(ref, Ref) and session.inside(ref)})
 
