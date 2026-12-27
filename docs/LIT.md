@@ -187,6 +187,36 @@ numbers), kind 3 is a plain range. Rue Grimaldi, Monaco decodes to
 `1 2 3 5 5–7 8 9–15 10 12–18 … 49`. The explicit form (flag `0x40`) has
 fields 49 first, 48 last, 50 kind, 138 text, 34 position, 113.
 
+**Which record answers a house number.** A name in a street list leads to one
+record, to a group, or to a name-level set (below). In a set the unit first
+asks for the place or postcode and then looks only through the records of that
+item; the records of a group it looks through together. The rest comes from
+more than 4,500 answers of the V19 application in the simulator for Lithuanian
+addresses (Dec 27), not from its code. A model of these rules then put 559 of
+575 addresses in the seven other countries round the Baltic Sea within 25 m of
+where the application did:
+
+1. Of all ranges of these records that have the number, one that starts with
+   it wins, then the smallest first number, then the smallest last one
+   (`lit_records.answering_range`). So `3-39` in one village takes number 7
+   from `5-9` in the next, and a number that is a range of its own comes
+   before every range that starts below it. When several records have a range
+   that starts with the number, the unit can take any: for 53 numbers that two
+   records had alone the first record answered 24 times and the second 29, and
+   where one of two such ranges was shorter, that one answered 16 times of 27.
+2. Around the record's position the unit takes the nearest road of the same
+   name, in a square of 100 m to each side (that explains 255 of 260 positions
+   tried near the limit, a circle of 100 m 215).
+3. On that road it looks for the *first* number of the range (above), in the
+   first group of the road's record that has it, and shows the place.
+4. When the road does not have that number, it asks the roads that the tile's
+   MMI table ties to it: one in the same commune in 77 of 78 cases, one in
+   another commune in 1 of 20.
+5. Otherwise the destination is the record's own position.
+
+A range that starts with 0 gives no destination. In a twelfth of V19's
+blocks (2.9 million ranges) there is none.
+
 ## Counts (V19)
 
 38 countries, 409,120 towns and places, 260,671 postcode areas,
@@ -415,8 +445,23 @@ change:
   range to where the routing tile has the range's first number, so a new
   range has only the numbers of one side of one link, every second one, as
   the disc's ranges do, and the disc's ranges stay as they are. A record
-  that would have more than 137 items (the most on V19) gets ranges over
+  that would have more than 3,330 items (the most on V19, where 4,499
+  records have more than 137; the unit finds the numbers behind the 255th
+  item as well, 24 of 24 asked in Croatia) gets ranges over
   2, 4, 8 ... link sides instead.
+- Which numbers *the records lack* is judged by what the unit looks through
+  together (`Commune.by_name`): what the record of one village has is no use to
+  the other village of a name-level set, or to the street list of a village
+  entered by its own name. A street in several pieces gives a record near them
+  the numbers of all its pieces.
+- *A number the unit would show elsewhere* (the rules above): another record
+  answers it, or the first number of its range is far down the road. Where that
+  is more than 300 m farther from the house than need be, the number goes, as a
+  range of its own, into the record that brings the unit to the house. A house
+  more than 80 m from its road counts as one the routing tile does not have.
+  The number stays as it was where that record has explicit ranges, where its
+  block has no room, and where the unit shows another house with that number:
+  it cannot tell two villages of a group apart.
 - *Village addresses* (`addr:place` and no street; Czechia has 1.41 M):
   the original keeps them in a street record named like the village (4,363
   Czech records carry a town's name). Each number goes to the nearest

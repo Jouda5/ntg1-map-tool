@@ -8,7 +8,9 @@ rebuilt routing tiles into it:
 
 * a street the data has (same name, a record within ``MATCH_M`` of the road) keeps its
   records; a record whose position is no longer on the road moves onto it, and house
-  numbers the road has in OpenStreetMap are added to the nearest record;
+  numbers the road has in OpenStreetMap are added to the nearest record; a number that the
+  unit would show far from its house gets a range of its own in the record that leads
+  there (``_settle_numbers``);
 * a street the data lacks gets a name in the street list of the commune around it (at
   its place in the list's order, the letter indexes follow), a street record with its
   position, house numbers and crossing streets, and a place in the street set of the
@@ -38,8 +40,9 @@ from typing import Optional
 
 from .lit import LitError
 from .lit_build import controls_for
-from .lit_country import _TYPE_WORDS, _all_refs, add_house_numbers
-from .lit_records import Field, Record, Ref, Struct, decode_block, from_plain, house_numbers, plain, sharing
+from .lit_country import _TYPE_WORDS, _all_refs, add_house_numbers, add_single_numbers
+from .lit_records import (Field, Record, Ref, Struct, answering_range, decode_block, from_plain, house_numbers, plain,
+                          sharing)
 from .lit_writer import encode_block, encode_text, set_page_names
 from .model import distance_m
 from .osm_house_numbers import MAX_M, _scale
@@ -51,6 +54,8 @@ KEEP_M = 60.0               # ... and keeps its position when it is this near
 NEAR_M = 1500.0             # a new street joins the commune of a street record this near
 JOIN_M = 300.0              # pieces of one name this near each other are one street
 PLACE_M = 2000.0            # a village address goes to a record named like the village this near
+UNIT_M = 100.0              # the unit looks for the road of a street record this far to each side of it
+ASTRAY_M = 300.0            # a number shown this much farther from its house than need be is moved
 EXPAND = {"Ä": "AE", "Ö": "OE", "Ü": "UE", "ß": "SS"}
 UMLAUTS = "ÄÖÜ"
 PUNCTUATION = " '.,-"
@@ -402,6 +407,12 @@ class Session:
         self.changed[id(record)] = record
         self.grown[self.where[id(record)]] += grow
         self.total += grow
+
+    def put_numbers(self, record, numbers: Struct, grow: int) -> None:
+        """``numbers`` (structure 4098), about ``grow`` bytes more, as the record's house numbers."""
+        record.fields = [f for f in record.fields if not (f.id == 52 and f.sub == 10)] + [
+            Field(52, 10, self.shared(numbers))]
+        self.touch(record, grow)
 
     def insert_record(self, block: int, at: int, record, grow: int) -> None:
         self.blocks[block].records.insert(at, record)
@@ -1191,6 +1202,30 @@ class Commune:
             self.localities.append((loc, lst))
             ref = loc.get(520)
 
+    def asked(self, ref) -> list:
+        """The street records a name leads to, in the lists the unit looks through for a
+        house number: one list, or one for each item of a name-level set, of which the unit
+        asks for the place or postcode first."""
+        r, item = self.s.hit(ref) if ref is not None and self.s.inside(ref) else (None, None)
+        refs = [it[-1].value for it in r.items] if r is not None and item is None and r.type == SET else [ref]
+        return [some for some in ([*{id(m): m for m in self._records(x)}.values()] for x in refs) if some]
+
+    def by_name(self) -> dict:
+        """{normalized street name: what the unit looks through for a house number}: the lists
+        of ``asked`` for the commune's names, and those of its localities where they differ (a
+        village entered by its own name has a street list of its own)."""
+        from .model_osm import normalize_name
+        lists = defaultdict(list)
+        for text, _, item, _ in self.names:
+            lists[normalize_name(text)] += self.asked(item[-1].value)
+        for _, lst in self.localities:
+            for page in lst.pages if lst is not None else ():
+                for k, item in enumerate(page.items):
+                    have = lists[normalize_name(lst.text(page, k))]
+                    have += [some for some in self.asked(item[0].value)
+                             if not any([*map(id, some)] == [*map(id, x)] for x in have)]
+        return lists
+
     def _records(self, ref, depth: int = 0) -> list:
         """The street records a name, a group or a set leads to."""
         if ref is None or not self.s.inside(ref) or depth > 4:
@@ -1279,6 +1314,109 @@ def _numbers(record) -> Optional[set]:
             return None
         out.update(range(a, b + 1, step))
     return out
+
+
+def _places(street: dict) -> dict:
+    """{number: [the places OSM has it at]} of a street of ``Roads.streets``."""
+    out = defaultdict(list)
+    for point, number in street["numbers"]:
+        out[number].append(point)
+    return out
+
+
+def _add_missing(session, missing: dict, count: Counter) -> None:
+    """House numbers that a name's records lack: {id(record): (record, {number: the side of
+    the link its house is on})}, from all pieces of the street at once, so that
+    ``add_house_numbers`` can keep the record within the items it may have."""
+    for r, more in missing.values():
+        need = 2 * len(more) + 4
+        if not session.room(session.where[id(r)], need):
+            count["numbers_not_added"] += len(more)
+            continue
+        session.put_numbers(r, add_house_numbers(r.get(52, 10), more), need)
+        count["numbers_added"] += len(more)
+        count["records_with_new_numbers"] += 1
+
+
+def _in_reach(p, q) -> bool:
+    """Whether the unit finds a road at ``q`` for a street record at ``p``: it looks in a
+    square of ``UNIT_M`` to each side, not in a circle (docs/LIT.md)."""
+    return distance_m(p, (q[0], p[1])) <= UNIT_M and distance_m(p, (p[0], q[1])) <= UNIT_M
+
+
+def _settle_numbers(session, choices: list, streets: list, count: Counter) -> None:
+    """House numbers the unit would show somewhere else go into the record at the house,
+    each as a range of its own.
+
+    Of the records it looks through, the unit takes the one whose range answers the number
+    (``lit_records.answering_range``), looks for that range's *first* number on the road of
+    the name at the record (``_in_reach``) and shows its place; without it, the record's own
+    (docs/LIT.md). So 3-39 in one village takes number 7 from 5-9 in the next, and shows
+    house 3. A number that is a range of its own comes before every longer range that has
+    it, and is looked for itself.
+
+    ``choices``: the lists of records of one name that are looked through together
+    (``Commune.by_name``). ``streets``: the streets of the name, each ({id(record)} of the
+    records near it, {number: [the places OSM has it at]}, its roads). A number is moved
+    only where it is shown more than ``ASTRAY_M`` farther from every house that has it than
+    it has to be."""
+    if not streets:
+        return
+    near_to = defaultdict(list)         # id(record) -> the streets near it (their places in ``streets``)
+    for k, (near, _, _) in enumerate(streets):
+        for r in near:
+            near_to[r].append(k)
+    on_road = {}                        # (street, number) -> its places that the routing tile has
+
+    def places_on_road(k: int, number: int) -> list:
+        got = on_road.get((k, number))
+        if got is None:                 # a house farther than MAX_M from the road is not in the tile
+            _, numbers, roads = streets[k]
+            got = on_road[k, number] = [p for p in numbers.get(number, ()) if _nearest_on(roads, p)[0] <= MAX_M]
+        return got
+    for group in choices:
+        homes = defaultdict(list)       # number -> its places
+        for k in sorted({k for r in group for k in near_to.get(id(r), ())}):
+            for number, places in streets[k][1].items():
+                homes[number] += places
+        if not homes:
+            continue
+        at = [session.native(r, r.get(34)) for r in group]
+        ranges = [house_numbers(r.get(52, 10)) if r.get(52, 10) is not None else [] for r in group]
+        road = []                       # the street each record is at, None without one there
+        for r, p in zip(group, at):
+            _, q, k = min(((*_nearest_on(streets[k][2], p), k) for k in near_to.get(id(r), ())), default=(None,) * 3)
+            road.append(k if k is not None and _in_reach(p, q) else None)
+
+        def astray(i: int, number: int, places: list) -> float:
+            """Metres from the nearest of ``places`` to where the unit shows ``number`` of record ``i``."""
+            shown = places_on_road(road[i], number) if road[i] is not None else ()
+            return min(distance_m(p, q) for p in places for q in shown or [at[i]])
+        alone = defaultdict(list)       # place in the group -> the numbers that record should answer
+        for number, places in sorted(homes.items()):
+            answer = answering_range(ranges, number)
+            if answer is None:
+                continue
+            first, having = answer
+            now = max(astray(j, first, places) for j in having)
+            if now <= ASTRAY_M:
+                continue
+            best, _, i = min((astray(i, number, places), min(distance_m(at[i], p) for p in places), i)
+                             for i in range(len(group)))
+            if now > best + ASTRAY_M:
+                count["numbers_astray"] += 1
+                if first != number or i not in having:
+                    alone[i].append(number)
+        for i, some in alone.items():
+            r = group[i]
+            if _numbers(r) is None:     # ranges this module does not rewrite
+                continue
+            hs, some = add_single_numbers(r.get(52, 10), some)
+            need = 3 * len(some) + 4    # a number alone takes 1 byte up to 62, then 3, from 16,384 on 4
+            if not some or not session.room(session.where[id(r)], need):
+                continue
+            session.put_numbers(r, hs, need)
+            count["numbers_settled"] += len(some)
 
 
 def osm_streets(roads: list, addresses: list) -> list:
@@ -1829,8 +1967,11 @@ def _streets_in_session(lit, first: int, last: int, roads, addresses, incoming: 
     s.ordered = {id(c) for c in all_communes
                  if [s.key(n[0]) for n in c.names] == sorted(s.key(n[0]) for n in c.names)}
     by_key = defaultdict(list)          # normalized name -> [(commune, name entry index, record, native position)]
+    asked = defaultdict(list)           # normalized name -> its records, in the lists of ``Commune.by_name``
     grid = _RecordGrid()                # all street records by place
     for c in all_communes:
+        for key, lists in c.by_name().items():
+            asked[key] += lists
         for i, (text, page, item, records) in enumerate(c.names):
             for r in records:
                 pos = s.native(r, r.get(34))
@@ -1854,15 +1995,22 @@ def _streets_in_session(lit, first: int, last: int, roads, addresses, incoming: 
                                      [s.key(n[0]) for n in c.names])
         return got
     new_item = {}                       # (id(commune), key) -> _To of the new name
-    numbered = set()                    # ids of the records that got house numbers
     added = []                          # (the street as ``_NewStreet``, commune, name ref, record)
     named = (None, None)                # (a name's key, its records as ``_NameGrid``)
+    placed, missing = [], {}            # the streets of that name for ``_settle_numbers``, and for ``_add_missing``
+    lists_of = {}                       # id(record of that name) -> the lists it is in
     for st in roads.streets(addresses):
         count["osm_streets"] += 1
         if tell is not None and count["osm_streets"] % 2000 == 0:
             tell(roads.done)
         if st["key"] != named[0]:       # the streets come one name at a time
+            _add_missing(s, missing, count)
+            _settle_numbers(s, asked.get(named[0], []), placed, count)
             named = (st["key"], _NameGrid(by_key.get(st["key"], [])))
+            placed, missing, lists_of = [], {}, defaultdict(list)
+            for some in asked.get(st["key"], ()):
+                for r in some:
+                    lists_of[id(r)].append(some)
         near = [(d, c, i, r, pos) for c, i, r, pos in named[1].near(st["segments"])
                 for d in [_nearest_on(st["segments"], pos)[0]] if d <= MATCH_M]
         if near:
@@ -1876,31 +2024,27 @@ def _streets_in_session(lit, first: int, last: int, roads, addresses, incoming: 
                                 f.value = spot
                         s.touch(r)
                         count["positions_moved"] += 1
+            if st["numbers"]:
+                placed.append(({id(r) for _, _, _, r, _ in near}, _places(st), st["segments"]))
             # house numbers the records lack, each to the record nearest to it
             have = {id(r): _numbers(r) for _, _, _, r, _ in near}
-            known = set().union(*[v for v in have.values() if v])
-            extra, links = defaultdict(dict), set(st["segments"])     # id(record) -> {number: its side of a link}
+            for r in have.keys() & missing.keys():
+                have[r] |= missing[r][1].keys()
+            # what is found with each record, by every list the unit can come to it with
+            known = {r: set.intersection(*[set().union(*(have.get(id(m)) or () for m in some)) for some in lists_of[r]])
+                     for r in have}
+            everywhere = set.intersection(*known.values())
+            links = set(st["segments"])
             for point, number in st["numbers"]:
-                if number in known or number >= 1 << 20:
+                if number in everywhere or number >= 1 << 20:
                     continue
                 d, c, i, r, pos = min(near, key=lambda n: distance_m(n[4], point))
+                if number in known[id(r)]:
+                    continue
                 if have[id(r)] is None:
                     count["numbers_not_added"] += 1
                 else:
-                    extra[id(r)].setdefault(number, _link_side(all_roads, point, links))
-            for d, c, i, r, pos in near:
-                more = extra.get(id(r))
-                if not more or id(r) in numbered:
-                    continue
-                if not s.room(s.where[id(r)], 2 * len(more) + 4):
-                    count["numbers_not_added"] += len(more)
-                    continue
-                hs = s.shared(add_house_numbers(r.get(52, 10), more))
-                r.fields = [f for f in r.fields if not (f.id == 52 and f.sub == 10)] + [Field(52, 10, hs)]
-                s.touch(r, 2 * len(more) + 4)
-                count["numbers_added"] += len(more)
-                count["records_with_new_numbers"] += 1
-                numbered.add(id(r))
+                    missing.setdefault(id(r), (r, {}))[1].setdefault(number, _link_side(all_roads, point, links))
             continue
 
         # a street the data lacks
@@ -1974,7 +2118,9 @@ def _streets_in_session(lit, first: int, last: int, roads, addresses, incoming: 
         new_item[(id(c), st["key"])] = name_ref = _To(*name_page)
         added.append((_NewStreet(st), c, name_ref, record))
         count["added"] += 1
-        count["added_with_numbers"] += 1 if hs else 0
+        if hs:
+            count["added_with_numbers"] += 1
+            _settle_numbers(s, [[record]], [({id(record)}, _places(st), st["segments"])], count)
         _widen(s, c.record, anchor)
         # the localities the neighbouring street belongs to
         for li in c.sets_of.get(id(neighbour), ()):
@@ -1984,6 +2130,9 @@ def _streets_in_session(lit, first: int, last: int, roads, addresses, incoming: 
             else:
                 count["added_to_locality"] += 1
                 _widen(s, loc, anchor)
+
+    _add_missing(s, missing, count)
+    _settle_numbers(s, asked.get(named[0], []), placed, count)
 
     # addresses of villages without street names: on the record named like the village
     extra = defaultdict(dict)
@@ -2006,12 +2155,11 @@ def _streets_in_session(lit, first: int, last: int, roads, addresses, incoming: 
         more = {n: side for n, side in more.items() if n not in have}
         if not more:
             continue
-        if not s.room(s.where[rid], 2 * len(more) + 4):
+        need = 2 * len(more) + 4
+        if not s.room(s.where[rid], need):
             count["numbers_not_added"] += len(more)
             continue
-        hs = s.shared(add_house_numbers(r.get(52, 10), more))
-        r.fields = [f for f in r.fields if not (f.id == 52 and f.sub == 10)] + [Field(52, 10, hs)]
-        s.touch(r, 2 * len(more) + 4)
+        s.put_numbers(r, add_house_numbers(r.get(52, 10), more), need)
         count["place_numbers_added"] += len(more)
         count["place_records_with_new_numbers"] += 1
 
@@ -2064,6 +2212,7 @@ def _streets_in_session(lit, first: int, last: int, roads, addresses, incoming: 
     # written (the records by name and by place, the roads by place, the communes' names
     # as sets: Germany's update grew by 2.5 GB between its blocks decoded and here)
     by_key = grid = all_roads = records_by_id = names_of = named_of = new_item = added = record_of = named = None
+    asked = placed = missing = lists_of = None
     roads.forget()
     blocks, remap = s.finish()
     return blocks, remap, s.total, s.short, Counter(s.moved)

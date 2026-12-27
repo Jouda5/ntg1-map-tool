@@ -437,7 +437,7 @@ def _plain(text: str) -> str:
     return fold(text).upper()
 
 
-MOST_ITEMS = 137                # of one record's numbers: the most that V19 has
+MOST_ITEMS = 3330               # of one record's numbers: the most that V19 has (4,499 records have more than 137)
 
 
 def _number_runs(numbers) -> list:
@@ -496,11 +496,21 @@ def add_house_numbers(old: Optional[Struct], numbers: dict) -> Struct:
                 out.append((a, b))
                 joined = 1
     new = [(a, _range_items(a, b)) for a, b in sorted(out)]
-    if at + sum(len(some) for _, some in new) > 255:    # the count is one byte: one run over all of them
-        had = () if old is None else (n for a, b, step in house_numbers(old) for n in range(a, b + 1, step))
-        return house_struct(set(had) | set(numbers))
     fields = old.fields if old is not None else [Field(89, 0, 0), Field(88, 0, 0)]
-    return Struct(4098, fields, [item for _, some in heapq.merge(kept, new, key=lambda x: x[0]) for item in some])
+    # a number alone comes before the range that starts with it, as on the disc
+    return Struct(4098, fields, [item for _, some in heapq.merge(new, kept, key=lambda x: x[0]) for item in some])
+
+
+def add_single_numbers(old: Optional[Struct], numbers: list) -> tuple:
+    """(``old`` with each of ``numbers`` as a range of its own, the numbers it had room for:
+    a record has ``MOST_ITEMS`` items at most). A number of its own is what the unit takes
+    first, before every longer range that has it (``lit_records.answering_range``)."""
+    has = set() if old is None else {a for a, b, _ in house_numbers(old) if a == b}
+    items = [] if old is None else old.items
+    more = sorted(set(numbers) - has)[:max(0, MOST_ITEMS - len(items))]
+    if not more:
+        return old, []
+    return add_house_numbers(old, {n: ("alone", n) for n in more}), more
 
 
 def streets_from_model(block: Block, model, towns: Optional[list] = None) -> tuple:

@@ -12,7 +12,8 @@ from ntg1 import gdb_country as gc
 from ntg1.lit import LitError
 from ntg1 import lit_update as lu
 from ntg1.lit_country import house_struct
-from ntg1.lit_records import Field, Record, Ref, house_numbers
+from ntg1.lit_records import Field, Record, Ref, answering_range, house_numbers
+from ntg1.model_osm import normalize_name
 
 MOTORWAY_WORD = 0x0001                  # functional class 2, both ways
 LOCAL_WORD = 0x0004                     # functional class 5
@@ -308,6 +309,26 @@ class GroupTests(unittest.TestCase):
         self.assertEqual([r.entry for r in commune._records(Ref(5, 5))], [6, 7])
         self.assertEqual([r.entry for r in commune._records(Ref(5, 8))], [1, 7])
 
+    def test_what_the_unit_looks_through_together(self):
+        """The records of a street or a group, but of a name-level set one item's."""
+        commune = lu.Commune.__new__(lu.Commune)
+        commune.s = s = self.session
+        village = Record(lu.SET, [], [[Field(60, 2, Ref(5, 5))], [Field(60, 2, Ref(5, 1))]], entry=12)
+        s.old.add(5, [village])
+        s.where[id(village)] = 5
+        together = lambda e: [[r.entry for r in some] for some in commune.asked(Ref(5, e))]
+        self.assertEqual((together(1), together(8), together(12)), ([[1]], [[1, 7]], [[6, 7], [1]]))
+        self.assertEqual(commune.asked(None), [])
+
+    def test_a_village_entered_by_its_own_name(self):
+        """The commune's name leads to a group; the villages' own lists to one record of it, or to all."""
+        commune = lu.Commune.__new__(lu.Commune)
+        commune.s, commune.names = self.session, [("RUE DE LA GARE", None, [Field(60, 2, Ref(5, 5))], None)]
+        page = SimpleNamespace(items=[[Field(60, 2, Ref(5, 7))], [Field(60, 2, Ref(5, 5))]])
+        villages = SimpleNamespace(pages=[page], text=lambda page, k: "RUE DE LA GARE")
+        commune.localities = [(None, None), (None, villages)]
+        self.assertEqual([[r.entry for r in some] for some in commune.by_name()[normalize_name("RUE DE LA GARE")]], [[6, 7], [7]])
+
 
 LIT = "ED722a.LIT"
 DIRECTORY_END = 0x1FF8 + 44401 * 6
@@ -385,6 +406,64 @@ class LuxembourgEntryTests(unittest.TestCase):
         self.assertLess(abs(px - (x + 400)) + abs(py - (y + 300)), 150)
         old = next(n for n in bech.names if n[0] == text)
         self.assertIn(missing, lu._numbers(old[3][0]))
+
+    def numbers_after(self, text, roads, addresses):
+        report = {}
+        blocks = lu.update_streets(self.lit, self.first, self.last, roads, addresses, self.incoming, report)
+        after = lu.Session(lu.Patched(self.lit, blocks), self.first, self.last)
+        return report, after, [c.asked(n[2][-1].value) for c in lu.communes(after) for n in c.names if n[0] == text]
+
+    def test_a_new_street_with_a_long_road(self):
+        """23 houses along one link of 600 m: the unit takes a number of their range to house 1."""
+        s = lu.Session(self.lit, self.first, self.last)
+        commune = next(c for c in lu.communes(s) if s.name_text(*s.hit(c.record.get(102))) == "BECH")
+        record = next(n for n in commune.names if n[3])[3][0]
+        x, y = s.native(record, record.get(34))
+        roads = [((x + 300, y + 300), (x + 900, y + 300), 0, (), {"name": "Rue de l'Essai NTG"})]
+        addresses = [((x + 300 + 13 * n, y + 310), "Rue de l'Essai NTG", n) for n in range(1, 47, 2)]
+        report, after, found = self.numbers_after("ESSAI NTG, RUE DE L", roads, addresses)
+        ranges = [house_numbers(found[0][0][0].get(52, 10))]
+        self.assertEqual((report["added"], ranges[0][0]), (1, (1, 45, 2)))
+        self.assertEqual([answering_range(ranges, n) for n in (5, 45)], [(1, [0]), (45, [0])])
+
+    def test_a_number_the_next_village_has(self):
+        """A name in two villages: the unit asks for the village first, so what the record of
+        one has is no use to the other."""
+        s = lu.Session(self.lit, self.first, self.last)
+        single = lambda some: len(some) == 1 and lu._numbers(some[0])
+        text, (a,), (b,) = next((n[0], one, two) for c in lu.communes(s) for n in c.names for lists in [c.asked(n[2][-1].value)]
+                                if len(lists) > 1 for one, two in [lists[:2]] if single(one) and single(two) and one[0] is not two[0]
+                                and lu._numbers(two[0]) - lu._numbers(one[0]) and max(lu._numbers(one[0])) < 1000)
+        (ax, ay), (bx, by) = (s.native(r, r.get(34)) for r in (a, b))
+        number = min(lu._numbers(b) - lu._numbers(a))
+        roads = [((ax, ay), (bx, by), 0, (), {"name": text.title()})]           # a road past both records
+        report, after, found = self.numbers_after(text, roads, [((ax, ay + 10), text.title(), number)])
+        self.assertEqual(report["numbers_added"], 1)
+        self.assertTrue(any(after.native(r, r.get(34)) == (ax, ay) and number in lu._numbers(r)
+                            for lists in found for some in lists for r in some))
+
+    def test_both_pieces_of_a_street_give_their_numbers(self):
+        s = lu.Session(self.lit, self.first, self.last)
+        commune = next(c for c in lu.communes(s) if s.name_text(*s.hit(c.record.get(102))) == "BECH")
+        text, _, _, (record, *_) = next(n for n in commune.names if n[3] and lu._numbers(n[3][0]))
+        x, y = s.native(record, record.get(34))
+        name = text.title()                                                     # two pieces, 340 m from each other
+        roads = [((x - 260, y), (x - 170, y), 0, (), {"name": name}), ((x + 170, y), (x + 260, y), 0, (), {"name": name})]
+        report, after, found = self.numbers_after(text, roads, [((x - 210, y + 10), name, 1001), ((x + 210, y + 10), name, 1003)])
+        self.assertEqual((report["matched"], report["numbers_added"]), (2, 2))
+        self.assertTrue(any({1001, 1003} <= lu._numbers(r) for lists in found for some in lists for r in some))
+
+    def test_more_numbers_than_a_byte_counts(self):
+        """V19 has records with up to 3,330 items; the range of a number alone is one."""
+        s = lu.Session(self.lit, self.first, self.last)
+        commune = next(c for c in lu.communes(s) if s.name_text(*s.hit(c.record.get(102))) == "BECH")
+        text, _, _, (record, *_) = next(n for n in commune.names if n[3] and lu._numbers(n[3][0]))
+        x, y = s.native(record, record.get(34))
+        had, numbers = house_numbers(record.get(52, 10)), range(1001, 2201, 4)
+        report, after, found = self.numbers_after(text, [((x - 40, y), (x + 40, y), 0, (), {"name": text.title()})],
+                                                  [((x + n % 60 - 30, y + 10), text.title(), n) for n in numbers])
+        self.assertEqual((report["numbers_added"], report.get("numbers_not_added", 0)), (300, 0))
+        self.assertIn(had + [(n, n, 1) for n in numbers], [house_numbers(r.get(52, 10)) for lists in found for some in lists for r in some])
 
     def test_house_numbers_in_a_range_per_side_of_a_link(self):
         """A record of the disc whose ranges one run could hold two of, on a street of three
