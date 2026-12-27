@@ -1,13 +1,14 @@
 """LIT record decoder: the TTD schema interpreter (ntg1/lit_records.py)."""
 from __future__ import annotations
 
+import gc
 import unittest
 
 from tests.support import require_iso, member_range, member
 
-from ntg1.lit import LitFile, TokenTable
-from ntg1.lit_records import (Interpreter, Ref, Schema, Struct, decode_block, house_numbers,
-                              iter_names, EV_END)
+from ntg1.lit import LitError, LitFile, TokenTable
+from ntg1.lit_records import (Interpreter, Ref, Schema, Struct, decode_block, decode_block_interpreted,
+                              house_numbers, iter_names, sharing, EV_END, _decode_compiled)
 
 LIT = "ED722a.LIT"
 DIRECTORY_END = 0x1FF8 + 44401 * 6
@@ -52,6 +53,65 @@ MINI = schema(
     ins(0x4026, dest=4),
     ins(0x11),
 )
+
+
+def outcome(decode, data):
+    try:
+        return decode(MINI, data, 7), None
+    except (LitError, IndexError) as e:
+        return None, (type(e), str(e))
+
+
+class CompiledTests(unittest.TestCase):
+    """The functions ``lit_compiled`` writes give what the interpreter gives."""
+
+    DATA = bytes([12, 0x41, 0xFC, 0x01, 0x02, 0x84, 0xFF, 0xFE, 0xFC, 0x00, 0x05, 0xE0, 0x12, 0x34, 0xFF,
+                  0x10, 0x20, 0x35, 0x02, 0x07, 0x03, 0x80])
+
+    def test_the_block_is_read_by_the_compiled_functions(self):
+        self.assertEqual(_decode_compiled(MINI, self.DATA, 7), decode_block_interpreted(MINI, self.DATA, 7))
+        with sharing():
+            self.assertEqual(_decode_compiled(MINI, self.DATA, 7), decode_block_interpreted(MINI, self.DATA, 7))
+
+    def test_the_collector_is_left_as_it_was(self):
+        self.addCleanup(gc.enable if gc.isenabled() else gc.disable)
+        for switch, on in ((gc.enable, True), (gc.disable, False)):
+            switch()
+            decode_block(MINI, self.DATA, 7)
+            self.assertIs(gc.isenabled(), on)
+            self.assertRaises(LitError, decode_block, MINI, self.DATA[:-1], 7)
+            self.assertIs(gc.isenabled(), on)
+
+    def test_every_changed_byte_and_every_cut(self):
+        data = self.DATA
+        changed = [data[:i] + bytes((b,)) + data[i + 1:] for i in range(len(data)) for b in range(256)]
+        for bad in changed + [data[:n] for n in range(len(data))] + [data + b"\x80"]:
+            self.assertEqual(outcome(decode_block, bad), outcome(decode_block_interpreted, bad), bad.hex())
+
+
+class UnusualSchemaTests(unittest.TestCase):
+    """Schemas no disc has, where the compiled code once read another block."""
+
+    def check(self, dispatcher, record, data):
+        start = 9 + len(dispatcher)                     # the record's BEGIN
+        s = schema(ins(0x10), ins(0x26, dest=3), ins(0x11, a=40),
+                   ins(0x10), ins(0x26, dest=4), *dispatcher,
+                   ins(0x8C0, a=start * 10, mask=0x80, value=0),
+                   ins(0x8C0, a=(start + len(record) + 2) * 10, mask=0x80, value=0x80), ins(0xC3),
+                   ins(0x10, fid=9), *record, ins(0x11, a=40),
+                   ins(0x10, fid=128), ins(0x4026, dest=4), ins(0x11))
+        self.assertEqual(decode_block(s, data), decode_block_interpreted(s, data))
+
+    def test_a_disabled_endloop(self):
+        self.check([], [ins(0x26, dest=1), ins(0xA0),
+                        ins(0x80, fid=1), ins(0x80A1), ins(0x80, fid=2)], bytes([8, 0, 2, 0x80]))
+
+    def test_a_repeat_count_set_by_the_dispatcher(self):
+        self.check([ins(0x26, dest=8)], [ins(0x65, fid=4)], bytes([8, 0, 3, 0x80, 0]))
+
+    def test_a_repeat_index_read_by_the_dispatcher(self):
+        self.check([ins(0x863, dest=5, mask=1, value=1)],
+                   [ins(0x26, dest=8), ins(0x81, fid=1, a=8, b=8), ins(0xA2, fid=16)], bytes([8, 0, 2, 1, 0, 0x80]))
 
 
 class InterpreterTests(unittest.TestCase):
