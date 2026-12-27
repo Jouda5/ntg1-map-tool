@@ -665,7 +665,10 @@ where the numbers fall along the link.
 street holds groups: a flags byte (low nibble the left side, high
 nibble the right, of the link's stored direction), the numbers, and a chain
 of link references ([archive/HOUSE-NUMBERS.md](archive/HOUSE-NUMBERS.md)).
-The disc's groups are kept; OSM adds the numbers a street does not have:
+The disc's groups are kept; OSM adds the numbers a street does not have
+(until Dec 28 numbers over 255 and the steps of derived ranges were misread
+here: a number read that is not on the disc was then left out, and one that is
+there but misread was written once more):
 address points (`addr:housenumber` with `addr:street`, on nodes and
 buildings; the leading digits, as the disc stores no letter suffixes) go to
 the nearest link that has a street of that name, within 80 m, on its left or

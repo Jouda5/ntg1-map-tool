@@ -759,15 +759,17 @@ class DiscTests(unittest.TestCase):
         s = next(s for s in self.disc.inspect(m).sections if s.name == name)
         return s, self.disc.read(m.offset + s.offset, s.size)
 
-    def test_unreadable_house_number_record_is_dropped(self):
-        """NL0T's street 3447 has a chain that runs past its record (so do ten of PO1D's):
-        that record comes out empty and is listed; every other record keeps its groups and links."""
+    def test_every_house_number_record_is_kept(self):
+        """Each record keeps its groups and links; NL0T's street 3447 too, whose numbers over
+        32,767 take three bytes (as in ten records of PO1D)."""
         from struct import unpack_from
         from ntg1 import xac_refs
-        _, hn = self.section("ED722_NL0T_1.xac", "HAUSNUMMERN")
+        from ntg1.house_numeric_reader import read_sides
+        from ntg1.housenumbers import HouseNumberDecoder
+        s, hn = self.section("ED722_NL0T_1.xac", "HAUSNUMMERN")
         unreadable = []
         new = xac_refs.rebuild_house_numbers(hn, lambda n, g, c: c, unreadable)
-        self.assertEqual(unreadable, [3447])
+        self.assertEqual(unreadable, [])
 
         def records(section):
             count, t_off, _, _, p_off, _ = unpack_from(">6I", section, 24)
@@ -777,12 +779,12 @@ class DiscTests(unittest.TestCase):
         def groups(recs):                   # [(group head, [(block, word)...])...] per record
             out, prev = [], None
             for i, rec in enumerate(recs):
-                if i == 3447 or rec[:1] == b"\0":
-                    out.append(rec if i != 3447 else None)
+                if rec[:1] == b"\0":
+                    out.append(rec)
                     continue
                 gs, p = [], 0
                 while p < len(rec):
-                    q = p + 1 + xac_refs._SIDE_BYTES[rec[p] & 15] + xac_refs._SIDE_BYTES[rec[p] >> 4]
+                    q = read_sides(rec, p)[-1]
                     head, chain = rec[p:q], []
                     while True:
                         h, item = rec[q], rec[q:q + xac_refs._CHAIN_LENGTH[rec[q] & 0x60]]
@@ -802,8 +804,11 @@ class DiscTests(unittest.TestCase):
             return out
         old_recs, new_recs = records(hn), records(new)
         self.assertEqual(len(new_recs), len(old_recs))
-        self.assertEqual(new_recs[3447], b"")
         self.assertEqual(groups(new_recs), groups(old_recs))
+        street = HouseNumberDecoder.decode(new, s)["streets"][3447]
+        self.assertEqual([(g.left.first, g.left.last, g.right.first, g.right.last) for g in street],
+                         [(97003, 97003, None, None), (None, None, 15, 16), (None, None, 93202, 92503),
+                          (91001, 93203, 92361, 92363)])
 
     def test_level_2_without_blocks_as_the_disc_writes_it(self):
         """A tile's level-2 member emptied (the half of a split tile without level 2) is a

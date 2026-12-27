@@ -11,6 +11,25 @@ invalidates its section-wide link-reference state until the next absolute
 reference. This prevents later relative references from silently using a stale
 address; a focused regression test covers that case. The [local repacker](MEMBER-REPACKER.md#house-number-coverage-v7) now reconstructs supported sides, references and indexes on Vatican/Monaco, with independent Swift and raw verification. Two Monaco `00 00` records stay opaque and invalidate the writer's running state until an absolute reset. Unresolved side bytes, header entry count and alignment remain preserved. New-map address generation and edits remain open.
 
+December 28 integration: nibbles `5` to `9` and `C` to `F` are now read as the original
+software reads them ([REA-HOUSE-NUMERIC-ENCODER.md](REA-HOUSE-NUMERIC-ENCODER.md) has the
+forms). Sections 3 to 3.4 below, what 5.3 says of nibble `9` and the last questions of
+section 6 keep the reading of September 23, which differs:
+
+- `5`: the first byte has eight bits of the number, each further one seven. `02 2C` is 300,
+  not 556, and a number over 32,767 takes three bytes.
+- `6` and `7`: two endpoints of two bytes each.
+- `8` and `9`: a start of ten bits and a signed count of steps. There is no leading byte of
+  unknown meaning.
+- `C` and `D`: a derived range has its own step, one for `C` and two for `D`, not the other
+  side's: across from 25 it is 24, 26, across from 1-10 it can be 3, 5, 7, 9, 11.
+- `E` and `F`: two endpoints in the form of `5`, each plus 65,536. They are not derived.
+
+On V19 this changes 2,454,604 of 35,450,293 sides (6.9%). Every record is now consumed
+byte-exactly, and all 36,095,061 links they name carry the record's own street name. Before,
+11 records with a number over 32,767 were rejected and 13 split in the wrong place, with 63
+links on other streets.
+
 `HAUSNUMMERN` was the largest undecoded part of the map database — 187 MB, 4% of the
 whole disc (see [COVERAGE.md](COVERAGE.md)). It does **not** reuse the name
 compression of [NAME-COMPRESSION.md](NAME-COMPRESSION.md); it is a numeric format of

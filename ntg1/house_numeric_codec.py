@@ -1,7 +1,7 @@
 """Semantic version-5 numeric groups; no section-header or image admission.
 
-The original reader verifies these numeric encodings separately from the frozen
-historical HouseNumberDecoder. References must still be validated against a map.
+The original reader verifies these numeric encodings, and ``house_numeric_reader`` reads
+them back. References must still be validated against a map.
 """
 from dataclasses import dataclass
 
