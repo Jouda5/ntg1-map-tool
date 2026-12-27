@@ -839,11 +839,40 @@ def format_record(block: Block, record: Record, max_items: int = 20) -> list[str
     return out
 
 
+def _name_target(block, page, i):
+    targets = page.all(F_TARGET, item=i)
+    if not targets:
+        raise LitError(f"missing name target at {block.index}:{page.entry + 1 + i}")
+    return targets[-1]
+
+
+def _page_names(lit, block, page, cache):
+    if page.type == 48:
+        return block.names(page)
+    # A locality's street set borrows names from the commune. Its targets
+    # are local to the set, so keep yielding the set page and item below.
+    members = page.all(F_MEMBER)
+    if len(members) != len(page.items):
+        raise LitError("street set has a different number of names and targets")
+    decoded = {}
+    names = []
+    for member in members:
+        source = lit.resolve(member, cache)
+        if source is None or source[1].type != 48 or source[2] is None:
+            raise LitError(f"street set member {member} is not a name item")
+        owner, record, item = source
+        key = owner.index, record.entry
+        if key not in decoded:
+            decoded[key] = owner.names(record)
+        names.append(decoded[key][item])
+    return names
+
+
 def iter_names(lit, ref: Ref, cache: Optional[dict] = None) -> Iterator[tuple]:
     """Names of a name list: yields ``(name, target, block, record, item)``.
 
-    ``ref`` points at a name page (type 48: the list is that page) or at a
-    letter index (type 50). A letter index gives the first name (field 45)
+    ``ref`` points at a name page (48), a street set (49), or a letter
+    index (50). A letter index gives the first name (field 45)
     and the number of names (field 101). The pages can span blocks and
     contain intervening letter indexes, which do not count as names.
     """
@@ -852,9 +881,9 @@ def iter_names(lit, ref: Ref, cache: Optional[dict] = None) -> Iterator[tuple]:
     if hit is None:
         return
     block, record, _ = hit
-    if record.type == 48:
-        for i, name in enumerate(block.names(record)):
-            yield name, record.all(F_TARGET, item=i)[-1], block, record, i
+    if record.type in (48, 49):
+        for i, name in enumerate(_page_names(lit, block, record, cache)):
+            yield name, _name_target(block, record, i), block, record, i
     elif record.type == 50:
         left = record.get(101, default=0)
         first = lit.resolve(record.get(45), cache)
@@ -881,13 +910,13 @@ def iter_names(lit, ref: Ref, cache: Optional[dict] = None) -> Iterator[tuple]:
             if page.type == 50:
                 index, start = index + 1, 0
                 continue
-            if page.type != 48:
+            if page.type not in (48, 49):
                 break
-            names = block.names(page)
+            names = _page_names(lit, block, page, cache)
             for i in range(start, len(names)):
                 if left <= 0:
                     break
-                yield names[i], page.all(F_TARGET, item=i)[-1], block, page, i
+                yield names[i], _name_target(block, page, i), block, page, i
                 left -= 1
             index, start = index + 1, 0
 

@@ -419,7 +419,7 @@ def main(argv: list[str]) -> int:
 
 
 def _lit(disc: Disc, rest: list[str]) -> int:
-    from .lit import LitFile
+    from .lit import LitError, LitFile
     from .lit_records import F_LIST, F_POSITION, F_TARGET, format_record, house_numbers, iter_names
     lit = LitFile.from_disc(disc)
     h = lit.header
@@ -471,14 +471,37 @@ def _lit(disc: Disc, rest: list[str]) -> int:
         block, country, _ = lit.resolve(target, cache)
         print("\n".join(format_record(block, country)))
         town_filter = rest[2].upper() if len(rest) > 2 else None
-        for name, tref, *_ in iter_names(lit, country.get(F_LIST, 4), cache):
-            tb, town, _ = lit.resolve(tref, cache)
+
+        def towns(ref, qualifiers=(), path=()):
+            if ref in path:
+                raise LitError(f"cycle in town qualifiers at {ref}")
+            hit = lit.resolve(ref, cache)
+            if hit is None or hit[2] is not None or hit[1].type not in (3, 48, 50):
+                raise LitError(f"expected a town or qualifier list at {ref}")
+            tb, town, _ = hit
+            if town.type in (48, 50):
+                for label, child, *_ in iter_names(lit, ref, cache):
+                    yield from towns(child, qualifiers + (label,), path + (ref,))
+            else:
+                yield qualifiers, ref, tb, town
+
+        def matches():
+            for name, tref, *_ in iter_names(lit, country.get(F_LIST, 4), cache):
+                if town_filter is None or name == town_filter:
+                    for labels, ref, tb, town in towns(tref):
+                        yield name, labels, ref, tb, town
+
+        for name, labels, tref, tb, town in matches():
+            if labels:
+                name += " (" + ", ".join(labels) + ")"
             lon, lat = tb.lonlat(town.get(F_POSITION, default=(0, 0)))
             streets = town.get(F_LIST, 7)
             if town_filter is None:
                 n = sum(1 for _ in iter_names(lit, streets, cache)) if streets else 0
                 print(f"  {name}: {tref}, {lon:.5f} {lat:.5f}, {n} street names")
-            elif name == town_filter:
+            else:
+                if labels:
+                    print(f"  {name}: {tref}")
                 for sname, sref, *_ in iter_names(lit, streets, cache):
                     sb, street, _ = lit.resolve(sref, cache)
                     line = f"  {sname}: {sref} type {street.type}"
