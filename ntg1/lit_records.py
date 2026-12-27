@@ -841,7 +841,7 @@ def format_record(block: Block, record: Record, max_items: int = 20) -> list[str
 
 def _name_target(block, page, i):
     targets = page.all(F_TARGET, item=i)
-    if not targets:
+    if not targets or not targets[-1]:
         raise LitError(f"missing name target at {block.index}:{page.entry + 1 + i}")
     return targets[-1]
 
@@ -887,6 +887,8 @@ def iter_names(lit, ref: Ref, cache: Optional[dict] = None) -> Iterator[tuple]:
     elif record.type == 50:
         left = record.get(101, default=0)
         first = lit.resolve(record.get(45), cache)
+        if left and (first is None or first[1] is record):
+            raise LitError(f"name index {ref} has no first page")
         if first is None:
             return
         block, page, start = first

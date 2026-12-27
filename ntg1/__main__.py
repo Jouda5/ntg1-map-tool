@@ -418,6 +418,54 @@ def main(argv: list[str]) -> int:
     return 0
 
 
+def _country_towns(lit, towns) -> list:
+    """(name, labels, reference, (lon, lat), number of street names) of every town, in list order.
+
+    The towns of a list and their streets are spread over all the blocks of their country,
+    and one decoded block takes about 2 MB, together 6 GB for Germany. So this goes through
+    the blocks in file order, does all there is to do in one and lets it go. A reference
+    back to an earlier block waits for the next round."""
+    from heapq import heappop, heappush
+    from .lit import LitError
+    from .lit_records import F_LIST, F_POSITION, iter_names
+
+    waiting, order, now = {}, [], (0, -1)       # (round, block) -> what refers to the block
+    found, count = [], {}
+
+    def put(ref, *row):
+        at = (now[0] + (ref.block < now[1]), ref.block)
+        if at not in waiting:
+            waiting[at] = []
+            heappush(order, at)
+        waiting[at].append((ref, *row))
+
+    for i, (name, target, *_) in enumerate(iter_names(lit, towns, {})):
+        put(target, (i,), name, (), ())
+    while order:
+        now, cache = heappop(order), {}
+        for ref, key, name, labels, path in waiting[now]:       # grows on the way
+            if name is None:
+                count[key] = sum(1 for _ in iter_names(lit, ref, cache))
+                continue
+            if ref in path:
+                raise LitError(f"cycle in town qualifiers at {ref}")
+            hit = lit.resolve(ref, cache)
+            if hit is None or hit[2] is not None or hit[1].type not in (3, 48, 50):
+                raise LitError(f"expected a town or qualifier list at {ref}")
+            block, town, _ = hit
+            if town.type == 3:
+                found.append((key, name, labels, ref, block.lonlat(town.get(F_POSITION, default=(0, 0)))))
+                streets = town.get(F_LIST, 7)
+                if streets:
+                    put(streets, key, None, None, None)
+            else:
+                for i, (label, child, *_) in enumerate(iter_names(lit, ref, cache)):
+                    put(child, key + (i,), name, labels + (label,), path + (ref,))
+        del waiting[now]
+    return [(name, labels, ref, place, count.get(key, 0))
+            for key, name, labels, ref, place in sorted(found, key=lambda r: r[0])]
+
+
 def _lit(disc: Disc, rest: list[str]) -> int:
     from .lit import LitError, LitFile
     from .lit_records import F_LIST, F_POSITION, F_TARGET, format_record, house_numbers, iter_names
@@ -468,9 +516,18 @@ def _lit(disc: Disc, rest: list[str]) -> int:
         if target is None:
             print(f"no country named {want!r}", file=sys.stderr)
             return 1
-        block, country, _ = lit.resolve(target, cache)
+        hit = lit.resolve(target, cache)
+        if hit is None:
+            raise LitError(f"missing country record at {target}")
+        block, country, _ = hit
         print("\n".join(format_record(block, country)))
         town_filter = rest[2].upper() if len(rest) > 2 else None
+        if town_filter is None:
+            for name, labels, tref, (lon, lat), n in _country_towns(lit, country.get(F_LIST, 4)):
+                if labels:
+                    name += " (" + ", ".join(labels) + ")"
+                print(f"  {name}: {tref}, {lon:.5f} {lat:.5f}, {n} street names")
+            return 0
 
         def towns(ref, qualifiers=(), path=()):
             if ref in path:
@@ -487,33 +544,28 @@ def _lit(disc: Disc, rest: list[str]) -> int:
 
         def matches():
             for name, tref, *_ in iter_names(lit, country.get(F_LIST, 4), cache):
-                if town_filter is None or name == town_filter:
-                    for labels, ref, tb, town in towns(tref):
-                        yield name, labels, ref, tb, town
+                if name == town_filter:
+                    for labels, ref, _, town in towns(tref):
+                        yield name, labels, ref, town
 
-        for name, labels, tref, tb, town in matches():
+        for name, labels, tref, town in matches():
             if labels:
-                name += " (" + ", ".join(labels) + ")"
-            lon, lat = tb.lonlat(town.get(F_POSITION, default=(0, 0)))
-            streets = town.get(F_LIST, 7)
-            if town_filter is None:
-                n = sum(1 for _ in iter_names(lit, streets, cache)) if streets else 0
-                print(f"  {name}: {tref}, {lon:.5f} {lat:.5f}, {n} street names")
-            else:
-                if labels:
-                    print(f"  {name}: {tref}")
-                for sname, sref, *_ in iter_names(lit, streets, cache):
-                    sb, street, _ = lit.resolve(sref, cache)
-                    line = f"  {sname}: {sref} type {street.type}"
-                    if street.get(F_POSITION):
-                        lon, lat = sb.lonlat(street.get(F_POSITION))
-                        line += f", {lon:.5f} {lat:.5f}"
-                    numbers = street.get(52)
-                    if numbers is not None:
-                        ranges = house_numbers(numbers)
-                        line += ", numbers " + " ".join(
-                            str(a) if a == b else f"{a}-{b}" + ("" if step == 1 else "/2") for a, b, step in ranges)
-                    print(line)
+                print(f"  {name} ({', '.join(labels)}): {tref}")
+            for sname, sref, *_ in iter_names(lit, town.get(F_LIST, 7), cache):
+                hit = lit.resolve(sref, cache)
+                if hit is None or hit[2] is not None:
+                    raise LitError(f"missing street record at {sref}")
+                sb, street, _ = hit
+                line = f"  {sname}: {sref} type {street.type}"
+                if street.get(F_POSITION):
+                    lon, lat = sb.lonlat(street.get(F_POSITION))
+                    line += f", {lon:.5f} {lat:.5f}"
+                numbers = street.get(52)
+                if numbers is not None:
+                    ranges = house_numbers(numbers)
+                    line += ", numbers " + " ".join(
+                        str(a) if a == b else f"{a}-{b}" + ("" if step == 1 else "/2") for a, b, step in ranges)
+                print(line)
         return 0
     print(__doc__)
     return 2
