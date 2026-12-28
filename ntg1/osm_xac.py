@@ -399,6 +399,28 @@ def settle_words(tile, transit: dict) -> None:
             tile.links[lid] = xac_tile.TileLink(lid, l.a, l.b, word, l.pair, l.lst)
 
 
+def costliest_words(tile, network, levels, dictionary: list) -> None:
+    """The words of a tile's links (in place) before levels 3 and 4 are chosen, for a size
+    that no choice exceeds: 1 off the level-2 ``network``, and on it the level among 2 and
+    ``levels`` (those above that the tile has) whose word takes the most override words
+    (``xac_tile.attribute_entry``: none, one or two, by what the disc's dictionary holds).
+    A link's word is all that the levels change of a node's bytes, and each link's own
+    word decides its override words, so the bytes counted with these are at least those
+    of any choice of levels 3 and 4."""
+    settle_words(tile, {2: network})
+    options = [lv & 3 for lv in levels]
+    if not options:
+        return
+    cache: dict = {}
+    cost = lambda w: len(xac_tile.attribute_entry(w, dictionary, cache)[1])
+    for lid in network:
+        l = tile.links[lid]
+        words = [l.word] + [l.word & ~TOP_LEVEL | v << 24 for v in options]
+        word = max(words, key=cost)                 # the level-2 word where none costs more
+        if word != l.word:
+            tile.links[lid] = xac_tile.TileLink(lid, l.a, l.b, word, l.pair, l.lst)
+
+
 def level_border(tile, level: int) -> set:
     """Border nodes that also exist at ``level`` (their tail has a slot for it)."""
     at = 2 * level - 1
@@ -1058,7 +1080,9 @@ def build(disc, tile: str, osm, sides, include=None, report: Optional[dict] = No
     level 2 alone): (the tile's blocks, the bytes of the first three bands together, of
     the middle band and of the rest, how many of levels 3 and 4 the tile has). The first
     three bands hold the level-2 network, cut where levels 3 and 4 will be chosen in it:
-    their sum is known now, how it falls into blocks is not (``may_be_too_large``).
+    how their sum falls into blocks is not known yet, and the sum itself is the most it
+    can be, because a link's word says the highest level the road is on
+    (``costliest_words``, ``may_be_too_large``).
 
     ``own_only``: return (the tile's own two members, what ``_shared`` needs to make the
     changes in the members of others) and leave those to the caller: ``build_group`` lays
@@ -1109,9 +1133,12 @@ def build(disc, tile: str, osm, sides, include=None, report: Optional[dict] = No
             units[level] = {"b": names, "v": names[0][:-1] + "v", "block": raw[off:off + size], "id": first_id}
     if sizes_only == "early":
         networks = {2: (chosen[2], set().union(*(level_border(nt.tile, lv) for lv in [2] + sorted(units))))}
+        links = dict(nt.tile.links)
+        costliest_words(nt.tile, chosen[2], sorted(units), dictionary)
         sizes = xac_tile.build_blocks(nt.tile, [v[20:76] for v in old_vec], dictionary, tables,
                                       bands=block_bands(nt.tile, networks), sizes_only=True)
-        if as_given:                    # the tile goes on to the searches as it came
+        nt.tile.links.update(links)     # the tile goes on to the searches as it came
+        if as_given:
             nt.tile.border.update(as_given)
         return len(old_vec), sum(sizes[:3]), sum(sizes[3:6]), sizes[6], len(units)
     selection, within = {}, None        # level -> (transit links, runs, kept nodes, graph)
@@ -2369,8 +2396,8 @@ def too_large(tiles: list, sizes: dict, spare: int, shrink=frozenset()) -> list:
 def may_be_too_large(tiles: list, early: dict) -> list:
     """[(tile, (bytes, blocks it could need))] for the tiles that could need more than
     ``xac_tile.MAX_TILE_BLOCKS`` blocks, whatever roads levels 3 and 4 take
-    (``early[t]``: ``build(..., sizes_only="early")``). The level-2 network's bytes go into
-    up to three bands, one for each of levels 4, 3 and 2 the tile has, and every band
+    (``early[t]``: ``build(..., sizes_only="early")``, the network's bytes at the most the
+    levels can make them). The level-2 network's bytes go into up to three bands, one for each of levels 4, 3 and 2 the tile has, and every band
     starts a block: next to the blocks their sum needs, one more for each of levels 3 and
     4. A tile this passes fits whatever the searches over the group find (``too_large``
     with all the numbers it asks for), so no tile is found too large after them, when a
@@ -2383,6 +2410,18 @@ def may_be_too_large(tiles: list, early: dict) -> list:
         if need > xac_tile.MAX_TILE_BLOCKS:
             out.append((t, (network + middle + rest, need)))
     return out
+
+
+def beyond_the_early_count(tiles: list, early: dict, sizes: dict) -> tuple:
+    """(the tiles whose bytes after levels 3 and 4 are not within what the check before
+    them counted, (the least, the most) thousandths a network came out under its count).
+    ``early``, ``sizes``: as for ``may_be_too_large`` and ``too_large``. The network's
+    bytes may be fewer than counted (``costliest_words``), never more; the middle band's
+    and the rest's are the same bytes."""
+    after = {t: (sum(sizes[t][1][:3]), sum(sizes[t][1][3:6]), sizes[t][1][6]) for t in tiles}
+    off = [t for t in tiles if after[t][0] > early[t][1] or after[t][1:] != tuple(early[t][2:4])]
+    under = [1000.0 * (early[t][1] - after[t][0]) / early[t][1] for t in tiles if early[t][1]]
+    return off, (min(under, default=0.0), max(under, default=0.0))
 
 
 def blocks_wanted(tiles: list, sizes: dict, shrink=frozenset()) -> int:
@@ -3246,8 +3285,9 @@ def build_group(disc, tiles: list, osm, include=None, simplify_m: Optional[float
 
             # every tile's size before levels 3 and 4 are searched: a tile found too large
             # after them is split and the whole region searched again (France: 2 h 27 min a
-            # round, three rounds). What the searches decide of a tile's size is only how
-            # its level-2 network falls into the blocks of three bands, so a tile that
+            # round, three rounds). What the searches decide of a tile's size is how its
+            # level-2 network falls into the blocks of three bands, and the words of the
+            # links they take (counted at their most, ``costliest_words``), so a tile that
             # could come out too large is split now (``may_be_too_large``).
             # ``NTG1_SIZES=late`` leaves the sizes to the check after the searches, as before.
             if os.environ.get("NTG1_SIZES", "") != "late":
@@ -3380,13 +3420,16 @@ def build_group(disc, tiles: list, osm, include=None, simplify_m: Optional[float
         progress("checking the size of %d tiles before the layout" % len(tiles))
     sizes = dict(zip(tiles, _run(sizes_of, tiles, workers)))
     if early is not None:               # what the check before the searches counted on
-        off = [t for t in tiles if early[t][1:4] != (sum(sizes[t][1][:3]), sum(sizes[t][1][3:6]), sizes[t][1][6])]
-        report["sizes_before_levels"] = {"tiles": len(tiles), "other_after": off}
+        off, under = beyond_the_early_count(tiles, early, sizes)
+        report["sizes_before_levels"] = {"tiles": len(tiles), "network_under": under, "other_after": off}
+        if progress and os.environ.get("NTG1_SIZES", "") == "both":
+            progress("the networks' bytes after levels 3 and 4: %.2f to %.2f %% under the most the check before them counted"
+                     % (under[0] / 10, under[1] / 10))
         if off and progress:
-            progress("the bands' bytes before levels 3 and 4 are not those after them: %s" % ", ".join(
+            progress("bytes after levels 3 and 4 that the check before them did not count: %s" % ", ".join(
                 "%s %s, then %s" % (t, list(early[t][1:4]), sizes[t][1]) for t in off[:12]))
         demand(not off or os.environ.get("NTG1_SIZES", "") != "both",
-               "A tile's bytes before levels 3 and 4 are not its bytes after them")
+               "A tile's bytes after levels 3 and 4 are not within those the check before them counted")
     over = too_large(tiles, sizes, len(spare), set(halves))
     if over:
         # tiles that would fit if the disc had more numbers: no split helps them

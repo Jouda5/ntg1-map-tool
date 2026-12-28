@@ -633,6 +633,63 @@ class MayBeTooLargeTests(unittest.TestCase):
         sizes = {"T": (20, [1, 1, (M - 3) * B - 2, B, 0, 0, B])}
         self.assertEqual([t for t, _ in osm_xac.too_large(["T"], sizes, 10 * M)], ["T"])
 
+    def test_the_bytes_after_the_searches_are_held_against_those_counted_before(self):
+        from ntg1 import osm_xac
+        early = {"same": (20, 300000, 20000, 400000, 2), "fewer": (20, 300000, 20000, 400000, 2),
+                 "more": (20, 300000, 20000, 400000, 2), "another band": (20, 300000, 20000, 400000, 1),
+                 "no network": (3, 0, 0, 50000, 0)}
+        sizes = {"same": (20, [100000, 50000, 150000, 20000, 0, 0, 400000]),
+                 "fewer": (20, [100000, 50000, 135000, 0, 20000, 0, 400000]),         # 5 % under the count
+                 "more": (20, [100000, 50000, 150001, 20000, 0, 0, 400000]),          # a byte over it
+                 "another band": (20, [0, 50000, 240000, 20000, 0, 0, 400001]),       # the rest is not to change
+                 "no network": (3, [0, 0, 0, 0, 0, 0, 50000])}
+        off, under = osm_xac.beyond_the_early_count(list(early), early, sizes)
+        self.assertEqual(off, ["more", "another band"])
+        self.assertEqual([round(u, 3) for u in under], [round(-1000.0 / 300000, 3), 50.0])
+        self.assertEqual(osm_xac.beyond_the_early_count(["no network"], early, sizes), ([], (0.0, 0.0)))
+
+    def test_before_the_searches_a_link_is_counted_with_the_word_that_costs_it_most(self):
+        # a link's word says the highest level the road is on, so the words of the roads that levels 3
+        # and 4 take are known after the searches; what a word costs is its override words
+        import random
+        from types import SimpleNamespace
+        from ntg1 import osm_xac, xac_tile
+        base, L = 0x00410023, osm_xac.TOP_LEVEL
+        at = lambda word, level: word & ~L | (level & 3) << 24
+        # the dictionary has the level-2 and the level-4 word of ``base``, and takes any other with two overrides
+        dictionary = [at(base, 2), at(base, 4), 0x80008000, at(base + 1, 3)]
+        cost = lambda w: len(xac_tile.attribute_entry(w, dictionary)[1])
+        link = lambda i, word: xac_tile.TileLink(i, i, i + 1, word, (), ())
+        tile = SimpleNamespace(links={1: link(1, base), 2: link(2, base), 3: link(3, base + 1), 4: link(4, base + 1)})
+        osm_xac.costliest_words(tile, {1, 3}, [3, 4], dictionary)
+        self.assertEqual(tile.links[1].word, at(base, 3))               # level 3 has no entry: two words more
+        self.assertEqual(tile.links[2].word, at(base, 1))               # off the network: level 1 whatever comes
+        self.assertEqual(tile.links[3].word, at(base + 1, 2))           # its level-3 word is the cheap one
+        self.assertEqual(tile.links[4].word, at(base + 1, 1))
+        tile = SimpleNamespace(links={1: link(1, base), 3: link(3, base + 1)})
+        osm_xac.costliest_words(tile, {1, 3}, [4], dictionary)          # a tile without level 3
+        self.assertEqual([tile.links[i].word for i in (1, 3)], [at(base, 2), at(base + 1, 2)])
+        tile = SimpleNamespace(links={1: link(1, base)})
+        osm_xac.costliest_words(tile, {1}, [], dictionary)              # no level above 2: the level-2 word
+        self.assertEqual(tile.links[1].word, at(base, 2))
+        # whatever the searches choose, no link costs more than it was counted with
+        rnd = random.Random(3)
+        words = [rnd.choice((base, base + 1, base + 2)) for _ in range(200)]
+        for levels in ([3, 4], [3], [4]):
+            tile = SimpleNamespace(links={i: link(i, w) for i, w in enumerate(words)})
+            network = {i for i in tile.links if rnd.random() < 0.7}
+            osm_xac.costliest_words(tile, network, levels, dictionary)
+            counted = {i: cost(l.word) for i, l in tile.links.items()}
+            for _ in range(20):
+                chosen = SimpleNamespace(links={i: link(i, w) for i, w in enumerate(words)})
+                transit = {2: network}
+                within = network
+                for level in levels:
+                    within = {i for i in within if rnd.random() < 0.6}
+                    transit[level] = within
+                osm_xac.settle_words(chosen, transit)
+                self.assertTrue(all(cost(l.word) <= counted[i] for i, l in chosen.links.items()))
+
 
 class NoBlockNumbersTests(unittest.TestCase):
     """The checks that stop a build the disc has too few block numbers for."""

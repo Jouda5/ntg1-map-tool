@@ -1196,6 +1196,38 @@ SHA-256 `40eb8f0d…2145e`).
   every tile, there and in Luxembourg, whose check image stays
   `cc2ec6092f97…f21b70a20`. The early check took 22 s for 22 tiles on
   four workers.
+  **Since PR 33 (Dec 26) the early bytes are an upper limit, no longer
+  the bytes themselves**, and what is said above of equal bytes is of the
+  code before it: a link's attribute word now says the highest level the
+  road is on (`settle_words`), so the words of the roads that levels 3
+  and 4 take are known only after the searches. Found on Dec 28 by the
+  Luxembourg check on the current master: `NTG1_SIZES=both` stopped the
+  build, every tile's bytes differed. What a word costs is its override
+  words, none, one or two by what the disc's dictionary holds
+  (`xac_tile.attribute_entry`), and nothing else of a node's bytes
+  follows the levels. So the early check now counts every link of the
+  level-2 network with the word, among those of the levels the tile has,
+  that takes the most override words, and the links off it with their
+  level-1 word (`osm_xac.costliest_words`): no choice of levels 3 and 4
+  needs more bytes, and a tile that passes still fits however the levels
+  fall. (A margin on the level-2 bytes was tried first: Czechia's
+  networks grew by 0.64 % at most after the searches, Luxembourg's
+  largest tile by 1.67 %, too near any margin worth having.) Measured on
+  the current master, Dec 28, Luxembourg's 5 tiles and Czechia's 66 built
+  up to the check after the searches: no network over its count, the
+  middle band and the rest the same to the byte, the networks 1.3 to
+  7.2 % under their count (the tiles over 700 KB: 4.5 % at the median).
+  That slack is the price: a tile whose network would have just fitted
+  is split. Counted on France's 564 tiles of Dec 26 with 4 to 6 % more
+  network, about 8 to 12 more tiles are split than the exact check of
+  Dec 26 split (an estimate; France has not been built on the current
+  master). `NTG1_SIZES=both` stops the build where a network came out
+  over its count or another band changed, and says how far under their
+  counts the networks are (`beyond_the_early_count`). The Luxembourg
+  build writes master's image (`f991f1395028…edb6b6288`), and Czechia
+  built whole in 38 min 04 s on 16 workers (no tile of its 66 is split,
+  early or late; `54a3ad5ceae1…8808626385`, verified).
+  The France measurement below is of the exact check, before PR 33.
   **Poland (Dec 24–25, Mac Pro, region 6, 16 workers, from nothing, each
   once on a free machine): no time gained.** With the check, 10 tiles are
   split before the searches (2 min for 143 tiles), 153 tiles in the end,
@@ -1274,7 +1306,9 @@ SHA-256 `40eb8f0d…2145e`).
   together: the Luxembourg build from its clips alone, with
   `NTG1_SEARCH=both` and `NTG1_SIZES=both`, writes the image of master
   (`cc2ec6092f97…f21b70a20`, 14 min 13 s on four workers), and the 704
-  unit tests pass.
+  unit tests pass. On the master of Dec 28 (`7ab68f9`): the same build
+  with `NTG1_SEARCH=both` writes master's image there
+  (`f991f1395028…edb6b6288`, 13 min 06 s).
 
 ## Next, by gain
 
