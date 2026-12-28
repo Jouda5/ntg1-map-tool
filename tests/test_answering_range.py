@@ -9,8 +9,10 @@ from collections import Counter
 from ntg1.lit_country import MOST_ITEMS, add_single_numbers, house_struct
 from ntg1.lit_records import Field, Record, answering_range, house_numbers
 from ntg1.lit_update import STREET, Session, _in_reach, _settle_numbers
+from ntg1.osm_house_numbers import MAX_M
 
 LAT = 54.7
+OFF_M = MAX_M + 120          # a house this far from its road is not in the tile
 
 
 class AnsweringRangeTests(unittest.TestCase):
@@ -93,9 +95,9 @@ class SettleTests(unittest.TestCase):
         self.assertEqual(got[0], [(1, 39, 2), (21, 21, 1), (39, 39, 1)])
 
     def test_a_first_number_that_is_not_in_the_tile(self):
-        """House 1 stands 200 m off the road: the tile lacks it, and the unit shows the record's own place."""
+        """House 1 stands so far off the road that the tile lacks it: the unit shows the record's own place."""
         a = record(0, *range(1, 40, 2))
-        got = self.settle([a], [(0, {1: [(900, 200)], 21: [900], 23: [(950, 200)]})])
+        got = self.settle([a], [(0, {1: [(900, OFF_M)], 21: [900], 23: [(950, OFF_M)]})])
         self.assertEqual(got[0], [(1, 39, 2), (21, 21, 1)])         # a range of its own would not help 23
         self.assertEqual((self.count["numbers_astray"], self.count["numbers_settled"]), (1, 1))
 
@@ -128,7 +130,7 @@ class SettleTests(unittest.TestCase):
         """In the list of both villages the other one takes 9, so the first gets 9 as a range of its own.
         House 9 is not on the road, though: that shows the record's own place, 1 km away. In the first
         village's own list 9 is inside 7-9 and leads to house 7 next door, which is far better."""
-        roads = [(0, {7: [900], 9: [(950, 200)]}), (3000, {2: [4900]})]
+        roads = [(0, {7: [900], 9: [(950, OFF_M)]}), (3000, {2: [4900]})]
         for own_list, want in ((False, [(7, 9, 2), (9, 9, 1)]), (True, [(7, 9, 2)])):
             a, b = record(0, 7, 9), record(3000, 2, 9)
             lists = [[a[0], b[0]]] + [[a[0]]] * own_list
