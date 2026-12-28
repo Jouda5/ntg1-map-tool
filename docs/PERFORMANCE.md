@@ -1128,6 +1128,9 @@ SHA-256 `40eb8f0d…2145e`).
   110 compile; `gdb`, `gdb_refs`, `global_locality_index`, `locality_ids`
   and `locality_ids_v2` end Cython 3.3.2 with an error inside itself and
   `higher_levels` with a type error of its own making, and stay Python.
+  `core` is left out: compiled code takes a built-in's name from the
+  built-ins and not from the module, and a test puts its own `open` into
+  `core` (the disc opened once after a fork).
   A module is loaded from there only while its source is the one it was
   compiled from (`compiled._Finder`, by the source's hash), so after an
   update the changed modules run as Python until the command is run

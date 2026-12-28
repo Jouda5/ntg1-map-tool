@@ -12,8 +12,15 @@ changed modules run as Python again, without a word wrong, until the command is 
 again. ``NTG1_COMPILED=0`` runs everything as Python.
 
 What is not compiled: this module, ``__init__``, ``__main__``, ``native`` (it finds the C
-library beside its own file), a module with a C file of its own name, and whatever
-Cython cannot compile (it stops at some constructs; such a module stays Python).
+library beside its own file), ``core`` (below), a module with a C file of its own name,
+and whatever Cython cannot compile (it stops at some constructs; such a module stays
+Python).
+
+One thing compiled code does differently: a built-in's name (``open``, ``len``) is taken
+from the built-ins, not looked up in the module first. A test that puts its own ``open``
+into a module (``patch("ntg1.core.open", create=True)``, the disc opened once after a
+fork) does not reach a compiled module, so ``core`` stays Python: it reads the disc and
+holds nothing a build spends its time in. A module's own names are looked up as ever.
 """
 from __future__ import annotations
 
@@ -29,7 +36,7 @@ from typing import Optional
 PACKAGE = os.path.dirname(os.path.abspath(__file__))
 DIRECTORY = os.path.join(PACKAGE, "_compiled")
 MANIFEST = "manifest.json"
-LEFT_OUT = ("__init__", "__main__", "native", "compiled")
+LEFT_OUT = ("__init__", "__main__", "native", "compiled", "core")
 # as Python reads the code: an annotation is no type (``tail: list = ()`` takes a tuple)
 DIRECTIVES = {"language_level": 3, "annotation_typing": False}
 
