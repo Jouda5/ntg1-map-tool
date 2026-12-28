@@ -21,9 +21,12 @@ negate the condition.
 """
 from __future__ import annotations
 
+import gc
+import weakref
 from dataclasses import dataclass, field
 from typing import Iterator, Optional, Union
 
+from . import lit_compiled
 from .lit import LitError, TokenTable
 
 # opcodes
@@ -600,9 +603,62 @@ class Block:
         return self.names(record)[item]
 
 
-def decode_block(schema: Schema, data: bytes, index: int = 0) -> Block:
-    """Decode a whole block: header, token table and all records up to the end marker."""
-    vm = Interpreter(schema, data, index)
+# The functions ``lit_compiled`` writes from a schema: {its words (the header's function)
+# or (words, dispatcher, coordinate bits) (the records'): function, or None for a schema
+# it does not support}.
+_COMPILED: dict = {}
+_COMPILED_FOR: "weakref.WeakKeyDictionary[Schema, dict]" = weakref.WeakKeyDictionary()
+
+
+def _compiled_header(schema: Schema):
+    mine = _COMPILED_FOR.get(schema)
+    if mine is None:
+        mine = _COMPILED_FOR[schema] = {}
+    if None not in mine:
+        key = tuple(schema.words)
+        if key not in _COMPILED:
+            _COMPILED[key] = lit_compiled.build_header(schema.words, schema.size)
+        mine[None] = _COMPILED[key]
+    return mine[None]
+
+
+def _compiled(schema: Schema, dispatcher: int, coord_bits: int):
+    mine = _COMPILED_FOR.get(schema)
+    if mine is None:
+        mine = _COMPILED_FOR[schema] = {}
+    if (dispatcher, coord_bits) not in mine:
+        key = (tuple(schema.words), dispatcher, coord_bits)
+        if key not in _COMPILED:
+            names = {"Record": Record, "Struct": Struct, "Field": Field, "Ref": Ref, "new": object.__new__,
+                     "set_block": Ref.block.__set__, "set_entry": Ref.entry.__set__,
+                     "one": _NUMBERS.setdefault, "_exact": _exact}
+            _COMPILED[key] = lit_compiled.build(schema.words, schema.size, dispatcher, coord_bits, names)
+        mine[dispatcher, coord_bits] = _COMPILED[key]
+    return mine[dispatcher, coord_bits]
+
+
+def _decode_compiled(schema: Schema, data: bytes, index: int) -> Optional[Block]:
+    """``decode_block`` by the compiled functions; None when they cannot."""
+    head = _compiled_header(schema)
+    if head is None:
+        return None
+    try:
+        header, codes, coord_bits, p, dispatcher = head(data)
+        decode = _compiled(schema, dispatcher, coord_bits)
+        if decode is None:
+            return None
+        block = Block(index, header.get(F_ENTRY_COUNT, 0), header.get(F_SHIFT, 0), coord_bits,
+                      header.get(F_X0, 0), header.get(F_Y0, 0), TokenTable(codes, p), [])
+        end = decode(data, p, index, 0, 0, header.get(F_ENTRY_COUNT), block.records, _SHARED)
+    except MemoryError:
+        raise
+    except Exception:           # the interpreter says what is wrong
+        return None
+    return block if end == len(data) else None
+
+
+def _header(vm: Interpreter, index: int) -> Block:
+    """The block header and token table: a block without records yet."""
     header: dict[int, int] = {}
     codes: dict[int, bytes] = {}
     code = 0
@@ -622,7 +678,37 @@ def decode_block(schema: Schema, data: bytes, index: int = 0) -> Block:
     block = Block(index, header.get(F_ENTRY_COUNT, 0), header.get(F_SHIFT, 0), vm.coord_bits,
                   header.get(F_X0, 0), header.get(F_Y0, 0), TokenTable(codes, vm.p), [])
     vm.entry_count = header.get(F_ENTRY_COUNT)
+    return block
 
+
+def decode_block(schema: Schema, data: bytes, index: int = 0) -> Block:
+    """Decode a whole block: header, token table and all records up to the end marker.
+
+    The block is read by the functions ``lit_compiled`` writes from the schema; what they
+    cannot read (bad data, an unusual schema) is left to ``decode_block_interpreted``,
+    which gives the result or the error.
+
+    The cycle collector waits meanwhile: a block holds no cycles, but its some 20,000
+    new objects make it run dozens of times, each time over whatever else is alive (222 s
+    of the 401 s of Estonia's points of interest, Dec 24)."""
+    paused = gc.isenabled()
+    if paused:
+        gc.disable()
+    try:
+        if type(data) is bytes:
+            block = _decode_compiled(schema, data, index)
+            if block is not None:
+                return block
+        return decode_block_interpreted(schema, data, index)
+    finally:
+        if paused:          # who has stopped it enables it: never left off
+            gc.enable()
+
+
+def decode_block_interpreted(schema: Schema, data: bytes, index: int = 0) -> Block:
+    """``decode_block`` by the interpreter alone, one instruction at a time."""
+    vm = Interpreter(schema, data, index)
+    block = _header(vm, index)
     entry = 0
     stack: list[Struct] = []
     target: Optional[list[Field]] = None           # list that receives fields

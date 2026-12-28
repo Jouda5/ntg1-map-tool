@@ -64,6 +64,11 @@ The `TTD` section of the file header is a table of u16 words: record 0 is
 all (390 instructions; identical in V16 and V19). The firmware's
 interpreter is at `0c44b7e4` (set-up `0c44b728`) in the `ISLIT 1.95`
 library of the V19 application; `ntg1/lit_records.py` is a port of it.
+`decode_block` does not run it instruction by instruction: `ntg1/lit_compiled.py`
+writes the schema out as two Python functions (header, records) once, and
+hands a block they cannot read (bad data, a schema that does something
+else) back to the interpreter, which gives the result or the error. The
+writer still runs the interpreter.
 
 Instruction words: `w0` = flags | opcode, `w1` destination, `w2` field id,
 `w3` field sub-id, `w4`, `w5` operands, `w6:w7` condition mask, `w8:w9`
