@@ -532,7 +532,7 @@ class RuleTests(unittest.TestCase):
         b.link_info[1] = dict(b.link_info[1], tags=dict(mw, access="no"))   # a section OSM closes: left out
         self.assertEqual(sorted(ox.class_view(b)[0]), [0, 2, 3])
         b.link_info[1] = dict(b.link_info[1], tags=mw)
-        self.assertEqual(views["B"][0][3][3:], (0, -1, 0))                  # class, travel b -> a, motorway
+        self.assertEqual(views["B"][0][3][3:], (0, -1, 0, False))           # class, travel b -> a, motorway, no ferry
         report = {}
         classes = ox.group_classes(views, report=report)
         self.assertEqual(classes, {"B": {1: 0}})
