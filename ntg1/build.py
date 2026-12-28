@@ -19,7 +19,7 @@ import struct
 from typing import Iterator, Optional
 
 from . import fldb
-from .core import Disc
+from .core import Disc, UNLISTED_KINDS
 from .iso import IsoTemplate
 
 PROTECTED_ARCHIVES = ("E10-40_", "GPS")   # navigation software and GPS firmware
@@ -95,7 +95,14 @@ class DiscBuilder:
     def add_root_file(self, name: str, data: bytes) -> None:
         """A new file in the disc's root, its data after every other file (the OSM licence
         notice, ``ntg1/odbl.py``). The loader skips root files that are not FLDB archives,
-        as it does the manifest; the manifest does not list it."""
+        as it does the manifest. Only text notices are exempt from the manifest."""
+        # Some non-ASCII letters become ASCII when the primary tree uppercases them.
+        if not name.isascii():
+            raise ValueError("A root attachment needs an ASCII file name")
+        kind = name.rpartition(".")[2].lower()
+        if kind == "md5" or kind == "db" or kind.startswith("db_") or any(
+                m.parent.lower() == name.lower() for m in self.source.members):
+            raise ValueError("A root attachment cannot replace an archive or the manifest")
         if not any(f.name.upper() == name.upper() for f in self.template.files):
             self.template.add_file(name, len(data))
         else:                                   # a source built by us: the notice is replaced
@@ -179,12 +186,17 @@ class DiscBuilder:
             self._md5_cache[name] = h.hexdigest()
         return self._md5_cache[name]
 
+    def _root_payloads(self) -> dict:
+        return {name.lower(): (name, data) for name, data in self.root_files.items()
+                if name.rpartition(".")[2].lower() not in UNLISTED_KINDS}
+
     def manifest(self) -> bytes:
         self._stamp_database()
         item = self._manifest_item()
         raw = self.source.read(item.offset, item.size)
         lines = raw.split(b"\r\n")
         out = []
+        extra = self._root_payloads()
         for line in lines:
             if line and b" *" in line:
                 digest, name = line.split(b" *", 1)
@@ -192,9 +204,16 @@ class DiscBuilder:
                 match = next((n for n in self.changed if n.lower() == cname.lower()), None)
                 if match:
                     line = self._archive_md5(match).encode() + b" *" + name
+                elif cname.lower() in extra:
+                    _, data = extra.pop(cname.lower())
+                    line = hashlib.md5(data).hexdigest().encode() + b" *" + name
             out.append(line)
         new = b"\r\n".join(out)
         assert len(new) == len(raw)
+        for name, data in sorted(extra.values()):
+            if new and not new.endswith(b"\r\n"):
+                new += b"\r\n"
+            new += hashlib.md5(data).hexdigest().encode() + b" *" + name.encode("ascii") + b"\r\n"
         return new
 
     def contents(self) -> dict:
@@ -204,7 +223,7 @@ class DiscBuilder:
             self._stamp(name)
             a = self.archive(name)
             files[name] = (a.size(), a.stream())
-        if self.changed:
+        if self.changed or self._root_payloads():
             m = self.manifest()
             files[self._manifest_item().name] = (len(m), iter([m]))
         for name, data in self.root_files.items():
