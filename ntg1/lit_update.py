@@ -2872,7 +2872,7 @@ def check_update(lit, first: int, last: int, new_blocks: dict, remap: dict, kept
         count["locality_sets"] += sum(1 for _, lst in c.localities if lst is not None)
         count["names_in_locality_sets"] += sum(len(p.items) for _, lst in c.localities if lst is not None for p in lst.pages)
     count["communes"] = len(after)
-    if len(after) != before.communes:
+    if len(after) < before.communes:            # one without a street list can have one now
         raise LitError("communes lost")
     if _village_lists(after) < before.villages:
         raise LitError("a village's street list can no longer be read")
@@ -2977,7 +2977,7 @@ def check_update_together(lit, first: int, last: int, new_blocks: dict, remap: d
         count["locality_sets"] += sum(1 for _, lst in c.localities if lst is not None)
         count["names_in_locality_sets"] += sum(len(p.items) for _, lst in c.localities if lst is not None for p in lst.pages)
     count["communes"] = len(after)
-    if len(after) != len(before):
+    if len(after) < len(before):
         raise LitError("communes lost")
     if _village_lists(after) < _village_lists(before.values()):
         raise LitError("a village's street list can no longer be read")
