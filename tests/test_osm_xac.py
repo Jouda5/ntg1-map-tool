@@ -1009,6 +1009,35 @@ class DiscTests(unittest.TestCase):
         stay so (``xac_refs``, Dec 22)."""
         return len(decoded.pois), sum(1 for p in decoded.pois if not p.get("linkRecordOffset"))
 
+    @staticmethod
+    def shown_far_from_their_houses(v, tile, g, recs, osm):
+        """(street, number) that the first group with the number shows far from where every
+        house that OSM has with it stands at the street, of the houses near enough to it."""
+        from collections import defaultdict
+        from ntg1 import osm_house_numbers as ohn, street_names as sn
+        from ntg1.housenumbers import HouseNumberDecoder
+        from ntg1.lit_update import _nearest_on
+        from ntg1.model import distance_m
+        sections = v.inspect(tile).sections
+        section = next(s for s in sections if s.name == "HAUSNUMMERN")
+        starts = [s.offset for s in sections if s.name == "VEKTORBLOCK"]
+        ends, roads, houses = {}, defaultdict(list), defaultdict(list)
+        for e in g.edges:
+            ends[e.recordOffset] = tuple((g.points[i].x, g.points[i].y) for i in (e.from_, e.to))
+            for nid in e.nameIDs:
+                roads[nid].append(ends[e.recordOffset])
+        for point, street, n in ohn.address_points(osm):
+            houses[sn.match_key(street), n].append(point)
+        far = []
+        streets = HouseNumberDecoder.decode(v.read(tile.offset + section.offset, section.size), section)["streets"]
+        for nid, groups in streets.items():
+            for n, (at, _) in ohn.shown_at(groups, lambda ref: ends.get(starts[ref[0]] + 2 * ref[1])).items():
+                some = [_nearest_on(roads[nid], p) for p in houses[sn.match_key(recs[nid].text), n]]
+                some = [spot for metres, spot in some if metres <= ohn.MAX_M]
+                if some and min(distance_m(at, spot) for spot in some) > 2 * ohn.NEARER_M:
+                    far.append((recs[nid].text, n))
+        return far
+
     @unittest.skipUnless(os.path.exists(OSM), "Monaco OSM extract not downloaded")
     def test_monaco_from_osm(self):
         from ntg1.geometry import GeometryDecoder
@@ -1082,6 +1111,8 @@ class DiscTests(unittest.TestCase):
         self.assertGreater(len(refs), 1000)
         self.assertEqual([x for x in refs if x[0] not in names.get(x[1], ())], [])
         self.assertGreater(report["house_numbers_added"], 50)
+        self.assertGreater(report["house_numbers_in_front"], 0)
+        self.assertEqual(self.shown_far_from_their_houses(v, m1, g, recs, osm), [])
         # turn restrictions: every one stored names the via node and the from and to ways of
         # an OSM relation
         from ntg1 import turn_restrictions as tr
