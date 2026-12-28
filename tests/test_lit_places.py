@@ -396,6 +396,7 @@ class RecordTests(unittest.TestCase):
         stage._new_street = new_street
         return stage, made
 
+    @mock.patch.object(lp, "MOST_ITEMS", 137)
     def test_more_numbers_than_a_record_holds(self):
         """300 farms with every fifth number, each on a link of its own: records of ``MOST_ITEMS``
         at most, each with the houses around it, and every number once."""
