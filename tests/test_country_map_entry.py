@@ -75,6 +75,20 @@ class MapRuleTests(unittest.TestCase):
         self.assertEqual([l[1] for l in gc.layer_lines(segs, 2, 5)], ["W§N7"])     # no names, no local roads
         self.assertEqual(gc.layer_lines(segs, 2, 5)[0][0] & 0xFF, 1)
 
+    def test_a_label_ranks_by_its_own_street(self):
+        """Forty villages, each with its street of the name; one of them is long, in another it goes on after a gap."""
+        x0, y0 = 1720000, 6120000                               # 0.888 m to the east, 1.002 m to the north
+        at = lambda east, north: (x0 + round(east / 0.888), y0 + round(north / 1.002))
+        seg = lambda a, b, name="LIEPU GATVE", numbers=(): (a, b, 4, 0, 0, name, numbers, False, False, False)
+        segs = [seg(at(0, 5000 * k), at(200, 5000 * k)) for k in range(40)] + [seg(at(9000, 0), at(12000, 0))]
+        segs += [seg(at(450, 5000), at(650, 5000)), seg(at(0, 400), at(100, 400), None), seg(at(0, 800), at(40, 800), None, (("W", "141"),))]
+        for made in (segs, gc.Segments(segs)):
+            rank = {pts[0]: a >> 17 & 7 for a, _, pts, _ in gc.layer_lines(made, 0, 0)}
+            self.assertEqual([rank[at(0, 5000 * k)] for k in range(40)], [2, 3] + [2] * 38)
+            self.assertEqual([rank[p] for p in (at(9000, 0), at(450, 5000), at(0, 400), at(0, 800))], [7, 3, 0, 1])
+        self.assertEqual(list(gc.street_lengths([])), [])
+
+
 
 class OldArea:
     """``gdb_country.Area`` as it was before Dec 12 (answers kept per tile and cell, and
@@ -568,6 +582,34 @@ class LuxembourgEntryTests(unittest.TestCase):
         self.assertEqual(check, lu.check_update_together(self.lit, first, last, blocks, remap))
 
 
+class BlockJobTests(unittest.TestCase):
+    def jobs(self, count, workers):
+        from unittest.mock import patch
+        blocks = list(range(2 * count, 0, -2))
+        weights = {b: b for b in blocks[1:]}
+        with patch.object(lu, "WORKERS", workers), patch("ntg1.memory.run_forked") as run:
+            lu._in_jobs(list, blocks, weight=weights)
+        _, spans, limit = run.call_args.args
+        self.assertEqual(limit, workers)
+        self.assertEqual([b for span in spans for b in span], blocks)
+        for span in spans:
+            self.assertTrue(span)
+            self.assertEqual(run.call_args.kwargs["size"](span), sum(weights.get(b, 0) for b in span))
+        return [len(span) for span in spans]
+
+    def test_short_runs_share_the_blocks_evenly(self):
+        for count, workers in ((16, 16), (16, 32), (17, 4), (52, 16), (115, 15)):
+            with self.subTest(count=count, workers=workers):
+                sizes = self.jobs(count, workers)
+                self.assertEqual(len(sizes), min(count, workers))
+                self.assertLessEqual(max(sizes) - min(sizes), 1)
+
+    def test_larger_runs_keep_the_fork_limit(self):
+        self.assertEqual(self.jobs(32, 4), [8] * 4)
+        self.assertEqual(self.jobs(33, 4), [8] * 4 + [1])
+        self.assertLessEqual(len(self.jobs(4000, 4)), 4 * lu.JOBS_A_WORKER)
+
+
 class BlocksInProcessesTests(unittest.TestCase):
     """A country's blocks decoded and encoded in worker processes (``lit_update.WORKERS``)."""
 
@@ -602,7 +644,8 @@ class BlocksInProcessesTests(unittest.TestCase):
         one = lu.Session(self.lit, first, last)
         forked = []
         real = lu._in_jobs
-        with mock.patch.object(lu, "WORKERS", 3), \
+        # Split Luxembourg's 24 blocks across five workers so the shares cannot all be equal.
+        with mock.patch.object(lu, "WORKERS", 5), \
                 mock.patch.object(lu, "_in_jobs", lambda *a, **k: forked.append(len(a[1])) or real(*a, **k)):
             many = lu.Session(self.lit, first, last)
             self.assertEqual(list(many.blocks), list(one.blocks))
