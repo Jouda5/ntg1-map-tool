@@ -147,7 +147,9 @@ parent keeps the western half, the new tile `ZZ00` takes the eastern.
    all 997 one-tile groups of Luxembourg and Monaco). After the split a name
    with roads in both halves is two pieces that name each other, the pieces
    of one street stay one group over both halves, and the tiles around name
-   the pieces that exist (they named the parent's).
+   the pieces that exist (they named the parent's). New streets of one name
+   and place are one group as well, with the parent's record of that name
+   and place.
 7. **Tables.** `NACHBARN`: the rows of both halves and of the parent's old
    neighbours are derived again from the border slots (a row is exactly the
    tiles a tile's level-1 border slots name: 16 of 16 tiles checked; the

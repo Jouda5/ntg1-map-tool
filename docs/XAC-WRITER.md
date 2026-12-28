@@ -645,11 +645,21 @@ road on a link of the disc still keeps the link's names; for the others:
 3. It gets the record of its name and place; else the record of its name
    with a link within 300 m; else a new record of that name and place. The
    records are numbered with 15 bits in the links per name: 32,768 a tile
-   (the most on the disc: 13,411).
+   (the most on the disc: 13,411). Two streets of one name in one place, in
+   two villages of a town that the disc has no places for, share the record
+   unless OSM has a house of the same number on both: then the second one
+   gets the record of its name within 300 m, else one of its own. The unit
+   shows a number at the first group of the record that has it, and with one
+   record it showed the houses of one village in the other. The disc has
+   1,166 pairs of records of one name and place: 999 touch, 57 are more than
+   300 m apart.
 4. Records of one name whose roads meet are pieces of one street and name
    each other in the auxiliary table, as on the disc (3,767 of 3,777
    records in Lithuania); not where a street has a piece in another tile
-   already, whose row would not name the new piece.
+   already, whose row would not name the new piece. A new record and the first
+   one of its name and place name each other as well (the disc does so for 52
+   of its 1,166 pairs): the unit takes the record of the road nearest to the
+   street's address, and looks for a number that it lacks in those it names.
 
 Until every country had this, a road outside Lithuania got the first record
 of its text, and all new streets of one name in a tile one record. Luxembourg

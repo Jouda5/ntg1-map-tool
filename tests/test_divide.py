@@ -219,6 +219,26 @@ class DiscTests(unittest.TestCase):
             for k, vals in rows[t].items():
                 self.assertTrue({0x80000000 | o << 16 | k for o in (a, b, c) if o != t} <= set(vals))
 
+    def test_streets_of_one_name_and_place_in_two_halves(self):
+        """New streets of one name and place are tied over the halves, and to the old record of that name and place."""
+        raw = self.member("MO00")
+        records, classes, mmi = tile_split._names_of(raw)
+        a, b = unpack_from(">H", raw, 76)[0], 2905
+        copy = tile_split._with_section(raw, "ZE-NAMEN-MMI", no.retile_aux(mmi, a, b))
+        rows = {k: vals for k, _, vals in no.aux_table(mmi)}
+        x, y, z, old = [i for i, r in enumerate(records) if classes[r.row] & 255 == tile_split.STREET_CLASS and i not in rows][:4]
+        kept = {i: i for i in range(len(records)) if i not in (x, y, z)}
+        halves = {a: (raw, {"old": kept, "new": {("RUE", 5): [x, y]}, "twins": {}}),
+                  b: (copy, {"old": kept, "new": {("RUE", 5): [y], ("RUE", 6): [x], ("AVENUE", 5): [z]}, "twins": {old: [z]}})}
+        out, both = tile_split.link_streets(a, mmi, halves, {})
+        self.assertEqual(both, sum(classes[records[i].row] & 255 == tile_split.STREET_CLASS for i in kept) + 1)
+        rows = {(t, k): {((v >> 16) & 0x7FFF, v & 0xFFFF) for v in vals} for t in (a, b)
+                for k, _, vals in no.aux_table(tile_split._names_of(out[t])[2])}
+        for group in ({(a, x), (a, y), (b, y)}, {(a, old), (b, old), (b, z)}):
+            for one in group:
+                self.assertEqual(rows[one], group - {one})
+        self.assertNotIn((b, x), rows)
+
     def test_place_index_of_three_pieces(self):
         from ntg1 import tile_add
         from ntg1.locality_text import read_locality_text
