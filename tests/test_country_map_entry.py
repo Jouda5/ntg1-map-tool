@@ -581,6 +581,39 @@ class LuxembourgEntryTests(unittest.TestCase):
         self.assertEqual(check["lists_not_in_order_before"], 33)      # two are both
         self.assertEqual(check, lu.check_update_together(self.lit, first, last, blocks, remap))
 
+    def test_the_addresses_of_a_village_are_not_the_street_s(self):
+        """By the Polish key Podlesie is PODLESIE, ULICA too. Croatia's lists have such pairs, in
+        fewer blocks: a street without a village of its name near, and one that is nearer to
+        the houses than the village's record."""
+        from ntg1.latin import style_for
+        from ntg1.model import distance_m
+        from ntg1.model_osm import normalize_name
+        lit = self.lit
+        with style_for("PL"):
+            first, last = lu.country_blocks(lit, "HR")
+            s = lu.Session(lit, first, last)
+            at, places = lambda r: s.native(r, r.get(34)), {}
+            for c in lu.communes(s):
+                for text, _, _, records in c.names:
+                    places.setdefault(normalize_name(text), []).extend((text, at(r)) for r in records if lu._numbers(r) is not None)
+            typed = lambda text: text.endswith(", ULICA")
+            pairs = lambda some, limit: [(p, q) for t, p in some if typed(t) for u, q in some if not typed(u) and "," not in u
+                                         and limit[0] < distance_m(p, q) < limit[1]]
+            alone = next((some[0][0][:-7], some[0][1]) for some in places.values() if len(some) == 1 and typed(some[0][0]))
+            beside, (street, village) = next((some[0][0].split(",")[0], pairs(some, (300, 1500))[0]) for some in places.values()
+                                             if len(some) == 2 and pairs(some, (300, 1500)))
+            near = lambda p, k: (p[0] + 20 * k, p[1] + 30)
+            addresses = lu.Points([(near(alone[1], k), alone[0].title(), 70001 + k) for k in range(3)]
+                                  + [(near(street, k), beside.title(), 70011 + k) for k in range(3)])      # nearer to the street
+            report = {}
+            blocks = lu.update_streets(lit, first, last, [], [], self.incoming, report, places=addresses)
+            self.assertEqual((report["place_numbers_without_record"], report["place_numbers_added"]), (3, 3))
+            after = lu.Session(lu.Patched(lit, blocks), first, last)
+            got = {after.native(r, r.get(34)) for b in after.blocks.values() for r in b.records if r.type == lu.STREET
+                   and (lu._numbers(r) or set()) & set(range(70001, 70020))}
+            self.assertEqual(len(got), 1)
+            self.assertLess(distance_m(got.pop(), village), 40)
+
 
 class BlockJobTests(unittest.TestCase):
     def jobs(self, count, workers):

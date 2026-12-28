@@ -6,7 +6,8 @@ PLAC``, ``SLONECZNE, OSIEDLE`` (29,275 of the 55,867 street names of its destina
 have the same texts). The first name stands in front, titles are abbreviated (``GEN. JOZEFA
 BEMA``, ``KS. JERZEGO POPIELUSZKI``, ``SW. JANA``; OpenStreetMap has ``Generała Józefa Bema``), no
 letter has an accent (but 11 names with Ä, Ö or Ü), hyphens stay. A village without street names has
-a street called like the village, without a type.
+a street called like the village, without a type; the addresses of a village go to no other
+(``lit_update``).
 
 ``model_osm.normalize_name`` tells ``Polna`` from ``POLNA, ULICA`` and not ``1 Maja`` from ``3 Maja``.
 So a street that the disc has was entered a second time. Here every word counts but the type
