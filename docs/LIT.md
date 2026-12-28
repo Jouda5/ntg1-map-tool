@@ -153,7 +153,7 @@ Sub-ids are written `field.sub`. Fields without a name are open.
 | 4 | `93` | **Postcode area** | 102 → its name; 54.4 → towns; 54.7 → streets; 54.16; 54.6; 62/61 box |
 | 7 | `00`–`7F` | **Street** | 34 position; 85 (0…3); 62/61 box when 85 = 3; 52.10 house numbers (type 4098); items: 86 → name entry of a **crossing street**, optional 124 position, 125 |
 | 16, 5, 18 | `B8`, `E8`, `C8` | Street within a postcode area and similar | 54.x refs, 52.10 house numbers |
-| 6 | `B0` | Group of street records | 69 count; 87 refs, or the 69 records that follow (they may start the next block) |
+| 6 | `B0` | Group of street records | 69 count; without items the 69 records that follow (they may start the next block), field 87 → the first of them; with items, one a member: 87 → the record |
 | 48 | `D0`–`D7` | **Name page** | 56 flag; 102 → owner; 36 annotation mode; items: 53 prefix length, 59 name, 60 → target; optional 35 (type 4097) and 525 (type 4099) |
 | 50 | `D8`–`DF` | **Letter index** of a long name list | 102 → owner; 101 number of names; 45 → first name; items: 83 letter → 60 first name with that letter |
 | 51 | `F0`–`F7` | **Key index** | items: 73 key (accumulated) → 60 |
@@ -353,7 +353,10 @@ points at everything else, mostly at single names:
 3. the street records (type 7), in the order of the names. A name leads to
    one record, to a *group* (type 6: field 69 = n, the n records that
    follow it), or to a name-level set. Crossing streets (item field 86)
-   are names of the same list;
+   are names of the same list. An item of a set (type 49) can stand for
+   several of these records: it leads to a group with items, which name
+   them (field 87; 345 of Luxembourg's 1,276 groups). The records behind
+   such a group belong to other names;
 4. the names of its localities (54.6) and their place records (type 36),
    its postcodes (54.3) with one set per postcode (members = street names,
    items = street records), its POI sets;

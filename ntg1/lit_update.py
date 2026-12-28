@@ -317,11 +317,11 @@ class Session:
             for r in b.records:
                 self.where[id(r)] = bi
             self.old.add(bi, b.records)
-        self.group_members = set()      # ids of the records that follow a group record
+        self.group_members = set()      # ids of the records that have to stay behind a group record
         for bi, b in self.blocks.items():
             for r in b.records:
-                if r.type == GROUP:
-                    for m in self.following(r, r.get(69, default=0)):
+                if r.type == GROUP and not r.items:
+                    for m in self.members(r):
                         self.group_members.add(id(m))
 
     # -- reading --
@@ -337,6 +337,14 @@ class Session:
 
     def inside(self, ref) -> bool:
         return isinstance(ref, _To) or (ref is not None and bool(ref) and self.first <= ref.block <= self.last)
+
+    def members(self, group) -> list:
+        """The records of a group: those its items name (field 87) or, without items, the
+        ``69`` records that follow it. What follows a group with items is another name's."""
+        if group.items:
+            refs = [f.value for item in group.items for f in item if f.id == 87]
+            return [self.hit(ref)[0] for ref in refs if self.inside(ref)]
+        return self.following(group, group.get(69, default=0))
 
     def following(self, record, n: int) -> list:
         """The n records after ``record``, on into the next block."""
@@ -1306,7 +1314,7 @@ class Commune:
             return [r]
         if r.type == GROUP:
             out = []
-            for m in self.s.following(r, r.get(69, default=0)):
+            for m in self.s.members(r):
                 out += [m] if m.type == STREET else self._records(_To(m), depth + 1)
             return out
         if r.type == SET:
@@ -1335,8 +1343,9 @@ def _commune_name(session: Session, c) -> str:
 
 def _bare_names(session: Session, found: list) -> list:
     """(block, entry) of what the names of the communes' lists lead to where that is no
-    street record (``Commune.names`` with no records), inside the country. The original
-    has a few: Lithuania one, a name that leads to a set of two items (V19, Dec 21)."""
+    street record (``Commune.names`` with no records), inside the country. None is known in
+    the original: Lithuania's one (V19, Dec 21) leads to a set of two groups with items,
+    whose records were not found before ``Session.members``."""
     return sorted({(ref.block, ref.entry) for c in found for _, _, item, records in c.names
                    for ref in [item[-1].value] if not records and isinstance(ref, Ref) and session.inside(ref)})
 

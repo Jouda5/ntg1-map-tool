@@ -14,7 +14,7 @@ from ntg1 import gdb_country as gc
 from ntg1.lit import LitError
 from ntg1 import lit_update as lu
 from ntg1.lit_country import house_struct
-from ntg1.lit_records import house_numbers
+from ntg1.lit_records import Field, Record, Ref, house_numbers
 
 MOTORWAY_WORD = 0x0001                  # functional class 2, both ways
 LOCAL_WORD = 0x0004                     # functional class 5
@@ -328,6 +328,33 @@ class CollationTests(unittest.TestCase):
         self.assertIs(chosen(*[["AVENUE", "RUE"]] * 9, ["RUE", "AVENUE"]), lu.collation_key)
 
 
+class GroupTests(unittest.TestCase):
+    """The records of a group (type 6)."""
+
+    def setUp(self):
+        self.streets = [Record(lu.STREET, entry=e) for e in (1, 2, 6, 7)]
+        self.behind = Record(lu.GROUP, [Field(69, 0, 2), Field(87, 0, Ref(5, 6))], entry=5)
+        self.named = Record(lu.GROUP, [Field(69, 0, 2)], [[Field(87, 0, Ref(5, 1))], [Field(87, 0, Ref(5, 7))]], entry=8)
+        records = [*self.streets[:2], self.behind, *self.streets[2:], self.named, Record(lu.STREET, entry=11)]
+        s = self.session = lu.Session.__new__(lu.Session)
+        s.first = s.last = 5
+        s.blocks, s.where, s.holder = {5: SimpleNamespace(records=records)}, {id(r): 5 for r in records}, {}
+        s.old = lu._Entries()
+        s.old.add(5, records)
+
+    def test_without_items_the_records_behind_it(self):
+        self.assertEqual([r.entry for r in self.session.members(self.behind)], [6, 7])
+
+    def test_with_items_the_records_they_name(self):
+        self.assertEqual([r.entry for r in self.session.members(self.named)], [1, 7])      # not 11, another name's
+
+    def test_what_a_name_leads_to(self):
+        commune = lu.Commune.__new__(lu.Commune)
+        commune.s = self.session
+        self.assertEqual([r.entry for r in commune._records(Ref(5, 5))], [6, 7])
+        self.assertEqual([r.entry for r in commune._records(Ref(5, 8))], [1, 7])
+
+
 LIT = "ED722a.LIT"
 DIRECTORY_END = 0x1FF8 + 44401 * 6
 
@@ -550,6 +577,19 @@ class LuxembourgEntryTests(_EntryTests):
         self.assertIs(lu.choose_collation(s, found), lu.collation_key)
         self.assertEqual(lu.update_streets(self.lit, self.first, self.last, [], [], self.incoming), {})
 
+    def test_every_street_record_belongs_to_a_name(self):
+        """With the groups that have items read as the records behind them, 106 records
+        belonged to no name and 281 to two of their commune."""
+        s = lu.Session(self.lit, self.first, self.last)
+        records = [r for b in s.blocks.values() for r in b.records]
+        groups = [r for r in records if r.type == lu.GROUP]
+        self.assertEqual((sum(1 for r in groups if r.items), sum(1 for r in groups if not r.items)), (345, 931))
+        self.assertTrue(all(len(s.members(r)) == r.get(69) for r in groups))
+        names = Counter((id(c), id(r)) for c in lu.communes(s) for n in c.names for r in {id(r): r for r in n[3]}.values())
+        named = {r for _, r in names}
+        self.assertEqual([r.entry for r in records if r.type == lu.STREET and id(r) not in named], [])
+        self.assertEqual(sum(1 for n in names.values() if n > 1), 21)           # streets with two names
+
     def test_a_new_street_and_new_house_numbers(self):
         s = lu.Session(self.lit, self.first, self.last)
         commune = next(c for c in lu.communes(s) if s.name_text(*s.hit(c.record.get(102))) == "BECH")
@@ -606,9 +646,9 @@ class LuxembourgEntryTests(_EntryTests):
         self.assertEqual(new[:len(disc)], disc)                 # byte for byte, in their order
 
     def test_a_name_the_original_has_without_a_street_record(self):
-        """A name of a street list that leads to no street record: Lithuania's V19 list
-        has one (it leads to a set, Dec 21). In the original it is let be, and counted; a
-        name the update leaves so is a fault."""
+        """A name of a street list that leads to no street record. None is known in the
+        original since groups with items are read right (Lithuania seemed to have one), but
+        one would be let be, and counted; a name the update leaves so is a fault."""
         from ntg1.lit_records import Field
         s = lu.Session(self.lit, self.first, self.last)
         c = next(c for c in lu.communes(s) if c.usable and len(c.names) > 3)
