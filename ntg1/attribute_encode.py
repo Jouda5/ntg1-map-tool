@@ -500,6 +500,11 @@ def connect_directed(pieces: dict, anchors=(), levels=LEVELS, report: Optional[d
     island leads outside by its ferry, which is not among the pieces: at each level from the
     ferry's class on, the longest stranded part with a node at a landing counts as leading
     outside, unless the core itself has a node there (the mainland's side of the ferry).
+    Where the ferries are among the pieces (a seventh entry of a piece, true for a
+    ferry), the core may be at an island's landing by sea alone, with a stub of road at
+    the quay: then the core has a node there only as far as its roads go without the
+    ferries, and the stranded part stays where it has more road than that. A ferry's
+    length is not a part's.
 
     Returns {id: new class} for the pieces that change; ``report`` gets per level the
     pieces raised and sunk and the stranded parts left (``left``: (length, a piece's id,
@@ -513,7 +518,7 @@ def connect_directed(pieces: dict, anchors=(), levels=LEVELS, report: Optional[d
     index = {}                                      # node or outside place -> number
     anchors = anchors if isinstance(anchors, dict) else {x: x for x in anchors}
     ids = list(pieces)
-    ends, length, cls, main = [], [], [], []
+    ends, length, cls, main, ferry = [], [], [], [], []
     for i in ids:
         p = pieces[i]
         ends.append(tuple(index.setdefault(("outside", anchors[x]) if x in anchors else ("node", x), len(index))
@@ -521,6 +526,7 @@ def connect_directed(pieces: dict, anchors=(), levels=LEVELS, report: Optional[d
         length.append(float(p[2]))
         cls.append(p[3])
         main.append(p[5] if len(p) > 5 else None)
+        ferry.append(len(p) > 6 and bool(p[6]))
     n = len(index)
     outside = {x for key, x in index.items() if key[0] == "outside"}
     landed = [(first, sorted({index[key] for key in ((("outside", anchors[x]) if x in anchors else ("node", x))
@@ -751,13 +757,33 @@ def connect_directed(pieces: dict, anchors=(), levels=LEVELS, report: Optional[d
         if near:
             in_core = (lambda x: bool(core[x])) if isinstance(core, (bytes, bytearray)) else core.__contains__
             part_at = {x: g[0] for g in groups for p in g for x in ends[p] if not in_core(x)}
-            sizes = {g[0]: sum(length[p] for p in g) for g in groups}
+            sizes = {g[0]: sum(length[p] for p in g if not ferry[p]) for g in groups}
+            by_road = None                          # with ferries among the pieces: the core's roads in parts
+            if any(ferry):
+                parent, by_road = {}, collections.Counter()
+
+                def find(x):
+                    while parent.setdefault(x, x) != x:
+                        parent[x] = parent[parent[x]]
+                        x = parent[x]
+                    return x
+                roads = [p for p in range(len(ids)) if cls[p] <= k and drivable[p] and not ferry[p]
+                         and in_core(ends[p][0]) and in_core(ends[p][1])]
+                for p in roads:
+                    parent[find(ends[p][0])] = find(ends[p][1])
+                for p in roads:
+                    by_road[find(ends[p][0])] += length[p]
             for nodes in near:
-                if any(in_core(x) for x in nodes):
-                    continue
+                there = [x for x in nodes if in_core(x)]
+                if by_road is None:
+                    core_road = inf if there else 0.0
+                else:
+                    core_road = max((by_road[find(x)] for x in there if x in parent), default=0.0)
                 parts = {part_at[x] for x in nodes if x in part_at}
                 if parts:
-                    kept.add(max(parts, key=lambda p: (sizes[p], -p)))
+                    best = max(parts, key=lambda p: (sizes[p], -p))
+                    if sizes[best] > core_road:
+                        kept.add(best)
         for g in groups:
             size = sum(length[p] for p in g)
             out = g[0] in kept or any(x in outside for p in g for x in ends[p])

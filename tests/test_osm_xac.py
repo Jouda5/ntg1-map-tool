@@ -655,6 +655,7 @@ class RuleTests(unittest.TestCase):
         """A ferry from a border node at sea (0) by a junction at sea (1) to a port with a road (2), a car train
         from the junction to a pier without a road (4), and a bridge, which has bit 10 in the other pair word."""
         from types import SimpleNamespace as NS
+        from unittest import mock
         from ntg1 import osm_xac as ox
         points = [NS(x=10 * i, y=7 * i, recordOffset=100 + i) for i in range(6)]
 
@@ -666,6 +667,17 @@ class RuleTests(unittest.TestCase):
         self.assertEqual(ox.ferry_landings(old, {100: (0, 0)}), ([(20, 14, 1), (40, 28, 4)], [(0, 0, 1)]))
         self.assertEqual(ox.ferry_landings(old), ([(0, 0, 1), (20, 14, 1), (40, 28, 4)], []))
         self.assertEqual(ox.ferry_landings(NS(points=points, edges=old.edges[2:3])), ([], []))
+        # the port's road is a stub that ends at a border node (3): the roads are the next tile's, and the
+        # ferry ends at that node (Paros in the Aegean's tile)
+        self.assertEqual(ox.quays(old, {100, 103}), {2: 3})
+        self.assertEqual(ox.ferry_landings(old, {100, 103}), ([(40, 28, 4)], [(0, 0, 1), (30, 21, 1)]))
+        self.assertEqual(ox.quays(old, {100}), {})                          # no border node on the port's road
+        with mock.patch.object(ox, "QUAY_NODES", 1):                        # a network of roads, not a stub
+            self.assertEqual(ox.quays(old, {100, 103}), {})
+        with mock.patch.object(ox, "FERRY_TIE_M", 20.0):                    # nor roads that lead far (node 5: 51 m)
+            self.assertEqual(ox.quays(old, {100, 103}), {})
+        with mock.patch.object(ox, "FERRY_TIE_M", 60.0):
+            self.assertEqual(ox.quays(old, {100, 103, 105}), {2: 3})        # the nearest border node
 
     def test_the_old_ferries_are_links_of_the_new_tile(self):
         """The old tile: a ferry from a border node at sea (0) by a junction at sea (1) to a port with a road
@@ -701,6 +713,20 @@ class RuleTests(unittest.TestCase):
         self.assertEqual(nodes[("ferry", 104)], at[4])
         self.assertEqual(info[2], dict(tags=None, old=(0, True), names=[7], ferry=True))
         self.assertEqual(len(nodes), 7)
+        # the nearest road node is the end of a one-way road that a car cannot leave: the landing is tied to
+        # the nearest node that roads lead on from, there and back
+        nodes, links, info = new()
+        nodes.update({20: (0, 440100), 21: (300, 440100), 30: (0, 440300), 31: (0, 441000)})
+        links[5], links[6] = TileLink(5, 21, 20, 0x24 | 0x08), TileLink(6, 30, 31, 0x24)
+        info[5] = info[6] = dict(tags={"highway": "service"}, old=None, names=[])
+        ox.add_ferries(old, nodes, links, info, {100: "b"})
+        self.assertEqual([l.b for l in links.values() if l.a == ("ferry", 101) and l.word & 7 == 1], [30])
+        # the old port's road ends at a border node: the ferry lands there, whatever roads the new tile has
+        nodes, links, info = new()
+        nodes["quay"] = at[3]
+        counts = ox.add_ferries(old, nodes, links, info, {100: "b", 103: "quay"})
+        self.assertEqual({k: counts[k] for k in ("links", "landings", "quays", "alone")}, dict(links=3, landings=0, quays=1, alone=1))
+        self.assertEqual((links[3].a, links[3].b), (("ferry", 101), "quay"))
         # no road within reach: the port is a node of its own; a half takes only the links on its side
         nodes, links, info = new()
         counts = ox.add_ferries(old, nodes, links, info, {100: "b"}, within=400.0)
@@ -747,6 +773,28 @@ class RuleTests(unittest.TestCase):
         self.assertFalse(ae.may_inherit({"highway": "service"}, (0, 0x200), 0x40010C4))
         self.assertTrue(ae.may_inherit({"highway": "service"}, (0x400, 0), 0x24))
 
+    def test_an_island_keeps_its_classes_where_the_ferry_ends_in_a_stub(self):
+        """With the ferries among the pieces the core reaches an island's quay by sea. A mainland road m0-m1
+        (100 km, class 1), a ferry m1-q, a stub of class 1 at the quay (q-s, 100 m) and the island's road i0-i1
+        (4 km, class 1) that no piece joins to the quay: the island's road stays, as the core has only the stub
+        there. A stray kilometre at the mainland's port sinks: the core's roads are there themselves."""
+        from ntg1 import attribute_encode as ae
+        pieces = {"main": ("m0", "m1", 100000.0, 1, 0, 1, False), "ferry": ("m1", "q", 50000.0, 1, 0, None, True),
+                  "stub": ("q", "s", 100.0, 1, 0, None, False), "island": ("i0", "i1", 4000.0, 1, 0, 1, False),
+                  "stray": ("t0", "t1", 1000.0, 1, 0, 1, False)}
+        landings = [(1, ["q", "s", "i0"]), (1, ["m1", "t0"])]
+        for compiled in (False, None):
+            self.assertEqual(ae.connect_directed(pieces, {"m0": "north"}, compiled=compiled, landings=landings),
+                             {"stray": 4})
+            plain = {i: p[:6] for i, p in pieces.items()}       # the ferry not told apart: the core is at the quay
+            self.assertEqual(ae.connect_directed(plain, {"m0": "north"}, compiled=compiled, landings=landings),
+                             {"stray": 4, "island": 4})
+            # a ferry that joins nothing is no part to keep: it sinks, the island's road stays
+            lone = {**pieces, "ferry": ("x", "y", 5000.0, 1, 0, None, True)}
+            self.assertEqual(ae.connect_directed(lone, {"m0": "north"}, compiled=compiled,
+                                                 landings=[(1, ["i0", "y"])]),
+                             {"stray": 4, "stub": 4, "ferry": 4})
+
     def test_the_way_out_of_a_port_has_the_ferrys_class(self):
         """A quay (b, a border node) with the port's service roads b-1-2, a street 2-3 and a main road 3-4;
         a tertiary road leaves at 2. North is up, a unit is a metre."""
@@ -770,6 +818,14 @@ class RuleTests(unittest.TestCase):
         # the main road too far: to the nearest road of class 3, where the class networks take over
         self.assertEqual(ox.port_ways(nodes, links, info, {"b": 1}, reach=900.0), {0: 3, 1: 3})
         self.assertEqual(ox.port_ways(nodes, links, info, {"b": 1}, reach=400.0), {})
+        # no main road of class 3 either: to the nearest main road, with class 3
+        links[4] = TileLink(4, 2, 5, 0x24)
+        self.assertEqual(ox.port_ways(nodes, links, info, {"b": 1}, reach=900.0), {0: 3, 1: 3})
+        # a street with the old port road's class is not the network (Chios): the way leads on to the main road
+        links, info = tile()
+        links[0], info[0] = TileLink(0, "b", 1, 0x21), dict(tags={"highway": "residential"}, old=None, names=[])
+        self.assertEqual(ox.port_ways(nodes, links, info, {"b": 1}), {1: 1, 2: 1})
+        links, info = tile()
         # a ferry of class 4: to the street, not to the service road of class 4 beside the quay
         self.assertEqual(ox.port_ways(nodes, links, info, {"b": 4}), {0: 4, 1: 4})
         self.assertEqual(ox.port_ways(nodes, links, info, {"b": 7}), {})
@@ -780,8 +836,19 @@ class RuleTests(unittest.TestCase):
         links[6], links[7] = TileLink(6, 2, 7, 0xC6 | 0x08), TileLink(7, 1, 7, 0xC6 | 0x10)
         info[6] = info[7] = dict(tags={"highway": "service"}, old=None, names=[])
         self.assertEqual(ox.port_ways(nodes, links, info, {"b": 1}), {0: 1, 1: 1, 2: 1, 6: 1, 7: 1})
-        del links[6]                                # no way back to the quay: nothing rises
-        self.assertEqual(ox.port_ways(nodes, links, info, {"b": 1}), {})
+        del links[6]                                # no way back to the quay: the way out rises alone
+        self.assertEqual(ox.port_ways(nodes, links, info, {"b": 1}), {0: 1, 1: 1, 2: 1})
+        # the way back comes in at another border node (5, over the tertiary road's far end): the way out
+        # ends there, and the next tile is told (passed)
+        passed = {}
+        self.assertEqual(ox.port_ways(nodes, links, info, {"b": 1}, reach=600.0, border={"b", 5}, passed=passed),
+                         {0: 3, 1: 3})
+        self.assertEqual(passed, {})                # the tertiary road is the network at class 3: nothing to pass on
+        links[4] = TileLink(4, 2, 5, 0xC6)
+        info[4] = dict(tags={"highway": "service"}, old=None, names=[])
+        self.assertEqual(ox.port_ways(nodes, links, info, {"b": 1}, reach=990.0, border={"b", 5}, passed=passed),
+                         {0: 1, 1: 1, 4: 1})            # node 5 is 963 m away, the main road 1001 m
+        self.assertEqual(passed, {5: 1})
         # a road OSM closes to the public is no way out
         links, info = tile()
         info[0]["tags"]["access"] = "private"
@@ -794,9 +861,11 @@ class RuleTests(unittest.TestCase):
         views = {"SEA": sea, "TOWN": ({}, {"b": (0, 400000)}, {}, ((), []), {}),
                  "SEA2": ({}, {"s": (7, 7)}, {}, ((), [(7, 7, 2)]), {})}
         self.assertEqual(ox.border_ports(views), {"TOWN": {"b": 1}})
-        pieces, raised, xy = ox.port_view(town, {"b": 1})
+        town.old_of_border = {"b": 100}
+        pieces, raised, xy, passed = ox.port_view(town, {"b": 1})
+        self.assertEqual(passed, [])
         self.assertEqual(raised, {0: 1, 1: 1, 2: 1})
-        self.assertEqual(pieces[1], (1, 2, 300.0, 1, 0, None))
+        self.assertEqual(pieces[1], (1, 2, 300.0, 1, 0, None, False))
         self.assertEqual(set(xy), {"b", 1, 2, 3})
         self.assertEqual(ox.port_view(town, {"b": 4})[0], {})      # class 4: no piece of the group's networks
 
