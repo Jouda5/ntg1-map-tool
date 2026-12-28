@@ -163,7 +163,78 @@ def ferry_landings(old, old_border=()) -> tuple:
     return sorted(landings), sorted(ends)
 
 
-def add_ferries(old, nodes: dict, links: dict, info: dict, border: dict, region=None,
+FERRY_CUT = 1 << 40     # the cut nodes of ferries ("cut", FERRY_CUT + k): apart from those of OSM's roads
+
+
+def half_planes(sides) -> list:
+    """[(axis, at, low)] of the lines that make a piece of a split tile
+    (``osm_tile.HalfSides``); none for a whole tile."""
+    stamp = sides.stamp() if hasattr(sides, "stamp") and hasattr(sides, "half") else ()
+    return [tuple(stamp[i:i + 3]) for i in range(0, len(stamp), 3)]
+
+
+def ferry_span(p: tuple, q: tuple, planes) -> Optional[tuple]:
+    """The part of the line p-q inside a piece of a split tile (``half_planes``): ((place,
+    line), (place, line)) for its two ends in the order p, q, or None when no part of it
+    is. ``line`` is None for an end at p or q itself and (axis, at) for an end on a line
+    of the piece, at the place both pieces along that line find for it."""
+    t0, t1, first, last = 0.0, 1.0, None, None
+    for axis, at, low in planes:
+        d0, d1 = p[axis] - at, q[axis] - at
+        in0, in1 = (d0 < 0) == low, (d1 < 0) == low
+        if in0 and in1:
+            continue
+        if not in0 and not in1:
+            return None
+        t = d0 / (d0 - d1)
+        if in0 and t < t1:
+            t1, last = t, (axis, at)
+        elif in1 and t > t0:
+            t0, first = t, (axis, at)
+    if t0 >= t1:
+        return None
+
+    def end(t, line):
+        if line is None:
+            return (p if t == 0.0 else q), None
+        axis, at = line
+        d0, d1 = p[axis] - at, q[axis] - at
+        other = round(p[1 - axis] + (q[1 - axis] - p[1 - axis]) * d0 / (d0 - d1))
+        return ((at, other) if axis == 0 else (other, at)), line
+    return end(t0, first), end(t1, last)
+
+
+def old_ferries(old) -> list:
+    """The ferry and car-train links of an old tile (pair word 1, ``FERRY_BITS``)."""
+    return [e for e in old.edges if len(e.attributeDecoding["pairWords"] or ()) > 1
+            and e.attributeDecoding["pairWords"][1] & FERRY_BITS]
+
+
+def ferry_cuts(graph, old, sides) -> int:
+    """For a piece of a split tile: the places where the old tile's ferries cross the piece's
+    lines, as cut nodes of its graph from OSM (``graph.nodes``, ``graph.free_cuts``, in
+    place). The piece beyond the line makes the same node with the same key at the same
+    place, so the two are a new border node pair like a road's (``_pair_ends``), and
+    ``add_ferries`` ends the ferry's part in each piece there: the Aegean's tile GR0U is
+    split at 37.1 degrees north in every build of Greece, and the ferries from Piraeus to
+    Crete cross that line. Returns the number of nodes added."""
+    planes = half_planes(sides)
+    if not planes:
+        return 0
+    found = {}
+    for e in old_ferries(old):
+        span = ferry_span((old.points[e.from_].x, old.points[e.from_].y), (old.points[e.to].x, old.points[e.to].y), planes)
+        for place, line in span or ():
+            if line is not None:
+                found[(e.recordOffset,) + line] = place
+    for k, (key, place) in enumerate(sorted(found.items())):
+        node = ("cut", FERRY_CUT + k)
+        graph.nodes[node] = place
+        graph.free_cuts[node] = (("ferry",) + key, None, None)
+    return len(found)
+
+
+def add_ferries(old, nodes: dict, links: dict, info: dict, border: dict, planes=(), cuts=None,
                 within: float = FERRY_TIE_M) -> dict:
     """The old tile's ferries and car trains among the links of the new tile (``nodes``,
     ``links`` and ``info`` of ``new_tile_input``, in place): OSM's extracts hold roads
@@ -181,23 +252,22 @@ def add_ferries(old, nodes: dict, links: dict, info: dict, border: dict, region=
     metres away: the ferry's last leg ends there. A landing without such a road stays a
     node of its own (a pier no road leads to).
 
-    ``region``: for a half of a split tile, the test for its side of the line; a ferry
-    link across the line is left out (counted as ``cut``).
+    ``planes``: for a piece of a split tile, its lines (``half_planes``); the piece takes
+    the part of each ferry link on its side, which ends on a line at the cut node made
+    for it (``cuts``: {(the link's record offset, axis, at): node}, ``ferry_cuts``). A
+    part without its cut node is left out (counted as ``cut``).
 
     Returns the counts: ``links`` added, ``landings`` tied to a road, ``alone`` (landings
     without one), ``cut``, ``tie_m`` (the longest tie) and ``km``."""
-    ferry, road = [], set()
-    for e in old.edges:
-        pair = e.attributeDecoding["pairWords"] or ()
-        if len(pair) > 1 and pair[1] & FERRY_BITS:
-            ferry.append(e)
-        else:
-            road.update((e.from_, e.to))
+    ferry = old_ferries(old)
+    at_sea = {id(e) for e in ferry}
+    road = {i for e in old.edges if id(e) not in at_sea for i in (e.from_, e.to)}
     counts = dict(links=0, landings=0, alone=0, cut=0, tie_m=0.0, km=0.0)
     if not ferry:
         return counts
     place = lambda i: (old.points[i].x, old.points[i].y)
-    inside = (lambda i: True) if region is None else (lambda i: bool(region(place(i))))
+    planes, cuts = list(planes), cuts or {}
+    inside = lambda i: all((place(i)[axis] < at) == low for axis, at, low in planes)
     degree = collections.Counter(i for e in ferry for i in (e.from_, e.to))
     node_of = {}
     for i in degree:
@@ -238,15 +308,21 @@ def add_ferries(old, nodes: dict, links: dict, info: dict, border: dict, region=
                 counts["alone"] += 1
     lid = max((k for k in links if isinstance(k, int)), default=-1) + 1
     for e in ferry:
-        if not (inside(e.from_) and inside(e.to)):
-            counts["cut"] += 1
-            continue
+        span = ferry_span(place(e.from_), place(e.to), planes)
+        if span is None:
+            continue                    # another piece's
         ends = []
-        for i in (e.from_, e.to):
+        for i, (xy, line) in zip((e.from_, e.to), span):
+            if line is not None:        # the link goes on beyond a line of the piece
+                ends.append(cuts.get((e.recordOffset,) + line))
+                continue
             if i not in node_of:
                 node_of[i] = ("ferry", old.points[i].recordOffset)
                 nodes[node_of[i]] = place(i)
             ends.append(node_of[i])
+        if None in ends:
+            counts["cut"] += 1
+            continue
         if ends[0] == ends[1]:
             continue                    # both landings at one road node: nothing to cross
         ad = e.attributeDecoding
@@ -453,7 +529,9 @@ def new_tile_input(disc, member_name: str, osm, sides, templates: Optional[ae.Te
         links[lid] = xac_tile.TileLink(lid, a, b, word, pair, lst)
     # the disc's ferries and car trains, which OSM's roads do not hold (add_ferries)
     nodes = dict(graph.nodes)
-    ferries = add_ferries(old, nodes, links, info, {key: n for n, key in graph.border.items()}, region)
+    ferries = add_ferries(old, nodes, links, info, {key: n for n, key in graph.border.items()}, half_planes(sides),
+                          {key[0][1:]: n for n, key in graph.free_cuts.items()
+                           if isinstance(key[0], tuple) and key[0][:1] == ("ferry",)})
     # A piece without a disc link under it, on a way that has one elsewhere: the attributes
     # of the nearest matched piece along the way (same OSM way, same tags), not the
     # template's. Otherwise the road class changes back and forth along one road, which
@@ -3285,8 +3363,12 @@ def _graph_job(t):
         border, inward = old_border_nodes(disc, t + "_1.xac")
         if h:
             border = {key: xy for key, xy in border.items() if h["sides"].half(xy)}
-        return sides, osm_tile.tile_graph_from_osm(_osm_of(t), sides, border, inward=inward, agreed=agreed,
-                                                   shared=_JOB["shared"][t], **_JOB["options"])
+        graph = osm_tile.tile_graph_from_osm(_osm_of(t), sides, border, inward=inward, agreed=agreed,
+                                             shared=_JOB["shared"][t], **_JOB["options"])
+        if h:                           # the old disc's ferries across the line of the split
+            from .geometry import GeometryDecoder
+            ferry_cuts(graph, GeometryDecoder.decode(disc, next(m for m in disc.members if m.name == t + "_1.xac")), sides)
+        return sides, graph
     if _JOB["cache"] is None:
         return make()
     return None, _Cuts(_cached(_graph_name(t), make)[1])

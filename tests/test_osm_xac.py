@@ -706,8 +706,39 @@ class RuleTests(unittest.TestCase):
         counts = ox.add_ferries(old, nodes, links, info, {100: "b"}, within=400.0)
         self.assertEqual((counts["landings"], counts["alone"], links[3].b), (0, 2, ("ferry", 102)))
         nodes, links, info = new()
-        counts = ox.add_ferries(old, nodes, links, info, {100: "b"}, region=lambda xy: xy[0] < 20000)
+        # a tile split at x = 20000: the car train crosses the line. Each piece has a cut node there
+        # (ferry_cuts), at one place and with one key, and takes its part of the link
+        from ntg1.osm_tile import HalfSides
+        west, east = HalfSides(NS(), 0, 20000, True), HalfSides(NS(), 0, 20000, False)
+        self.assertEqual(ox.half_planes(west), [(0, 20000, True)])
+        self.assertEqual(ox.half_planes(NS()), [])
+        cut = ("cut", ox.FERRY_CUT)
+        made = {}
+        for name, half in (("west", west), ("east", east)):
+            graph = NS(nodes={}, free_cuts={})
+            self.assertEqual(ox.ferry_cuts(graph, old, half), 1)
+            self.assertEqual((graph.nodes, graph.free_cuts), ({cut: (20000, 420000)}, {cut: (("ferry", 24, 0, 20000), None, None)}))
+            nodes, links, info = new()
+            nodes.update(graph.nodes)
+            counts = ox.add_ferries(old, nodes, links, info, {100: "b"} if name == "west" else {}, ox.half_planes(half),
+                                    {(24, 0, 20000): cut})
+            made[name] = ({k: counts[k] for k in ("links", "landings", "alone", "cut")},
+                          [(l.a, l.b) for i, l in sorted(links.items())][2:])
+        self.assertEqual(made["west"], (dict(links=3, landings=1, alone=0, cut=0),
+                                        [("b", ("ferry", 101)), (("ferry", 101), 10), (("ferry", 101), cut)]))
+        self.assertEqual(made["east"], (dict(links=1, landings=0, alone=1, cut=0), [(cut, ("ferry", 104))]))
+        self.assertEqual(ox.ferry_cuts(NS(nodes={}, free_cuts={}), old, NS()), 0)          # a whole tile: no line
+        nodes, links, info = new()                      # without the cut node the part is left out
+        counts = ox.add_ferries(old, nodes, links, info, {100: "b"}, [(0, 20000, True)])
         self.assertEqual((counts["links"], counts["cut"], counts["alone"]), (2, 1, 0))
+        # the part of a line inside a piece: its ends, on a line of the piece where it goes on beyond
+        self.assertEqual(ox.ferry_span((0, 0), (100, 50), []), (((0, 0), None), ((100, 50), None)))
+        self.assertEqual(ox.ferry_span((0, 0), (100, 50), [(0, 40, True)]), (((0, 0), None), ((40, 20), (0, 40))))
+        self.assertEqual(ox.ferry_span((0, 0), (100, 50), [(0, 40, False)]), (((40, 20), (0, 40)), ((100, 50), None)))
+        self.assertEqual(ox.ferry_span((0, 0), (100, 50), [(0, 80, True), (0, 40, False)]),     # a piece split again
+                         (((40, 20), (0, 40)), ((80, 40), (0, 80))))
+        self.assertEqual(ox.ferry_span((0, 0), (100, 50), [(1, 25, False), (0, 40, True)]), None)
+        self.assertEqual(ox.ferry_span((0, 0), (100, 50), [(1, 60, False)]), None)
         # a tile without ferries stays as it is, and no road takes a ferry's word
         nodes, links, info = new()
         self.assertEqual(ox.add_ferries(NS(points=points, edges=old.edges[2:3]), nodes, links, info, {})["links"], 0)
