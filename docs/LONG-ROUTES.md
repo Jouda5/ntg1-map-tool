@@ -917,3 +917,58 @@ class 2 and 3,227 km at class 3.
 The rule keeps the classes; it does not make the island's networks whole.
 Its fragments are not joined to each other as the mainland's are, because
 raising looks for a way to the core, and there is none without the ferry.
+
+### The disc's own ferries, carried over
+
+The island rule keeps an island's classes, but the unit still cannot
+drive to the island. V19 stores a ferry as an ordinary link of level 1
+with **pair word 1 bit 10** (a car train: bit 9), of any routing class,
+with level marks like a road's; the tiles of the sea hold little else. A
+build now takes these links over as they are.
+
+- `osm_xac.add_ferries`: each ferry or car-train link of the old tile
+  joins the new tile's input with its attribute word, pair words,
+  road-number list and names. An end at an old border node is the tile's
+  node for it, so a ferry still crosses to the next tile at sea. A node at
+  sea, where ferries meet or bend, is a node of its own at its old place.
+  A landing, where the ferry met a road or ended on its own, is tied to
+  the nearest node of a road cars may use, at most 2 km away: the ferry's
+  last leg ends there. No road takes a ferry's word any more
+  (`attribute_encode.may_inherit`: 80 quay links of `lv4f-GR` carried the
+  ferry bit).
+- `osm_xac.port_ways`: the way out of a port has its ferry's class, as on
+  the disc. OSM maps a port's roads as service roads, class 6 here, which
+  no long route may take; and the class networks work on main roads
+  alone, so nothing raised them. From each landing the shortest way out
+  to a road of the ferry's class and the shortest way back, each at most
+  3 km, rise to that class. `border_ports`, `port_view`: the same where
+  the ferry is one tile's and the port another's.
+- `osm_xac.ferry_cuts`, `ferry_span`: a tile that is split takes its
+  ferries in pieces. Each piece gets a cut node where a ferry crosses one
+  of its lines, at one place and with one key in both pieces, so they
+  become a new border node pair like a road's ends. The Aegean's tile
+  `GR0U` is split at 37.1° north in every build of Greece, and the
+  ferries from Piraeus to Crete cross that line.
+- The map: a ferry's line has attribute bit 13 and its ports as its name
+  ("PEIRAIAS-IRAKLEIO"). `gdb_country.is_road` no longer counts it as a
+  road, so the disc's lines stay as they are, and the ferries are not
+  among the roads drawn anew.
+
+The unit's route option for ferries and car trains reads the two pair-word
+bits. In the simulator on V19 (the option's byte set where the software
+copies the route settings): Stylida to Istiaia is 61.3 km with the Glyfa
+ferry and 290.0 km by road with "exclude"; "avoid" still takes that ferry.
+Chania to Athens is 317.5 km by the Souda ferry and 508 km with either
+option, by the shortest crossing to the Peloponnese.
+
+Read back from a build of the twelve tiles around Crete (the eleven and
+the new half of `GR0U`; extract of Dec 2026): 1,130 ferry links, 5,604 km,
+24 landings tied to roads at most 306 m away; the 26 landings without a
+road are V19's own, on islets it has no roads for. At Iraklio 723 m of
+port roads rise to class 1. From the quay at Piraeus the links of class 0
+and 1 reach every class-1 road of Crete in the direction of travel (Sitia
+after 452 km), and the same holds for classes 2 and 3.
+
+Not carried: ferries that OSM has and V19 has not (`route=ferry` is not
+read), and a landing whose port has no way out over roads open to cars
+within 3 km, which keeps its ferry and the island rule's classes.
