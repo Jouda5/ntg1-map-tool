@@ -2,9 +2,11 @@
 ntg1/lit_update.py)."""
 from __future__ import annotations
 
+import itertools
 import os
 import pickle
 import unittest
+import unittest.mock
 from collections import Counter
 from types import SimpleNamespace
 
@@ -257,12 +259,55 @@ class CollationTests(unittest.TestCase):
                          ["BYSTRINOVA", "BZENECKA", "BÖHMOVA", "CACOVICE"])
         self.assertLess(last("ZVONKOVA"), last("5. KVETNA"))             # digits after letters in both
 
+    def test_the_order_of_the_punctuation(self):
+        names = ["A LA CARTE", "A'VEJ", "A, ALLEE", "A-VEJ", "A. C. MEYERS VEJ", "AAVEJ"]
+        self.assertEqual(sorted(reversed(names), key=lu.collation_key), names)
+        self.assertLess(lu.collation_key("RÜXBÜLLER STRASSE"), lu.collation_key("RØMØVEJ"))      # Germany's only Ø
+
     def test_the_letters_of_the_nordic_countries(self):
         names = ["VESTERVEJ", "ZENITVEJ", "ÆBLEVEJ", "ØSTERGADE", "ÅVEJ", "ÜBERVEJ", "1. MAJ VEJ"]     # Denmark, Norway
         self.assertEqual(sorted(reversed(names), key=lu.nordic), names)
         self.assertNotEqual(sorted(names, key=lu.collation_key), names)
         names = ["WENNERTS VÄG", "VERKSTADSGATAN", "WESTRUPS VÄG", "VETERINÄRVÄGEN", "YRVÄGEN", "ÅKERVÄGEN", "ÄNGSVÄGEN", "ÖSTERGATAN"]
         self.assertEqual(sorted(reversed(names), key=lu.swedish), names)
+
+    def test_the_count_of_a_letter_index(self):
+        def count(key, prefix, *names) -> int:
+            lst = lu.PagedList.__new__(lu.PagedList)
+            lst.s = SimpleNamespace(key=key)
+            self.assertEqual(sorted(names, key=key), list(names))
+            return lst._count(prefix, [(n, None, None) for n in names], next(k for k, n in enumerate(names) if n.startswith(prefix)))
+        gyor = "SZEL UTCA", "TABOR UTCA", "TUZMADAR UTCA", "ÜTEG UTCA", "UJ ELET UT"
+        self.assertEqual(count(lu.collation_key, "T", *gyor), 3)
+        budapest = "KOBANYAI UT", "KÖR UTCA", "KOERNER UTCA", "KÖZ UTCA", "KOETT UTCA", "KOFARAGO UTCA", "KUTYA UTCA"
+        self.assertEqual([count(lu.collation_key, p, *sorted(budapest, key=lu.collation_key)) for p in ("KO", "KÖ")], [6, 4])
+        sweden = "VAGNMAKARGATAN", "WALLINGATAN", "VASAGATAN", "WENDESVÄGEN", "VERKSTADSGATAN", "YMERS VÄG"
+        self.assertEqual([count(lu.swedish, p, *sweden) for p in ("V", "W")], [5, 3])
+
+    def test_what_a_letter_leads_to(self):
+        """A page where its first name starts one, else the name: and the name for a letter
+        without a place of its own, and for a name that is the prefix of the index."""
+        class List(lu.PagedList):
+            def __init__(self, prefix, *pages):
+                self.s, self.indexes = SimpleNamespace(key=lu.collation_key), [prefix]
+                self.pages = [SimpleNamespace(type=lu.PAGE, items=[[n] for n in names]) for names in pages]
+
+            def entries(self):
+                return [(item[0], page, item) for page in self.pages for item in page.items]
+
+            def _prefix(self, index):
+                return index
+        lst = List("K", ["JURA", "K", "KABEL"], ["KÄFERHOLZ", "KAISER", "KILIAN"], ["KLOSTER", "LOEWE"])
+        (_, count, first, letters), = lst.index_content()
+        self.assertEqual((count, first), (6, (lst.pages[0], ["K"])))
+        self.assertEqual([(letter, lst.pages.index(page), item and item[0]) for letter, (page, item) in letters],
+                         [(b"", 0, "K"), (ord("A"), 0, "KABEL"), (b"\xc4", 1, "KÄFERHOLZ"), (ord("I"), 1, "KILIAN"), (ord("L"), 2, None)])
+
+    def test_a_list_of_names_that_all_begin_alike(self):
+        """Two village lists of Sweden: their first index has a prefix. Another name does not go in."""
+        lst = lu.PagedList.__new__(lu.PagedList)
+        lst.head, lst.indexes, lst._prefix = None, [None], lambda index: "STÖMNE"
+        self.assertIsNone(lst.insert("BACKEN", None))
 
     def test_a_country_has_the_order_of_its_own_lists(self):
         class Commune:
@@ -276,11 +321,12 @@ class CollationTests(unittest.TestCase):
             return lu.choose_collation(Country(), [Commune(*names) for names in lists])
         self.assertIs(chosen(["MÜHLE", "MUHR"], ["ALLEE", "ZOLL"]), lu.collation_key)
         self.assertEqual(chosen(["MUZEJNI", "MÜHLOVA"], ["ALEJ", "ZELENA"]).keywords, {"umlauts_last": True})
-        self.assertIs(chosen(["VANGEN", "ÆBLEVEJ", "ØSTERGADE", "ÅVEJ"], ["VEJEN", "WAIS"]), lu.nordic)
+        self.assertIs(chosen(["VANGEN", "ÆBLEVEJ", "ØSTERGADE", "ÅVEJ", "ÜBERVEJ"], ["VEJEN", "WAIS"]), lu.nordic)
         self.assertIs(chosen(["WENNERTS VÄG", "VERKSTADSGATAN", "ÅKERVÄGEN", "ÄNGSVÄGEN"], ["ASPVÄGEN", "ÅVÄGEN"]), lu.swedish)
-        # Belgium: a few lists out of order do not make another country's rule its own
+        # the Netherlands and Belgium: RÖNTGENSTRAAT stands behind RUYTERSHOVEWEG
+        self.assertEqual(chosen(["ROZENSTRAAT", "RUYTERSHOVEWEG", "RÖNTGENSTRAAT"], ["AAKSTRAAT"]).keywords, {"umlauts_last": True})
+        # a list out of order by every rule does not make another country's rule its own
         self.assertIs(chosen(*[["AVENUE", "RUE"]] * 9, ["RUE", "AVENUE"]), lu.collation_key)
-        self.assertIs(chosen(["ZENITVEJ", "ÅVEJ"], ["RUE", "AVENUE"]), lu.collation_key)       # nor one that fits no better
 
 
 class GroupTests(unittest.TestCase):
@@ -334,7 +380,7 @@ LIT = "ED722a.LIT"
 DIRECTORY_END = 0x1FF8 + 44401 * 6
 
 
-class LuxembourgEntryTests(unittest.TestCase):
+class _EntryTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
         from tests.support import member, member_range, require_iso
@@ -351,6 +397,191 @@ class LuxembourgEntryTests(unittest.TestCase):
             raise unittest.SkipTest("the LIT's reverse index is not cached (lit_country.incoming_index)")
         with open(cache, "rb") as f:
             cls.incoming = pickle.load(f)
+
+
+class BigCityListTests(_EntryTests):
+    """The street lists of Riga and Tallinn, whose letter indexes have what Luxembourg's
+    have not: an index several letters longer than the one that leads to it, and names with
+    Ä among those with A."""
+
+    def country(self, code: str, lit=None) -> tuple:
+        """(session, its communes, the one with the longest street list)"""
+        s = lu.Session(lit or self.lit, *lu.country_blocks(self.lit, code))
+        found = lu.communes(s)
+        return s, found, max(found, key=lambda c: len(c.names))
+
+    def new_streets(self, code: str, *names, city=None, **more) -> tuple:
+        """The country with new streets of these names in the middle of a commune, by default
+        its biggest city: (the update's report, the session after it, its communes, the one
+        with the longest list)."""
+        s, _, longest = self.country(code)
+        city = city or longest
+        s = city.s
+        places = [s.native(r, r.get(34)) for n in city.names for r in n[3]]
+        middle = [sorted(p[k] for p in places)[len(places) // 2] for k in (0, 1)]
+        x, y = min(places, key=lambda p: lu.distance_m(p, middle))
+        roads = [((x + 20, y + 3 * k), (x + 60, y + 3 * k), 0, (), {"name": name}) for k, name in enumerate(names)]
+        first, last = lu.country_blocks(self.lit, code)
+        report = {}
+        blocks = lu.update_streets(self.lit, first, last, roads, [], self.incoming, report, **more)
+        lu.check_update(self.lit, first, last, blocks, report["renumbered"])
+        return (report, *self.country(code, lu.Patched(self.lit, blocks)))
+
+    def leads(self, lst, text: str) -> tuple:
+        """What the letters of a name lead to, as the unit walks them: (the indexes'
+        prefixes, the places in the list that it then looks at: whole pages, until it has
+        50 names from the letter's first one)."""
+        entries, way, ix = lst.entries(), [], lst.head
+        while True:
+            p = lst._prefix(ix)
+            way.append(p)
+            self.assertTrue(text.startswith(p), (text, way))
+            letter = text[len(p):len(p) + 1]
+            code = ord(letter) if "" < letter < "\x80" else letter.encode("latin-1")
+            record, item = lst.s.hit(next(ix.get(60, item=i) for i in range(len(ix.items)) if ix.get(83, item=i) == code))
+            if record.type != lu.INDEX:
+                spot = record.items[0] if item is None else item
+                start = next(k for k, e in enumerate(entries) if e[2] is spot)
+                ends = itertools.accumulate(len(p.items) for p in lst.pages)
+                return way, range(start, next((n for n in ends if n - start >= 50), len(entries)))
+            ix = record
+
+    def test_every_list_follows_the_rules(self):
+        for code, lists, names, longest in (("LV", 561, 10321, 1814), ("EE", 206, 6627, 1581)):
+            _, found, city = self.country(code)
+            self.assertEqual((len(found), sum(len(c.names) for c in found), len(city.names)), (lists, names, longest))
+            self.assertTrue(all(c.usable for c in found))
+            for lst in [c.streets for c in found] + [x[1] for c in found for x in c.localities if x[1] is not None]:
+                keys = lst._keys()
+                self.assertEqual(keys, sorted(keys))
+        way, _ = self.leads(self.country("LV")[2].streets, "DARZINU IELA")
+        self.assertEqual(way, ["", "D", "DA", "DAR", "DARZ", "DARZINU "])
+
+    def test_new_streets_of_a_big_city(self):
+        """Riga: a name that goes on as the others of its index do, and one that parts from
+        them before the index's prefix ends, so that the 64 names with DARZI need another
+        index, in front of that one; and 128 names with a letter that had none, 64 with QUA
+        and 64 with QUB. All names are found by their letters."""
+        many = ["Qu%s%s%s iela" % (a, b, c) for a in "ab" for b in "aeiourst" for c in "bdfgklmn"]
+        report, _, _, city = self.new_streets("LV", "Dārziņu 990. līnija", "Dārziedu iela", "Abavas otrā iela", *many)
+        self.assertEqual((report["added"], report["lists_not_usable"]), (131, 0))
+        self.assertTrue(city.usable)
+        lst = city.streets
+        texts = [text for text, _, _ in lst.entries()]
+        self.assertEqual(len(texts), 1814 + 131)
+        for text in ("DARZINU 990. LINIJA", "DARZIEDU IELA", "ABAVAS OTRA IELA", "QUBTN IELA"):
+            self.assertIn(text, texts)
+        self.assertEqual(report["letter_indexes_added"], 4)
+        self.assertEqual(self.leads(lst, "DARZINU IELA")[0], ["", "D", "DA", "DAR", "DARZ", "DARZI", "DARZINU "])
+        self.assertEqual(self.leads(lst, "QUBTN IELA")[0], ["", "QU", "QUB"])
+        order = [lst._prefix(ix) for ix in lst.indexes]                 # as their records stand
+        self.assertFalse([(p, q) for k, p in enumerate(order) for q in order[k + 1:] if p != q and p.startswith(q)])
+        for k, text in enumerate(texts):
+            way, places = self.leads(lst, text)
+            self.assertIn(k, places, (text, way))
+
+    def test_no_room_for_an_index(self):
+        """The block of Riga's index DARZINU may grow by 316 bytes: DARZIEDU IELA gets in, but not
+        the index that DARZI needs then. The report says so."""
+        s, _, city = self.country("LV")
+        index = next(ix for ix in city.streets.indexes if city.streets._prefix(ix) == "DARZINU ")
+        block = s.where[id(index)]
+        report, *_ = self.new_streets("LV", "Dārziedu iela", budgets={block: s.sizes[block] + 316})
+        self.assertEqual([report.get(k, 0) for k in ("added", "letter_indexes_added", "letters_without_their_index")], [1, 0, 1])
+
+    def test_a_postcode_leads_to_the_whole_list(self):
+        """Latvia: the one postcode of a commune leads to its street list. A list that outgrows
+        its page starts with a letter index from then on."""
+        def postcodes(s, found) -> list:
+            lists = {id(r): c.streets for c in found for r in c.streets.indexes + c.streets.pages}
+            refs = [it[-1].value for b in s.blocks.values() for r in b.records if r.type == lu.PAGE for it in r.items]
+            refs += [r.get(54, 7) for b in s.blocks.values() for r in b.records if r.type == 4]
+            return [(r, lists[id(r)]) for r, item in (s.hit(ref) for ref in refs if ref and s.inside(ref))
+                    if item is None and id(r) in lists]
+        s, found, _ = self.country("LV")
+        before = postcodes(s, found)
+        self.assertTrue(all(r is lst.head for r, lst in before))
+        page, lst = max((x for x in before if x[0].type == lu.PAGE), key=lambda x: len(x[0].items))
+        city = next(c for c in found if c.streets is lst)
+        names = ["%s%s iela" % (a, b * 3) for a in "ABCDEFGHIJKLMNOPRSTUVZ" for b in "ao"]
+        with unittest.mock.patch.dict(os.environ, NTG1_FINISH="both"):  # both ways of finishing a session
+            report, _, after, city = self.new_streets("LV", *names, city=city)
+        self.assertGreater(len(page.items) + report["added"], 50)
+        self.assertEqual(report["letter_indexes_added"], 1)
+        leads = postcodes(after[0].s, after)
+        self.assertEqual(len(leads), len(before))
+        self.assertTrue(all(r is lst.head for r, lst in leads))
+        self.assertGreater(sum(r.type == lu.INDEX for r, _ in leads), sum(r.type == lu.INDEX for r, _ in before))
+
+    def test_a_list_with_another_index_is_let_be(self):
+        s, _, city = self.country("LV")
+        next(f for f in city.streets.indexes[1].fields if f.id == 101).value += 1
+        found = lu.communes(s, lu.nordic)
+        self.assertIs(s.key, lu.nordic)
+        self.assertEqual([len(c.names) for c in found if not c.usable], [1814])
+
+    def test_names_with_an_umlaut_among_the_others(self):
+        """Tallinn: Ä is AE in the order, and the index of A counts its names."""
+        _, _, city = self.country("EE")
+        index = next(ix for ix in city.streets.indexes if city.streets._prefix(ix) == "A")
+        texts = [text for text, _, _ in city.streets.entries()]
+        self.assertEqual(index.get(101), 72)
+        self.assertEqual((sum(t[0] == "A" for t in texts), sum(t[0] == "Ä" for t in texts)), (67, 5))
+        report, _, _, city = self.new_streets("EE", "Ääretu tee")
+        self.assertEqual(report["added"], 1)
+        self.assertTrue(city.usable)
+        index = next(ix for ix in city.streets.indexes if city.streets._prefix(ix) == "A")
+        self.assertEqual(index.get(101), 73)
+
+    def test_a_new_street_beside_one_that_a_village_list_has_twice(self):
+        """Estonia: MUUGA TEE and NARVA MAANTEE lead to one record. The new name goes in once."""
+        s, found, _ = self.country("EE")
+        c, loc, record = next((c, loc, r) for c in found for loc, lst in c.localities if lst is not None
+                              for r, n in Counter(id(r) for _, _, item in lst.entries() for r in c._records(item[0].value)).items()
+                              if n > 1 for r in [next(x for name in c.names for x in name[3] if id(x) == r)])
+        x, y = s.native(record, record.get(34))
+        first, last = lu.country_blocks(self.lit, "EE")
+        report = {}
+        blocks = lu.update_streets(self.lit, first, last, [((x + 6, y), (x + 60, y), 0, (), {"name": "Zuzu tee"})], [], self.incoming, report)
+        _, after, _ = self.country("EE", lu.Patched(self.lit, blocks))
+        lists = [[text for text, _, _ in lst.entries()] for c in after for _, lst in c.localities if lst is not None]
+        self.assertEqual({texts.count("ZUZU TEE") for texts in lists}, {0, 1})
+
+    def test_a_village_list_that_is_full(self):
+        """A locality's street list is one set of up to 50. A full one gets a letter index."""
+        s, found, _ = self.country("LV")
+        count = lambda lst: len(lst.pages[0].items)
+        c, loc, lst = max(((c, loc, lst) for c in found for loc, lst in c.localities if lst is not None and not lst.indexes),
+                          key=lambda x: count(x[2]))
+        had, more = count(lst), 60 - count(lst)
+        record = s.hit(lst.pages[0].items[0][0].value)[0]
+        x, y = s.native(record, record.get(34))
+        roads = [((x + 20, y + 3 * k), (x + 60, y + 3 * k), 0, (), {"name": "%s%s iela" % (chr(65 + k % 24), "abc"[k // 24] * 3)})
+                 for k in range(more)]
+        first, last = lu.country_blocks(self.lit, "LV")
+        report = {}
+        blocks = lu.update_streets(self.lit, first, last, roads, [], self.incoming, report)
+        lu.check_update(self.lit, first, last, blocks, report["renumbered"])
+        self.assertEqual((report["added"], report["added_to_locality"]), (more, more))
+        self.assertNotIn("locality_set_full", report)
+        _, after, _ = self.country("LV", lu.Patched(self.lit, blocks))
+        long = [lst for c in after for _, lst in c.localities if lst is not None and lst.indexes]
+        self.assertEqual([(lst.kind, len(lst.entries())) for lst in long], [(lu.SET, had + more)])
+        self.assertTrue(long[0].index_matches())
+        self.assertEqual(report["letter_indexes_added"], 1)
+        # the check sees a village's list whose index was not written
+        write = lu.PagedList.write_indexes
+        with unittest.mock.patch.object(lu.PagedList, "write_indexes", lambda lst: None if lst.kind == lu.SET else write(lst)):
+            blocks = lu.update_streets(self.lit, first, last, roads, [], self.incoming, report)
+        for check in (lu.check_update, lu.check_update_together):
+            with self.assertRaisesRegex(LitError, "a village's street list can no longer be read"):
+                check(self.lit, first, last, blocks, report["renumbered"])
+
+
+class LuxembourgEntryTests(_EntryTests):
+    @classmethod
+    def setUpClass(cls):
+        super().setUpClass()
         cls.first, cls.last = lu.country_blocks(cls.lit, "LUXEMBOURG")
 
     def test_the_country_as_it_is(self):
@@ -677,15 +908,30 @@ class LuxembourgEntryTests(unittest.TestCase):
         s.ordered = {id(c)}
         self.assertTrue(lu._add_crossing(s, record, ref))
 
-    def test_lists_out_of_order_on_the_disc_stay_as_they_were(self):
-        # Belgium's original lists: 31 out of order under both collations, 4 with another
-        # index; the check stopped the Benelux build (Dec 9) though nothing made them so
-        first, last = lu.country_blocks(self.lit, "BE")
-        s = lu.Session(self.lit, first, last)
+    def test_a_list_out_of_order_on_the_disc_stays_as_it_was(self):
+        # the check stopped the Benelux build for such lists (Dec 9), though nothing made
+        # them so. Here the first two names of a list change places
+        s = lu.Session(self.lit, self.first, self.last)
+        c = next(c for c in lu.communes(s) if c.usable and not c.streets.indexes and len(c.names) > 3)
+        page = c.streets.pages[0]
+        for some in (page.items, s.page_raws(page)):
+            some[0], some[1] = some[1], some[0]
+        s.touch(page)
         blocks, remap = s.finish()
-        check = lu.check_update(self.lit, first, last, blocks, remap)
-        self.assertEqual(check["lists_not_in_order_before"], 33)      # two are both
-        self.assertEqual(check, lu.check_update_together(self.lit, first, last, blocks, remap))
+        sources = {b for moved in remap for b in self.incoming.get(moved, ()) if not self.first <= b <= self.last}
+        blocks.update(lu.patch_outside(self.lit, remap, sources))
+        original = lu.Patched(self.lit, blocks)
+        check = lu.check_update(original, self.first, self.last, {}, {})
+        self.assertEqual(check["lists_not_in_order_before"], 1)
+        self.assertEqual(check, lu.check_update_together(original, self.first, self.last, {}, {}))
+
+    def test_the_lists_of_belgium(self):
+        # 33 of them were out of order by the rules known before (Dec 28): their order is
+        # Czechia's, and three have an index with an empty letter
+        s = lu.Session(self.lit, *lu.country_blocks(self.lit, "BE"))
+        found = lu.communes(s)
+        self.assertEqual(s.key.keywords, {"umlauts_last": True})
+        self.assertTrue(all(lu._in_order_by(s.key, c) for c in found))
 
 
 class BlocksInProcessesTests(unittest.TestCase):

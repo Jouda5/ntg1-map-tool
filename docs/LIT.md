@@ -402,30 +402,48 @@ Half of the street records (4,863 of 8,383 in communes with localities) are
 in no locality's set: they belong to the commune's main place.
 
 **Rules** (checked on all 106 communes, 7,846 street names, 413 locality
-sets):
-- *Order of a list*: Ä, Ö, Ü count as AE, OE, UE; space, apostrophe, full
-  stop, comma and hyphen come before letters (in this order), digits after
+sets; the order and the letter indexes on the lists of all 38 countries,
+Dec 28):
+- *Order of a list*: Ä, Ö, Ü count as AE, OE, UE; space, apostrophe, comma,
+  hyphen and full stop come before letters (in this order), digits after
   them (`HÄREWISS` < `HALLER`, `MERSCH, RUE JULES` < `MERSCH-WITTENAUER`,
-  `ZONE INDUSTRIELLE` < `22 MAI 2008`). **The order is the country's own**:
+  `A-VEJ` < `A. C. MEYERS VÆNGE`, `ZONE INDUSTRIELLE` < `22 MAI 2008`). Æ, Ø
+  and Å stand after Z (Germany: `RÜXBÜLLER STRASSE` < `RØMØVEJ`). **The order
+  is the country's own**:
   Czechia's lists (Dec 4, all 6,252 communes) put Ä, Ö, Ü after Z as letters
   of their own (`BZENECKA` < `BÖHMOVA` < `CACOVICE`, `TRESNOVA` <
   `TRÄGERUV DVUR`); 19 of them break the Luxembourg rule, none this one.
   Czech names are stored without háček and čárka, and `CH` is not a letter
-  of its own. **The Nordic countries** (Dec 22) have Æ, Ø, Å, then Ä, Ö, Ü
-  after Z: all 500 lists of Norway, all 1,073 of Finland, 282 of Denmark's
-  283 (the other has `A-VEJ` < `A. C. MEYERS VÆNGE`). In Sweden W is a V as
-  well (`WENNERTS VÄG` < `VERKSTADSGATAN`): all 984 lists. By the
-  Luxembourg rule 474, 598, 266 and 917 of them are out of order; a new
-  `VESTERVEJ` went behind `ÅVEJ`, where the V of the letter index does not
-  lead. `choose_collation` takes the rule under which none of the country's
-  lists is out of order, or nearly none.
+  of its own. Slovakia, the Netherlands, Belgium, Italy and the United
+  Kingdom have the same order (`RUYTERSHOVEWEG` < `RÖNTGENSTRAAT`): by the
+  Luxembourg rule 93 of the 393 Dutch and 29 of the 657 Belgian lists are out
+  of order. **The Nordic countries** (Dec 22) and France have Æ, Ø, Å, then
+  Ä, Ö, Ü after Z: all 500 lists of Norway, all 1,073 of Finland, all 283 of
+  Denmark. In Sweden W is a V as
+  well (`WENNERTS VÄG` < `VERKSTADSGATAN`): all 984 lists. A new name put in
+  by another order stands where its letter in the index does not lead.
+  `choose_collation` takes the rule under which the fewest of the
+  country's lists are out of order: none, in each country.
 - *Letter index*: 101 = the number of names, 45 = the first name; one item
   per first letter in list order, each leading to the page that starts
-  with the letter's first name, else to that name. A letter with many
+  with the letter's first name, else to that name. A letter with more than 50
   names has an index of its own in front of its pages (field 81 = the
   prefix, items = the letters that follow it; Luxembourg city has five),
-  and the first-letter item leads to that index. A letter below 0x80 is
-  stored as a number, another as one byte (`Ü`).
+  and the first-letter item leads to that index. Its prefix is all that
+  these names have in common: the 88 names with `KELM` in Vilnius go on with
+  `I`, so M behind `KEL` leads to the index `KELMI`. A name that is the
+  prefix itself has an empty letter. A letter below 0x80 is
+  stored as a number, another as one byte (`Ü`). A letter without a place of
+  its own in the order (Ä as AE, the Swedish W) leads to its first name even
+  where a page starts with it, and does not end the count of the letter before
+  it: in Győr `T` counts `ÜTEG UTCA`, which stands before `UJ ELET UT`. An
+  index with such a letter in its prefix counts from its first name to its
+  last (`KÖ` in Budapest, `W` in Sweden).
+  **The unit needs these indexes**: from the first name of a letter without one
+  it reads whole pages until it has 50 names, and does not find what is behind
+  them (the V19 application in the simulator, Dec 28: with a new
+  `KELMYTES GATVE` in Vilnius 56 of the now 89 names with `KELM` where the
+  letter M led to their first page, all 89 with an index).
 - *A town's 43.7* is the last name of its list (for a locality, the last
   item of its set); *42.7* is the last entry of the list's structure: the
   last name-level set where there are any, else the same as 43.7.
@@ -476,14 +494,18 @@ change:
   its place: a record's crossings are in list order), and a member in the
   street set of every locality that the neighbouring record belongs to;
   the boxes (62, 61) of the commune and of those localities widen to hold
-  the street. A full page is split in two; a list that was one full page
-  gets a letter index; indexes, counts and the towns' last-name references
-  are written again by the rules above.
+  the street. A full page or set is split in two; a list that was one full
+  page or set gets a letter index, to which a postcode that leads to the list
+  then leads too, and so does a letter that grows past 50
+  names, or whose names no longer share the prefix of their index
+  (`KELMYTES GATVE` beside `KELMI`); indexes, counts and the towns' last-name
+  references are written again by the rules above.
 - Not added: a street whose name the commune's list already has for a
   street elsewhere (that needs a group or a name-level set), a street that
-  does not fit the block's coordinate range, a member for a locality set
-  that is full (50) and has no index. A name with a character that is a
-  token code of its block is written after the token got another code
+  does not fit the block's coordinate range, another name to a list whose
+  names all begin alike and whose first index has that as its prefix (two
+  villages of Sweden). A name with a character that is
+  a token code of its block is written after the token got another code
   (below).
 - Blocks keep their numbers and grow (none beyond the largest block of the
   file, 45,807 bytes); entries are renumbered, and every reference in the
