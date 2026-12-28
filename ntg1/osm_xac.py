@@ -408,7 +408,7 @@ def low_motorways(nt: NewTile) -> dict:
 
 def class_view(nt: NewTile) -> tuple:
     """What ``group_classes`` needs of a tile: ({link: (node a, node b, length, class,
-    travel, the class of OSM's road type)} for its main roads (by OSM's type or a class
+    travel, the class of OSM's road type, place a, place b)} for its main roads (by OSM's type or a class
     <= 3; a road OSM restricts only by its class), {old border node: place}, {link: class}
     raised before the group search (``low_motorways``))."""
     tile, pieces = nt.tile, {}
@@ -420,7 +420,7 @@ def class_view(nt: NewTile) -> tuple:
         if main is None and cls > ae.LEVELS[-1]:
             continue
         (ax, ay), (bx, by) = tile.nodes[l.a], tile.nodes[l.b]
-        pieces[lid] = (l.a, l.b, math.hypot(bx - ax, by - ay), cls, TRAVEL[l.word & 0x18], main)
+        pieces[lid] = (l.a, l.b, math.hypot(bx - ax, by - ay), cls, TRAVEL[l.word & 0x18], main, (ax, ay), (bx, by))
     return pieces, {n: tile.nodes[n] for n in nt.old_of_border}, raised
 
 
@@ -3323,7 +3323,7 @@ def build_group(disc, tiles: list, osm, include=None, simplify_m: Optional[float
         # ``group_classes`` is given): building Germany again from its cache read 443 inputs
         # for their views and searched 17 minutes at 7.6 GB, in each round of splits.
         bases = {t: _base_name(t, graphs[t].new_border, getattr(graphs[t], "moved", None)) for t in tiles} if cache is not None else {}
-        kept = cache and os.path.join(cache, "classes-%s.pkl" % _stamp(CACHE_VERSION, sorted(bases.items()), pairs, "motorways at 0"))
+        kept = cache and os.path.join(cache, "classes-%s.pkl" % _stamp(CACHE_VERSION, sorted(bases.items()), pairs, "motorways at 0", "short joins"))
         if kept and os.path.exists(kept) and all(os.path.exists(os.path.join(cache, name + ".pkl")) for name in bases.values()):
             classes, report["classes_driven"] = _load(os.path.basename(kept)[:-4], cache)
             _JOB["classes"] = classes

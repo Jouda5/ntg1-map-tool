@@ -31,6 +31,7 @@ tertiary and local roads 4, restricted 6, steps and pedestrian 7).
 from __future__ import annotations
 
 import collections
+import math
 import re
 from dataclasses import dataclass, field
 from typing import Optional
@@ -439,6 +440,10 @@ RISE_MOST_M = 40000.0       # ... and never more than this
 SINK_SHARE = 0.1            # a part that cannot be joined sinks when it is at most this share of the core's length
 RISE_OWN = 0.05             # what a metre costs on a road that is of the level's class by OSM's type
 RISE_ROUNDS = 400
+SHORT_JOIN_M = 3000.0      # a way of lower main roads up to this long between two places of a class network ...
+DETOUR_TIMES = 10.0         # ... rises to its class where the network's own way is this many times longer ...
+DETOUR_FLOOR_M = 30000.0    # ... and longer by at least this much, one-way rules aside and ...
+DETOUR_HOP_M = 150.0        # ... places of the network this near each other joined (two carriageways)
 
 
 class _Reached:
@@ -462,7 +467,9 @@ class _Reached:
 
 def connect_directed(pieces: dict, anchors=(), levels=LEVELS, report: Optional[dict] = None, share: float = RISE_SHARE,
                      floor: float = RISE_FLOOR_M, most: float = RISE_MOST_M, sink_share: float = SINK_SHARE,
-                     own: float = RISE_OWN, compiled: Optional[bool] = None) -> dict:
+                     own: float = RISE_OWN, compiled: Optional[bool] = None, short: float = SHORT_JOIN_M,
+                     detour: float = DETOUR_TIMES, detour_floor: float = DETOUR_FLOOR_M,
+                     hop: float = DETOUR_HOP_M) -> dict:
     """Routing classes that make the network of every class one piece **in the direction
     of travel**: from any link of class <= k every other is reached over links of class
     <= k, one-ways respected.
@@ -473,7 +480,7 @@ def connect_directed(pieces: dict, anchors=(), levels=LEVELS, report: Optional[d
     its network in one piece (docs/LONG-ROUTES.md, the Brno route of ``czechia-osm`` v6).
     Meant for all the tiles of a build together, their nodes joined at the border pairs.
 
-    ``pieces``: {id: (node a, node b, length, class, travel, main)}; ``travel``: 0 both
+    ``pieces``: {id: (node a, node b, length, class, travel, main[, place a, place b])}; ``travel``: 0 both
     ways, 1 a -> b, -1 b -> a, 2 closed; ``main``: the class OSM's tags give a main road
     (``main_road_class``), else None. ``anchors``: nodes where the network goes on
     outside, {node: outside place} (or just the nodes, each with a place of its own). The
@@ -497,8 +504,22 @@ def connect_directed(pieces: dict, anchors=(), levels=LEVELS, report: Optional[d
     is as important as the network it joins), unless it leads outside or is longer than
     ``sink_share`` of the core (a core that small is not the network).
 
+    Joined is not near: a network that is one piece may still go round the world between
+    two of its places that a short main road joins. Last at each level, a way of main roads
+    of lower classes up to ``short`` long from a place of the core to another rises to k
+    where the core's own way between them is more than ``detour`` times as long and longer
+    by ``detour_floor`` (``short_joins``). That way is measured with the one-way rules aside
+    and places of one-way pieces up to ``hop`` apart joined (where pieces give their ends'
+    places: ``pieces`` values (..., main, place a, place b)): the two carriageways of a
+    motorway are not far apart because a U-turn is, but a two-way road beside a motorway
+    is (the old road at Preseka runs along the A2). V19's level 3 has 14 such short ways at
+    class 0 in its whole region of eastern Europe, the western Balkans of an OSM build 90. At Preseka 0.3 km of road R2246 between the old
+    road from Kicevo and the A2's north end was class 3, and class 0 alone went 532 km
+    round through Albania; in Bacau 500 m of the town's main road left a class-0 loop of
+    1,059 km (docs/LONG-ROUTES.md, Dec 28). ``short`` 0 leaves this out.
+
     Returns {id: new class} for the pieces that change; ``report`` gets per level the
-    pieces raised and sunk and the stranded parts left (``left``: (length, a piece's id,
+    pieces raised and sunk, those raised as short joins (``short``) and the stranded parts left (``left``: (length, a piece's id,
     leads outside) each).
 
     The three passes over the whole network (``core_of``, ``reach``, ``stranded_parts``)
@@ -509,7 +530,7 @@ def connect_directed(pieces: dict, anchors=(), levels=LEVELS, report: Optional[d
     index = {}                                      # node or outside place -> number
     anchors = anchors if isinstance(anchors, dict) else {x: x for x in anchors}
     ids = list(pieces)
-    ends, length, cls, main = [], [], [], []
+    ends, length, cls, main, place = [], [], [], [], {}
     for i in ids:
         p = pieces[i]
         ends.append(tuple(index.setdefault(("outside", anchors[x]) if x in anchors else ("node", x), len(index))
@@ -517,6 +538,10 @@ def connect_directed(pieces: dict, anchors=(), levels=LEVELS, report: Optional[d
         length.append(float(p[2]))
         cls.append(p[3])
         main.append(p[5] if len(p) > 5 else None)
+        if len(p) > 7:
+            for x, xy in zip(ends[-1], p[6:8]):
+                if xy is not None:
+                    place.setdefault(x, xy)
     n = len(index)
     outside = {x for key, x in index.items() if key[0] == "outside"}
     fwd, bwd = [[] for _ in range(n)], [[] for _ in range(n)]     # node -> [(next node, piece)] with / against travel
@@ -695,6 +720,83 @@ def connect_directed(pieces: dict, anchors=(), levels=LEVELS, report: Optional[d
         demand(compiled is not True, "The compiled passes of the class networks cannot take these classes")
 
     inf = float("inf")
+
+    def short_joins(core, k: int, ways: list) -> int:
+        """Raise to k the short ways of lower main roads between places of the core that
+        the class <= k network joins only by a long way round; the number of pieces raised.
+        ``ways`` gets (length, the network's way or inf, the ids raised) of each."""
+        inside = core.__contains__ if isinstance(core, (set, frozenset)) else (lambda x: core[x])
+        count = 0
+        both = [[] for _ in range(n)]                # node -> [(next node, cost)]: class <= k, either way
+        one_way = set()                             # the nodes of one-way pieces: carriageways
+        for p in range(len(ids)):
+            if cls[p] <= k and drivable[p]:
+                a, b = ends[p]
+                both[a].append((b, length[p]))
+                both[b].append((a, length[p]))
+                if pieces[ids[p]][4] in (1, -1):
+                    one_way.update((a, b))
+        if hop > 0 and place:
+            grid = collections.defaultdict(list)
+            for x, xy in place.items():
+                if inside(x) and x in one_way:
+                    grid[(int(xy[0] // hop), int(xy[1] // hop))].append(x)
+            for (gx, gy), xs in grid.items():
+                for x in xs:
+                    for ox in (gx - 1, gx, gx + 1):
+                        for oy in (gy - 1, gy, gy + 1):
+                            for y in grid.get((ox, oy), ()):
+                                if y != x:
+                                    h = math.hypot(place[x][0] - place[y][0], place[x][1] - place[y][1])
+                                    if h <= hop:
+                                        both[x].append((y, h))
+        for u in range(n):
+            if not inside(u):
+                continue
+            near, came, heap, found = {u: 0.0}, {}, [(0.0, u)], {}
+            while heap:                             # the lower main roads from u, up to ``short``
+                d, x = heapq.heappop(heap)
+                if d > near[x]:
+                    continue
+                if x != u and inside(x):
+                    found[x] = d
+                    continue
+                for y, p in fwd[x]:
+                    if cls[p] <= k or main[p] is None or not drivable[p]:
+                        continue
+                    nd = d + length[p]
+                    if nd <= short and nd < near.get(y, inf):
+                        near[y] = nd
+                        came[y] = (p, x)
+                        heapq.heappush(heap, (nd, y))
+            if not found:
+                continue
+            bound = {v: max(detour * d, d + detour_floor) for v, d in found.items()}
+            limit, far = max(bound.values()), {u: 0.0}
+            heap = [(0.0, u)]
+            while heap:                             # the network's own way from u, as far as it matters
+                d, x = heapq.heappop(heap)
+                if d > far[x]:
+                    continue
+                for y, c in both[x]:
+                    nd = d + c
+                    if nd <= limit and nd < far.get(y, inf):
+                        far[y] = nd
+                        heapq.heappush(heap, (nd, y))
+            for v in sorted(found):
+                if far.get(v, inf) <= bound[v]:
+                    continue
+                x, up = v, []
+                while x != u:
+                    p, x = came[x]
+                    if cls[p] > k:
+                        cls[p] = k
+                        up.append(ids[p])
+                count += len(up)
+                if up:
+                    ways.append((found[v], far.get(v, inf), up))
+        return count
+
     for k in levels:
         raised, hopeless = 0, set()
         for _ in range(RISE_ROUNDS):
@@ -747,8 +849,11 @@ def connect_directed(pieces: dict, anchors=(), levels=LEVELS, report: Optional[d
             for p in g:
                 cls[p] = k + 1
             sunk += len(g)
+        ways = []
+        joins = short_joins(core, k, ways) if short > 0 else 0
         if report is not None:
-            report[k] = {"raised": raised, "sunk": sunk, "parts_left": len(left), "left": sorted(left, key=repr, reverse=True)}
+            report[k] = {"raised": raised, "sunk": sunk, "short": joins, "short_ways": ways, "parts_left": len(left),
+                         "left": sorted(left, key=repr, reverse=True)}
     return {i: c for p, (i, c) in enumerate(zip(ids, cls)) if c != pieces[i][3]}
 
 
