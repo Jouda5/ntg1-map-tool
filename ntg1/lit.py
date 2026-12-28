@@ -279,7 +279,12 @@ class LitFile:
         blocks = cache if cache is not None else {}
         block = blocks.get(ref.block)
         if block is None:
-            block = blocks[ref.block] = self.decode_block(ref.block)
+            try:
+                block = blocks[ref.block] = self.decode_block(ref.block)
+            except IndexError:
+                if ref.block < len(self.blocks()):
+                    raise
+                raise LitError(f"reference outside the block directory: {ref}") from None
         hit = block.entry(ref.entry)
         return None if hit is None else (block,) + hit
 
