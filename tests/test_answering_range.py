@@ -89,7 +89,7 @@ class SettleTests(unittest.TestCase):
 
     def test_a_long_range_of_the_record_itself(self):
         a = record(0, *range(1, 40, 2))
-        got = self.settle([a], [(0, {1: [0], 7: [250], 21: [900], 39: [1500]})])
+        got = self.settle([a], [(0, {1: [0], 7: [90], 21: [900], 39: [1500]})])
         self.assertEqual(got[0], [(1, 39, 2), (21, 21, 1), (39, 39, 1)])
 
     def test_a_first_number_that_is_not_in_the_tile(self):
@@ -102,7 +102,7 @@ class SettleTests(unittest.TestCase):
     def test_a_number_shown_at_its_house_stays(self):
         a, b = record(0, *range(3, 40, 2)), record(3000, 5, 7, 9)
         # the first number of the wide range is on the road at the house, however far the record is
-        self.settle([a, b], [(0, {3: [2900], 7: [3020]})])
+        self.settle([a, b], [(0, {3: [2950], 7: [3020]})])
         self.assertEqual((self.session.touched, self.count), ([], Counter()))
 
     def test_a_number_both_villages_have_stays_with_the_record_that_answers(self):
@@ -123,6 +123,16 @@ class SettleTests(unittest.TestCase):
         roads = [(0, {2: [0], 9: [30]}), (3000, {5: [3000], 7: [3400], 9: [3500]})]
         got = self.settle([a, b], roads, lists=[[a[0], b[0]], [b[0]]])
         self.assertEqual(got[1], [(5, 9, 2), (7, 7, 1), (9, 9, 1)])
+
+    def test_a_list_that_would_lose_keeps_its_answer(self):
+        """In the list of both villages the other one takes 9, so the first gets 9 as a range of its own.
+        House 9 is not on the road, though: that shows the record's own place, 1 km away. In the first
+        village's own list 9 is inside 7-9 and leads to house 7 next door, which is far better."""
+        roads = [(0, {7: [900], 9: [(950, 200)]}), (3000, {2: [4900]})]
+        for own_list, want in ((False, [(7, 9, 2), (9, 9, 1)]), (True, [(7, 9, 2)])):
+            a, b = record(0, 7, 9), record(3000, 2, 9)
+            lists = [[a[0], b[0]]] + [[a[0]]] * own_list
+            self.assertEqual(self.settle([a, b], roads, lists=lists)[0], want)
 
     def test_two_equal_ranges(self):
         a, b = record(0, 5, 7, 9), record(3000, 5, 7, 9)        # either answers 7, and only one has the house near

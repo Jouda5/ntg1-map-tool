@@ -55,7 +55,7 @@ NEAR_M = 1500.0             # a new street joins the commune of a street record 
 JOIN_M = 300.0              # pieces of one name this near each other are one street
 PLACE_M = 2000.0            # a village address goes to a record named like the village this near
 UNIT_M = 100.0              # the unit looks for the road of a street record this far to each side of it
-ASTRAY_M = 300.0            # a number shown this much farther from its house than need be is moved
+ASTRAY_M = 100.0            # a number shown this much farther from its house than need be is moved
 EXPAND = {"Ä": "AE", "Ö": "OE", "Ü": "UE", "ß": "SS"}
 UMLAUTS = "ÄÖÜ"
 PUNCTUATION = " '.,-"
@@ -1359,14 +1359,19 @@ def _settle_numbers(session, choices: list, streets: list, count: Counter) -> No
     (``Commune.by_name``). ``streets``: the streets of the name, each ({id(record)} of the
     records near it, {number: [the places OSM has it at]}, its roads). A number is moved
     only where it is shown more than ``ASTRAY_M`` farther from every house that has it than
-    it has to be."""
+    it has to be, and stays where another list that has the record would then lose as much."""
     if not streets:
         return
     near_to = defaultdict(list)         # id(record) -> the streets near it (their places in ``streets``)
     for k, (near, _, _) in enumerate(streets):
         for r in near:
             near_to[r].append(k)
+    lists = defaultdict(list)           # id(record) -> the lists that have it
+    for group in choices:
+        for r in group:
+            lists[id(r)].append(group)
     on_road = {}                        # (street, number) -> its places that the routing tile has
+    stands, ranges, homes = {}, {}, {}  # id(record) -> ``stand``, its ranges; id(list) -> ``homes_of``
 
     def places_on_road(k: int, number: int) -> list:
         got = on_road.get((k, number))
@@ -1374,35 +1379,58 @@ def _settle_numbers(session, choices: list, streets: list, count: Counter) -> No
             _, numbers, roads = streets[k]
             got = on_road[k, number] = [p for p in numbers.get(number, ()) if _nearest_on(roads, p)[0] <= MAX_M]
         return got
-    for group in choices:
-        homes = defaultdict(list)       # number -> its places
-        for k in sorted({k for r in group for k in near_to.get(id(r), ())}):
-            for number, places in streets[k][1].items():
-                homes[number] += places
-        if not homes:
-            continue
-        at = [session.native(r, r.get(34)) for r in group]
-        ranges = [house_numbers(r.get(52, 10)) if r.get(52, 10) is not None else [] for r in group]
-        road = []                       # the street each record is at, None without one there
-        for r, p in zip(group, at):
-            _, q, k = min(((*_nearest_on(streets[k][2], p), k) for k in near_to.get(id(r), ())), default=(None,) * 3)
-            road.append(k if k is not None and _in_reach(p, q) else None)
 
-        def astray(i: int, number: int, places: list) -> float:
-            """Metres from the nearest of ``places`` to where the unit shows ``number`` of record ``i``."""
-            shown = places_on_road(road[i], number) if road[i] is not None else ()
-            return min(distance_m(p, q) for p in places for q in shown or [at[i]])
+    def stand(record) -> tuple:
+        """(its position, the street it is at, None without one there)"""
+        got = stands.get(id(record))
+        if got is None:
+            p = session.native(record, record.get(34))
+            _, q, k = min(((*_nearest_on(streets[k][2], p), k) for k in near_to.get(id(record), ())), default=(None,) * 3)
+            got = stands[id(record)] = p, k if k is not None and _in_reach(p, q) else None
+        return got
+
+    def astray(record, number: int, places: list) -> float:
+        """Metres from the nearest of ``places`` to where the unit shows ``number`` of the record."""
+        at, k = stand(record)
+        shown = places_on_road(k, number) if k is not None else ()
+        return min(distance_m(p, q) for p in places for q in shown or [at])
+
+    def answer(group: list, number: int, places: list) -> Optional[tuple]:
+        """(metres from the nearest of ``places`` to where the unit shows ``number`` when it looks
+        through ``group``, the first number it asks for, the records that can answer), None without one."""
+        for r in group:
+            if id(r) not in ranges:
+                ranges[id(r)] = house_numbers(r.get(52, 10)) if r.get(52, 10) is not None else []
+        got = answering_range([ranges[id(r)] for r in group], number)
+        if got is None:
+            return None
+        first, having = got
+        return max(astray(group[j], first, places) for j in having), first, having
+
+    def homes_of(group: list) -> dict:
+        """{number: its places} on the streets near these records."""
+        got = homes.get(id(group))
+        if got is None:
+            got = homes[id(group)] = defaultdict(list)
+            for k in sorted({k for r in group for k in near_to.get(id(r), ())}):
+                for number, places in streets[k][1].items():
+                    got[number] += places
+        return got
+
+    def spoils(group: list, record, number: int) -> bool:
+        """Whether the number as a range of its own in the record leads astray in this list."""
+        places = homes_of(group).get(number)
+        now = answer(group, number, places) if places else None
+        return now is not None and astray(record, number, places) > now[0] + ASTRAY_M
+    for group in choices:
         alone = defaultdict(list)       # place in the group -> the numbers that record should answer
-        for number, places in sorted(homes.items()):
-            answer = answering_range(ranges, number)
-            if answer is None:
+        for number, places in sorted(homes_of(group).items()):
+            got = answer(group, number, places)
+            if got is None or got[0] <= ASTRAY_M:
                 continue
-            first, having = answer
-            now = max(astray(j, first, places) for j in having)
-            if now <= ASTRAY_M:
-                continue
-            best, _, i = min((astray(i, number, places), min(distance_m(at[i], p) for p in places), i)
-                             for i in range(len(group)))
+            now, first, having = got
+            best, _, i = min((astray(r, number, places), min(distance_m(stand(r)[0], p) for p in places), i)
+                             for i, r in enumerate(group))
             if now > best + ASTRAY_M:
                 count["numbers_astray"] += 1
                 if first != number or i not in having:
@@ -1411,11 +1439,13 @@ def _settle_numbers(session, choices: list, streets: list, count: Counter) -> No
             r = group[i]
             if _numbers(r) is None:     # ranges this module does not rewrite
                 continue
+            some = [n for n in some if not any(spoils(g, r, n) for g in lists[id(r)] if g is not group)]
             hs, some = add_single_numbers(r.get(52, 10), some)
             need = 3 * len(some) + 4    # a number alone takes 1 byte up to 62, then 3, from 16,384 on 4
             if not some or not session.room(session.where[id(r)], need):
                 continue
             session.put_numbers(r, hs, need)
+            del ranges[id(r)]
             count["numbers_settled"] += len(some)
 
 

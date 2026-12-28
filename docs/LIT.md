@@ -456,12 +456,13 @@ change:
   the numbers of all its pieces.
 - *A number the unit would show elsewhere* (the rules above): another record
   answers it, or the first number of its range is far down the road. Where that
-  is more than 300 m farther from the house than need be, the number goes, as a
+  is more than 100 m farther from the house than need be, the number goes, as a
   range of its own, into the record that brings the unit to the house. A house
   more than 80 m from its road counts as one the routing tile does not have.
   The number stays as it was where that record has explicit ranges, where its
-  block has no room, and where the unit shows another house with that number:
-  it cannot tell two villages of a group apart.
+  block has no room, where another list with that record would then lose as
+  much, and where the unit shows another house with that number: it cannot tell
+  two villages of a group apart.
 - *Village addresses* (`addr:place` and no street; Czechia has 1.41 M):
   the original keeps them in a street record named like the village (4,363
   Czech records carry a town's name). Each number goes to the nearest
