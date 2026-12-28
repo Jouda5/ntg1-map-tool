@@ -43,6 +43,7 @@ class NewTile:
     payloads: list = field(default_factory=list)
     addresses: dict = field(default_factory=dict)
     templates: Optional[ae.Templates] = None            # for a class changed later (apply_classes)
+    landings: tuple = ((), ())          # the old disc's ferries: where they land, where they leave the tile (ferry_landings)
 
 
 def _old_tail(record) -> list:
@@ -119,6 +120,46 @@ def old_border_nodes(disc, member_name: str, old=None) -> tuple:
 
 PORT_M = 10000.0        # a crossing no road reaches: its port is joined to the network this near
 PLACE_M = 2000.0        # an old junction of level 3 or 4 is joined to the network this near
+
+
+FERRY_BITS = 0x600      # pair word 1: bit 10 a ferry, bit 9 a car train
+LANDING_M = 2000.0      # the roads this near a ferry landing are the landing's
+
+
+def ferry_landings(old, old_border=()) -> tuple:
+    """(landings, ends) of the ferries and car trains of an old tile, each a sorted list of
+    (x, y, routing class). A landing is a node where a link with the ferry or the car-train
+    bit meets a road, or where one ends that is no border node (a pier without a road); an
+    end is a border node with such links alone: the ferry goes on in the next tile, or it
+    lands there and the road is the next tile's (``port_landings``). The class is that of
+    the best such link at the node. ``old``: the tile's decoded geometry; ``old_border``:
+    the record offsets of its border nodes.
+
+    V19 has 29,522 ferry links (121,923 km) and 929 car-train links, of every routing
+    class, and its class networks are one piece because of them: Crete hangs on the
+    mainland by a class-1 ferry from Iraklio, which ends at a border node between the
+    sea's tile (GR0U) and the town's (GR3E), and a class-2 ferry from Souda, which meets
+    the road in its own tile (GR18). A build writes no ferry, so the landings stand in for
+    them in ``group_classes``."""
+    ferry, road = collections.defaultdict(list), set()
+    for e in old.edges:
+        ad = e.attributeDecoding
+        pair = ad["pairWords"] or ()
+        if len(pair) > 1 and pair[1] & FERRY_BITS:
+            for i in (e.from_, e.to):
+                ferry[i].append(ad["expandedDictionaryWord"] & 7)
+        else:
+            road.update((e.from_, e.to))
+    landings, ends = [], []
+    for i, classes in ferry.items():
+        p = old.points[i]
+        if i in road:
+            landings.append((p.x, p.y, min(classes)))
+        elif p.recordOffset in old_border:
+            ends.append((p.x, p.y, min(classes)))
+        elif len(classes) == 1:
+            landings.append((p.x, p.y, min(classes)))
+    return sorted(landings), sorted(ends)
 
 
 def old_ports(disc, member_name: str, keys) -> dict:
@@ -285,8 +326,9 @@ def new_tile_input(disc, member_name: str, osm, sides, templates: Optional[ae.Te
               "classes_evened": sum(1 for i in info.values() if "evened" in i),
               "classes_ramp": sum(1 for i in info.values() if "ramp" in i),
               "classes_joined": sum(1 for i in info.values() if "joined" in i)}
+    landings = tuple([l for l in part if region is None or region(l[:2])] for part in ferry_landings(old, old_border))
     return NewTile(tile, info, dict(graph.border), {n: graph.free_cuts[n] for n in new_border}, joined,
-                   templates=templates)
+                   templates=templates, landings=landings)
 
 
 def two_way_traps(glinks, border=()) -> set:
@@ -410,7 +452,10 @@ def class_view(nt: NewTile) -> tuple:
     """What ``group_classes`` needs of a tile: ({link: (node a, node b, length, class,
     travel, the class of OSM's road type)} for its main roads (by OSM's type or a class
     <= 3; a road OSM restricts only by its class), {old border node: place}, {link: class}
-    raised before the group search (``low_motorways``))."""
+    raised before the group search (``low_motorways``), the old disc's ferries
+    (``ferry_landings``), {node: place} for the nodes of the roads of the classes
+    ``group_classes`` works on that came from OSM, when the tile or a neighbour may have a
+    ferry landing)."""
     tile, pieces = nt.tile, {}
     raised = low_motorways(nt)
     for lid, l in tile.links.items():
@@ -421,7 +466,63 @@ def class_view(nt: NewTile) -> tuple:
             continue
         (ax, ay), (bx, by) = tile.nodes[l.a], tile.nodes[l.b]
         pieces[lid] = (l.a, l.b, math.hypot(bx - ax, by - ay), cls, TRAVEL[l.word & 0x18], main)
-    return pieces, {n: tile.nodes[n] for n in nt.old_of_border}, raised
+    landings = tuple(map(tuple, getattr(nt, "landings", ((), ()))))
+    # where the roads of each class are, for the search from a landing (``landing_nodes``):
+    # in a tile with a landing, and in one with an old border node, where a neighbour's
+    # ferry may land (``port_landings``); a tile's own class view otherwise stays small
+    xy = {}
+    if landings[0] or nt.old_of_border:
+        for lid, (a, b, _, cls, travel, _) in pieces.items():
+            if cls <= ae.LEVELS[-1] and travel != 2 and nt.link_info[lid]["tags"] is not None:
+                xy[a], xy[b] = tile.nodes[a], tile.nodes[b]
+    return pieces, {n: tile.nodes[n] for n in nt.old_of_border}, raised, landings, xy
+
+
+def port_landings(views: dict) -> list:
+    """[(x, y, routing class)] of the old disc's ferry landings over the tiles of
+    ``views`` ({tile: ``class_view``}), sorted: each tile's own, and the ends of ferries at
+    border nodes where exactly one of the tiles there has the ferry (the other has the
+    road: a port; where two have it the ferry crosses from tile to tile at sea). A place
+    named twice has the best class."""
+    best, ends, border = {}, collections.defaultdict(list), collections.Counter()
+    for t, view in views.items():
+        for xy in set(view[1].values()):
+            border[xy] += 1
+        if len(view) > 3:
+            for x, y, cls in view[3][0]:
+                best[(x, y)] = min(best.get((x, y), cls), cls)
+            for x, y, cls in view[3][1]:
+                ends[(x, y)].append(cls)
+    for xy, classes in ends.items():
+        if len(classes) == 1 and border[xy] > 1:
+            best[xy] = min(best.get(xy, classes[0]), classes[0])
+    return sorted(xy + (cls,) for xy, cls in best.items())
+
+
+def landing_nodes(views: dict, landings, within: float = LANDING_M) -> list:
+    """[(routing class, [(tile, node)])] for the ferry landings (x, y, routing class) that
+    have a road near: the nodes of the tiles' main roads at most ``within`` metres from the
+    landing, sorted. Of the parts of a class network that hold one of them, the longest
+    leads outside (``attribute_encode.connect_directed``): where the old disc's ferry
+    joined an island to the rest, the island's roads keep their classes."""
+    if not landings:
+        return []
+    from math import ceil, cos, radians
+    cell = 1000
+    grid = collections.defaultdict(list)
+    for t, view in views.items():
+        for n, (x, y) in (view[4] if len(view) > 4 else {}).items():
+            grid[(x // cell, y // cell)].append((t, n, x, y))
+    out, ky = [], 0.000009 * 111195.0
+    for x, y, cls in landings:
+        kx = 111195.0 / 72000.0 * cos(radians(y * 0.000009))
+        rx, ry = int(ceil(within / (kx * cell))), int(ceil(within / (ky * cell)))
+        near = [(t, n) for i in range(int(x // cell) - rx, int(x // cell) + rx + 1)
+                for j in range(int(y // cell) - ry, int(y // cell) + ry + 1)
+                for t, n, px, py in grid.get((i, j), ()) if math.hypot((px - x) * kx, (py - y) * ky) <= within]
+        if near:
+            out.append((cls, sorted(near, key=repr)))
+    return out
 
 
 def group_classes(views: dict, pairs=(), report: Optional[dict] = None) -> dict:
@@ -463,6 +564,12 @@ def group_classes(views: dict, pairs=(), report: Optional[dict] = None) -> dict:
         a, b = tuple(a), tuple(b)
         if a[0] in views and b[0] in views:
             joined[b] = joined[a] = joined.get(a, joined.get(b, a))
+    # where a ferry of the old disc landed the roads lead outside too, from the ferry's
+    # class on: an island keeps its main roads' classes. Without it every part that no road
+    # joins to the largest sinks to class 4: Crete had no road of class 0-3, and the unit
+    # found no route of 80 km there (Dec 28).
+    landings = [(cls, sorted({joined.get(tn, tn) for tn in near}, key=repr))
+                for cls, near in landing_nodes(views, port_landings(views))]
     pieces = {}
     for t, view in views.items():
         for lid, piece in view[0].items():
@@ -476,10 +583,12 @@ def group_classes(views: dict, pairs=(), report: Optional[dict] = None) -> dict:
     # "both" runs them both ways and demands the same classes and report
     import time
     mode, began = os.environ.get("NTG1_CLASSES", ""), time.time()
-    found = ae.connect_directed(pieces, anchors, report=levels, compiled=False if mode in ("python", "both") else None)
+    found = ae.connect_directed(pieces, anchors, report=levels, compiled=False if mode in ("python", "both") else None,
+                                landings=landings)
     if mode == "both":
         again, took, began = {}, time.time() - began, time.time()
-        demand(ae.connect_directed(pieces, anchors, report=again, compiled=True) == found and again == levels,
+        demand(ae.connect_directed(pieces, anchors, report=again, compiled=True, landings=landings) == found
+               and again == levels,
                "The compiled passes of the class networks give other classes than Python's")
         if report is not None:
             report["both"] = "the class networks in Python (%d s) and compiled (%d s): the same classes and report" % (
@@ -488,7 +597,7 @@ def group_classes(views: dict, pairs=(), report: Optional[dict] = None) -> dict:
         out[t][lid] = cls
     if report is not None:
         report.update(levels=levels, links=sum(map(len, out.values())), tiles=len(out), main_road_links=len(pieces),
-                      outside_places=len(set(anchors.values())))
+                      outside_places=len(set(anchors.values())), landings=len(landings))
     return dict(out)
 
 
@@ -2313,7 +2422,7 @@ def set_border_slots(member: bytes, changes: dict) -> bytes:
 
 
 CLIP_MARGIN = 0.1           # degrees around a tile's old roads: its part of the extract
-CACHE_VERSION = 17          # bump when what the per-tile phases of build_group compute changes; 8: templates not learned from links far below a main road, 9: nor from links matched to an address building's outline, 10: a loose piece joined by its ways in the order of their ids (the same in every run), 11: a group's search with a link of no length right from both ends, equal routes by the links' order, 12: a loose piece joined in the order a set of its nodes' ids has, as before 10, the same in every run, 13: no road OSM has open to cars takes the word of a disc link closed to them, 14: pieces of road that join nothing left out (osm_tile.drop_isolated), 15: no car park kind above class 5, unpaved on class 6 alone, the pedestrian zone on closed links alone, pair words learned from every link of a kind, 16: a piece like its way's disc piece is a changed road at an old border node where the disc's link has another class (unlike_at), 17: untagged slip roads that cannot be driven one way are two-way (two_way_traps)
+CACHE_VERSION = 18          # bump when what the per-tile phases of build_group compute changes; 8: templates not learned from links far below a main road, 9: nor from links matched to an address building's outline, 10: a loose piece joined by its ways in the order of their ids (the same in every run), 11: a group's search with a link of no length right from both ends, equal routes by the links' order, 12: a loose piece joined in the order a set of its nodes' ids has, as before 10, the same in every run, 13: no road OSM has open to cars takes the word of a disc link closed to them, 14: pieces of road that join nothing left out (osm_tile.drop_isolated), 15: no car park kind above class 5, unpaved on class 6 alone, the pedestrian zone on closed links alone, pair words learned from every link of a kind, 16: a piece like its way's disc piece is a changed road at an old border node where the disc's link has another class (unlike_at), 17: untagged slip roads that cannot be driven one way are two-way (two_way_traps), 18: where the old disc's ferries land the network leads outside (islands keep their classes)
 LAYOUT_VERSION = 18         # bump when build() changes (the layouts kept in the cache); 3: Cyrillic names (latin.py), 4: V19 punctuation only, 5: old border pairs can gain a level, 6: their marks survive the second read of the slots, 7: a tail for an old node that has the slot without a node of its own, 8: the roads in a file of their own (KeptRoads), 9: Lithuanian street names (lithuanian.py), 10: Lithuania: a street's record by its place (street_records.py), 12: the numbers and names of POIs as the software reads them (xac_refs._width; 11 is taken by #11), 13: names with Å, Æ, Ø, Ä, Ö in the software's order (poi_table.weights), 14: two border nodes at one place each with its own slots at levels 2-4, 15: a street's record by its place in every country, 16: ranges of house numbers as they run along the link, 17: the attribute words of levels 2-4 from their level-1 links, the highest level in those of level 1, 18: no forbidden turn in the selection of levels 2-4, no minor-road flag (pair word 0 bit 12) on a road of class 0-2
 _JOB = {}                   # what build_group's worker processes read (inherited by fork)
 
