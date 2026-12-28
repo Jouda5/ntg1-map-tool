@@ -21,6 +21,7 @@ from typing import Optional
 from .link_attributes import speed_category_for_kmh
 from .model import PEDESTRIAN, HouseRange, Link, Place, Poi, RoadModel, native
 from .osm_pbf import OsmData, read_osm
+from . import polish
 from .latin import current_style, fold
 from .lithuanian import street_key
 
@@ -84,6 +85,8 @@ def normalize_name(s: str) -> str:
     accents and in order. For a country with rules of its own (``latin.style_for``) those."""
     if current_style() == "lt":
         return street_key(s)
+    if current_style() == "pl":
+        return polish.street_key(s)
     s = fold(s).upper()
     return " ".join(sorted(w for w in re.findall(r"[A-Z0-9]+", s) if len(w) > 2))
 
