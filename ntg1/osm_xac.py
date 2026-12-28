@@ -260,19 +260,42 @@ TRAVEL = {0: 0, 0x08: 1, 0x10: -1, 0x18: 2}     # attribute bits 4-3 -> travel a
 OUTSIDE_M = 300.0           # border nodes that lead outside this near each other: one crossing
 
 
+def low_motorways(nt: NewTile) -> dict:
+    """{link: 0} of the tile's motorways (by OSM, and not restricted) with a lower class, on a
+    road of the disc or not. The disc has motorways of class 1 (Czechia's D4, D6, D7, D10), and
+    one opened since takes the class of the disc's roads under OSM's motorways of its tile, that
+    of a main road where the disc has no motorway there: Poland's S61 had class 1 in three tiles
+    and 0 before and behind them. A long route takes class 0 alone far from its ends, so
+    Suwalki to Warszawa went via Bialystok, 325 km instead of 294.
+
+    The new pieces alone will not do: a motorway of class 1 on the disc got class 0 wherever OSM's
+    line has no disc road under it, and in Czechia the D1 from Vyskov to Hulin stayed at
+    class 1, as its new pieces beyond joined the network another way (Dec 23). The group's class
+    networks decide what a motorway is in the end: a stub that joins nothing sinks."""
+    out = {}
+    for lid, l in nt.tile.links.items():
+        tags = nt.link_info[lid]["tags"] or {}
+        if 0 < l.word & 7 < ae.CLOSED_CLASS and tags.get("highway") == "motorway" and not ae.restricted(tags):
+            out[lid] = 0
+    return out
+
+
 def class_view(nt: NewTile) -> tuple:
     """What ``group_classes`` needs of a tile: ({link: (node a, node b, length, class,
     travel, the class of OSM's road type)} for its main roads (by OSM's type or a class
-    <= 3; a road OSM restricts only by its class), {old border node: place})."""
+    <= 3; a road OSM restricts only by its class), {old border node: place}, {link: class}
+    raised before the group search (``low_motorways``))."""
     tile, pieces = nt.tile, {}
+    raised = low_motorways(nt)
     for lid, l in tile.links.items():
         tags = nt.link_info[lid]["tags"]
         main = None if ae.restricted(tags) else ae.main_road_class(tags)
-        if main is None and l.word & 7 > ae.LEVELS[-1]:
+        cls = raised.get(lid, l.word & 7)
+        if main is None and cls > ae.LEVELS[-1]:
             continue
         (ax, ay), (bx, by) = tile.nodes[l.a], tile.nodes[l.b]
-        pieces[lid] = (l.a, l.b, math.hypot(bx - ax, by - ay), l.word & 7, TRAVEL[l.word & 0x18], main)
-    return pieces, {n: tile.nodes[n] for n in nt.old_of_border}
+        pieces[lid] = (l.a, l.b, math.hypot(bx - ax, by - ay), cls, TRAVEL[l.word & 0x18], main)
+    return pieces, {n: tile.nodes[n] for n in nt.old_of_border}, raised
 
 
 def group_classes(views: dict, pairs=(), report: Optional[dict] = None) -> dict:
@@ -286,8 +309,8 @@ def group_classes(views: dict, pairs=(), report: Optional[dict] = None) -> dict:
     and without its neighbours: a motorway junction's slip roads, a piece that took a
     side road's class, and the same across a tile edge are closed here."""
     at = collections.defaultdict(list)
-    for t, (_, border) in views.items():
-        for n, xy in border.items():
+    for t, view in views.items():
+        for n, xy in view[1].items():
             at[xy].append((t, n))
     joined = {tn: group[0] for group in at.values() if len(group) > 1 for tn in group}
     # the crossings outside: the border nodes without a partner, those within OUTSIDE_M of
@@ -315,11 +338,14 @@ def group_classes(views: dict, pairs=(), report: Optional[dict] = None) -> dict:
         if a[0] in views and b[0] in views:
             joined[b] = joined[a] = joined.get(a, joined.get(b, a))
     pieces = {}
-    for t, (links, _) in views.items():
-        for lid, piece in links.items():
+    for t, view in views.items():
+        for lid, piece in view[0].items():
             pieces[(t, lid)] = tuple(joined.get((t, n), (t, n)) for n in piece[:2]) + tuple(piece[2:])
     levels = {}
     out = collections.defaultdict(dict)
+    for t, view in views.items():
+        if len(view) > 2 and view[2]:
+            out[t].update(view[2])
     # NTG1_CLASSES: "python" keeps the passes over the network in Python (the reference),
     # "both" runs them both ways and demands the same classes and report
     import time
@@ -2092,16 +2118,22 @@ def _run(fn, items: list, workers: int, weight=None, done=None, size=None, repor
     ``done(item, result)`` is called in this process as each item is finished (progress).
     Only as many run at once as the memory holds (``memory.run_forked``: ``size(item)``,
     what an item's memory grows with, default ``weight``); ``report``: a progress callable
-    told when items are held back or stopped for memory."""
+    told when items are held back or stopped for memory. An item is worked on with
+    Python's garbage collector off (``_collector_off``)."""
+    import gc
     from .memory import can_fork
     if workers <= 1 or len(items) <= 1 or not can_fork():
         out = []
         for x in items:
-            out.append(fn(x))
+            off = _collector_off()
+            try:
+                out.append(fn(x))
+            finally:
+                if off:
+                    gc.enable()
             if done:
                 done(x, out[-1])
         return out
-    import gc
     from .memory import run_forked
     order = sorted(range(len(items)), key=lambda i: -(weight(items[i]) if weight else 0))
     gc.freeze()                         # the workers' collector leaves this process's objects alone
@@ -2128,9 +2160,27 @@ def _budget_of(fn):
     return _BUDGETS.setdefault(key, Budget())
 
 
+def _collector_off() -> bool:
+    """Turns Python's cyclic garbage collector off for the time of one tile's job; True
+    when it was on (the caller turns it on again: a job in this process). A job makes
+    millions of small objects that stay until it ends, and the collector looked through
+    them thousands of times to free next to nothing: 15 % of a median Polish tile's time
+    from its roads to its members (186 s to 158 s, the same bytes, Dec 24). What the
+    collector alone can free (objects that point at each other) stays until the job's
+    process ends, or until this process collects again: that tile's peak was 8 % higher.
+    ``NTG1_COLLECTOR=on`` leaves the collector as it is (to compare)."""
+    import gc
+    if os.environ.get("NTG1_COLLECTOR", "") == "on" or not gc.isenabled():
+        return False
+    gc.disable()
+    return True
+
+
 def _in_worker():
     from . import higher_levels as hl
     hl.WORKERS = 1                      # a worker process cannot have workers of its own
+    hl.THREADS = None
+    _collector_off()                    # for good: the process does one job and ends
 
 
 def _osm_of(t):
@@ -2974,7 +3024,7 @@ def build_group(disc, tiles: list, osm, include=None, simplify_m: Optional[float
         # ``group_classes`` is given): building Germany again from its cache read 443 inputs
         # for their views and searched 17 minutes at 7.6 GB, in each round of splits.
         bases = {t: _base_name(t, graphs[t].new_border, getattr(graphs[t], "moved", None)) for t in tiles} if cache is not None else {}
-        kept = cache and os.path.join(cache, "classes-%s.pkl" % _stamp(CACHE_VERSION, sorted(bases.items()), pairs))
+        kept = cache and os.path.join(cache, "classes-%s.pkl" % _stamp(CACHE_VERSION, sorted(bases.items()), pairs, "motorways at 0"))
         if kept and os.path.exists(kept) and all(os.path.exists(os.path.join(cache, name + ".pkl")) for name in bases.values()):
             classes, report["classes_driven"] = _load(os.path.basename(kept)[:-4], cache)
             _JOB["classes"] = classes
@@ -3070,6 +3120,7 @@ def build_group(disc, tiles: list, osm, include=None, simplify_m: Optional[float
                             tails.add((t, n, level))
         chosen = {t: {} for t in tiles}
         saved, hl.WORKERS = hl.WORKERS, max(workers, 1)     # the searches over the group
+        saved_threads, hl.THREADS = hl.THREADS, hl.search_threads()     # the compiled ones: by the cores
         saved_hook = hl.PROGRESS
         if len(tiles) > 1:
             within = {}
@@ -3147,6 +3198,8 @@ def build_group(disc, tiles: list, osm, include=None, simplify_m: Optional[float
         if "saved" in locals():
             hl.WORKERS = saved
             hl.PROGRESS = saved_hook
+        if "saved_threads" in locals():
+            hl.THREADS = saved_threads
         osm_of = dict(clips) if clips else None
         _JOB.clear()
 

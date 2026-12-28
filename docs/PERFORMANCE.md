@@ -1107,8 +1107,77 @@ SHA-256 `40eb8f0d…2145e`).
   `max(8 GB, 6 GB + 2 × extracts)` instead of 12 GB for everything: 8 GB
   for Luxembourg or Czechia, 10.5 GB for Poland, 15.1 GB for Germany
   (`ntg1app/osm.py`).
+- **The collector off in a tile's job** (Dec 24). A job makes millions of
+  small objects that live until it ends, and Python's cyclic collector
+  went through them thousands of times to free next to nothing (7,168
+  young collections in one Polish tile's road job). `osm_xac._run` now
+  turns it off for a job: for good in a forked job (`_in_worker`), for
+  the time of the job where it runs in the build's own process (one
+  worker, Windows). A median Polish tile (`PL0V`) from its roads to its
+  members, in one process: 186 s to 158 s (roads 48.8 to 41.3, input 40.8
+  to 34.8, level 2 9.4 to 8.3, sizes and layout 79.8 to 69.1), the same
+  13 members; its peak 1.55 to 1.67 GB, which the jobs' estimates learn
+  from the peaks as before. `NTG1_COLLECTOR=on` leaves the collector on.
+  Not measured yet: destination entry, the map and the classes over the
+  group, whose jobs do not go through `_run`.
+- **The searches over a group: a plan, and threads by the cores** (Dec
+  24). Two changes to `higher_levels.transit_marks`:
+  - *A plan of each part* (`ntg1_plan_new_1`, `ntg1_plan_search_1` in
+    `route_search.c`). The search read nine arrays, five or six places
+    far apart at every step. A plan numbers a part's states node by node,
+    so the states entered at a node are one run, and keeps what a step
+    reads of a state in one record (40 bytes) and what a search writes
+    in another (16 bytes, each thread its own). The steps and their order
+    are the old search's, so the marks are the same: Poland's level 3
+    (1.28 million links, 2.3 million states) 0.57 s to 0.38 s a search,
+    1.5 times. Tried and no better: nodes in breadth-first or Hilbert
+    order, a heap with four children, the bend without `fmod`.
+    `NTG1_SEARCH=both` runs both searches for every call and demands the
+    same marks; `NTG1_SEARCH=arrays` is the search as it was.
+  - *Threads by the cores* (`higher_levels.THREADS`, `search_threads`).
+    The search ran on as many threads as the build has workers, and
+    workers go by what a Python job takes: France's level 3 ran on 6 of
+    the Mac Pro's 24 threads, 2 h 27 min a round and three rounds, and a
+    build without fork (Windows, one worker) on one. A thread of the
+    search takes 20 bytes a state, so the searches over a group now run
+    on the processors but one (`NTG1_SEARCH_THREADS` sets another
+    number): as many as the workers in any case, more as the free memory
+    holds them. The result does not depend on the count. One part of
+    Poland's level 3 (352 searches) on the free Mac Pro, the whole call
+    of `transit_marks`: the arrays on 6 threads 43.8 s (as a build with
+    six workers ran it), the plan on 6 threads 34.0 s, on 11 25.3 s, on
+    23 21.7 s; the arrays on 23 threads 27.5 s; the plan on one thread
+    122 s. Each time twice, within 0.4 s, the marks the same. So the
+    searches themselves take about 106 s of one thread and go by the
+    threads (about 18 s on 6, 5 s on 23), and about 16 s of every call
+    is the part's arrays being made in Python, one thread whatever the
+    count: now three quarters of the call, and the next thing to move
+    into C (the loop of `transit_marks` over the links: `travel`,
+    `primary_index`, the headings).
+  Checked on Dec 24 with the Luxembourg build from its clips alone, on
+  the free Mac Pro: master `d859f18`, this change, and this change with
+  `NTG1_SEARCH=both` under another `PYTHONHASHSEED` wrote the same image
+  (`a61e0f14aac7…20f8c6d4`); so did master without its compiled library
+  (26 min 27 s, the searches in Python). Master 11 min 58 s (user time
+  2,223 s, peak 6.04 GB), this change 11 min 01 s and 11 min 07 s (2,079
+  and 2,107 s, 5.99 and 5.93 GB): Luxembourg is the collector's gain
+  alone, its group is searched in seconds. The tiles' jobs up to the
+  group's levels took 3 min 56 s and 3 min 20 s; entry, the map and the
+  assembly after them the same in both. Again after master `23c3128` was
+  merged in: master and this change with `NTG1_SEARCH=both` wrote the
+  same image (`cc2ec6092f97…f21b70a20`), and the 698 unit tests pass.
 
 ## Next, by gain
+
+Where the time of the big countries went on Dec 21 to 24 (the builds of
+every country, three at once with six workers each), and what follows
+from it, was looked into on Dec 24 (the report "OSM build speed: where
+the time goes and what to change"). In short:
+roads from OSM are 27 to 45 % of a build and each tile's graph is made
+about 2.2 times (the tiles built again with their border nodes' roads
+agreed start from nothing); levels 3 and 4 over a region are searched
+again in every round of splits (France: three rounds); destination entry
+and the map still wait for the layout (item 2 below).
 
 ### 0. What the main process carries into entry and the map (Benelux)
 
@@ -1307,7 +1376,14 @@ and compare the two caches file by file. The expected
 SHA-256 was `40eb8f0d…2145e` (v5); since `c0459ac` (levels 3 and 4 chosen
 per region) it was `f41e3642c422…88c00c59`; since `f7fd877` (unreadable
 house-number records dropped) `b8842cdf697c…a13478`; since `b724c02`
-(links matched to roads only) it is `01fe020ac7bd…c7009d`.
+(links matched to roads only) it was `01fe020ac7bd…c7009d`. Master of
+Dec 24 (`d859f18`; changes merged since did not note theirs here) wrote
+`a61e0f14aac7…20f8c6d4`, and since `23c3128` (house numbers by the side
+of a link, street records by place) it is `cc2ec6092f97…f21b70a20`.
+When the value in this paragraph is in doubt,
+build master beside the change, with its library built
+(`python3 -m ntg1 build-native`; an export without one searches in
+Python, the same image in more than twice the time).
 Remove the check image and cache afterwards (disk).
 
 **Same result, two implementations.** For a function rewritten for speed,
@@ -1318,7 +1394,8 @@ input built to have ties (see `MatchTests` in
 `tests/test_higher_levels.py`). A build can check itself on a whole
 country: `NTG1_LAYOUTS=both` lays the tiles out at the same time and one
 after another and compares every member, `NTG1_CLASSES=both` searches the
-class networks compiled and in Python.
+class networks compiled and in Python, `NTG1_SEARCH=both` searches every
+part of a group on its plan and on the arrays.
 
 **Profiling.** cProfile around `osm_xac.build_group` for one or two
 tiles, `workers=1`, `cache=None`, with the tiles' clips from a build

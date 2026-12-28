@@ -428,6 +428,12 @@ Done (Dec 6), each giving the same image byte for byte:
   elsewhere: `memory.can_fork`) the build runs its jobs one after another
   in one process instead of failing; the extracts are still cut in a
   process of their own (spawned).
+- The compiled searches over a group of tiles (levels 3 and 4) run in
+  threads on all the computer's processors but one, whatever the number
+  of workers is and also without `fork`; `NTG1_SEARCH_THREADS=N` sets
+  another number. A tile's job runs with Python's garbage collector off
+  (`NTG1_COLLECTOR=on` leaves it on). Neither changes an image
+  (docs/PERFORMANCE.md, Dec 24).
 
 Progress (Dec 7, `ntg1/progress.py`): `osm-countries` / `osm-regions`
 print every line with the build's percentage, the time it has run, an
