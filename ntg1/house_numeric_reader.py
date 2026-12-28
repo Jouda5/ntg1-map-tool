@@ -49,6 +49,16 @@ class _Cursor:
         return dict(flags=nibble,classification=5 if first==last else nibble,first=first,last=last,step=step)
 
 
+def read_sides(record: bytes, at: int) -> tuple:
+    """The group whose flags byte is at ``at`` in a street's record: its left and its right side,
+    where the left one's bytes end, and where the right one's do and the chain of links starts."""
+    cursor = _Cursor(record, at + 1, len(record))
+    left = cursor.side(record[at] & 15)
+    middle = cursor.position
+    right = cursor.side(record[at] >> 4, left)
+    return left, right, middle, cursor.position
+
+
 def read_numeric_groups(frame: bytes, street_id: int) -> dict:
     """Read one indexed street, resolving backward aliases and reference carry.
 
