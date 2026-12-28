@@ -30,6 +30,16 @@ class MapRuleTests(unittest.TestCase):
         self.assertEqual(gc.base_attribute(2, False, True), 0x400000 | 0x1000 | 2)
         self.assertEqual(gc.base_attribute(7, False, False), 0x700007)
 
+    def test_a_ferrys_line_is_not_a_road(self):
+        from ntg1.gdb import Element, FORM_POLYLINE, FORM_POLYGON
+        line = lambda attribute, form=FORM_POLYLINE: Element(0, form, 0xFFFF, 0, 0, attribute, [(0, 0, 0), (1, 1, 0)], 0)
+        self.assertTrue(gc.is_road(line(0x400000 | 2)))
+        self.assertTrue(gc.is_road(line(0x800)))                    # a motorway in a tunnel
+        self.assertFalse(gc.is_road(line(0x4A2003)))                # GLYFA-AGIOKAMPOS
+        self.assertFalse(gc.is_road(line(0x402002)))                # a ferry of the upper layers
+        self.assertFalse(gc.is_road(line(0x400000 | 9)))
+        self.assertFalse(gc.is_road(line(0x400000 | 2, FORM_POLYGON)))
+
     def test_labels(self):
         shields = {"A": "V", "N": "W", "E": "U"}
         self.assertEqual(gc.display_text("Rue de l'Église"), "RUE DE L'EGLISE")

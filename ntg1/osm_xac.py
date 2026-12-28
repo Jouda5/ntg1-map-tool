@@ -122,7 +122,8 @@ PORT_M = 10000.0        # a crossing no road reaches: its port is joined to the 
 PLACE_M = 2000.0        # an old junction of level 3 or 4 is joined to the network this near
 
 
-FERRY_BITS = 0x600      # pair word 1: bit 10 a ferry, bit 9 a car train
+FERRY_BITS = ae.PAIR_FERRY      # pair word 1: bit 10 a ferry, bit 9 a car train
+FERRY_TIE_M = 2000.0    # a ferry's landing is tied to a road of the new tile this near
 LANDING_M = 2000.0      # the roads this near a ferry landing are the landing's
 
 
@@ -160,6 +161,198 @@ def ferry_landings(old, old_border=()) -> tuple:
         elif len(classes) == 1:
             landings.append((p.x, p.y, min(classes)))
     return sorted(landings), sorted(ends)
+
+
+def add_ferries(old, nodes: dict, links: dict, info: dict, border: dict, region=None,
+                within: float = FERRY_TIE_M) -> dict:
+    """The old tile's ferries and car trains among the links of the new tile (``nodes``,
+    ``links`` and ``info`` of ``new_tile_input``, in place): OSM's extracts hold roads
+    alone, and the disc's ferries are what joins an island to the rest. Each link keeps
+    its attribute word (routing class, speed category 7 or 6, kind 4), its pair words (the
+    ferry or car-train bit, which the unit's route options test), its road-number list
+    and its names; its level marks are set anew with every other link's
+    (``settle_words``).
+
+    Its ends: an old border node is the new tile's node for it (``border``: {old border
+    node: node}), so a ferry that crosses to the next tile at sea still does; a node at
+    sea, where ferries meet or bend, is a node of its own, ``("ferry", record offset)``,
+    at its old place. A landing, where the ferry met a road or ended on its own, is tied to
+    the nearest node of a road of the new tile that cars may use, at most ``within``
+    metres away: the ferry's last leg ends there. A landing without such a road stays a
+    node of its own (a pier no road leads to).
+
+    ``region``: for a half of a split tile, the test for its side of the line; a ferry
+    link across the line is left out (counted as ``cut``).
+
+    Returns the counts: ``links`` added, ``landings`` tied to a road, ``alone`` (landings
+    without one), ``cut``, ``tie_m`` (the longest tie) and ``km``."""
+    ferry, road = [], set()
+    for e in old.edges:
+        pair = e.attributeDecoding["pairWords"] or ()
+        if len(pair) > 1 and pair[1] & FERRY_BITS:
+            ferry.append(e)
+        else:
+            road.update((e.from_, e.to))
+    counts = dict(links=0, landings=0, alone=0, cut=0, tie_m=0.0, km=0.0)
+    if not ferry:
+        return counts
+    place = lambda i: (old.points[i].x, old.points[i].y)
+    inside = (lambda i: True) if region is None else (lambda i: bool(region(place(i))))
+    degree = collections.Counter(i for e in ferry for i in (e.from_, e.to))
+    node_of = {}
+    for i in degree:
+        n = border.get(old.points[i].recordOffset)
+        if n is not None:
+            node_of[i] = n
+    landings = sorted(i for i in degree if i not in node_of and inside(i) and (i in road or degree[i] == 1))
+    if landings:
+        # the nearest road node of each landing: one pass over the road nodes, each looked
+        # up in the landings' cells
+        scale = {i: scale_of(old.points[i].y) for i in landings}
+        cell = within / min(min(k) for k in scale.values())
+        cells = collections.defaultdict(list)
+        for i in landings:
+            x, y = place(i)
+            cells[(int(x // cell), int(y // cell))].append(i)
+        best = {}
+        usable = set()
+        for lid, l in links.items():
+            if info[lid]["tags"] is not None and l.word & 0x18 != 0x18 and l.word & 7 < ae.CLOSED_CLASS:
+                usable.update((l.a, l.b))
+        for n in usable:
+            x, y = nodes[n]
+            cx, cy = int(x // cell), int(y // cell)
+            for gx in (cx - 1, cx, cx + 1):
+                for gy in (cy - 1, cy, cy + 1):
+                    for i in cells.get((gx, gy), ()):
+                        px, py = place(i)
+                        d = (math.hypot((x - px) * scale[i][0], (y - py) * scale[i][1]), repr(n), n)
+                        if d[0] <= within and (i not in best or d[:2] < best[i][:2]):
+                            best[i] = d
+        for i in landings:
+            if i in best:
+                node_of[i] = best[i][2]
+                counts["landings"] += 1
+                counts["tie_m"] = max(counts["tie_m"], round(best[i][0], 1))
+            else:
+                counts["alone"] += 1
+    lid = max((k for k in links if isinstance(k, int)), default=-1) + 1
+    for e in ferry:
+        if not (inside(e.from_) and inside(e.to)):
+            counts["cut"] += 1
+            continue
+        ends = []
+        for i in (e.from_, e.to):
+            if i not in node_of:
+                node_of[i] = ("ferry", old.points[i].recordOffset)
+                nodes[node_of[i]] = place(i)
+            ends.append(node_of[i])
+        if ends[0] == ends[1]:
+            continue                    # both landings at one road node: nothing to cross
+        ad = e.attributeDecoding
+        links[lid] = xac_tile.TileLink(lid, ends[0], ends[1], ad["expandedDictionaryWord"],
+                                       tuple(ad["pairWords"] or ()), tuple(ad["listWords"] or ()))
+        info[lid] = dict(tags=None, old=(e.recordOffset, True), names=list(e.nameIDs), ferry=True)
+        (ax, ay), (bx, by) = nodes[ends[0]], nodes[ends[1]]
+        k = scale_of(ay)
+        counts["km"] += math.hypot((bx - ax) * k[0], (by - ay) * k[1]) / 1000
+        counts["links"] += 1
+        lid += 1
+    counts["km"] = round(counts["km"], 1)
+    return counts
+
+
+PORT_WAY_M = 3000.0     # a ferry's landing is joined to a road of the ferry's class over a way this long
+
+
+def ferry_ends(links: dict, info: dict) -> dict:
+    """{node: routing class} where the ferries among a tile's links (``add_ferries``) meet its
+    roads or its border: the ends that are not nodes at sea, each with its best ferry's class."""
+    out = {}
+    for lid, l in links.items():
+        if info[lid].get("ferry"):
+            for n in (l.a, l.b):
+                if not (isinstance(n, tuple) and n and n[0] == "ferry"):
+                    out[n] = min(out.get(n, 7), l.word & 7)
+    return out
+
+
+def port_ways(nodes: dict, links: dict, info: dict, starts: dict, reach: float = PORT_WAY_M) -> dict:
+    """{link: routing class}: the roads between a ferry's landing and the network, with the
+    ferry's class. ``starts``: {node: the ferry's routing class} (``ferry_ends``, and the
+    border nodes where a neighbouring tile's ferry ends).
+
+    The disc gives the way out of a port the class of its ferry (Iraklio: class 1 from the
+    quay to the coast road), and the unit drives a long route only over links of the
+    upper classes far from its ends. OSM has the roads of a port as service roads, class
+    6 here, so the ferry would end in roads no long route may take, and the class
+    networks cannot raise them: they work on the main roads alone (``class_view``).
+
+    From each start the shortest way over the tile's roads that cars may use, in the
+    direction of travel, to the nearest road of the ferry's class or better, and the
+    shortest way back from one; each at most ``reach`` metres. Their links of a lower class
+    rise to the ferry's. Where no such road is that near, the same to the nearest road of
+    class 3 (the lowest class of the group's networks, which join it to the rest:
+    ``attribute_encode.connect_directed``). Below class 3 a service road or a track is not
+    yet the network: the way leads on to a street. A ferry of class 6 or 7 raises nothing."""
+    import heapq
+    out = {}
+    if not starts:
+        return out
+    at = collections.defaultdict(list)
+    for lid, l in links.items():
+        if (l.a != l.b and not info[lid].get("ferry") and l.word & 0x18 != 0x18 and l.word & 7 <= ae.CLOSED_CLASS
+                and not ae.restricted(info[lid]["tags"])):
+            at[l.a].append(lid)
+            at[l.b].append(lid)
+    cls = lambda lid: out.get(lid, links[lid].word & 7)
+
+    def network(lid, target: int) -> bool:
+        tags = info[lid]["tags"]
+        return (tags is not None and cls(lid) <= target
+                and (target <= ae.LEVELS[-1] or tags.get("highway") not in ("service", "track")))
+
+    def way(start, target: int, away: bool):
+        kx, ky = scale_of(nodes[start][1])
+        dist, came, heap, count = {start: 0.0}, {}, [(0.0, 0, start)], 0
+        while heap:
+            d, _, u = heapq.heappop(heap)
+            if d > dist[u]:
+                continue
+            if any(network(lid, target) for lid in at[u]):
+                found = []
+                while u in came:
+                    lid, u = came[u]
+                    found.append(lid)
+                return found
+            for lid in at[u]:
+                l = links[lid]
+                v = l.b if l.a == u else l.a
+                travel = TRAVEL[l.word & 0x18]
+                if travel and (travel == 1) != ((l.a == u) == away):
+                    continue                    # one-way against the search
+                nd = d + math.hypot((nodes[v][0] - nodes[u][0]) * kx, (nodes[v][1] - nodes[u][1]) * ky)
+                if nd <= reach and nd < dist.get(v, float("inf")):
+                    count += 1
+                    dist[v], came[v] = nd, (lid, u)
+                    heapq.heappush(heap, (nd, count, v))
+        return None
+    for start, first in sorted(starts.items(), key=lambda kv: (kv[1], repr(kv[0]))):
+        if first >= ae.CLOSED_CLASS or start not in at:
+            continue
+        for target in [first] + [ae.LEVELS[-1]] * (first < ae.LEVELS[-1]):
+            ways = way(start, target, True), way(start, target, False)
+            if None not in ways:
+                for lid in ways[0] + ways[1]:
+                    if cls(lid) > target:
+                        out[lid] = target
+                break
+    return out
+
+
+def scale_of(y: float) -> tuple:
+    """Metres per native unit east and north at the latitude of ``y``."""
+    return 111195.0 / 72000.0 * math.cos(math.radians(y * 0.000009)), 0.000009 * 111195.0
 
 
 def old_ports(disc, member_name: str, keys) -> dict:
@@ -238,7 +431,8 @@ def new_tile_input(disc, member_name: str, osm, sides, templates: Optional[ae.Te
     for lid, a, b, tags, wid in glinks:
         if wid is None:                 # connector to an unreached border node
             key = graph.border[a]
-            e, end = edges_at[position[key]][0]
+            e, end = min(edges_at[position[key]], key=lambda ee: bool(
+                len(ee[0].attributeDecoding["pairWords"] or ()) > 1 and ee[0].attributeDecoding["pairWords"][1] & FERRY_BITS))
             ad = e.attributeDecoding
             word = ad["expandedDictionaryWord"] if end == 0 else _flip(ad["expandedDictionaryWord"])
             links[lid] = xac_tile.TileLink(lid, a, b, word, tuple(ad["pairWords"] or ()),
@@ -257,6 +451,9 @@ def new_tile_input(disc, member_name: str, osm, sides, templates: Optional[ae.Te
             word, pair, lst = ae.encode(link, tags, templates)
             info[lid] = dict(tags=tags, old=None, names=[])
         links[lid] = xac_tile.TileLink(lid, a, b, word, pair, lst)
+    # the disc's ferries and car trains, which OSM's roads do not hold (add_ferries)
+    nodes = dict(graph.nodes)
+    ferries = add_ferries(old, nodes, links, info, {key: n for n, key in graph.border.items()}, region)
     # A piece without a disc link under it, on a way that has one elsewhere: the attributes
     # of the nearest matched piece along the way (same OSM way, same tags), not the
     # template's. Otherwise the road class changes back and forth along one road, which
@@ -300,20 +497,23 @@ def new_tile_input(disc, member_name: str, osm, sides, templates: Optional[ae.Te
                                      if lid not in shut}).items():
         with_class(lid, cls, "ramp")
     # ... and the network of every class in one piece, as on the disc (attribute_encode.connect_classes)
-    length = lambda l: math.hypot(graph.nodes[l.a][0] - graph.nodes[l.b][0], graph.nodes[l.a][1] - graph.nodes[l.b][1])
+    length = lambda l: math.hypot(nodes[l.a][0] - nodes[l.b][0], nodes[l.a][1] - nodes[l.b][1])
     joined = ae.connect_classes({lid: (l.a, l.b, length(l), l.word & 7, bool(info[lid]["old"]) or info[lid]["tags"] is None,
                                        ae.main_road_class(info[lid]["tags"]))
                                  for lid, l in links.items() if lid not in shut},
                                 set(graph.border) | set(graph.free_cuts))
     for lid, cls in joined.items():
         with_class(lid, cls, "joined")
+    # the way out of each port has its ferry's class (port_ways)
+    for lid, cls in port_ways(nodes, links, info, ferry_ends(links, info)).items():
+        with_class(lid, cls, "port")
     border = {n: _old_tail(records[key]) for n, key in graph.border.items()}
     new_border = sorted(graph.new_border)   # a set of ("cut", n): in another order each run
     for n in new_border:                # the slots are filled when both tiles are laid out
         border[n] = list(NEW_BORDER_TAIL)
     from .turn_restrictions import from_osm
     forbidden, _ = from_osm(osm, {lid: (a, b, wid, links[lid].word) for lid, a, b, tags, wid in glinks})
-    tile = xac_tile.TileInput(dict(graph.nodes), links, border, forbidden=forbidden)
+    tile = xac_tile.TileInput(nodes, links, border, forbidden=forbidden)
     # how the old border nodes are attached: on a road of the new graph, by a connector
     # link, or not at all; "higher": the latter two among the nodes of levels 2-4, where
     # long-distance routes enter and leave the tile
@@ -325,7 +525,8 @@ def new_tile_input(disc, member_name: str, osm, sides, templates: Optional[ae.Te
               "isolated_pieces": getattr(graph, "isolated", (0,))[0], "isolated_links": getattr(graph, "isolated", (0, 0))[1],
               "classes_evened": sum(1 for i in info.values() if "evened" in i),
               "classes_ramp": sum(1 for i in info.values() if "ramp" in i),
-              "classes_joined": sum(1 for i in info.values() if "joined" in i)}
+              "classes_joined": sum(1 for i in info.values() if "joined" in i),
+              "ferries": dict(ferries, port_links=sum(1 for i in info.values() if "port" in i))}
     landings = tuple([l for l in part if region is None or region(l[:2])] for part in ferry_landings(old, old_border))
     return NewTile(tile, info, dict(graph.border), {n: graph.free_cuts[n] for n in new_border}, joined,
                    templates=templates, landings=landings)
@@ -476,6 +677,41 @@ def class_view(nt: NewTile) -> tuple:
             if cls <= ae.LEVELS[-1] and travel != 2 and nt.link_info[lid]["tags"] is not None:
                 xy[a], xy[b] = tile.nodes[a], tile.nodes[b]
     return pieces, {n: tile.nodes[n] for n in nt.old_of_border}, raised, landings, xy
+
+
+def border_ports(views: dict) -> dict:
+    """{tile: {old border node: routing class}}: the border nodes where another tile's ferry
+    ends and the tile's own roads begin (Iraklio: the ferry is the sea tile's, the port the
+    town's). The tile cannot see them on its own; ``port_view`` gives each its way out."""
+    ends = collections.defaultdict(dict)
+    for t, view in views.items():
+        for x, y, cls in (view[3][1] if len(view) > 3 else ()):
+            ends[(x, y)][t] = min(ends[(x, y)].get(t, cls), cls)
+    out = collections.defaultdict(dict)
+    for t, view in views.items():
+        for n, xy in view[1].items():
+            if xy in ends and t not in ends[xy]:
+                out[t][n] = min(ends[xy].values())
+    return dict(out)
+
+
+def port_view(nt: NewTile, starts: dict) -> tuple:
+    """What a tile's ``class_view`` gains by the ways out of its ports at border nodes
+    (``starts``: ``border_ports``; ``port_ways``): ({link: piece}, {link: class} raised
+    before the group search, {node: place}), as the view's parts 0, 2 and 4."""
+    tile = nt.tile
+    raised = port_ways(tile.nodes, tile.links, nt.link_info, starts)
+    pieces, xy = {}, {}
+    for lid, cls in raised.items():
+        l, tags = tile.links[lid], nt.link_info[lid]["tags"]
+        main = None if ae.restricted(tags) else ae.main_road_class(tags)
+        if main is None and cls > ae.LEVELS[-1]:
+            continue
+        (ax, ay), (bx, by) = tile.nodes[l.a], tile.nodes[l.b]
+        pieces[lid] = (l.a, l.b, math.hypot(bx - ax, by - ay), cls, TRAVEL[l.word & 0x18], main)
+        if tags is not None:
+            xy[l.a], xy[l.b] = tile.nodes[l.a], tile.nodes[l.b]
+    return pieces, raised, xy
 
 
 def port_landings(views: dict) -> list:
@@ -1461,8 +1697,9 @@ def build(disc, tile: str, osm, sides, include=None, report: Optional[dict] = No
     report["border_joined"] = nt.border_joined
     # the roads as built, for the map and the destination entry of the same area
     # (``gdb_country``, ``lit_country``): ends, attribute word, pair words, OSM tags
+    # (not the disc's ferries: the map keeps their lines, ``gdb_country.is_road``)
     report["roads"] = [(nt.tile.nodes[l.a], nt.tile.nodes[l.b], l.word, tuple(l.pair), nt.link_info[lid]["tags"])
-                       for lid, l in nt.tile.links.items()]
+                       for lid, l in nt.tile.links.items() if not nt.link_info[lid].get("ferry")]
 
     old_secs = disc.inspect(m1).sections
     old_vo = [s.offset for s in old_secs if s.name == "VEKTORBLOCK"]
@@ -2422,7 +2659,7 @@ def set_border_slots(member: bytes, changes: dict) -> bytes:
 
 
 CLIP_MARGIN = 0.1           # degrees around a tile's old roads: its part of the extract
-CACHE_VERSION = 18          # bump when what the per-tile phases of build_group compute changes; 8: templates not learned from links far below a main road, 9: nor from links matched to an address building's outline, 10: a loose piece joined by its ways in the order of their ids (the same in every run), 11: a group's search with a link of no length right from both ends, equal routes by the links' order, 12: a loose piece joined in the order a set of its nodes' ids has, as before 10, the same in every run, 13: no road OSM has open to cars takes the word of a disc link closed to them, 14: pieces of road that join nothing left out (osm_tile.drop_isolated), 15: no car park kind above class 5, unpaved on class 6 alone, the pedestrian zone on closed links alone, pair words learned from every link of a kind, 16: a piece like its way's disc piece is a changed road at an old border node where the disc's link has another class (unlike_at), 17: untagged slip roads that cannot be driven one way are two-way (two_way_traps), 18: where the old disc's ferries land the network leads outside (islands keep their classes)
+CACHE_VERSION = 19          # bump when what the per-tile phases of build_group compute changes; 8: templates not learned from links far below a main road, 9: nor from links matched to an address building's outline, 10: a loose piece joined by its ways in the order of their ids (the same in every run), 11: a group's search with a link of no length right from both ends, equal routes by the links' order, 12: a loose piece joined in the order a set of its nodes' ids has, as before 10, the same in every run, 13: no road OSM has open to cars takes the word of a disc link closed to them, 14: pieces of road that join nothing left out (osm_tile.drop_isolated), 15: no car park kind above class 5, unpaved on class 6 alone, the pedestrian zone on closed links alone, pair words learned from every link of a kind, 16: a piece like its way's disc piece is a changed road at an old border node where the disc's link has another class (unlike_at), 17: untagged slip roads that cannot be driven one way are two-way (two_way_traps), 18: where the old disc's ferries land the network leads outside (islands keep their classes), 19: the old disc's ferries and car trains are links of the new tile
 LAYOUT_VERSION = 18         # bump when build() changes (the layouts kept in the cache); 3: Cyrillic names (latin.py), 4: V19 punctuation only, 5: old border pairs can gain a level, 6: their marks survive the second read of the slots, 7: a tail for an old node that has the slot without a node of its own, 8: the roads in a file of their own (KeptRoads), 9: Lithuanian street names (lithuanian.py), 10: Lithuania: a street's record by its place (street_records.py), 12: the numbers and names of POIs as the software reads them (xac_refs._width; 11 is taken by #11), 13: names with Å, Æ, Ø, Ä, Ö in the software's order (poi_table.weights), 14: two border nodes at one place each with its own slots at levels 2-4, 15: a street's record by its place in every country, 16: ranges of house numbers as they run along the link, 17: the attribute words of levels 2-4 from their level-1 links, the highest level in those of level 1, 18: no forbidden turn in the selection of levels 2-4, no minor-road flag (pair word 0 bit 12) on a road of class 0-2
 _JOB = {}                   # what build_group's worker processes read (inherited by fork)
 
@@ -3073,6 +3310,13 @@ def _base_job(t):
     return class_view(_cached(_base_name(t, cuts.new_border, cuts.moved), make))
 
 
+def _port_job(t):
+    """For a tile with a port at a border node (``_JOB["ports"]``): ``port_view`` of its
+    input, which is in the cache."""
+    cuts = _JOB["graphs"][t]
+    return port_view(_load(_base_name(t, cuts.new_border, cuts.moved)), _JOB["ports"][t])
+
+
 def _input_job(t):
     """Phase 3 for one tile, with the classes chosen over the group (``_JOB["classes"]``)
     in its input: unless it is a half of a split tile, its level-2 links. With a cache
@@ -3445,8 +3689,18 @@ def build_group(disc, tiles: list, osm, include=None, simplify_m: Optional[float
                     inputs[t], views[t] = result
                 else:
                     views[t] = result
+            # a port at a border node: the ferry is one tile's, the way out of the port
+            # another's, which has it raised to the ferry's class here (border_ports)
+            ports = _JOB["ports"] = border_ports(views)
+            gained = ([port_view(inputs[t], ports[t]) for t in sorted(ports)] if cache is None
+                      else _run(_port_job, sorted(ports), workers, weight, size=size))
+            for t, (pieces, raised, xy) in zip(sorted(ports), gained):
+                views[t][0].update(pieces)
+                views[t][2].update(raised)
+                views[t][4].update(xy)
             report["classes_driven"] = {}
             classes = _JOB["classes"] = group_classes(views, pairs, report["classes_driven"])
+            report["classes_driven"]["port_links"] = sum(len(g[1]) for g in gained)
             del views
             if kept:
                 import pickle

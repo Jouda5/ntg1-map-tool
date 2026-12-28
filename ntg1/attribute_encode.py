@@ -774,6 +774,7 @@ def connect_directed(pieces: dict, anchors=(), levels=LEVELS, report: Optional[d
 
 ROUNDABOUT_TAGS = ("roundabout", "circular")
 PAIR_ROUNDABOUT = 0x100                 # pair word 0 bit 8
+PAIR_FERRY = 0x600                      # pair word 1: bit 10 a ferry, bit 9 a car train
 PAIR_MINOR = 0x1000                     # pair word 0 bit 12: a minor road (below)
 MINOR_FROM_CLASS = 3
 
@@ -830,9 +831,16 @@ def may_inherit(tags: dict, pair: tuple, word: Optional[int] = None) -> bool:
     beside a main road, would get the main road's class, road numbers and street name,
     and the map would draw it as the main road.
 
+    Nor does any road take the word of a ferry or a car train (pair word 1, bits 10 and
+    9): a quay or a pier beside the ferry's line would be a ferry to the unit's route
+    options, cost what a ferry costs and be drawn as one (80 quay links of Greece's build
+    of Dec 26).
+
     Such a piece is a new road and is encoded from the templates."""
     disc = bool(pair and pair[0] & PAIR_ROUNDABOUT)
     if is_roundabout(tags) != disc:
+        return False
+    if len(pair) > 1 and pair[1] & PAIR_FERRY:
         return False
     if word is None:
         return True
