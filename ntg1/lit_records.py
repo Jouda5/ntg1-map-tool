@@ -21,9 +21,12 @@ negate the condition.
 """
 from __future__ import annotations
 
+import gc
+import weakref
 from dataclasses import dataclass, field
 from typing import Iterator, Optional, Union
 
+from . import lit_compiled
 from .lit import LitError, TokenTable
 
 # opcodes
@@ -600,9 +603,62 @@ class Block:
         return self.names(record)[item]
 
 
-def decode_block(schema: Schema, data: bytes, index: int = 0) -> Block:
-    """Decode a whole block: header, token table and all records up to the end marker."""
-    vm = Interpreter(schema, data, index)
+# The functions ``lit_compiled`` writes from a schema: {its words (the header's function)
+# or (words, dispatcher, coordinate bits) (the records'): function, or None for a schema
+# it does not support}.
+_COMPILED: dict = {}
+_COMPILED_FOR: "weakref.WeakKeyDictionary[Schema, dict]" = weakref.WeakKeyDictionary()
+
+
+def _compiled_header(schema: Schema):
+    mine = _COMPILED_FOR.get(schema)
+    if mine is None:
+        mine = _COMPILED_FOR[schema] = {}
+    if None not in mine:
+        key = tuple(schema.words)
+        if key not in _COMPILED:
+            _COMPILED[key] = lit_compiled.build_header(schema.words, schema.size)
+        mine[None] = _COMPILED[key]
+    return mine[None]
+
+
+def _compiled(schema: Schema, dispatcher: int, coord_bits: int):
+    mine = _COMPILED_FOR.get(schema)
+    if mine is None:
+        mine = _COMPILED_FOR[schema] = {}
+    if (dispatcher, coord_bits) not in mine:
+        key = (tuple(schema.words), dispatcher, coord_bits)
+        if key not in _COMPILED:
+            names = {"Record": Record, "Struct": Struct, "Field": Field, "Ref": Ref, "new": object.__new__,
+                     "set_block": Ref.block.__set__, "set_entry": Ref.entry.__set__,
+                     "one": _NUMBERS.setdefault, "_exact": _exact}
+            _COMPILED[key] = lit_compiled.build(schema.words, schema.size, dispatcher, coord_bits, names)
+        mine[dispatcher, coord_bits] = _COMPILED[key]
+    return mine[dispatcher, coord_bits]
+
+
+def _decode_compiled(schema: Schema, data: bytes, index: int) -> Optional[Block]:
+    """``decode_block`` by the compiled functions; None when they cannot."""
+    head = _compiled_header(schema)
+    if head is None:
+        return None
+    try:
+        header, codes, coord_bits, p, dispatcher = head(data)
+        decode = _compiled(schema, dispatcher, coord_bits)
+        if decode is None:
+            return None
+        block = Block(index, header.get(F_ENTRY_COUNT, 0), header.get(F_SHIFT, 0), coord_bits,
+                      header.get(F_X0, 0), header.get(F_Y0, 0), TokenTable(codes, p), [])
+        end = decode(data, p, index, 0, 0, header.get(F_ENTRY_COUNT), block.records, _SHARED)
+    except MemoryError:
+        raise
+    except Exception:           # the interpreter says what is wrong
+        return None
+    return block if end == len(data) else None
+
+
+def _header(vm: Interpreter, index: int) -> Block:
+    """The block header and token table: a block without records yet."""
     header: dict[int, int] = {}
     codes: dict[int, bytes] = {}
     code = 0
@@ -622,7 +678,37 @@ def decode_block(schema: Schema, data: bytes, index: int = 0) -> Block:
     block = Block(index, header.get(F_ENTRY_COUNT, 0), header.get(F_SHIFT, 0), vm.coord_bits,
                   header.get(F_X0, 0), header.get(F_Y0, 0), TokenTable(codes, vm.p), [])
     vm.entry_count = header.get(F_ENTRY_COUNT)
+    return block
 
+
+def decode_block(schema: Schema, data: bytes, index: int = 0) -> Block:
+    """Decode a whole block: header, token table and all records up to the end marker.
+
+    The block is read by the functions ``lit_compiled`` writes from the schema; what they
+    cannot read (bad data, an unusual schema) is left to ``decode_block_interpreted``,
+    which gives the result or the error.
+
+    The cycle collector waits meanwhile: a block holds no cycles, but its some 20,000
+    new objects make it run dozens of times, each time over whatever else is alive (222 s
+    of the 401 s of Estonia's points of interest, Dec 24)."""
+    paused = gc.isenabled()
+    if paused:
+        gc.disable()
+    try:
+        if type(data) is bytes:
+            block = _decode_compiled(schema, data, index)
+            if block is not None:
+                return block
+        return decode_block_interpreted(schema, data, index)
+    finally:
+        if paused:          # who has stopped it enables it: never left off
+            gc.enable()
+
+
+def decode_block_interpreted(schema: Schema, data: bytes, index: int = 0) -> Block:
+    """``decode_block`` by the interpreter alone, one instruction at a time."""
+    vm = Interpreter(schema, data, index)
+    block = _header(vm, index)
     entry = 0
     stack: list[Struct] = []
     target: Optional[list[Field]] = None           # list that receives fields
@@ -839,39 +925,86 @@ def format_record(block: Block, record: Record, max_items: int = 20) -> list[str
     return out
 
 
+def _name_target(block, page, i):
+    targets = page.all(F_TARGET, item=i)
+    if not targets or not targets[-1]:
+        raise LitError(f"missing name target at {block.index}:{page.entry + 1 + i}")
+    return targets[-1]
+
+
+def _page_names(lit, block, page, cache):
+    if page.type == 48:
+        return block.names(page)
+    # A locality's street set borrows names from the commune. Its targets
+    # are local to the set, so keep yielding the set page and item below.
+    members = page.all(F_MEMBER)
+    if len(members) != len(page.items):
+        raise LitError("street set has a different number of names and targets")
+    decoded = {}
+    names = []
+    for member in members:
+        source = lit.resolve(member, cache)
+        if source is None or source[1].type != 48 or source[2] is None:
+            raise LitError(f"street set member {member} is not a name item")
+        owner, record, item = source
+        key = owner.index, record.entry
+        if key not in decoded:
+            decoded[key] = owner.names(record)
+        names.append(decoded[key][item])
+    return names
+
+
 def iter_names(lit, ref: Ref, cache: Optional[dict] = None) -> Iterator[tuple]:
     """Names of a name list: yields ``(name, target, block, record, item)``.
 
-    ``ref`` points at a name page (type 48: the list is that page) or at a
-    letter index (type 50). A letter index gives the first name (field 45)
-    and the number of names (field 101); the names fill consecutive type-48
-    pages, and its letter items point at the first name of each letter.
+    ``ref`` points at a name page (48), a street set (49), or a letter
+    index (50). A letter index gives the first name (field 45)
+    and the number of names (field 101). The pages can span blocks and
+    contain intervening letter indexes, which do not count as names.
     """
     cache = {} if cache is None else cache
     hit = lit.resolve(ref, cache)
     if hit is None:
         return
     block, record, _ = hit
-    if record.type == 48:
-        for i, name in enumerate(block.names(record)):
-            yield name, record.all(F_TARGET, item=i)[-1], block, record, i
+    if record.type in (48, 49):
+        for i, name in enumerate(_page_names(lit, block, record, cache)):
+            yield name, _name_target(block, record, i), block, record, i
     elif record.type == 50:
         left = record.get(101, default=0)
         first = lit.resolve(record.get(45), cache)
+        if left and (first is None or first[1] is record):
+            raise LitError(f"name index {ref} has no first page")
         if first is None:
             return
         block, page, start = first
         index = block.records.index(page)
         start = start or 0
-        while left > 0 and index < len(block.records):
+        limit = None
+        while left > 0:
+            if index >= len(block.records) or block.records[index].type == 128:
+                number = block.index + 1
+                if limit is None:
+                    # A Patched view can include blocks not yet in the header.
+                    limit = len(lit.blocks())
+                if number >= limit:
+                    break
+                block = cache.get(number)
+                if block is None:
+                    block = cache[number] = lit.decode_block(number)
+                index, start = 0, 0
+                continue
             page = block.records[index]
-            if page.type != 48:
+            if page.type == 50:
+                index, start = index + 1, 0
+                continue
+            if page.type not in (48, 49):
                 break
-            names = block.names(page)
+            names = _page_names(lit, block, page, cache)
             for i in range(start, len(names)):
                 if left <= 0:
                     break
-                yield names[i], page.all(F_TARGET, item=i)[-1], block, page, i
+                yield names[i], _name_target(block, page, i), block, page, i
                 left -= 1
             index, start = index + 1, 0
 
