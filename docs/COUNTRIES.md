@@ -235,7 +235,8 @@ master; images copied to `outputs/` (Dec 11).
     such a level is now stored as the disc stores a tile without it
     (`9074da6`, [TILES.md](TILES.md));
   - 11 of the disc's 10.9 M house-number records do not read to their end
-    (one in `NL0T`): they come out empty (`f7fd877`);
+    (one in `NL0T`): they come out empty (`f7fd877`; since Dec 28 they are
+    read and kept: a number over 32,767 takes three bytes);
   - an OSM name the disc cannot spell (a way named "µ"): no new name
     (`05c403d`);
   - the place index of Belgium and the Netherlands (a padded catalog), a
