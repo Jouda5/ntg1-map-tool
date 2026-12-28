@@ -228,8 +228,8 @@ class _Entries:
 
 # A country's blocks are decoded and encoded one by one, each by itself: with ``WORKERS``
 # > 1 in that many forked processes (``memory.run_forked``) where there are
-# ``PARALLEL_FROM`` blocks or more, ``BLOCKS_A_JOB`` or more together (a job is a fork of
-# a process that holds a country: no more than ``JOBS_A_WORKER`` for each worker).
+# ``PARALLEL_FROM`` blocks or more. A job forks a process that holds a country, so keep
+# to ``JOBS_A_WORKER`` jobs per worker at most.
 # Germany's 4,000 blocks took 17 minutes each time they were decoded and as long to
 # encode (Dec 17). Decoded blocks come back in plain form (``lit_records.plain``), encoded
 # ones as their bytes. The build sets ``WORKERS`` in the process that works on a country
@@ -254,8 +254,14 @@ def _in_jobs(fn, blocks: list, done=None, weight=None) -> list:
     """[``fn(some of blocks)``] in forked processes, the blocks in their order
     (``memory.run_forked``); ``weight``: {block: what its job's memory grows with}."""
     from .memory import run_forked
-    per = max(BLOCKS_A_JOB, -(-len(blocks) // (WORKERS * JOBS_A_WORKER)))
-    spans = [blocks[k:k + per] for k in range(0, len(blocks), per)]
+    n = len(blocks)
+    if n < WORKERS * BLOCKS_A_JOB:
+        # With eight blocks per job, only two workers could help with 16 blocks.
+        jobs = min(n, WORKERS)
+        spans = [blocks[i * n // jobs:(i + 1) * n // jobs] for i in range(jobs)]
+    else:
+        per = max(BLOCKS_A_JOB, -(-n // (WORKERS * JOBS_A_WORKER)))
+        spans = [blocks[k:k + per] for k in range(0, n, per)]
     return run_forked(fn, spans, WORKERS, done=done,
                       size=(lambda span: sum(weight.get(i, 0) for i in span)) if weight else None)
 
@@ -1358,6 +1364,28 @@ def _nearest(points: list, p) -> tuple:
     return distance_m(best, p), best
 
 
+_METRES_Y = 111320 * 0.000009
+
+
+def _road_radius(p, metres):
+    """Metres per x unit and the search radius in native units, at p's latitude."""
+    mx = abs(_scale(p[1])) * _METRES_Y
+    return mx, metres / min(mx, _METRES_Y)
+
+
+def _near_road(segments, p, metres, mx) -> bool:
+    """Test each link in metres. The nearest in native units can be a different one."""
+    x, y = p
+    for (ax, ay), (bx, by) in segments:
+        dx, dy = (bx - ax) * mx, (by - ay) * _METRES_Y
+        px, py = (x - ax) * mx, (y - ay) * _METRES_Y
+        size = dx * dx + dy * dy
+        t = 0.0 if size == 0 else max(0.0, min(1.0, (px * dx + py * dy) / size))
+        if math.hypot(px - t * dx, py - t * dy) <= metres:
+            return True
+    return False
+
+
 class _Roads:
     """Is there a road near a point?"""
 
@@ -1370,11 +1398,14 @@ class _Roads:
                     self.grid[(gx, gy)].append((a, b))
 
     def near(self, p, metres: float) -> bool:
-        reach = int(metres // self.cell) + 1
+        mx, radius = _road_radius(p, metres)
+        reach = int(radius // self.cell) + 1
+        if reach > 1 and (2 * reach + 1) ** 2 > len(self.grid):
+            return _near_road((sg for cell in self.grid.values() for sg in cell), p, metres, mx)
         cx, cy = p[0] // self.cell, p[1] // self.cell
-        segments = [sg for gx in range(cx - reach, cx + reach + 1) for gy in range(cy - reach, cy + reach + 1)
-                    for sg in self.grid.get((gx, gy), ())]
-        return bool(segments) and _nearest_on(segments, p)[0] <= metres
+        segments = (sg for gx in range(cx - reach, cx + reach + 1) for gy in range(cy - reach, cy + reach + 1)
+                    for sg in self.grid.get((gx, gy), ()))
+        return _near_road(segments, p, metres, mx)
 
 
 def _nearest_on(segments: list, p) -> tuple:
@@ -1723,8 +1754,11 @@ class _RoadGrid:
         self.cells, self.which = _in_order(cells, which, 32)
 
     def near(self, p, metres: float) -> bool:
-        segments = self.around(p, metres)
-        return bool(segments) and _nearest_on(segments, p)[0] <= metres
+        mx, radius = _road_radius(p, metres)
+        r = self.roads
+        if radius > self.cell * max(1, len(r)):
+            return _near_road(zip(zip(r.ax, r.ay), zip(r.bx, r.by)), p, metres, mx)
+        return _near_road(self.around(p, radius), p, metres, mx)
 
     def around(self, p, metres: float) -> list:
         """The roads in the cells within ``metres`` of ``p``."""
