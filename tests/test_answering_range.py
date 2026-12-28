@@ -120,11 +120,12 @@ class SettleTests(unittest.TestCase):
         self.assertEqual((self.session.touched, self.count), ([], Counter(numbers_astray=1)))
 
     def test_each_list_the_unit_can_ask(self):
-        """The first village's 9 answers in the list of both, but the second has a list of its own."""
+        """The first village's 9 answers in the list of both, but the second has a list of its own. There
+        7 gets a range of its own; 9 does not, as the first village's 9 is found in no other list."""
         a, b = record(0, 2, 9), record(3000, 5, 7, 9)
         roads = [(0, {2: [0], 9: [30]}), (3000, {5: [3000], 7: [3400], 9: [3500]})]
         got = self.settle([a, b], roads, lists=[[a[0], b[0]], [b[0]]])
-        self.assertEqual(got[1], [(5, 9, 2), (7, 7, 1), (9, 9, 1)])
+        self.assertEqual(got[1], [(5, 9, 2), (7, 7, 1)])
 
     def test_a_list_that_would_lose_keeps_its_answer(self):
         """In the list of both villages the other one takes 9, so the first gets 9 as a range of its own.
@@ -135,6 +136,25 @@ class SettleTests(unittest.TestCase):
             a, b = record(0, 7, 9), record(3000, 2, 9)
             lists = [[a[0], b[0]]] + [[a[0]]] * own_list
             self.assertEqual(self.settle([a, b], roads, lists=lists)[0], want)
+
+    def test_the_number_of_a_town_and_of_its_village(self):
+        """Both have 8 and 10. The village has a list of its own; the town's houses are only found in
+        the list of both (Konskie and SIELPIA WIELKA), which must go on leading to them."""
+        roads = [(0, {8: [90], 10: [300]}), (9000, {2: [9000], 4: [9050], 8: [9300], 10: [9400]})]
+        for own_list_first in (False, True):
+            town, village = record(0, 8, 10), record(9000, 2, 4, 6, 8, 10)
+            lists = [[town[0], village[0]], [village[0]]]
+            got = self.settle([town, village], roads, lists=lists[::-1] if own_list_first else lists)
+            self.assertEqual([answering_range(got, n) for n in (8, 10)], [(8, [0]), (10, [0])])
+            self.assertEqual(got[1], [(2, 10, 2)])              # its 8 and 10 stay as they were
+            self.assertEqual(answering_range(got[1:], 8), (2, [0]))
+
+    def test_a_number_that_only_the_village_has(self):
+        """The list of both has nothing to lose: the village gets its number as a range of its own."""
+        town, village = record(0, 4, 6), record(9000, 2, 4, 6, 8)
+        got = self.settle([town, village], [(0, {4: [0], 6: [20]}), (9000, {2: [9000], 8: [9300]})],
+                          lists=[[town[0], village[0]], [village[0]]])
+        self.assertEqual(got, [[(4, 6, 2), (6, 6, 1)], [(2, 8, 2), (8, 8, 1)]])
 
     def test_two_equal_ranges(self):
         a, b = record(0, 5, 7, 9), record(3000, 5, 7, 9)        # either answers 7, and only one has the house near

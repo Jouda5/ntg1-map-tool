@@ -1563,13 +1563,21 @@ def _settle_numbers(session, choices: list, streets: list, count: Counter) -> No
     (``Commune.by_name``). ``streets``: the streets of the name, each ({id(record)} of the
     records near it, {number: [the places OSM has it at]}, its roads). A number is moved
     only where it is shown more than ``ASTRAY_M`` farther from every house that has it than
-    it has to be, and stays where another list that has the record would then lose as much."""
+    it has to be, and stays where another list that has the record would then lose as much.
+
+    Where a town and a village of its commune have the street and the number, the village has
+    a list of its own, and the town's house is only found in the list of both, under the
+    postcode. So that list answers for the town (``homes_of``), and it is gone through before
+    the village's: a range of its own for number 8 in the village would take 8 from 8-10 in
+    the town (Konskie, SPOLDZIELCZA, 9 km away)."""
     if not streets:
         return
     near_to = defaultdict(list)         # id(record) -> the streets near it (their places in ``streets``)
     for k, (near, _, _) in enumerate(streets):
         for r in near:
             near_to[r].append(k)
+    choices = sorted(choices, key=len, reverse=True)
+    members = {id(group): frozenset(map(id, group)) for group in choices}
     lists = defaultdict(list)           # id(record) -> the lists that have it
     for group in choices:
         for r in group:
@@ -1612,13 +1620,17 @@ def _settle_numbers(session, choices: list, streets: list, count: Counter) -> No
         return max(astray(group[j], first, places) for j in having), first, having
 
     def homes_of(group: list) -> dict:
-        """{number: its places} on the streets near these records."""
+        """{number: its places} on the streets near these records: on those that no smaller
+        list leads to, where they have the number, else on the others."""
         got = homes.get(id(group))
         if got is None:
-            got = homes[id(group)] = defaultdict(list)
+            alone, others = defaultdict(list), defaultdict(list)
+            smaller = {k for r in group for k in near_to.get(id(r), ())
+                       if any(members[id(g)] < members[id(group)] for g in lists[id(r)])}
             for k in sorted({k for r in group for k in near_to.get(id(r), ())}):
                 for number, places in streets[k][1].items():
-                    got[number] += places
+                    (others if k in smaller else alone)[number] += places
+            got = homes[id(group)] = {**others, **alone}
         return got
 
     def spoils(group: list, record, number: int) -> bool:

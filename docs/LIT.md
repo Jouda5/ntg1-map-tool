@@ -487,6 +487,12 @@ change:
   block has no room, where another list with that record would then lose as
   much, and where the unit shows another house with that number: it cannot tell
   two villages of a group apart.
+  Where a town and a village of its commune have the street and the number, the
+  village has a list of its own, but the town's houses are only in the list of
+  both, under the postcode. That list keeps answering for the town: the village
+  gets no range that takes the number from it. (Konskie, `SPOLDZIELCZA, ULICA`:
+  a range `8` in Sielpia Wielka took number 8 from `8-10` in the town, 9 km
+  away; found on a Polish disc in the simulator, Dec 28.)
 - *Village addresses* (`addr:place` and no street; Czechia has 1.41 M):
   the original keeps them in a street record named like the village (4,363
   Czech records carry a town's name). Each number goes to the nearest
