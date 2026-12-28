@@ -505,9 +505,11 @@ change:
   leads to a group of the two. On the disc 3,267 of Lithuania's 4,318 names with
   several streets lead to such a group, whose records follow it, the others to a
   name-level set. The unit looks through all records of a group for a house
-  number. The new record has only the numbers that the streets before it do not
-  have, by OSM or, where OSM has no such street, by the disc: number 5 of both
+  number. The new record has only the numbers that the records before it do not
+  have, or that OSM does not have on the streets there: number 5 of both
   villages stays with the first one, as the unit could show only one of the two.
+  A street with the same key but another name (`1. BERZU IELA` and
+  `2. BERZU IELA`) is not the same street and stays left out.
   There is no such record for a street without a number of its own, nor behind a
   name that leads to a name-level set (the unit asks for the place there). The
   street list of another village, or of a postcode, that led to the same group

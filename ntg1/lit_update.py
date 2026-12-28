@@ -33,11 +33,13 @@ import functools
 import math
 import os
 import pickle
+import re
 import tempfile
 from array import array
 from collections import Counter, defaultdict
 from typing import Optional
 
+from .latin import fold
 from .lit import LitError
 from .lit_build import controls_for
 from .lit_country import _TYPE_WORDS, _all_refs, add_house_numbers, add_single_numbers
@@ -2211,13 +2213,14 @@ def _streets_in_session(lit, first: int, last: int, roads, addresses, incoming: 
 
     # a commune's names as the loop below asks for them, made once and kept with the list
     # (made again for every new street they took hours on Poland, Dec 16)
-    names_of = {}                       # id(commune) -> (texts, {normalized name: its item}, collation keys)
+    names_of = {}                       # id(commune) -> ({name, and its words: its item}, normalized names, collation keys)
 
     def names(c) -> tuple:
         got = names_of.get(id(c))
         if got is None:
-            got = names_of[id(c)] = ({n[0] for n in c.names}, {normalize_name(n[0]): n[2] for n in reversed(c.names)},
-                                     [s.key(n[0]) for n in c.names])
+            items = {_words(n[0]): n[2] for n in reversed(c.names)}
+            items.update((n[0], n[2]) for n in c.names)
+            got = names_of[id(c)] = items, {normalize_name(n[0]) for n in c.names}, [s.key(n[0]) for n in c.names]
         return got
     new_item = {}                       # (id(commune), key) -> _To of the new name
     added = []                          # (the street as ``_NewStreet``, commune, name ref, record)
@@ -2264,18 +2267,20 @@ def _streets_in_session(lit, first: int, last: int, roads, addresses, incoming: 
     def beside_their_name() -> None:
         """The streets of ``more``, in another village of the commune than the one its list has
         under the name: each gets a record behind that one's, with the house numbers that the
-        streets before it do not have, by OSM or, where OSM has no such street there, by the
-        disc. A number of both villages stays with the first there. In the list of its own
-        village the name leads to a record with all its numbers."""
+        records before it do not have, or that OSM does not have on the streets there. A
+        number of both villages stays with the first there. In the list of its own village
+        the name leads to a record with all its numbers."""
         for st, c, item, neighbour, anchor in more:
             k = next(k for k, n in enumerate(c.names) if n[2] is item)
             text, page, _, records = c.names[k]
             last, ids = _last_of(s, c.names[k]), {id(r) for r in records}
             theirs = [(near, at) for near, at, _ in placed if not ids.isdisjoint(near)]
-            taken = set().union(*(at for _, at in theirs))
-            for r in records:           # and those the disc has where OSM has no such street
-                if r.get(52, 10) is not None and not any(id(r) in near for near, _ in theirs):
-                    taken.update(n for a, b, step in house_numbers(r.get(52, 10)) for n in range(a, b + 1, step))
+            has, taken = set().union(*(at for _, at in theirs)), set()
+            for r in records:
+                if r.get(52, 10) is not None:
+                    some = {n for a, b, step in house_numbers(r.get(52, 10)) for n in range(a, b + 1, step)}
+                    # what the disc has counts where OSM has no such street
+                    taken |= some & has if any(id(r) in near for near, _ in theirs) else some
             every, record = numbers_of(st), None
             numbers = {n: side for n, side in every.items() if n not in taken}
             if last is not None and numbers:
@@ -2400,7 +2405,8 @@ def _streets_in_session(lit, first: int, last: int, roads, addresses, incoming: 
             continue
         texts, normalized, keys = names(c)
         if text in texts or st["key"] in normalized:
-            item = normalized.get(st["key"]) or normalized.get(normalize_name(text))
+            # one key can be two names (1. and 2. BERZU IELA in Latvia, POLNA and POLNA, ULICA)
+            item = texts.get(text) or texts.get(_words(text))
             if item is None:
                 count["new_same_name_elsewhere_in_commune"] += 1
             else:
@@ -2423,8 +2429,8 @@ def _streets_in_session(lit, first: int, last: int, roads, addresses, incoming: 
             continue
         s.insert_beside(record, spot, after, need)
         c.names.insert(at, (text, name_page[0], name_page[1], [record]))
-        texts.add(text)
-        normalized[normalize_name(text)] = name_page[1]
+        texts[text] = texts[_words(text)] = name_page[1]
+        normalized.add(normalize_name(text))
         keys.insert(at, s.key(text))
         new_item[(id(c), st["key"])] = name_ref = _To(*name_page)
         added.append((_NewStreet(st), c, name_ref, record))
@@ -2523,6 +2529,11 @@ def _streets_in_session(lit, first: int, last: int, roads, addresses, incoming: 
     roads.forget()
     blocks, remap = s.finish()
     return blocks, remap, s.total, s.short, Counter(s.moved)
+
+
+def _words(text: str) -> tuple:
+    """The words of a street name, whatever their order, accents and punctuation."""
+    return tuple(sorted(re.findall(r"[A-Z0-9]+", fold(text).upper())))
 
 
 def _add_crossing(s: Session, record, name_ref) -> bool:

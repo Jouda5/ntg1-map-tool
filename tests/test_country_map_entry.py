@@ -784,6 +784,54 @@ class LuxembourgEntryTests(_EntryTests):
         ranges = [[(n, n, 1) for n in sorted(numbers)] for _, numbers in some]
         self.assertEqual([answering_range(ranges, n)[1] for n in (*theirs, 905)], [[0], [0], [1]])
 
+    def test_another_name_of_the_same_key(self):
+        """``normalize_name`` leaves out words of two letters. A new Um Treppchen is not AM
+        TREPPCHEN of another village; where the list has both, it goes behind its own name."""
+        s = lu.Session(self.lit, self.first, self.last)
+        at, found = lambda r: s.native(r, r.get(34)), lu.communes(s)
+        every = lambda text: [at(r) for c in found for n in c.names if n[0] == text for r in n[3]]
+
+        def far(c, *texts):
+            """A place of the commune more than 1 km from every street of these names."""
+            spots = [p for text in texts for p in every(text)]
+            return next((p for n in c.names for r in n[3] for p in [at(r)] if all(distance_m(p, q) > 1000 for q in spots)), None)
+        one, other, place = next(
+            (text, name, p) for c in found for text, _, item, some in c.names if len(some) == 1 and text.startswith("AM ")
+            and s.hit(item[-1].value)[0].type == lu.STREET for name in ["UM" + text[2:]] if name not in {n[0] for n in c.names}
+            for p in [far(c, text, name)] if p)
+        report, _ = self.second(other, (place, [901]))
+        self.assertEqual((report.get("added_beside_their_name", 0), report["new_same_name_elsewhere_in_commune"]), (0, 1))
+        self.assertFalse(any(901 in lu._numbers(r) for c in lu.communes(self.after) for n in c.names if n[0] == one for r in n[3]))
+        pairs = ((c, n, m) for c in found for n in c.names for m in c.names if n[0] < m[0] and len(n[3]) == len(m[3]) == 1
+                 and normalize_name(n[0]) == normalize_name(m[0]) and lu._words(n[0]) != lu._words(m[0])
+                 and all(s.hit(x[2][-1].value)[0].type == lu.STREET for x in (n, m)))
+        first, second, place = next((n[0], m[0], p) for c, n, m in pairs for p in [far(c, n[0], m[0])] if p)
+        for name in (first, second):
+            report, _ = self.second(name, (place, [901]))
+            self.assertEqual(report["added_beside_their_name"], 1)
+            self.assertEqual({n[0] for c in lu.communes(self.after) for n in c.names for r in n[3] if 901 in lu._numbers(r)}, {name})
+
+    def test_a_number_that_only_the_neighbour_s_list_has(self):
+        """A street of two communes has a record in the list of each. A number that OSM has there
+        beside the other commune's is not in this one's, so the second street keeps it."""
+        s = lu.Session(self.lit, self.first, self.last)
+        at, lists = lambda r: s.native(r, r.get(34)), {}
+        for c in lu.communes(s):
+            for text, _, item, some in c.names:
+                if len(some) == 1 and s.hit(item[-1].value)[0].type == lu.STREET:
+                    lists.setdefault(text, []).append((c, at(some[0])))
+        text, here, there, place = next(
+            (text, p, q, far) for text, two in lists.items() if len(two) == 2 for (c, p), (_, q) in (two, two[::-1])
+            if 100 < distance_m(p, q) < 700 for n in c.names for r in n[3] for far in [at(r)] if min(distance_m(far, p), distance_m(far, q)) > 1000)
+        name, report = text.title(), {}
+        roads = [(here, there, 0, (), {"name": name}), ((place[0] - 40, place[1]), (place[0] + 40, place[1]), 0, (), {"name": name})]
+        addresses = [(here, name, 903), (there, name, 901), (place, name, 901), (place, name, 903), (place, name, 905)]
+        blocks = lu.update_streets(self.lit, self.first, self.last, roads, addresses, self.incoming, report)
+        self.assertEqual((report["matched"], report["added_beside_their_name"]), (1, 1))
+        after = lu.Session(lu.Patched(self.lit, blocks), self.first, self.last)
+        numbers = [[lu._numbers(r) & {901, 903, 905} for r in n[3]] for c in lu.communes(after) for n in c.names if n[0] == text]
+        self.assertEqual(sorted(numbers, key=len), [[{901}], [{903}, {901, 905}]])
+
     def test_a_street_of_the_name_that_adds_no_number(self):
         text, places, (one, _) = self.beside(lu.STREET, 1)
         for numbers in ([], [901]):
