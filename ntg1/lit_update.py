@@ -1853,9 +1853,9 @@ def _streets_in_session(lit, first: int, last: int, roads, addresses, incoming: 
     # is the list's order only there (Belgium and the Netherlands have lists out of order)
     s.ordered = {id(c) for c in all_communes
                  if [s.key(n[0]) for n in c.names] == sorted(s.key(n[0]) for n in c.names)}
-    by_key = defaultdict(list)          # normalized name -> [(commune, name entry index, record, native position)]
     villages = {normalize_name(place) for place in {place for _, place, _ in places}}
     of_village = set()                  # ids of the records named like one: the street PODLESIE, ULICA is not the village
+    by_key = defaultdict(list)          # normalized name -> [(commune, name entry index, record, native position)]
     grid = _RecordGrid()                # all street records by place
     for c in all_communes:
         for i, (text, page, item, records) in enumerate(c.names):
