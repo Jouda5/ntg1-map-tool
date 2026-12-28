@@ -311,6 +311,7 @@ class Session:
         self.list_of = {}               # id(name page) -> id of the commune whose street list it is part of
         self.key = collation_key            # see choose_collation
         self.heads = {}                     # id(page) -> the letter index that its list starts with now
+        self._from_sets = None              # see ``from_sets``
         self.old = _Entries()           # (block, old entry) -> (record, item or None)
         self.where = {}                 # id(record) -> block
         self.changed = {}               # id(record) -> record: controls to compute again
@@ -414,10 +415,28 @@ class Session:
             Field(52, 10, self.shared(numbers))]
         self.touch(record, grow)
 
+    def from_sets(self) -> dict:
+        """{id(group of street records): [(set, field)]}: the items of the country's sets (the
+        street list of a locality or postcode) that lead to it. Made once, when asked for."""
+        if self._from_sets is None:
+            self._from_sets = defaultdict(list)
+            for b in self.blocks.values():
+                for r in b.records:
+                    for it in r.items if r.type == SET else ():
+                        target, item = self.hit(it[-1].value) if self.inside(it[-1].value) else (None, None)
+                        if item is None and target is not None and target.type == GROUP:
+                            self._from_sets[id(target)].append((r, it[-1]))
+        return self._from_sets
+
     def insert_record(self, block: int, at: int, record, grow: int) -> None:
         self.blocks[block].records.insert(at, record)
         self.where[id(record)] = block
         self.touch(record, grow)
+
+    def insert_beside(self, record, by, after: int, grow: int) -> None:
+        """A record in front of the record ``by`` (``after`` 0) or behind it (1)."""
+        block = self.where[id(by)]
+        self.insert_record(block, next(i for i, r in enumerate(self.blocks[block].records) if r is by) + after, record, grow)
 
     # -- writing --
     def shared(self, numbers: Optional[Struct]) -> Optional[Struct]:
@@ -1472,6 +1491,55 @@ def _in_reach(p, q) -> bool:
     return distance_m(p, (q[0], p[1])) <= UNIT_M and distance_m(p, (p[0], q[1])) <= UNIT_M
 
 
+def _last_of(session, name: tuple):
+    """The street record behind which one more of the same name can stand, for an entry of
+    ``Commune.names``: its one record, or the last one that follows its group. None where
+    the name leads to something else (a name-level set, of which the unit asks for the
+    place first)."""
+    _, _, item, records = name
+    ref = item[-1].value
+    target, sub = session.hit(ref) if records and session.inside(ref) else (None, None)
+    if target is None or sub is not None:
+        return None
+    alone = target.type == STREET and id(target) not in session.group_members
+    return records[-1] if alone or target.type == GROUP and not target.items else None
+
+
+def _group_bytes(records: list) -> int:
+    """About the bytes of a group that names its records, or that stands in front of them."""
+    return 8 + 4 * len(records)
+
+
+def _join_name(session, name: tuple, record, need: int) -> tuple:
+    """Put a new street ``record`` behind the last one of a name (``_last_of``). A name that
+    had one record then leads to a group of the two, as names with several streets do on
+    the disc where they do not lead to a name-level set. A locality or postcode whose list
+    leads to the group too keeps the streets it had: it gets a group that names them one by
+    one, as lists of a part of a name's streets do on the disc. Returns the entry of
+    ``Commune.names``."""
+    text, page, item, records = name
+    target, _ = session.hit(item[-1].value)
+    session.insert_beside(record, records[-1], 1, need)
+    if target.type == STREET:
+        group = Record(GROUP, [Field(69, 0, 2), Field(87, 0, _To(target))], [])
+        session.insert_beside(group, target, 0, 8)
+        item[-1].value = _To(group)
+        session.touch(page)
+        session.group_members.add(id(target))
+    else:
+        others = session.from_sets().pop(id(target), ())
+        if others:
+            theirs = Record(GROUP, [Field(69, 0, len(records))], [[Field(87, 0, _To(r))] for r in records])
+            session.insert_beside(theirs, target, 0, _group_bytes(records))
+            for some, field in others:
+                field.value = _To(theirs)
+                session.touch(some)
+        next(f for f in target.fields if f.id == 69).value += 1
+        session.touch(target)
+    session.group_members.add(id(record))
+    return text, page, item, records + [record]
+
+
 def _settle_numbers(session, choices: list, streets: list, count: Counter) -> None:
     """House numbers the unit would show somewhere else go into the record at the house,
     each as a range of its own.
@@ -2143,28 +2211,138 @@ def _streets_in_session(lit, first: int, last: int, roads, addresses, incoming: 
 
     # a commune's names as the loop below asks for them, made once and kept with the list
     # (made again for every new street they took hours on Poland, Dec 16)
-    names_of = {}                       # id(commune) -> (texts, normalized names, collation keys)
+    names_of = {}                       # id(commune) -> (texts, {normalized name: its item}, collation keys)
 
     def names(c) -> tuple:
         got = names_of.get(id(c))
         if got is None:
-            got = names_of[id(c)] = ({n[0] for n in c.names}, {normalize_name(n[0]) for n in c.names},
+            got = names_of[id(c)] = ({n[0] for n in c.names}, {normalize_name(n[0]): n[2] for n in reversed(c.names)},
                                      [s.key(n[0]) for n in c.names])
         return got
     new_item = {}                       # (id(commune), key) -> _To of the new name
     added = []                          # (the street as ``_NewStreet``, commune, name ref, record)
     named = (None, None)                # (a name's key, its records as ``_NameGrid``)
     placed, missing = [], {}            # the streets of that name for ``_settle_numbers``, and for ``_add_missing``
+    more = []                           # and those whose commune has the name for another one: (street, commune, item, neighbour, anchor)
+    several = {}                        # id(name item) -> its records, of names that got one more
     lists_of = {}                       # id(record of that name) -> the lists it is in
+
+    def numbers_of(st) -> dict:
+        got, links = {}, set(st["segments"])
+        for point, n in st["numbers"]:
+            if 0 < n < 1 << 20 and n not in got:
+                got[n] = _link_side(all_roads, point, links)
+        return got
+
+    def street_record(block: int, anchor, numbers: dict, more: int = 0) -> tuple:
+        """(a street record for this block with these house numbers, its bytes), (None, 0)
+        when the block cannot have it, with ``more`` bytes that come with it."""
+        position = s.stored(block, anchor)
+        hs = s.shared(add_house_numbers(None, numbers)) if numbers else None
+        need = 10 + (2 * len(numbers) + 4 if hs else 0)
+        if position is None:
+            count["new_outside_the_block_area"] += 1
+            return None, 0
+        if not s.room(block, need + more):
+            count["new_no_room"] += 1
+            return None, 0
+        return Record(STREET, [Field(34, 0, position), Field(85, 0, 0)] + ([Field(52, 10, hs)] if hs else []), []), need
+
+    def place_for(c, at: int) -> tuple:
+        """Where the street record of the name at place ``at`` of a list goes: (a record, 0
+        before it or 1 behind it). That is before the record of the next name, and for the
+        last name of the list behind that of a name before it."""
+        for after, names, kinds in ((0, c.names[at:], (STREET, GROUP)), (1, reversed(c.names[:at]), (STREET,))):
+            for _, _, item, _ in names:
+                if not s.inside(item[-1].value):
+                    continue
+                target, sub = s.hit(item[-1].value)
+                if sub is None and target.type in kinds and id(target) not in s.group_members:
+                    return target, after
+        return None, 0
+
+    def beside_their_name() -> None:
+        """The streets of ``more``, in another village of the commune than the one its list has
+        under the name: each gets a record behind that one's, with the house numbers that the
+        streets before it do not have, by OSM or, where OSM has no such street there, by the
+        disc. A number of both villages stays with the first there. In the list of its own
+        village the name leads to a record with all its numbers."""
+        for st, c, item, neighbour, anchor in more:
+            k = next(k for k, n in enumerate(c.names) if n[2] is item)
+            text, page, _, records = c.names[k]
+            last, ids = _last_of(s, c.names[k]), {id(r) for r in records}
+            theirs = [(near, at) for near, at, _ in placed if not ids.isdisjoint(near)]
+            taken = set().union(*(at for _, at in theirs))
+            for r in records:           # and those the disc has where OSM has no such street
+                if r.get(52, 10) is not None and not any(id(r) in near for near, _ in theirs):
+                    taken.update(n for a, b, step in house_numbers(r.get(52, 10)) for n in range(a, b + 1, step))
+            every, record = numbers_of(st), None
+            numbers = {n: side for n, side in every.items() if n not in taken}
+            if last is not None and numbers:
+                record, need = street_record(s.where[id(last)], anchor, numbers, _group_bytes(records))
+            if record is not None:
+                c.names[k] = _join_name(s, c.names[k], record, need)
+                several[id(item)] = c.names[k][3]
+                count["added_beside_their_name"] += 1
+                added.append((_NewStreet(st), c, _To(page, item), record))
+                placed.append(({id(record)}, {n: at for n, at in _places(st).items() if n in numbers}, st["segments"]))
+                # the list of the commune has one more record; a locality's list that leads to the others does not
+                some = next((x for x in asked[named[0]] if ids == {id(r) for r in x}), None)
+                if some is None or not ids.isdisjoint(c.sets_of):
+                    asked[named[0]].append(records + [record])
+                else:
+                    some.append(record)
+                _widen(s, c.record, anchor)
+            own = record
+            if c.sets_of.get(id(neighbour)) and (record is None or len(numbers) < len(every)):
+                spot, after = place_for(c, k)
+                if spot is not None:
+                    own, need = street_record(s.where[id(spot)], anchor, every)
+                    if own is None:
+                        own = record
+            if own is not None and into_localities(c, neighbour, text, _To(page, item), own, anchor):
+                asked[named[0]].append([own])
+                _widen(s, c.record, anchor)
+                if own is not record:
+                    s.insert_beside(own, spot, after, need)
+                    count["added_to_its_village_only"] += 1
+                    added.append((_NewStreet(st), c, _To(page, item), own))
+                    placed.append(({id(own)}, _places(st), st["segments"]))
+            elif record is None:
+                count["new_same_name_elsewhere_in_commune"] += 1
+
+    def into_localities(c, neighbour, text: str, name_ref, record, anchor) -> bool:
+        """A new street in the lists of the localities that the neighbouring street belongs
+        to; whether one of them has it now."""
+        key, taken = s.key(text), False
+        for li in c.sets_of.get(id(neighbour), ()):
+            loc, lst = c.localities[li]
+            keys = lst._keys()
+            at = bisect.bisect_left(keys, key)
+            if at < len(keys) and keys[at] == key:
+                count["locality_has_the_name"] += 1     # for another street, which it keeps
+                continue
+            if lst.insert(text, lambda page: (name_ref, _To(record))) is None:
+                count["locality_set_full"] += 1
+            else:
+                count["added_to_locality"] += 1
+                taken = True
+                _widen(s, loc, anchor)
+        return taken
+
+    def name_done() -> None:
+        """What is left to do with a name once all its streets are known."""
+        _add_missing(s, missing, count)
+        beside_their_name()
+        _settle_numbers(s, asked.get(named[0], []), placed, count)
     for st in roads.streets(addresses):
         count["osm_streets"] += 1
         if tell is not None and count["osm_streets"] % 2000 == 0:
             tell(roads.done)
         if st["key"] != named[0]:       # the streets come one name at a time
-            _add_missing(s, missing, count)
-            _settle_numbers(s, asked.get(named[0], []), placed, count)
+            name_done()
             named = (st["key"], _NameGrid(by_key.get(st["key"], [])))
-            placed, missing, lists_of = [], {}, defaultdict(list)
+            placed, missing, more, lists_of = [], {}, [], defaultdict(list)
             for some in asked.get(st["key"], ()):
                 for r in some:
                     lists_of[id(r)].append(some)
@@ -2222,74 +2400,42 @@ def _streets_in_session(lit, first: int, last: int, roads, addresses, incoming: 
             continue
         texts, normalized, keys = names(c)
         if text in texts or st["key"] in normalized:
-            count["new_same_name_elsewhere_in_commune"] += 1
+            item = normalized.get(st["key"]) or normalized.get(normalize_name(text))
+            if item is None:
+                count["new_same_name_elsewhere_in_commune"] += 1
+            else:
+                more.append((st, c, item, neighbour, anchor))
             continue
         # the street record: before the record of the next name in the list
         at = bisect.bisect_right(keys, s.key(text))
-        spot_record = None
-        for text2, page2, item2, records2 in c.names[at:]:
-            if not s.inside(item2[-1].value):
-                continue
-            target, sub = s.hit(item2[-1].value)
-            if sub is None and target.type in (STREET, GROUP) and id(target) not in s.group_members:
-                spot_record = target
-                break
-        after = 0
-        if spot_record is None:         # the last name of the list: after the record of a name before it
-            for text2, page2, item2, records2 in reversed(c.names[:at]):
-                if not s.inside(item2[-1].value):
-                    continue
-                target, sub = s.hit(item2[-1].value)
-                if sub is None and target.type == STREET and id(target) not in s.group_members:
-                    spot_record, after = target, 1
-                    break
-        if spot_record is None:
+        spot, after = place_for(c, at)
+        if spot is None:
             count["new_no_place_for_record"] += 1
             continue
-        block = s.where[id(spot_record)]
-        position = s.stored(block, anchor)
-        numbers, links = {}, set(st["segments"])
-        for point, n in st["numbers"]:
-            if 0 < n < 1 << 20 and n not in numbers:
-                numbers[n] = _link_side(all_roads, point, links)
-        hs = s.shared(add_house_numbers(None, numbers)) if numbers else None
-        need = 10 + (2 * len(numbers) + 4 if hs else 0)
-        if position is None:
-            count["new_outside_the_block_area"] += 1
+        numbers = numbers_of(st)
+        record, need = street_record(s.where[id(spot)], anchor, numbers)
+        if record is None:
             continue
-        if not s.room(block, need):
-            count["new_no_room"] += 1
-            continue
-        record = Record(STREET, [Field(34, 0, position), Field(85, 0, 0)] + ([Field(52, 10, hs)] if hs else []), [])
         why = []
         name_page = c.streets.insert(text, lambda page: (_encode(s, page, text, why), _To(record)))
         if name_page is None:
             count["new_name_not_writable" if why else "new_no_room"] += 1
             continue
-        recs = s.blocks[block].records
-        s.insert_record(block, next(i for i, r in enumerate(recs) if r is spot_record) + after, record, need)
+        s.insert_beside(record, spot, after, need)
         c.names.insert(at, (text, name_page[0], name_page[1], [record]))
         texts.add(text)
-        normalized.add(normalize_name(text))
+        normalized[normalize_name(text)] = name_page[1]
         keys.insert(at, s.key(text))
         new_item[(id(c), st["key"])] = name_ref = _To(*name_page)
         added.append((_NewStreet(st), c, name_ref, record))
         count["added"] += 1
-        if hs:
-            count["added_with_numbers"] += 1
-            _settle_numbers(s, [[record]], [({id(record)}, _places(st), st["segments"])], count)
+        count["added_with_numbers"] += bool(numbers)
+        placed.append(({id(record)}, _places(st), st["segments"]))
+        asked[named[0]].append([record])
         _widen(s, c.record, anchor)
-        # the localities the neighbouring street belongs to
-        for li in c.sets_of.get(id(neighbour), ()):
-            loc, lst = c.localities[li]
-            if lst.insert(text, lambda page: (_To(*name_page), _To(record))) is None:
-                count["locality_set_full"] += 1
-            else:
-                count["added_to_locality"] += 1
-                _widen(s, loc, anchor)
+        into_localities(c, neighbour, text, name_ref, record, anchor)
 
-    _add_missing(s, missing, count)
-    _settle_numbers(s, asked.get(named[0], []), placed, count)
+    name_done()
 
     # addresses of villages without street names: on the record named like the village
     extra = defaultdict(dict)
@@ -2338,7 +2484,9 @@ def _streets_in_session(lit, first: int, last: int, roads, addresses, incoming: 
             other = new_item.get((id(c), key))
             other_record = None
             if other is not None:
-                other_record = record_of[id(other)]
+                some = several.get(id(other.item), (record_of[id(other)],))
+                points = points if points is not None or len(some) < 2 else st.points()
+                other_record = some[0] if len(some) < 2 else min(some, key=lambda r: _nearest(points, s.native(r, r.get(34)))[0])
             else:
                 hits = named(c).get(key, ())
                 if len(hits) == 1:
@@ -2371,7 +2519,7 @@ def _streets_in_session(lit, first: int, last: int, roads, addresses, incoming: 
     # written (the records by name and by place, the roads by place, the communes' names
     # as sets: Germany's update grew by 2.5 GB between its blocks decoded and here)
     by_key = grid = all_roads = records_by_id = names_of = named_of = new_item = added = record_of = named = None
-    asked = placed = missing = lists_of = None
+    asked = placed = missing = lists_of = several = s._from_sets = None
     roads.forget()
     blocks, remap = s.finish()
     return blocks, remap, s.total, s.short, Counter(s.moved)

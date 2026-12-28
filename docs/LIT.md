@@ -500,13 +500,24 @@ change:
   names, or whose names no longer share the prefix of their index
   (`KELMYTES GATVE` beside `KELMI`); indexes, counts and the towns' last-name
   references are written again by the rules above.
-- Not added: a street whose name the commune's list already has for a
-  street elsewhere (that needs a group or a name-level set), a street that
-  does not fit the block's coordinate range, another name to a list whose
-  names all begin alike and whose first index has that as its prefix (two
-  villages of Sweden). A name with a character that is
-  a token code of its block is written after the token got another code
-  (below).
+- A street *whose name the commune's list already has* for a street in
+  another of its villages gets a record behind that one's, and the name then
+  leads to a group of the two. On the disc 3,267 of Lithuania's 4,318 names with
+  several streets lead to such a group, whose records follow it, the others to a
+  name-level set. The unit looks through all records of a group for a house
+  number. The new record has only the numbers that the streets before it do not
+  have, by OSM or, where OSM has no such street, by the disc: number 5 of both
+  villages stays with the first one, as the unit could show only one of the two.
+  There is no such record for a street without a number of its own, nor behind a
+  name that leads to a name-level set (the unit asks for the place there). The
+  street list of another village, or of a postcode, that led to the same group
+  keeps its streets: it leads to a group with items then, one for each of them.
+  In the street list of its own village the name leads to a record with all the
+  street's numbers, unless the list has the name for another street.
+- Not added: a street that does not fit the block's coordinate range, another
+  name to a list whose names all begin alike and whose first index has that as
+  its prefix (two villages of Sweden). A name with a character that is a token
+  code of its block is written after the token got another code (below).
 - Blocks keep their numbers and grow (none beyond the largest block of the
   file, 45,807 bytes); entries are renumbered, and every reference in the
   country's blocks and in the blocks pointing into them (`incoming_index`:
