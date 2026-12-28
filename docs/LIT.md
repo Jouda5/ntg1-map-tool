@@ -476,7 +476,8 @@ change:
   answers it, or the first number of its range is far down the road. Where that
   is more than 100 m farther from the house than need be, the number goes, as a
   range of its own, into the record that brings the unit to the house. A house
-  more than 80 m from its road counts as one the routing tile does not have.
+  farther from its road than the routing tile takes them
+  (`osm_house_numbers.MAX_M`) counts as one the tile does not have.
   The number stays as it was where that record has explicit ranges, where its
   block has no room, where another list with that record would then lose as
   much, and where the unit shows another house with that number: it cannot tell
