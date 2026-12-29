@@ -592,6 +592,81 @@ class RuleTests(unittest.TestCase):
         self.assertEqual(ox.low_motorways(b), {2: 0})
         self.assertEqual(ox.group_classes(dict(views, B=ox.class_view(b))), {"B": {2: 4}})
 
+    def test_an_island_keeps_its_classes_where_a_ferry_landed(self):
+        """A mainland road of class 1 (100 km, leading outside at both ends) and an island with 4 km of class 1
+        and 3 km of class 2 that no road joins to it. Without the old disc's ferry the island's roads sink to
+        class 4 (Crete on the Greek builds of December). Where a class-1 ferry landed they keep their classes;
+        where a class-2 ferry landed the class-1 road sinks to 2 and stays there. The ferry may land in the
+        island's own tile, or end at a border node that the sea's tile shares with the island's."""
+        from types import SimpleNamespace as NS
+        from ntg1 import osm_xac as ox
+        from ntg1.xac_tile import TileLink
+
+        def tile(nodes, links, border, landings=(), ends=()):
+            info = {i: dict(tags={"highway": kind}, old=(8 * i, True), names=[]) for i, (a, b, w, kind) in links.items()}
+            return ox.NewTile(NS(nodes=nodes, links={i: TileLink(i, *l[:3]) for i, l in links.items()}),
+                              info, {n: 100 + n for n in border}, landings=(list(landings), list(ends)))
+        main = {0: (0, 0), 1: (100000, 0), 5: (500, 300), 6: (900, 300)}
+        land = tile(main, {0: (0, 1, 0x21, "trunk")}, (0, 1))
+        nodes = {0: (0, -50000), 1: (4000, -50000), 2: (4000, -53000), 9: (0, -50500)}
+        links = {0: (0, 1, 0x21, "trunk"), 1: (1, 2, 0x22, "primary")}
+        port = (0, -50500)
+
+        def classes(*landings, sea=None, land=land, links=links, nodes=nodes):
+            report = {}
+            views = {"A": ox.class_view(land), "B": ox.class_view(tile(nodes, links, (9,), landings))}
+            if sea is not None:
+                views["S"] = ox.class_view(sea)
+            return ox.group_classes(views, report=report), report
+        found, report = classes()
+        self.assertEqual((found, report["landings"], report["outside_places"]), ({"B": {0: 4, 1: 4}}, 0, 3))
+        found, report = classes(port + (1,))
+        self.assertEqual((found, report["landings"], report["outside_places"]), ({}, 1, 3))
+        self.assertEqual([(l["sunk"], l["parts_left"]) for _, l in sorted(report["levels"].items())],
+                         [(0, 0), (0, 1), (0, 1), (0, 1)])
+        self.assertEqual(classes(port + (2,))[0], {"B": {0: 2}})
+        self.assertEqual(classes(port + (4,))[0], {"B": {0: 4, 1: 4}})      # a local ferry holds no main road
+        self.assertEqual(classes((0, -70000, 1))[0], {"B": {0: 4, 1: 4}})   # 19.5 km from the island's roads
+        # of two parts at the landing the longer is the island's network: a stub at the quay sinks
+        stub = ({**nodes, 7: (0, -50600), 8: (50, -50600)}, {**links, 2: (7, 8, 0x21, "trunk")})
+        self.assertEqual(classes(port + (1,), nodes=stub[0], links=stub[1])[0], {"B": {2: 4}})
+        # the mainland's end of the ferry holds nothing: the largest network is there itself
+        stray = tile(main, {0: (0, 1, 0x21, "trunk"), 1: (5, 6, 0x21, "trunk")}, (0, 1), [(0, 300, 1)])
+        self.assertEqual(classes(port + (1,), land=stray), ({"A": {1: 4}}, classes(port + (1,), land=stray)[1]))
+        self.assertEqual(classes(port + (1,), land=stray)[1]["landings"], 2)
+        # the ferry is the sea tile's and ends at the border node (9) it shares with the island's tile
+        sea = tile({5: port, 6: (0, -10000)}, {}, (5, 6), ends=[port + (1,), (0, -10000, 1)])
+        self.assertEqual(ox.port_landings({"S": ox.class_view(sea), "B": ox.class_view(tile(nodes, links, (9,)))}),
+                         [port + (1,)])
+        found, report = classes(sea=sea)
+        self.assertEqual((found, report["landings"]), ({}, 1))
+        # ... and crosses to another sea tile at a border node where both have it: no port
+        sea2 = tile({7: port}, {}, (7,), ends=[port + (1,)])
+        views = {"S": ox.class_view(sea), "T": ox.class_view(sea2), "B": ox.class_view(tile(nodes, links, (9,)))}
+        self.assertEqual(ox.port_landings(views), [])
+        # the nodes of the main roads within 2 km of a landing
+        views = {"B": ox.class_view(tile(nodes, links, (9,)))}
+        self.assertEqual(ox.landing_nodes(views, [port + (1,)]), [(1, [("B", 0)])])
+        self.assertEqual(ox.landing_nodes(views, [(4000, -53400, 2), (2000, -51500, 1)]), [(2, [("B", 2)])])
+        self.assertEqual(ox.landing_nodes(views, [(4000, -51500, 3)]), [(3, [("B", 1), ("B", 2)])])
+        self.assertEqual(ox.landing_nodes(views, []), [])
+
+    def test_ferry_landings_of_an_old_tile(self):
+        """A ferry from a border node at sea (0) by a junction at sea (1) to a port with a road (2), a car train
+        from the junction to a pier without a road (4), and a bridge, which has bit 10 in the other pair word."""
+        from types import SimpleNamespace as NS
+        from ntg1 import osm_xac as ox
+        points = [NS(x=10 * i, y=7 * i, recordOffset=100 + i) for i in range(6)]
+
+        def edge(a, b, word, pair=()):
+            return NS(from_=a, to=b, attributeDecoding=dict(pairWords=list(pair), expandedDictionaryWord=word))
+        old = NS(points=points, edges=[edge(0, 1, 0x40000C1, (0, 0x400)), edge(1, 2, 0x40000C1, (0x1000, 0x400)),
+                                       edge(2, 3, 0x22), edge(1, 4, 0x40000A4, (0, 0x200)),
+                                       edge(3, 5, 0x40000022, (0x400, 0))])
+        self.assertEqual(ox.ferry_landings(old, {100: (0, 0)}), ([(20, 14, 1), (40, 28, 4)], [(0, 0, 1)]))
+        self.assertEqual(ox.ferry_landings(old), ([(0, 0, 1), (20, 14, 1), (40, 28, 4)], []))
+        self.assertEqual(ox.ferry_landings(NS(points=points, edges=old.edges[2:3])), ([], []))
+
     def test_replace_unit(self):
         from struct import pack, unpack_from
         from ntg1 import osm_xac as ox
