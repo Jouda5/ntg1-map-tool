@@ -44,6 +44,65 @@ class NumbersTests(unittest.TestCase):
             else:
                 self.assertEqual(got, {t: want[t] for t in tiles[:tiles.index(stops)]})
 
+    def test_the_tiles_at_risk_first_end_the_layout_as_all_of_them_do(self):
+        """``layouts_that_decide`` stops at the tile the whole pass stops at, lays out no
+        tile twice, and leaves the tiles after a tile of ``first`` with too much data
+        alone; where the numbers run out before it, or the tile with too much data is not
+        in ``first``, every tile is laid out and the caller decides as before."""
+        rnd = random.Random(11)
+        saved = 0
+        for trial in range(600):
+            tiles = ["T%02d" % i for i in range(rnd.randrange(1, 14))]
+            spare = rnd.sample(range(100, 400), rnd.randrange(0, 14))
+            counts = {t: rnd.choice((0, 0, 0, 1, 2, 5)) for t in tiles}
+            for _ in range(rnd.choice((0, 0, 1, 1, 2))):
+                counts[rnd.choice(tiles)] = 99          # too much data whatever it is given
+            took = {t: None if counts[t] > len(spare) else spare[:counts[t]] for t in tiles}
+            large = [t for t in tiles if took[t] is None]
+            first = set(rnd.sample(tiles, rnd.randrange(0, len(tiles) + 1)))
+            if trial % 3 == 0:
+                first |= set(large)
+            calls = []
+
+            def lay_out(some):
+                calls.extend(some)
+                return {t: "too much" if took[t] is None else list(took[t]) for t in some}
+            done, stops = ox.layouts_that_decide(tiles, spare, first, lay_out,
+                                                 lambda r: None if isinstance(r, str) else r)
+            self.assertEqual(len(calls), len(set(calls)), (trial, calls))
+            self.assertEqual(set(calls), set(done))
+            want = ox.numbers_in_turn(tiles, spare, took)[1]
+            if stops is None:
+                self.assertEqual(set(done), set(tiles), (trial, counts, first))
+            else:
+                self.assertEqual(stops, want, (trial, counts, spare, first))
+                self.assertIsNone(took[stops])
+                self.assertLessEqual(set(done), first | set(tiles[:tiles.index(large[0]) + 1]) if large[0] in first
+                                     else set(tiles))
+                saved += len(tiles) - len(done)
+            if want is not None and took[want] is None and want in first:
+                # the tile that stops the build is among those looked at first: found without the rest
+                self.assertEqual(stops, want, (trial, counts, spare, first))
+                self.assertLessEqual(set(done), first | set(tiles[:tiles.index(want) + 1]))
+        self.assertGreater(saved, 100)
+
+    def test_a_tile_whose_bands_need_smaller_blocks_is_at_risk(self):
+        """``at_risk_of_blocks``: a tile that fits its blocks at ``BLOCK_BYTES`` and no
+        longer at the next size below (France's FR0B: 5 bands, 34 blocks) is at risk, one
+        with room is not; a half of a split tile counts the blocks it needs."""
+        from ntg1 import xac_tile
+        most = xac_tile.MAX_TILE_BLOCKS
+        tight = [600000, 150000, 90000, 40000, 18658]           # 31 blocks of 30,000 bytes, 35 of 28,000
+        sizes = {"A": (most, tight), "B": (20, tight), "C": (most, [300000, 100000]), "D": (4, [50000, 20000]),
+                 "E": (most, tight)}
+        self.assertEqual(ox.too_large(list(sizes), sizes, 200, {"E"}), [])
+        self.assertEqual(ox.at_risk_of_blocks(list(sizes), sizes, 200, {"E"}), {"A", "B", "E"})
+        self.assertEqual(ox.at_risk_of_blocks(["D"], sizes, 0), set())
+        grown = {"F": (3, [60000, 28500])}                      # 3 blocks of 30,000 bytes, 5 of 28,000
+        self.assertEqual(ox.too_large(["F"], grown, 0), [])
+        self.assertEqual(ox.at_risk_of_blocks(["F"], grown, 0), {"F"})
+        self.assertEqual(ox.at_risk_of_blocks(["F"], grown, 2), set())     # two spare numbers to take
+
 
 class LiveTests(unittest.TestCase):
     def test_changes_one_at_a_time_read_as_the_overlay_of_them(self):

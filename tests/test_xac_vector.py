@@ -100,6 +100,44 @@ class RuleTests(unittest.TestCase):
         finally:
             xt.BLOCK_LESS = usual
 
+    def test_a_size_between_two_where_the_tile_has_not_the_blocks_for_the_lower(self):
+        # a block over 32 KB at one size, more blocks than a tile may have at the next:
+        # the sizes between the two are tried before the tile is given up (France's FR0B)
+        n = 60
+        nodes = {(i, j): (1000 + 40 * i, 5000000 + 40 * j) for i in range(n) for j in range(n)}
+        links, k = {}, 0
+        for i in range(n):
+            for j in range(n):
+                for other in ((i + 1, j), (i, j + 1)):
+                    if other in nodes:
+                        k += 1
+                        links[k] = xt.TileLink(k, (i, j), other, 0x020110A4)
+        dictionary = [0x020110A4] + [0] * 2046 + [0x80008000]
+
+        class Tables:
+            primaryValues = [50] * 512
+            auxiliaryValues = [77] * 8
+        headers = [bytes(56)] * xt.MAX_TILE_BLOCKS
+        tile = lambda: xt.TileInput(nodes, links)
+        whole = sum(xt.build_blocks(tile(), headers, dictionary, Tables, sizes_only=True))
+        want = xt.build_blocks(tile(), headers, dictionary, Tables, shrink=True)
+        self.assertGreater(len(want[0]), 1)
+        usual = xt.BLOCK_LESS, xt.BLOCK_STEP
+        try:
+            # 2 * BLOCK_BYTES: all in blocks too large; the next size asks for more blocks than a tile has
+            xt.BLOCK_LESS = (-xt.BLOCK_BYTES, xt.BLOCK_BYTES - whole // (xt.MAX_TILE_BLOCKS + 6))
+            xt.BLOCK_STEP = xt.BLOCK_BYTES          # between the two: BLOCK_BYTES itself
+            self.assertEqual(xt.build_blocks(tile(), headers, dictionary, Tables, shrink=True), want)
+            xt.BLOCK_STEP = 2 * xt.BLOCK_BYTES      # no size between them: given up, as before
+            with self.assertRaises(xt.TooMuchData):
+                xt.build_blocks(tile(), headers, dictionary, Tables, shrink=True)
+            xt.BLOCK_LESS = (xt.BLOCK_BYTES - whole // (xt.MAX_TILE_BLOCKS + 6),)
+            xt.BLOCK_STEP = usual[1]                # too much at the first size: nothing else is tried
+            with self.assertRaises(xt.TooMuchData):
+                xt.build_blocks(tile(), headers, dictionary, Tables, shrink=True)
+        finally:
+            xt.BLOCK_LESS, xt.BLOCK_STEP = usual
+
 
 class DiscTests(unittest.TestCase):
     @classmethod
