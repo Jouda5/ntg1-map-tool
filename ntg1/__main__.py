@@ -24,6 +24,12 @@
   osm-countries --list           the country codes and the Geofabrik extracts each needs
   build-native                   compile the route search for the long-distance levels (C, optional:
                                  without it the same search runs in Python, about 30 times slower)
+  build-modules [--jobs N] [--remove] [MODULE ...]
+                                 compile the toolkit's own modules with Cython (optional, for a
+                                 computer that builds much: a tile's jobs take about a quarter
+                                 less time and write the same bytes; needs Cython and a C
+                                 compiler). --remove takes them away again; NTG1_COMPILED=0
+                                 runs without them
   osm-regions ISO REGION,... OUT [--workers N] [--cache DIR] [--extracts DIR] [--no-licence-file]
                                  a disc of whole regions (see ``regions``), every country in them
                                  from OpenStreetMap, the other regions left out
@@ -195,6 +201,24 @@ def main(argv: list[str]) -> int:
         from . import native
         print("built", native.build(verbose=True))
         print("loaded" if native.library() is not None else "NOT loaded")
+        return 0
+    if argv[:1] == ["build-modules"]:
+        from . import compiled
+        rest = argv[1:]
+        if "--remove" in rest:
+            print("removed" if compiled.remove() else "nothing to remove")
+            return 0
+        jobs = None
+        if "--jobs" in rest:
+            i = rest.index("--jobs")
+            jobs, rest = int(rest[i + 1]), rest[:i] + rest[i + 2:]
+        try:
+            result = compiled.build(rest or None, jobs, report=print)
+        except RuntimeError as e:
+            print(e)
+            return 1
+        print("%d modules compiled, %d stay Python" % (sum(1 for v in result.values() if v is None),
+                                                       sum(1 for v in result.values() if v is not None)))
         return 0
     if len(argv) < 2 or argv[0] in ("-h", "--help"):
         print(__doc__)

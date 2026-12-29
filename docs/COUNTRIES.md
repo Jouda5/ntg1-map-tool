@@ -6,6 +6,8 @@ and M6b. Nothing built this way has run on a head unit yet (the
 
 ```sh
 python3 -m ntg1 build-native        # once per computer: the compiled route search (optional)
+python3 -m ntg1 build-modules       # optional, for a computer that builds much: the modules compiled
+                                    # with Cython (docs/PERFORMANCE.md); again after each update
 python3 -m ntg1 osm-countries --list
 python3 -m ntg1 osm-regions mbndvdca-entg1v19_valid.iso 1,2,3 outputs/new.iso
 python3 -m ntg1 osm-countries mbndvdca-entg1v19_valid.iso CZ outputs/new.iso
