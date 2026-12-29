@@ -933,16 +933,32 @@ build now takes these links over as they are.
   sea, where ferries meet or bend, is a node of its own at its old place.
   A landing, where the ferry met a road or ended on its own, is tied to
   the nearest node of a road cars may use, at most 2 km away: the ferry's
-  last leg ends there. No road takes a ferry's word any more
-  (`attribute_encode.may_inherit`: 80 quay links of `lv4f-GR` carried the
-  ferry bit).
+  last leg ends there. The node must lead on, there and back (500 m of
+  road or a border node): at Patra and Kyllini the nearest node was the
+  dead end of a one-way service road. No road takes a ferry's word any
+  more (`attribute_encode.may_inherit`: 80 quay links of `lv4f-GR` carried
+  the ferry bit).
+- `osm_xac.quays`: in a tile of the sea V19 often ends the ferry on a few
+  metres of quay road that lead to a border node, and the port's roads are
+  the next tile's (32 of Greece's 140 landings; 17 of `GR0U`'s 34 border
+  nodes). Such a ferry lands at that border node, whatever roads the new
+  tile has there. The ferry from Souda is west Crete's (`GR18`) all the
+  way, and its end at Piraeus is such a quay.
 - `osm_xac.port_ways`: the way out of a port has its ferry's class, as on
   the disc. OSM maps a port's roads as service roads, class 6 here, which
   no long route may take; and the class networks work on main roads
   alone, so nothing raised them. From each landing the shortest way out
   to a road of the ferry's class and the shortest way back, each at most
-  3 km, rise to that class. `border_ports`, `port_view`: the same where
-  the ferry is one tile's and the port another's.
+  3 km and each looked for on its own (a quay's roads are often one-way),
+  rise to that class. For a ferry of class 0-3 that road is a main road by
+  OSM's type: a street that took the old port road's class is not the
+  network. `border_ports`, `port_view`: the same where the ferry is one
+  tile's and the port another's. A tile without a road of the ferry's
+  class passes the way on at its nearest border nodes, old and new, for
+  the next tile to take up (at most four tiles in a row).
+- `attribute_encode.connect_directed`: a piece says whether it is a ferry.
+  The island rule then asks how far the core's roads go from the landing
+  without the ferries, and a ferry's length is no part's size.
 - `osm_xac.ferry_cuts`, `ferry_span`: a tile that is split takes its
   ferries in pieces. Each piece gets a cut node where a ferry crosses one
   of its lines, at one place and with one key in both pieces, so they
@@ -963,12 +979,43 @@ option, by the shortest crossing to the Peloponnese.
 
 Read back from a build of the twelve tiles around Crete (the eleven and
 the new half of `GR0U`; extract of Dec 2026): 1,130 ferry links, 5,604 km,
-24 landings tied to roads at most 306 m away; the 26 landings without a
-road are V19's own, on islets it has no roads for. At Iraklio 723 m of
+24 landings tied to roads at most 306 m away. At Iraklio 723 m of
 port roads rise to class 1. From the quay at Piraeus the links of class 0
 and 1 reach every class-1 road of Crete in the direction of travel (Sitia
 after 452 km), and the same holds for classes 2 and 3.
 
+#### The first build of Greece with the ferries, and what it missed
+
+`fer-GR` (Dec 28, 63 minutes) routes Athens to Iraklio over the ferry in
+341.6 km (V19: 339.9), Iraklio to Thessaloniki in 837.0 km (836.5) and
+Patra to Argostoli in 157.1 km (157.6); Crete and the mainland are as on
+the build with the island rule alone. But Athens to Chania went by the
+Iraklio ferry (477 km, V19 319 by Souda), Athens to Aegina made a detour
+of 305 km, and Naxos, Andros and Corfu had no route.
+
+The measure that showed why: from the quay at Piraeus, the links of class
+k or better that can be driven there and back, over every level-1 tile of
+Greece. On V19 each class is **one network over the ferries** (roads
+outside it: 1, 1, 2 and 60 km for classes 1 to 4, no ferry outside). On
+`fer-GR` 861 km of class-2 roads and 13,574 km of class-4 roads were
+outside: Lesbos, Rhodes, Kefalonia and Zakynthos, Corfu, Paros, Andros,
+Kythira. And on Chios the roads of classes 2 and 3 had sunk to 4.
+
+| Cause | Where | Now |
+|---|---|---|
+| The ferry ends on a quay stub whose roads are the next tile's | 32 ports; Souda's ferry at Piraeus | `quays` |
+| A street at the quay carried the old port road's class, so the way out stopped there and the island rule saw the core at the landing | Chios | main road as the target; the rule without the ferries |
+| The quay's roads are one-way, in from one tile and out through another | Mytilini | each direction on its own; the way passed on at border nodes |
+| The landing tied to a dead end | Patra, Kyllini | a node that leads on |
+
+Rehearsed on the tiles of the Aegean (ten), of Lesbos and Chios, and of
+the Ionian islands and Rhodes: each island V19 has roads for is in its
+ferry's network at every class.
+
 Not carried: ferries that OSM has and V19 has not (`route=ferry` is not
 read), and a landing whose port has no way out over roads open to cars
-within 3 km, which keeps its ferry and the island rule's classes.
+within 3 km, which keeps its ferry and the island rule's classes. V19 has
+no roads at all on some islands whose ports its ferries pass (Kea,
+Serifos, Sifnos, Astypalaia, Kasos, Anafi, Kimolos, Folegandros, Leros):
+the line has a bend there and no landing, so the new roads of these
+islands, some 860 km, have no ferry yet.
