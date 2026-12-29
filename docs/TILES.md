@@ -147,7 +147,9 @@ parent keeps the western half, the new tile `ZZ00` takes the eastern.
    all 997 one-tile groups of Luxembourg and Monaco). After the split a name
    with roads in both halves is two pieces that name each other, the pieces
    of one street stay one group over both halves, and the tiles around name
-   the pieces that exist (they named the parent's).
+   the pieces that exist (they named the parent's). New streets of one name
+   and place are one group as well, with the parent's record of that name
+   and place.
 7. **Tables.** `NACHBARN`: the rows of both halves and of the parent's old
    neighbours are derived again from the border slots (a row is exactly the
    tiles a tile's level-1 border slots name: 16 of 16 tiles checked; the
@@ -345,6 +347,13 @@ halves the piece as it is at that point:
   streets in (`ort_with_tile` with a list of tiles).
 - `osm_country.build_routing` splits a piece that is still too large
   again, up to `MAX_PIECES` (8) pieces of one tile, instead of stopping.
+- Which tiles are too large is decided before levels 3 and 4 are
+  searched (`osm_xac.may_be_too_large`, Dec 24): every tile that could
+  need more than `MAX_TILE_BLOCKS` blocks, whatever the levels take. A
+  link's word says the highest level the road is on, so the network's
+  links are counted with the costliest word the levels can give them
+  (`costliest_words`, Dec 28); the check after the searches is still
+  made.
 
 A tile split once gives the same pairs, order, cache keys and image as
 before: Luxembourg `--splits LU00:ZZ00,LU02:ZZ01` gave `f98ead49…` again

@@ -35,6 +35,7 @@ from .attribute_encode import pair_for_class
 GROUP_NODES = 64
 BLOCK_BYTES = 30000          # target size; the format allows 32 KB
 BLOCK_LESS = (0, 2000, 4000, 6000)       # bytes below the target, tried in turn when a block comes out over 32 KB
+BLOCK_STEP = 500             # ... and the sizes between two of them, where the tile has not the blocks for the lower
 MAX_TILE_BLOCKS = 34         # the largest tile of the disc (block lists step by up to 63)
 
 
@@ -229,17 +230,29 @@ def build_blocks(tile: TileInput, headers: list, dictionary: list, tables: CostT
     given, plain = list(headers), {n: v.extended for n, v in lnodes.items()}
     # the sizes are estimates: where a block comes out over the format's 32 KB (a dense
     # piece of a split tile, whose blocks are all filled to the target: Poland, Dec 15),
-    # the tile is laid out again with less in each block
-    targets = [BLOCK_BYTES - less for less in BLOCK_LESS]
-    for target in targets:
+    # the tile is laid out again with less in each block. Where the tile has not the
+    # blocks for the next size, the sizes between the two are tried before the tile is
+    # given up as too large (France's FR0B, 898,658 bytes in 5 bands: 33 blocks of 30,000
+    # bytes, one of them over 32 KB, 36 of 28,000, and 34, all it may have, of 29,500; a
+    # tile given up is split and its whole region searched again, two hours in France).
+    targets, last, between = [BLOCK_BYTES - less for less in BLOCK_LESS], None, False
+    while True:
+        target = targets.pop(0)
         k, headers = len(given), list(given)
         for n, v in lnodes.items():
             v.extended = plain[n]
         room = max(0, min(len(spare or ()), MAX_TILE_BLOCKS - k))
-        if shrink:
-            k = min(k, max(1, sum(allot_blocks(band_sizes, 0, MAX_TILE_BLOCKS, target))))
-            headers = headers[:k]
-        counts = allot_blocks(band_sizes, k, room, target)
+        try:
+            if shrink:
+                k = min(k, max(1, sum(allot_blocks(band_sizes, 0, MAX_TILE_BLOCKS, target))))
+                headers = headers[:k]
+            counts = allot_blocks(band_sizes, k, room, target)
+        except TooMuchData:
+            targets = [] if last is None or between else list(range(last - BLOCK_STEP, target, -BLOCK_STEP))
+            if not targets:
+                raise
+            between = True
+            continue
         added = list(spare[:sum(counts) - k]) if sum(counts) > k else []
         headers = headers + [headers[-1][:32] + pack(">H", i) + headers[-1][34:] for i in added]
         blocks, bounds = [], []
@@ -263,9 +276,10 @@ def build_blocks(tile: TileInput, headers: list, dictionary: list, tables: CostT
             payloads = xv.layout_blocks(lblocks, lnodes, llinks, addresses=addresses)
             break
         except xv.BlockTooLarge as e:
-            if target == targets[-1]:
+            if not targets:
                 raise TooMuchData("%s, also with blocks of %d bytes (about %d bytes in %d blocks)"
                                   % (e, target, sum(band_sizes), len(blocks))) from e
+            last = target
     return payloads, addresses
 
 

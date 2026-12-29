@@ -6,6 +6,8 @@ and M6b. Nothing built this way has run on a head unit yet (the
 
 ```sh
 python3 -m ntg1 build-native        # once per computer: the compiled route search (optional)
+python3 -m ntg1 build-modules       # optional, for a computer that builds much: the modules compiled
+                                    # with Cython (docs/PERFORMANCE.md); again after each update
 python3 -m ntg1 osm-countries --list
 python3 -m ntg1 osm-regions mbndvdca-entg1v19_valid.iso 1,2,3 outputs/new.iso
 python3 -m ntg1 osm-countries mbndvdca-entg1v19_valid.iso CZ outputs/new.iso
@@ -235,7 +237,8 @@ master; images copied to `outputs/` (Dec 11).
     such a level is now stored as the disc stores a tile without it
     (`9074da6`, [TILES.md](TILES.md));
   - 11 of the disc's 10.9 M house-number records do not read to their end
-    (one in `NL0T`): they come out empty (`f7fd877`);
+    (one in `NL0T`): they come out empty (`f7fd877`; since Dec 28 they are
+    read and kept: a number over 32,767 takes three bytes);
   - an OSM name the disc cannot spell (a way named "µ"): no new name
     (`05c403d`);
   - the place index of Belgium and the Netherlands (a padded catalog), a
@@ -434,6 +437,11 @@ Done (Dec 6), each giving the same image byte for byte:
   another number. A tile's job runs with Python's garbage collector off
   (`NTG1_COLLECTOR=on` leaves it on). Neither changes an image
   (docs/PERFORMANCE.md, Dec 24).
+- A tile is split when it could need more than 34 blocks, before levels
+  3 and 4 are searched over its region, not when the search has shown
+  that it does: a few more tiles are split (about 3 % in Germany) and no
+  region is searched a second time for a tile found too large afterwards.
+  `NTG1_SIZES=late` builds as before Dec 24 (docs/PERFORMANCE.md).
 
 Progress (Dec 7, `ntg1/progress.py`): `osm-countries` / `osm-regions`
 print every line with the build's percentage, the time it has run, an
