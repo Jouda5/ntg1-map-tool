@@ -38,7 +38,9 @@ Found Dec 3:
   or `FFFE`, column by column from the west and south to north within a
   column. It agrees with the tiles' own rasters (10,028 cells of seven
   tiles checked). This is the table that gives a position its tile; the
-  firmware side has not been read.
+  firmware side has not been read, but the simulator shows the use: when a
+  position is set the software reads the cells around it and loads level 1
+  of every tile that owns one (docs/SUBSETS.md, Dec 29).
 - **`GR` and `LD` records.** `GR`: `'GR'`, u16 size, u16 region, u16 count,
   tiles. `LD`: `'LD'`, u16 size, u16 country key, u8 region, u8 flags, u32
   ordinal, u16 count, tiles. `FE GRUPPEN` (version 4): u16 offset and count
@@ -49,7 +51,8 @@ Found Dec 3:
   border slots point at, in an order that goes round the tile; over the
   whole disc it is close to, but not the same as, the tiles adjacent in the
   raster. A tile without roads has an empty row. The section is padded
-  with `FFFF` words.
+  with `FFFF` words. Before a route search the unit loads level 2 of every
+  tile in the rows of the trip's first and last tile (docs/SUBSETS.md).
 - **A tile without roads is a native form**: 25 tiles (`AB0B`, `BA02`, …)
   have no block at any level. Their `_1` member is 364 bytes (header, an
   empty `ZF-NAMEN`, a 0 × 0 raster), their level rows hold an empty box,

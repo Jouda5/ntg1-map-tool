@@ -24,9 +24,14 @@ What a subset changes:
   unit as on the disc; border tail slots that named its nodes become empty slots.
 
 * the lists of ``L4 LOAD TABLE`` (which regions' level-3/4 data a route between two
-  countries needs) name only the kept regions (``compact_l4_load_table``).
+  countries needs) name only the kept regions (``compact_l4_load_table``);
+* the rows of ``NACHBARN`` (the tiles a tile's border slots lead to) name only kept
+  tiles: the unit loads level 2 of every tile in the rows of a trip's first and last
+  tile, and finds no route when one is not on the disc (``patch_neighbours``);
+* the cells of removed tiles in ``ED722.ras`` (the tile of every 1 km cell) are cells no
+  tile owns: the unit loads level 1 of every tile around a position (``patch_raster``).
 
-Not changed (references to removed tiles by tile number stay): ``NACHBARN``,
+Not changed (references to removed tiles by tile number stay):
 ``FE GRUPPEN``, ``L3 GRUPPEN``, ``FE_MIX_INFO``, ``VIA-LISTE``, the base
 ``XAC-STRUKTUR`` rows, ``.ort``, the LIT. Whether the unit accepts this is a
 hardware question (docs/SUBSETS.md).
@@ -380,10 +385,82 @@ def l4_absent_region_lists(section: bytes, present) -> int:
     return sum(1 for l in l4_load_table(section)[1] if any(r not in present for r in l))
 
 
+def patch_neighbours(section: bytes, keep: set) -> bytes:
+    """``NACHBARN`` (framed) of a subset: the row of a kept tile names only kept tiles, the
+    row of a left-out tile is empty, the disc's form for a tile without roads. A row is the
+    tiles a tile's level-1 border slots name (docs/TILES.md), and those slots are empty
+    now. The unit loads the level-2 member of every tile in the rows of the tiles a trip
+    starts and ends in, before it searches: with a left-out tile in the row it reports
+    "file 'ED722_BG00_2.xac' not found on disc" and finds no route at all (Serres beside
+    Bulgaria on a disc of Greece alone, Dec 29; docs/SUBSETS.md). The same bytes when
+    nothing is left out."""
+    from .tile_split import neighbour_rows, neighbours_section
+    rows = neighbour_rows(section)
+    new = {t: [n for n in ns if n in keep] if t in keep else [] for t, ns in rows.items()}
+    return section if new == rows else neighbours_section(section, new)
+
+
+RASTER = "ED722.ras"
+RASTER_CELLS_AT = 56        # ``DB RASTERINFOS``: one u16 per 1 km cell from here, the tile that owns it
+NO_TILE = 0xFFFE            # a cell no tile owns (the sea, the ground beyond the map)
+
+
+def patch_raster(raw: bytes, keep: set) -> bytes:
+    """``ED722.ras`` of a subset: the cells of left-out tiles are cells no tile owns, as
+    beyond the edge of the map. The unit reads the cells around a position and loads level
+    1 of every tile it finds there, before it looks for the nearest road: within about a
+    kilometre of a left-out tile it reported "file 'ED722_BG00_1.xac' not found on disc"
+    and took no start or destination at all (Promachonas at the Bulgarian border on a
+    disc of Greece alone, Dec 29). The same bytes when nothing is left out."""
+    import array
+    import sys
+    demand(raw[:14] == b"DB RASTERINFOS" and (len(raw) - RASTER_CELLS_AT) % 2 == 0, "Unsupported database raster")
+    cells = array.array("H", raw[RASTER_CELLS_AT:])
+    demand(cells.itemsize == 2, "No 16-bit array type")
+    little = sys.byteorder == "little"
+    if little:
+        cells.byteswap()
+    gone = set(cells) - set(keep) - {NO_TILE}
+    if not gone:
+        return raw
+    table = list(range(0x10000))
+    for t in gone:
+        table[t] = NO_TILE
+    cells = array.array("H", map(table.__getitem__, cells))
+    if little:
+        cells.byteswap()
+    return raw[:RASTER_CELLS_AT] + cells.tobytes()
+
+
+def raster_cells_left_out(raw: bytes, table: TileTable, regions=None) -> int:
+    """Cells of ``ED722.ras`` owned by a tile that is not on the disc (see
+    ``neighbours_left_out``)."""
+    import array
+    import sys
+    here = set(table.region.values()) if regions is None else set(regions)
+    cells = array.array("H", raw[RASTER_CELLS_AT:])
+    if sys.byteorder == "little":
+        cells.byteswap()
+    gone = {t for t in set(cells) - {NO_TILE} if table.region.get(t) not in here}
+    return sum(1 for t in cells if t in gone) if gone else 0
+
+
+def neighbours_left_out(section: bytes, table: TileTable, regions=None) -> int:
+    """Entries of ``NACHBARN`` rows of the tiles on the disc that name a tile which is not
+    on it: one of a region whose containers are gone (``regions``: the regions on the
+    disc, by default those of the table). A tile without roads may be named: the original
+    has two such entries (``GR0U`` names ``GR3O`` and ``GR3M``, whose members are there)."""
+    from .tile_split import neighbour_rows
+    here = set(table.region.values()) if regions is None else set(regions)
+    there = {t for t in range(len(table.codes)) if table.region.get(t) in here}
+    return sum(n not in there for t, ns in neighbour_rows(section).items() if t in there for n in ns)
+
+
 def patch_xah(raw: bytes, table: TileTable, new_rows: dict, check_total: bool = True,
-              keep_regions=None) -> bytes:
+              keep_regions=None, keep: Optional[set] = None) -> bytes:
     """``ED722.xah`` with the rows and block total of the new numbering; with
-    ``keep_regions`` also ``L4 LOAD TABLE`` naming only those regions."""
+    ``keep_regions`` also ``L4 LOAD TABLE`` naming only those regions; with ``keep``
+    (tile numbers) ``NACHBARN`` naming only those tiles (``patch_neighbours``)."""
     out = bytearray(raw)
     secs = {n: (at, size) for n, at, size in _sections_of(raw)}
     if keep_regions is not None:
@@ -405,6 +482,10 @@ def patch_xah(raw: bytes, table: TileTable, new_rows: dict, check_total: bool = 
     demand(not check_total or unpack_from(">H", raw, at + TOTAL_AT)[0] == table.total,
            "XACDB HEADER block total not where expected")
     pack_into(">H", out, at + TOTAL_AT, total)
+    if keep is not None and "NACHBARN" in secs:
+        demand(len(out) == len(raw), "ED722.xah changed its size before NACHBARN")
+        at, size = secs["NACHBARN"]
+        out[at:at + size] = patch_neighbours(bytes(out[at:at + size]), keep)
     return bytes(out)
 
 
@@ -448,7 +529,7 @@ class Subset:
                     remove.append(n)
                 elif not n.endswith(".v"):
                     rewrite.append(n)
-            elif n == "ED722.xah":
+            elif n in ("ED722.xah", RASTER):
                 rewrite.append(n)
         return rewrite, remove
 
@@ -465,9 +546,14 @@ class Subset:
             return patch_container(raw, self.bmap, self.keep, empty_names, self.outside)
         if name.endswith(".poi"):
             return patch_global_pois(raw, self.bmap)[0]
+        # what the unit loads by tile number, on the image itself (a working view, which has
+        # ``outside``, keeps both tables: the build still knows the tiles beyond)
+        final = self.outside is None
         if name == "ED722.xah":
             return patch_xah(raw, self.table, self.new_rows, check_total=not self.counted,
-                             keep_regions=self.keep_regions)
+                             keep_regions=self.keep_regions, keep=self.keep if final else None)
+        if name == RASTER:
+            return patch_raster(raw, self.keep) if final else raw
         raise ValueError(name)
 
 
@@ -827,7 +913,8 @@ def node_offsets(payload: bytes, linked: bool = False) -> dict:
     return out
 
 
-def check(view, tiles, table: Optional[TileTable] = None, progress=None, regions=None) -> collections.Counter:
+def check(view, tiles, table: Optional[TileTable] = None, progress=None, regions=None,
+          raster: bool = False) -> collections.Counter:
     """Read a (subset) disc back: every vector block of these tiles carries the number its
     row says, and every border tail slot names a node with the same coordinates (within
     ``NEAR`` units). ``progress(done, total, tile code)`` is called per tile.
@@ -836,7 +923,11 @@ def check(view, tiles, table: Optional[TileTable] = None, progress=None, regions
     not refused, so that older images can still be read back.
     ``["l4_absent_region_lists"]``: lists of ``L4 LOAD TABLE`` that name a region not on
     the disc (``regions``; by default the regions of the table, whose containers are
-    there); 0 on a subset from ``builder``."""
+    there); 0 on a subset from ``builder``.
+    ``["neighbours_left_out"]``: entries of ``NACHBARN`` rows that name a tile of a region
+    not on the disc (``neighbours_left_out``, ``regions`` as above); 0 on the original and
+    on a subset from ``builder``. With ``raster`` also ``["raster_cells_left_out"]``, the
+    cells of ``ED722.ras`` such a tile owns (35 MB to read)."""
     from . import xac_vector as xv
     table = table or tile_table(view)
     members = {m.name: m for m in view.members}
@@ -878,6 +969,12 @@ def check(view, tiles, table: Optional[TileTable] = None, progress=None, regions
         return cache[(t, lv)]
 
     res = collections.Counter()
+    nach = next((xah[at:at + size] for n, at, size in _sections_of(xah) if n == "NACHBARN"), None)
+    if nach is not None:
+        res["neighbours_left_out"] = neighbours_left_out(nach, table, regions)
+    if raster and RASTER in members:
+        res["raster_cells_left_out"] = raster_cells_left_out(
+            view.read(members[RASTER].offset, members[RASTER].size), table, regions)
     if l4 is not None:
         res["l4_absent_region_lists"] = l4_absent_region_lists(
             l4, set(table.region.values()) if regions is None else regions)

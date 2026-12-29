@@ -118,9 +118,11 @@ What a subset disc changes:
   `--keep-gdb`, `--keep-lit` skip them).
 - Rewrites `L4 LOAD TABLE` so that its lists name only the kept regions
   (below).
-- Unchanged: `.ort`/`.plz`, and the XAH tables that name tiles by number
-  (`NACHBARN`, FE/L3 groups, `FE_MIX_INFO`, `VIA-LISTE`, base
-  `XAC-STRUKTUR`).
+- Rewrites `NACHBARN` and `ED722.ras` so that they name only kept tiles
+  (below): the unit loads tiles by these two tables, and a tile that is not
+  on the disc ended the route search.
+- Unchanged: `.ort`/`.plz`, and the other XAH tables that name tiles by
+  number (FE/L3 groups, `FE_MIX_INFO`, `VIA-LISTE`, base `XAC-STRUKTUR`).
 - Software and GPS archives are carried unchanged (brick-risk rule).
 
 The same pass places the extra blocks of tiles that grew
@@ -134,7 +136,73 @@ Luxembourg-only subset reads back with 63 blocks, every block number matching
 its row, every border slot inside Luxembourg resolving to the same position,
 and the slots into Belgium, France and Germany empty (`tests/test_subset.py`,
 `subset.check`). Whether the unit accepts removed tiles that are still named
-in `NACHBARN` and the groups is for the `subset-west` disc below.
+in the groups is for the `subset-west` disc below; those named in `NACHBARN`
+and `ED722.ras` it does not (next section).
+
+### `NACHBARN` and `ED722.ras`: the tiles the unit loads by number (Dec 29)
+
+On a disc of some regions the unit found no route from or to places beside
+a left-out region: Serres, Sidirokastro and Promachonas on a disc of Greece
+alone (region 15, beside Bulgaria in region 6), Skopje to Bitola and four
+Slovenian trips on discs of region 6, Lienz on a disc of Austria. V19
+itself cut to the region failed the same trips, so it is the subset step and
+not the OSM data. The simulator's console and its disc reads show two
+places where the software opens tiles by number without looking at the
+border slots, which the subset had emptied:
+
+1. **Before the route search** it loads level 2 of every tile in the
+   `NACHBARN` rows of the tiles the trip starts and ends in. On V19 a 900 m
+   trip south of Serres reads `GR0O`, `GR0P`, `GR0L` and `BG00` level 2:
+   the row of its tile `GR05`, in the row's order. On the subset it logged
+   `file 'ED722_BG00_2.xac' not found on disc 1`, then
+   `DBM:load_layer_234, skip emergency strategie`, reported no route and
+   tried again every 32 seconds. 36 of region 15's 412 tiles name a tile
+   of another region in their row.
+2. **When a position is set** (a start or a destination) it reads the cells
+   around it in `ED722.ras` and loads level 1 of every tile that owns one:
+   2.8 km at Promachonas, a kilometre from the border, logged
+   `file 'ED722_BG00_1.xac' not found on disc 1`, and the software took no
+   trip at all ("no road found near the start or the destination").
+
+The subset now writes both tables for the tiles that are there
+(`subset.patch_neighbours`, `subset.patch_raster`, through
+`Subset.rewrite`, so the `subset` command and the builds from OSM get
+them):
+
+- a kept tile's `NACHBARN` row names only kept tiles, in the row's old
+  order, and a left-out tile's row is empty, the disc's form for a tile
+  without roads. A row is exactly the tiles a tile's level-1 border slots
+  name ([TILES.md](TILES.md)), and those slots are empty already. The
+  section shrinks (41 KB to 15 KB for region 15); a tile split has always
+  made it grow.
+- a cell of a left-out tile in `ED722.ras` becomes `FFFE`, a cell no tile
+  owns, as at sea and beyond the edge of the map (5.9 of 17.7 million cells
+  for region 15; the member keeps its size).
+
+The working view of a build from OSM (`kept_members`) keeps both as they
+are, like the crossings' `OUTSIDE` slots: the build still knows the tiles
+beyond.
+
+A row may name a tile without roads whose members are on the disc: the
+original has two such entries (`GR0U` names `GR3O` and `GR3M`, both with a
+308-byte `_2` member). `subset.check` counts what is left
+(`neighbours_left_out`, and with `raster=True` `raster_cells_left_out`); a
+subset from `builder` has none.
+
+Checked in the simulator on V19 cut to region 15 (`python3 -m ntg1 subset
+ISO OUT 15`), 16 trips around Serres, km on full V19 / the subset before /
+the subset now: Serres to Promachonas 43.6 / no route / 43.6, to
+Sidirokastro 26.9 / no route / 26.9, to Kilkis 75.5 / no route / 75.5, to
+Drama 68.3 / no route / 68.3, Thessaloniki to Promachonas 113.2 / no route /
+113.2, and the short ones (0.9, 1.6, 2.8 and 3.1 km) alike: all 14 that
+full V19 routes are back at its length, the two that never passed near the
+border are unchanged (Katerini to Thessaloniki 71.8, Thessaloniki to
+Kavala 151.9). The first table alone brought back 13; the trip at
+Promachonas needed the raster. On V19 cut to region 6 the trips beside
+Greece and Italy are back too: Skopje to Bitola 178.2 km, Bitola to Skopje
+174.0, Skopje to Prilep 131.7, Ljubljana to Maribor 127.9, Maribor to
+Koper 231.3, each at full V19's length and each without a route on the
+subset before. Not tested on the unit.
 
 ### `L4 LOAD TABLE` (Dec 13)
 
