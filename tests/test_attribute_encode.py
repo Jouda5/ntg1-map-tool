@@ -97,6 +97,35 @@ class RuleTests(unittest.TestCase):
         self.assertEqual([ae.main_road_class({"highway": h}) for h in ("motorway", "primary_link", "tertiary", "service")],
                          [0, 2, 4, None])
 
+    def test_a_short_way_the_network_goes_round_one_way(self):
+        """DN2 in Bacau: two one-way streets 40 m apart with cross streets, and 50 m of the
+        northbound one at class 2. Class 0 goes 100 km round north and 130 m back: the
+        piece rises to 0 (directed "through"). A two-way piece there is no carriageway,
+        and the undirected measure alone (directed False) sees no detour at all."""
+        km = 1000.0
+
+        def town(travel):
+            return {"n0": ("s0", "s1", 500.0, 0, 1, 0, (0, 0), (0, 500)),
+                    "gap": ("s1", "s2", 50.0, 2, travel, 2, (0, 500), (0, 550)),
+                    "n2": ("s2", "s3", 500.0, 0, 1, 0, (0, 550), (0, 1050)),
+                    "m3": ("t3", "t2", 500.0, 0, 1, 0, (40, 1050), (40, 550)),
+                    "m2": ("t2", "t1", 50.0, 0, 1, 0, (40, 550), (40, 500)),
+                    "m1": ("t1", "t0", 500.0, 0, 1, 0, (40, 500), (40, 0)),
+                    "x1": ("s1", "t1", 40.0, 0, 0, 0, (0, 500), (40, 500)),
+                    "x2": ("s2", "t2", 40.0, 0, 0, 0, (0, 550), (40, 550)),
+                    "a": ("S", "s0", 100.0, 0, 1, 0, (20, -100), (0, 0)),
+                    "b": ("t0", "S", 100.0, 0, 1, 0, (40, 0), (20, -100)),
+                    "c": ("s3", "N", 100.0, 0, 1, 0, (0, 1050), (20, 1150)),
+                    "d": ("N", "t3", 100.0, 0, 1, 0, (20, 1150), (40, 1050)),
+                    "r1": ("S", "M", 50 * km, 0, 0, 0, (20, -100), (50 * km, 500)),
+                    "r2": ("M", "N", 50 * km, 0, 0, 0, (50 * km, 500), (20, 1150))}
+        report = {}
+        self.assertEqual(ae.connect_directed(town(1), levels=(0,), report=report), {"gap": 0})
+        self.assertEqual([(w[0], w[2]) for w in report[0]["short_ways"]], [(50.0, ["gap"])])
+        self.assertEqual(ae.connect_directed(town(1), levels=(0,), directed=False), {})
+        self.assertEqual(ae.connect_directed(town(0), levels=(0,)), {})
+        self.assertEqual(ae.connect_directed(town(0), levels=(0,), directed=True), {"gap": 0})
+
     def test_a_short_way_where_the_network_goes_round(self):
         """Two places of the class-0 network 300 m apart over a secondary road, and 180 km
         apart over class 0 alone (a ring of 360 km; Preseka: road R2246 between the old road from Kicevo and

@@ -445,7 +445,8 @@ SHORT_JOIN_M = 3000.0      # a way of lower main roads up to this long between t
 DETOUR_TIMES = 10.0         # ... rises to its class where the network's own way is this many times longer ...
 DETOUR_FLOOR_M = 30000.0    # ... and longer by at least this much, one-way rules aside and ...
 DETOUR_HOP_M = 150.0        # ... places of the network this near each other joined (two carriageways)
-THROUGH_TURN = math.radians(30)     # connect_directed(directed="through"): how far the one-way road may turn
+THROUGH = "through"         # connect_directed(directed=): one-direction short joins of one-way pieces only ...
+THROUGH_TURN = math.radians(30)     # ... where the roads of the network come in and go on within this of their heading
 
 
 class _Reached:
@@ -471,7 +472,7 @@ def connect_directed(pieces: dict, anchors=(), levels=LEVELS, report: Optional[d
                      floor: float = RISE_FLOOR_M, most: float = RISE_MOST_M, sink_share: float = SINK_SHARE,
                      own: float = RISE_OWN, compiled: Optional[bool] = None, short: float = SHORT_JOIN_M,
                      detour: float = DETOUR_TIMES, detour_floor: float = DETOUR_FLOOR_M,
-                     hop: float = DETOUR_HOP_M, directed: bool = False) -> dict:
+                     hop: float = DETOUR_HOP_M, directed=THROUGH) -> dict:
     """Routing classes that make the network of every class one piece **in the direction
     of travel**: from any link of class <= k every other is reached over links of class
     <= k, one-ways respected.
@@ -519,6 +520,17 @@ def connect_directed(pieces: dict, anchors=(), levels=LEVELS, report: Optional[d
     road from Kicevo and the A2's north end was class 3, and class 0 alone went 532 km
     round through Albania; in Bacau 500 m of the town's main road left a class-0 loop of
     1,059 km (docs/LONG-ROUTES.md, Dec 28). ``short`` 0 leaves this out.
+
+    The network that is near both ways may still be far one way: in Bacau DN2 runs as two
+    one-way streets, and 51 m and 69 m of the northbound one were class 2, so class 0 went
+    878 km round for 1 km north and 1 km back. ``directed`` "through" (THROUGH) raises too
+    a way of one-way pieces that the core goes over the bound as driven but comes back
+    within it, where roads of the core come into the way and go on from it within
+    THROUGH_TURN of its heading: a few metres of one carriageway or one-way street at a
+    lower class, not a junction's slip road that turns off. ``directed`` True raises every
+    such way, slip roads too: in Czechia 182 ways, 105 at class 0, where V19's level 3 of
+    eastern Europe has 78 (junctions it lives with); "through" raised 9 in Czechia, 5 in
+    Lithuania and Latvia and 25 in Romania. False leaves it out.
 
     Returns {id: new class} for the pieces that change; ``report`` gets per level the
     pieces raised and sunk, those raised as short joins (``short``) and the stranded parts left (``left``: (length, a piece's id,
@@ -830,7 +842,7 @@ def connect_directed(pieces: dict, anchors=(), levels=LEVELS, report: Optional[d
             for v in sorted(found):
                 if far.get(v, inf) <= bound[v] and not (directed and gone.get(v, inf) > bound[v] and
                                                         back.get(v, inf) <= bound[v] and
-                                                        (directed != "through" or through(u, v, came))):
+                                                        (directed != THROUGH or through(u, v, came))):
                     continue
                 x, up = v, []
                 while x != u:
