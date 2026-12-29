@@ -17,6 +17,12 @@ def link(**kw):
 
 
 class RuleTests(unittest.TestCase):
+    def test_no_minor_road_flag_on_a_main_road(self):
+        self.assertEqual(ae.pair_for_class(0x61001468, (0x1000, 0x80)), (0, 0x80))      # class 0
+        self.assertEqual(ae.pair_for_class(0x41001682, (0x1402, 0)), (0x402, 0))         # class 2
+        self.assertEqual(ae.pair_for_class(0x61011436, (0x1000, 0x80)), (0x1000, 0x80))  # class 6 keeps it
+        self.assertEqual(ae.pair_for_class(0x000910A2, ()), ())
+
     def test_fields_round_trip_through_the_decoder(self):
         tags = {"highway": "secondary", "maxspeed": "120", "lanes": "4"}
         word, pair, lst = ae.encode(link(direction="forward", speed_category=2, ramp=True, roundabout=True,

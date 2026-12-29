@@ -9,6 +9,8 @@ processor, so one checkout can serve several computers. ``NTG1_NATIVE=0`` turns 
 
 ``ntg1_through_kept`` (Dec 17) searches a part of a network given as a mask of its links;
 a library built before serves the searches as before (``through_kept`` is None).
+``ntg1_through_turns_1`` (Dec 25) does the same with turn restrictions; a network that has
+some is searched in Python by a library built before it (``through_turns`` is None).
 
 The search on a plan (``ntg1_plan_new_1`` and the rest, Dec 24) is the same search with a
 part of a network laid out for it once (``route_search.c``); ``search_plan`` is None for a
@@ -146,12 +148,29 @@ def through_kept():
     return getattr(lib, "_ntg1_through_kept", None) if lib is not None else None
 
 
+def through_turns():
+    """``ntg1_through_turns_1`` of the library (the search with turn restrictions, in the
+    whole network or a part of it), or None when the library is not built, is turned off
+    or was built before it was there."""
+    lib = library()
+    return getattr(lib, "_ntg1_through_turns", None) if lib is not None else None
+
+
 def search_plan():
     """(new, search, free, bytes) of the library: the search of ``through_kept`` on a plan
     of a part of a network (``route_search.c``), or None when the library is not built, is
     turned off or was built before they were there."""
     lib = library()
     return getattr(lib, "_ntg1_search_plan", None) if lib is not None else None
+
+
+def search_plan_turns():
+    """``ntg1_plan_new_2`` of the library: a plan as ``search_plan``'s ``new`` makes, with
+    the forbidden turns of ``through_turns`` (``search_plan``'s search, free and bytes
+    take it), or None when the library is not built, is turned off or was built before it
+    was there."""
+    lib = library()
+    return getattr(lib, "_ntg1_plan_turns", None) if lib is not None else None
 
 
 def library():
@@ -183,6 +202,15 @@ def library():
         kept.argtypes = lib.ntg1_through.argtypes[:-1] + [ctypes.POINTER(ctypes.c_uint8)] * 2
     lib._ntg1_through_kept = kept
     try:
+        turns = lib.ntg1_through_turns_1
+    except AttributeError:                                      # built before Dec 25
+        turns = None
+    else:
+        turns.restype = ctypes.c_int
+        turns.argtypes = lib.ntg1_through.argtypes[:-1] + [ctypes.POINTER(ctypes.c_uint8), i32, i32, i32,
+                                                           ctypes.POINTER(ctypes.c_uint8)]
+    lib._ntg1_through_turns = turns
+    try:
         plan_new, plan_search, plan_free, plan_bytes = (lib.ntg1_plan_new_1, lib.ntg1_plan_search_1,
                                                         lib.ntg1_plan_free_1, lib.ntg1_plan_search_bytes_1)
     except AttributeError:                                      # built before Dec 24
@@ -196,6 +224,15 @@ def library():
         plan_free.restype, plan_free.argtypes = None, [ctypes.c_void_p]
         plan_bytes.restype, plan_bytes.argtypes = ctypes.c_int64, [ctypes.c_void_p]
         lib._ntg1_search_plan = (plan_new, plan_search, plan_free, plan_bytes)
+    try:
+        plan_turns = lib.ntg1_plan_new_2
+    except AttributeError:                                      # built before Dec 28
+        plan_turns = None
+    else:
+        plan_turns.restype = ctypes.c_int
+        plan_turns.argtypes = lib.ntg1_through.argtypes[:11] + [ctypes.POINTER(ctypes.c_uint8), i32, i32, i32,
+                                                                ctypes.POINTER(ctypes.c_void_p)]
+    lib._ntg1_plan_turns = plan_turns
     try:
         crc = lib.ntg1_fldb_crc_1
     except AttributeError:                                      # built before the checksum was there

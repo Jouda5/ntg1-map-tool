@@ -115,6 +115,46 @@ class SearchPlanTests(unittest.TestCase):
             self.assertEqual(bytes(marks), b"\x01")
             free(plan)
 
+    def test_turn_restrictions_on_the_plan(self):
+        """A plan made with the forbidden turns (``ntg1_plan_new_2``) marks what the search
+        on the arrays with them (``ntg1_through_turns_1``) marks; a library without that
+        plan searches on the arrays (master's plan had no turns, PR 34's search no plan)."""
+        needs_plan(self)
+        if native.search_plan_turns() is None or native.through_turns() is None:
+            self.skipTest("the route search is older than turn restrictions on a plan (python3 -m ntg1 build-native)")
+        made, marked = [], 0
+        real = native.search_plan_turns()
+
+        def counted(*args):
+            made.append(1)
+            return real(*args)
+        for seed in range(8):
+            rnd = random.Random(400 + seed)
+            g, t = lattice(rnd, 14), tables(rnd)
+            forbidden = {(n, i, j) for n, at in g.at.items() for i, _ in at for j, _ in at
+                         if i != j and rnd.random() < 0.25}
+            number = {n: k for k, n in enumerate(g.at)}
+            index = {i: k for k, i in enumerate(g.links)}
+
+            def net():
+                out = packed(g)
+                for n, i, j in sorted(forbidden):
+                    out.forbid(number[n], index[i], index[j])
+                return out
+            for levels, avoid in ((hl.ALL_LEVELS, True), ((7,), False), ((7, 2), True)):
+                with mock.patch.dict(os.environ, {"NTG1_SEARCH": "arrays"}):
+                    want = hl.transit_marks(net(), t, levels, avoid)
+                self.assertNotEqual(want, hl.transit_marks(packed(g), t, levels, avoid), (seed, levels))
+                with mock.patch.object(native, "search_plan_turns", lambda: counted):
+                    for mode in ("", "both"):
+                        with mock.patch.dict(os.environ, {"NTG1_SEARCH": mode}):
+                            self.assertEqual(hl.transit_marks(net(), t, levels, avoid), want, (seed, levels, mode))
+                with mock.patch.object(native, "search_plan_turns", lambda: None):
+                    self.assertEqual(hl.transit_marks(net(), t, levels, avoid), want, (seed, levels))
+                marked += sum(want)
+        self.assertGreater(len(made), 20)
+        self.assertGreater(marked, 1000)
+
     def test_in_threads_the_same(self):
         needs_plan(self)
         rnd = random.Random(78)
