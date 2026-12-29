@@ -696,7 +696,7 @@ def _beside_parts(path: str, cut: Optional[str], extracts: str):
 # any of them makes their cached results stale (stage_key)
 STAGE_MODULES = ("osm_country", "lit", "lit_update", "lit_move", "lit_country", "lit_writer", "lit_records",
                  "lit_build", "lit_street", "gdb", "gdb_country", "gdb_areas", "gdb_writer", "gdb_generate",
-                 "latin", "lithuanian", "street_names", "osm_house_numbers", "model_osm", "osm_pbf", "osm_cut",
+                 "latin", "lithuanian", "polish", "street_names", "osm_house_numbers", "model_osm", "osm_pbf", "osm_cut",
                  "osm_tile", "street_records")
 
 

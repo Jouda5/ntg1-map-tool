@@ -1853,13 +1853,18 @@ def _streets_in_session(lit, first: int, last: int, roads, addresses, incoming: 
     # is the list's order only there (Belgium and the Netherlands have lists out of order)
     s.ordered = {id(c) for c in all_communes
                  if [s.key(n[0]) for n in c.names] == sorted(s.key(n[0]) for n in c.names)}
+    villages = {normalize_name(place) for place in {place for _, place, _ in places}}
+    of_village = set()                  # ids of the records named like one: the street PODLESIE, ULICA is not the village
     by_key = defaultdict(list)          # normalized name -> [(commune, name entry index, record, native position)]
     grid = _RecordGrid()                # all street records by place
     for c in all_communes:
         for i, (text, page, item, records) in enumerate(c.names):
+            key = normalize_name(text)
+            if key in villages and "," not in text:
+                of_village.update(map(id, records))
             for r in records:
                 pos = s.native(r, r.get(34))
-                by_key[normalize_name(text)].append((c, i, r, pos))
+                by_key[key].append((c, i, r, pos))
                 grid.add(pos, c, r)
     count["communes"], count["lists_not_usable"] = len(all_communes), sum(1 for c in all_communes if not c.usable)
     count["street_names"] = sum(len(c.names) for c in all_communes)
@@ -2015,7 +2020,7 @@ def _streets_in_session(lit, first: int, last: int, roads, addresses, incoming: 
     for point, place, number in places:
         if number >= 1 << 20:
             continue
-        near = [(distance_m(pos, point), r) for c, i, r, pos in by_key.get(normalize_name(place), ())]
+        near = [(distance_m(pos, point), r) for c, i, r, pos in by_key.get(normalize_name(place), ()) if id(r) in of_village]
         near = [n for n in near if n[0] <= PLACE_M]
         if not near:
             count["place_numbers_without_record"] += 1
