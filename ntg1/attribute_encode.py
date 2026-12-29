@@ -462,7 +462,7 @@ class _Reached:
 
 def connect_directed(pieces: dict, anchors=(), levels=LEVELS, report: Optional[dict] = None, share: float = RISE_SHARE,
                      floor: float = RISE_FLOOR_M, most: float = RISE_MOST_M, sink_share: float = SINK_SHARE,
-                     own: float = RISE_OWN, compiled: Optional[bool] = None) -> dict:
+                     own: float = RISE_OWN, compiled: Optional[bool] = None, landings=()) -> dict:
     """Routing classes that make the network of every class one piece **in the direction
     of travel**: from any link of class <= k every other is reached over links of class
     <= k, one-ways respected.
@@ -481,7 +481,8 @@ def connect_directed(pieces: dict, anchors=(), levels=LEVELS, report: Optional[d
     border crossing turn into each other abroad. Two places are not joined: a road that
     can only be left through one crossing and re-entered through another is not driven
     (the D3 on the first build with this rule; on a disc of one region the other side is
-    not there at all).
+    not there at all). ``landings``: [(class, nodes)], the places where a ferry of that
+    routing class landed on the old disc, each with the nodes of the roads near it.
 
     For k = 0..3 in turn: the core is the largest strongly connected part of the class
     <= k links. A link outside it is stranded. Each part of stranded links (joined to each
@@ -495,7 +496,10 @@ def connect_directed(pieces: dict, anchors=(), levels=LEVELS, report: Optional[d
     nothing more is joined. A part
     still stranded then sinks by one class and is looked at again one level down (a road
     is as important as the network it joins), unless it leads outside or is longer than
-    ``sink_share`` of the core (a core that small is not the network).
+    ``sink_share`` of the core (a core that small is not the network). The network of an
+    island leads outside by its ferry, which is not among the pieces: at each level from the
+    ferry's class on, the longest stranded part with a node at a landing counts as leading
+    outside, unless the core itself has a node there (the mainland's side of the ferry).
 
     Returns {id: new class} for the pieces that change; ``report`` gets per level the
     pieces raised and sunk and the stranded parts left (``left``: (length, a piece's id,
@@ -519,6 +523,9 @@ def connect_directed(pieces: dict, anchors=(), levels=LEVELS, report: Optional[d
         main.append(p[5] if len(p) > 5 else None)
     n = len(index)
     outside = {x for key, x in index.items() if key[0] == "outside"}
+    landed = [(first, sorted({index[key] for key in ((("outside", anchors[x]) if x in anchors else ("node", x))
+                                                     for x in near) if key in index}))
+              for first, near in landings]
     fwd, bwd = [[] for _ in range(n)], [[] for _ in range(n)]     # node -> [(next node, piece)] with / against travel
     for p, i in enumerate(ids):
         travel, (a, b) = pieces[i][4], ends[p]
@@ -738,9 +745,22 @@ def connect_directed(pieces: dict, anchors=(), levels=LEVELS, report: Optional[d
             hopeless.clear()                        # the core has grown: a way may be shorter now
         core, core_length = core_of(k)
         sunk, left = 0, []
-        for g in stranded_parts(core, k):
+        groups = stranded_parts(core, k)
+        kept = set()                                # the parts that a ferry landing holds: their first pieces
+        near = [nodes for first, nodes in landed if first <= k and nodes]
+        if near:
+            in_core = (lambda x: bool(core[x])) if isinstance(core, (bytes, bytearray)) else core.__contains__
+            part_at = {x: g[0] for g in groups for p in g for x in ends[p] if not in_core(x)}
+            sizes = {g[0]: sum(length[p] for p in g) for g in groups}
+            for nodes in near:
+                if any(in_core(x) for x in nodes):
+                    continue
+                parts = {part_at[x] for x in nodes if x in part_at}
+                if parts:
+                    kept.add(max(parts, key=lambda p: (sizes[p], -p)))
+        for g in groups:
             size = sum(length[p] for p in g)
-            out = any(x in outside for p in g for x in ends[p])
+            out = g[0] in kept or any(x in outside for p in g for x in ends[p])
             if out or size > sink_share * core_length:
                 left.append((size, ids[g[0]], out))
                 continue
