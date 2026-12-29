@@ -30,6 +30,7 @@ from .core import InvalidError, demand
 from .costs import CostTables
 from .local_records import Graph, short_records, wide_records, wide_words, WIDE_CONTROL
 from . import xac_vector as xv
+from .attribute_encode import pair_for_class
 
 GROUP_NODES = 64
 BLOCK_BYTES = 30000          # target size; the format allows 32 KB
@@ -205,7 +206,8 @@ def build_blocks(tile: TileInput, headers: list, dictionary: list, tables: CostT
     llinks = {}
     for i, l in tile.links.items():
         index, overrides = entry[i]
-        extra = overrides + [w & 0x7FFF for w in l.pair] + [w & 0x7FFF for w in l.lst]
+        pair = pair_for_class(l.word, tuple(l.pair))   # no minor-road flag on a main road
+        extra = overrides + [w & 0x7FFF for w in pair] + [w & 0x7FFF for w in l.lst]
         to_group, from_group = tails.get((i, 1), []), tails.get((i, 0), [])
         mode = (1 if from_group else 0) | (2 if to_group else 0)
         payload = xv.LinkPayload(mode, None, index, extra, to_group + from_group)

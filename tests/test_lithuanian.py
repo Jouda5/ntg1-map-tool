@@ -73,7 +73,7 @@ class LithuanianTests(unittest.TestCase):
         names = [n for pair in PAIRS for n in pair] + [
             "17. listopadu", "Náměstí 28. října", "U 1. baterie", "Rue de l'Abbaye", "ABBAYE, RUE DE L", "Av. J.-F. Kennedy",
             "Straße des 17. Juni", "1. līnija", "Brīvības g.", "Кнеза Милоша", "Пчињски", "ul. 3 Maja", "Via Roma", "A", ""]
-        for code in [c for c in COUNTRIES if c != "LT"] + ["", "ZZ00"]:
+        for code in [c for c in COUNTRIES if c not in ("LT", "PL")] + ["", "ZZ00"]:
             with style_for(code):
                 self.assertEqual([normalize_name(n) for n in names], [_general(n) for n in names], code)
         self.assertEqual([normalize_name(n) for n in names], [_general(n) for n in names])      # no country given

@@ -73,6 +73,25 @@ class TransitMarksTests(unittest.TestCase):
                 self.assertEqual(self.chosen(g, got), want, (seed, levels, avoid))
             self.assertGreater(len(want), 20)
 
+    def test_turn_restrictions(self):
+        """Forbidden turns (``PackedGraph.forbid``) are kept out as in the object form."""
+        needs_library(self)
+        if native.through_turns() is None:
+            self.skipTest("the route search is older than turn restrictions (python3 -m ntg1 build-native)")
+        for seed in range(8):
+            rnd = random.Random(300 + seed)
+            g, t = lattice(rnd), tables(rnd)
+            g.forbidden = {(n, i, j) for n, at in g.at.items() for i, _ in at for j, _ in at
+                           if i != j and rnd.random() < 0.2}
+            net = packed(g)
+            number = {n: k for k, n in enumerate(g.at)}
+            index = {i: k for k, i in enumerate(g.links)}
+            for n, i, j in g.forbidden:
+                net.forbid(number[n], index[i], index[j])
+            for levels, avoid in ((hl.ALL_LEVELS, True), ((7,), False)):
+                want = hl.transit_links(g, t, levels, (hl.is_tunnel,) if avoid else (), in_order=True)
+                self.assertEqual(self.chosen(g, hl.transit_marks(net, t, levels, avoid)), want, (seed, levels))
+
     def test_links_of_no_length_and_links_due_north(self):
         """Seen from its far end a link of no length heads 0 as from its near end, not
         -180 (``Graph.heading``'s differences, each end its own): a route through one pays

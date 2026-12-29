@@ -578,7 +578,9 @@ scans forward from there, so a name that search should find has to be
 **sorted in**, and every name ID behind it changes. New names get the disc
 spelling (upper case, no accents, street type after a comma; in Lithuania
 the type written out behind the name: `VILNIAUS GATVE`,
-`KRANTO 3-IOJI GATVE`, `ntg1/lithuanian.py`), the tile's
+`KRANTO 3-IOJI GATVE`, `ntg1/lithuanian.py`; in Poland the type that OSM
+leaves out, and titles shortened: `POLNA, ULICA`, `GEN. JOZEFA BEMA, ULICA`,
+`ntg1/polish.py`), the tile's
 own 250 tokens, and the catalog row, trailer and search parent of the
 nearest old street. Then all names are sorted and every holder of a name
 ID is renumbered:

@@ -1120,6 +1120,50 @@ SHA-256 `40eb8f0d…2145e`).
   from the peaks as before. `NTG1_COLLECTOR=on` leaves the collector on.
   Not measured yet: destination entry, the map and the classes over the
   group, whose jobs do not go through `_run`.
+- **The modules compiled with Cython, for a computer that builds much**
+  (Dec 24; optional and off until its command is run).
+  `python3 -m ntg1 build-modules` compiles the package's own modules as
+  they are, with no types added, into `ntg1/_compiled` (not in git; needs
+  Cython and a C compiler, about 5 minutes with six at a time). 104 of
+  110 compile; `gdb`, `gdb_refs`, `global_locality_index`, `locality_ids`
+  and `locality_ids_v2` end Cython 3.3.2 with an error inside itself and
+  `higher_levels` with a type error of its own making, and stay Python.
+  `core` is left out: compiled code takes a built-in's name from the
+  built-ins and not from the module, and a test puts its own `open` into
+  `core` (the disc opened once after a fork).
+  A module is loaded from there only while its source is the one it was
+  compiled from (`compiled._Finder`, by the source's hash), so after an
+  update the changed modules run as Python until the command is run
+  again; the build's first lines say how many run compiled and which do
+  not. `NTG1_COMPILED=0` runs everything as Python, `build-modules
+  --remove` takes them away. The build cache's stamps read a compiled
+  module's `.py` as before (`compiled.source_path`).
+  - One Polish tile (`PL0V`) from its roads to its members, one process,
+    collector off, four runs each in turn beside another build: 164 to
+    177 s as Python, 128 to 135 s compiled (roads 39–49 to 30–34 s, input
+    35–45 to 27–32 s, sizes and layout 68–76 to 56–59 s), the same 13
+    members.
+  - The Luxembourg check build, four workers, the same tree with and
+    without `NTG1_COMPILED=0`, beside another build: 15 min 48 s as
+    Python (user 1,958 s), 13 min 33 s compiled (user 1,746 s), peaks
+    6.14 and 6.06 GB, the same image (`cc2ec6092f97…f21b70a20`).
+  - Memory: a compiled function that holds inner functions keeps what
+    they share in a cycle, which only the collector frees. With the
+    collector off, one process doing all of a tile's steps peaked at
+    2.7 to 2.8 GB against 1.7 GB; with it on 1.64 GB (and 151 s). In a
+    build each step is a process of its own that ends, and the jobs'
+    estimates learn from the peaks, so the Luxembourg build's peak is no
+    higher; a big country is still to be measured.
+  - The code compiles with annotations left as Python reads them
+    (`annotation_typing=False`: `tail: list = ()` takes a tuple), and
+    with no fused multiply-add, as the C search. Two rewordings made
+    `osm_xac` and `attribute_encode` compile: a name that inner
+    functions use is set to None where it was deleted, and a generator
+    inside `tuple()` is a list.
+  - Not done: Windows (the command should work there with Visual
+    Studio's build tools; not tried), the packaged app (it stays
+    Python), and types in the hot loops, which is where Cython's larger
+    gains are.
 - **The searches over a group: a plan, and threads by the cores** (Dec
   24). Two changes to `higher_levels.transit_marks`:
   - *A plan of each part* (`ntg1_plan_new_1`, `ntg1_plan_search_1` in

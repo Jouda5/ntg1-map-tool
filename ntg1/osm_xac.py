@@ -497,7 +497,10 @@ def group_selection(tiles: dict, tables, level: int, within: dict, joins=(), als
                 xy[node] = (nodes[n][0] * kx, nodes[n][1] * ky)
                 ends.append(node)
             links[(t, i)] = GLink((t, i), ends[0], ends[1], l.word, tuple(l.pair))
-    graph = Graph(links, xy)
+    # the tiles' turn restrictions: the routes chosen must be legal (higher_levels.transit_links)
+    forbidden = {(joined.get((t, n), (t, n)), (t, f), (t, to)) for t, tile in tiles.items()
+                 for n, f, to in getattr(tile, "forbidden", ()) if (t, f) in links and (t, to) in links}
+    graph = Graph(links, xy, set(), forbidden)
     graph.border = {tn for group in at.values() if len(group) == 1 for tn in group
                     if tn in graph.at and tn not in inner}
     graph.border |= {tn for tn in map(tuple, also) if tn[0] in tiles and tn in graph.at and tn not in inner}
@@ -530,7 +533,7 @@ def _group_selection_packed(tiles: dict, tables, level: int, within: dict, at: d
     named = {}                                      # name -> node, of the nodes above
     for t, tile in tiles.items():
         names, may, nodes, links = names_of.get(t, {}), asked.get(t, ()), tile.nodes, tile.links
-        local = {}
+        local, index = {}, {}
         for i in within[t]:
             l = links[i]
             ends = []
@@ -551,7 +554,10 @@ def _group_selection_packed(tiles: dict, tables, level: int, within: dict, at: d
                 elif n in names:                    # a shared place is where its last link has it
                     net.place(k, nodes[n][0] * kx, nodes[n][1] * ky)
                 ends.append(k)
-            net.link(ends[0], ends[1], l.word, bool(l.pair and l.pair[0] & PAIR_TUNNEL))
+            index[i] = net.link(ends[0], ends[1], l.word, bool(l.pair and l.pair[0] & PAIR_TUNNEL))
+        for n, f, to in sorted(getattr(tile, "forbidden", ()), key=str):    # the tile's turn restrictions
+            if n in local and f in index and to in index:
+                net.forbid(local[n], index[f], index[to])
     border = [tn for group in at.values() if len(group) == 1 for tn in group if tn in named and tn not in inner]
     border += [tn for tn in also if tn[0] in tiles and tn in named and tn not in inner]
     net.border = {tn: named[tn] for tn in border}
@@ -2077,7 +2083,7 @@ def set_border_slots(member: bytes, changes: dict) -> bytes:
 
 CLIP_MARGIN = 0.1           # degrees around a tile's old roads: its part of the extract
 CACHE_VERSION = 15          # bump when what the per-tile phases of build_group compute changes; 8: templates not learned from links far below a main road, 9: nor from links matched to an address building's outline, 10: a loose piece joined by its ways in the order of their ids (the same in every run), 11: a group's search with a link of no length right from both ends, equal routes by the links' order, 12: a loose piece joined in the order a set of its nodes' ids has, as before 10, the same in every run, 13: no road OSM has open to cars takes the word of a disc link closed to them, 14: pieces of road that join nothing left out (osm_tile.drop_isolated), 15: no car park kind above class 5, unpaved on class 6 alone, the pedestrian zone on closed links alone, pair words learned from every link of a kind
-LAYOUT_VERSION = 21         # bump when build() changes (the layouts kept in the cache); 3: Cyrillic names (latin.py), 4: V19 punctuation only, 5: old border pairs can gain a level, 6: their marks survive the second read of the slots, 7: a tail for an old node that has the slot without a node of its own, 8: the roads in a file of their own (KeptRoads), 9: Lithuanian street names (lithuanian.py), 10: Lithuania: a street's record by its place (street_records.py), 12: the numbers and names of POIs as the software reads them (xac_refs._width; 11 is taken by #11), 13: names with Å, Æ, Ø, Ä, Ö in the software's order (poi_table.weights), 14: two border nodes at one place each with its own slots at levels 2-4, 15: a street's record by its place in every country, 16: ranges of house numbers as they run along the link, 17: the attribute words of levels 2-4 from their level-1 links, the highest level in those of level 1, 19: the numbers over 255 a street already has (18 is taken by #34), 20: house numbers where the unit shows them nearest to their houses, 21: a record of its own for a street whose house numbers another one of its name and place has
+LAYOUT_VERSION = 22         # bump when build() changes (the layouts kept in the cache); 3: Cyrillic names (latin.py), 4: V19 punctuation only, 5: old border pairs can gain a level, 6: their marks survive the second read of the slots, 7: a tail for an old node that has the slot without a node of its own, 8: the roads in a file of their own (KeptRoads), 9: Lithuanian street names (lithuanian.py), 10: Lithuania: a street's record by its place (street_records.py), 12: the numbers and names of POIs as the software reads them (xac_refs._width; 11 is taken by #11), 13: names with Å, Æ, Ø, Ä, Ö in the software's order (poi_table.weights), 14: two border nodes at one place each with its own slots at levels 2-4, 15: a street's record by its place in every country, 16: ranges of house numbers as they run along the link, 17: the attribute words of levels 2-4 from their level-1 links, the highest level in those of level 1, 19: the numbers over 255 a street already has (18 is taken by #34), 20: house numbers where the unit shows them nearest to their houses, 21: a record of its own for a street whose house numbers another one of its name and place has, 22: Polish street names (polish.py)
 _JOB = {}                   # what build_group's worker processes read (inherited by fork)
 
 
@@ -2598,12 +2604,14 @@ class _GroupTile:
     the tile. As objects, Germany's 443 tiles were 5 GB in the main process from the
     inputs to the levels (a half of a split tile comes with all its links), and what was
     left of them between the build's lasting data kept 3 GB from going back afterwards
-    (Dec 17). ``border`` is held as it is: the search marks the tails (``mark``)."""
+    (Dec 17). ``border`` is held as it is: the search marks the tails (``mark``); so are the
+    turn restrictions (``forbidden``), a few hundred a tile."""
 
     def __init__(self, tile, links: set):
         need = {n for i in links for n in (tile.links[i].a, tile.links[i].b)} | set(tile.border)
         first = next(iter(tile.nodes))
         self.border = {n: list(tail) for n, tail in tile.border.items()}
+        self.forbidden = set(tile.forbidden)        # turn restrictions: the routes chosen must be legal
         self._pack({n: xy for n, xy in tile.nodes.items() if n in need or n == first},
                    {i: tile.links[i] for i in links})
 
@@ -2924,6 +2932,10 @@ def build_group(disc, tiles: list, osm, include=None, simplify_m: Optional[float
     told = native.refresh()             # before any job: a library left behind by an update
     if told and progress is not None:
         progress(told)
+    from . import compiled
+    told = compiled.told()
+    if told and progress is not None:
+        progress(told)
     scratch = None
     if clips is None and (workers > 1 or cache is not None):
         import tempfile
@@ -3074,7 +3086,7 @@ def build_group(disc, tiles: list, osm, include=None, simplify_m: Optional[float
         new_border = {t: set(graphs[t].new_border) for t in tiles}
         moved = {t: dict(getattr(graphs[t], "moved", {})) for t in tiles}
         key_of = {(t, n): graphs[t].free_cuts[n] for v in pairs for t, n in v}
-        del graphs
+        graphs = None                   # (not del: inner functions name it, and Cython refuses that)
         _JOB.pop("graphs")
         # the new border node pairs: one place at levels 3 and 4 wherever both tiles are
         # searched together; at level 2 only between the halves of a split tile, the other
@@ -3194,7 +3206,7 @@ def build_group(disc, tiles: list, osm, include=None, simplify_m: Optional[float
         else:
             for key in ("level2", "level3", "level4"):          # one tile: no search over a group
                 P.finish(progress, key)
-        del group
+        group = None                    # (as graphs above)
         stamps = _JOB.get("stamps")
     finally:
         if "saved" in locals():
