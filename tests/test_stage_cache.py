@@ -49,7 +49,8 @@ class StageCacheTests(unittest.TestCase):
         code = oc._module_code(fake)
         self.assertTrue(code)
         self.assertEqual(code, oc._module_code(fake))
-        with open(latin.__file__, "rb") as f:
+        from ntg1 import compiled
+        with open(compiled.source_path(latin) or latin.__file__, "rb") as f:      # its .py, also when it runs compiled
             self.assertEqual(oc._module_code(latin), f.read())
 
     def test_a_stage_is_made_once(self):

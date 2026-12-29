@@ -158,7 +158,7 @@ Sub-ids are written `field.sub`. Fields without a name are open.
 | 4 | `93` | **Postcode area** | 102 → its name; 54.4 → towns; 54.7 → streets; 54.16; 54.6; 62/61 box |
 | 7 | `00`–`7F` | **Street** | 34 position; 85 (0…3); 62/61 box when 85 = 3; 52.10 house numbers (type 4098); items: 86 → name entry of a **crossing street**, optional 124 position, 125 |
 | 16, 5, 18 | `B8`, `E8`, `C8` | Street within a postcode area and similar | 54.x refs, 52.10 house numbers |
-| 6 | `B0` | Group of street records | 69 count; 87 refs, or the 69 records that follow (they may start the next block) |
+| 6 | `B0` | Group of street records | 69 count; without items the 69 records that follow (they may start the next block), field 87 → the first of them; with items, one a member: 87 → the record |
 | 48 | `D0`–`D7` | **Name page** | 56 flag; 102 → owner; 36 annotation mode; items: 53 prefix length, 59 name, 60 → target; optional 35 (type 4097) and 525 (type 4099) |
 | 50 | `D8`–`DF` | **Letter index** of a long name list | 102 → owner; 101 number of names; 45 → first name; items: 83 letter → 60 first name with that letter |
 | 51 | `F0`–`F7` | **Key index** | items: 73 key (accumulated) → 60 |
@@ -191,6 +191,36 @@ kind 1 doubles both ends (even numbers), kind 2 doubles and adds one (odd
 numbers), kind 3 is a plain range. Rue Grimaldi, Monaco decodes to
 `1 2 3 5 5–7 8 9–15 10 12–18 … 49`. The explicit form (flag `0x40`) has
 fields 49 first, 48 last, 50 kind, 138 text, 34 position, 113.
+
+**Which record answers a house number.** A name in a street list leads to one
+record, to a group, or to a name-level set (below). In a set the unit first
+asks for the place or postcode and then looks only through the records of that
+item; the records of a group it looks through together. The rest comes from
+more than 4,500 answers of the V19 application in the simulator for Lithuanian
+addresses (Dec 27), not from its code. A model of these rules then put 559 of
+575 addresses in the seven other countries round the Baltic Sea within 25 m of
+where the application did:
+
+1. Of all ranges of these records that have the number, one that starts with
+   it wins, then the smallest first number, then the smallest last one
+   (`lit_records.answering_range`). So `3-39` in one village takes number 7
+   from `5-9` in the next, and a number that is a range of its own comes
+   before every range that starts below it. When several records have a range
+   that starts with the number, the unit can take any: for 53 numbers that two
+   records had alone the first record answered 24 times and the second 29, and
+   where one of two such ranges was shorter, that one answered 16 times of 27.
+2. Around the record's position the unit takes the nearest road of the same
+   name, in a square of 100 m to each side (that explains 255 of 260 positions
+   tried near the limit, a circle of 100 m 215).
+3. On that road it looks for the *first* number of the range (above), in the
+   first group of the road's record that has it, and shows the place.
+4. When the road does not have that number, it asks the roads that the tile's
+   MMI table ties to it: one in the same commune in 77 of 78 cases, one in
+   another commune in 1 of 20.
+5. Otherwise the destination is the record's own position.
+
+A range that starts with 0 gives no destination. In a twelfth of V19's
+blocks (2.9 million ranges) there is none.
 
 ## Counts (V19)
 
@@ -358,7 +388,10 @@ points at everything else, mostly at single names:
 3. the street records (type 7), in the order of the names. A name leads to
    one record, to a *group* (type 6: field 69 = n, the n records that
    follow it), or to a name-level set. Crossing streets (item field 86)
-   are names of the same list;
+   are names of the same list. An item of a set (type 49) can stand for
+   several of these records: it leads to a group with items, which name
+   them (field 87; 345 of Luxembourg's 1,276 groups). The records behind
+   such a group belong to other names;
 4. the names of its localities (54.6) and their place records (type 36),
    its postcodes (54.3) with one set per postcode (members = street names,
    items = street records), its POI sets;
@@ -374,30 +407,48 @@ Half of the street records (4,863 of 8,383 in communes with localities) are
 in no locality's set: they belong to the commune's main place.
 
 **Rules** (checked on all 106 communes, 7,846 street names, 413 locality
-sets):
-- *Order of a list*: Ä, Ö, Ü count as AE, OE, UE; space, apostrophe, full
-  stop, comma and hyphen come before letters (in this order), digits after
+sets; the order and the letter indexes on the lists of all 38 countries,
+Dec 28):
+- *Order of a list*: Ä, Ö, Ü count as AE, OE, UE; space, apostrophe, comma,
+  hyphen and full stop come before letters (in this order), digits after
   them (`HÄREWISS` < `HALLER`, `MERSCH, RUE JULES` < `MERSCH-WITTENAUER`,
-  `ZONE INDUSTRIELLE` < `22 MAI 2008`). **The order is the country's own**:
+  `A-VEJ` < `A. C. MEYERS VÆNGE`, `ZONE INDUSTRIELLE` < `22 MAI 2008`). Æ, Ø
+  and Å stand after Z (Germany: `RÜXBÜLLER STRASSE` < `RØMØVEJ`). **The order
+  is the country's own**:
   Czechia's lists (Dec 4, all 6,252 communes) put Ä, Ö, Ü after Z as letters
   of their own (`BZENECKA` < `BÖHMOVA` < `CACOVICE`, `TRESNOVA` <
   `TRÄGERUV DVUR`); 19 of them break the Luxembourg rule, none this one.
   Czech names are stored without háček and čárka, and `CH` is not a letter
-  of its own. **The Nordic countries** (Dec 22) have Æ, Ø, Å, then Ä, Ö, Ü
-  after Z: all 500 lists of Norway, all 1,073 of Finland, 282 of Denmark's
-  283 (the other has `A-VEJ` < `A. C. MEYERS VÆNGE`). In Sweden W is a V as
-  well (`WENNERTS VÄG` < `VERKSTADSGATAN`): all 984 lists. By the
-  Luxembourg rule 474, 598, 266 and 917 of them are out of order; a new
-  `VESTERVEJ` went behind `ÅVEJ`, where the V of the letter index does not
-  lead. `choose_collation` takes the rule under which none of the country's
-  lists is out of order, or nearly none.
+  of its own. Slovakia, the Netherlands, Belgium, Italy and the United
+  Kingdom have the same order (`RUYTERSHOVEWEG` < `RÖNTGENSTRAAT`): by the
+  Luxembourg rule 93 of the 393 Dutch and 29 of the 657 Belgian lists are out
+  of order. **The Nordic countries** (Dec 22) and France have Æ, Ø, Å, then
+  Ä, Ö, Ü after Z: all 500 lists of Norway, all 1,073 of Finland, all 283 of
+  Denmark. In Sweden W is a V as
+  well (`WENNERTS VÄG` < `VERKSTADSGATAN`): all 984 lists. A new name put in
+  by another order stands where its letter in the index does not lead.
+  `choose_collation` takes the rule under which the fewest of the
+  country's lists are out of order: none, in each country.
 - *Letter index*: 101 = the number of names, 45 = the first name; one item
   per first letter in list order, each leading to the page that starts
-  with the letter's first name, else to that name. A letter with many
+  with the letter's first name, else to that name. A letter with more than 50
   names has an index of its own in front of its pages (field 81 = the
   prefix, items = the letters that follow it; Luxembourg city has five),
-  and the first-letter item leads to that index. A letter below 0x80 is
-  stored as a number, another as one byte (`Ü`).
+  and the first-letter item leads to that index. Its prefix is all that
+  these names have in common: the 88 names with `KELM` in Vilnius go on with
+  `I`, so M behind `KEL` leads to the index `KELMI`. A name that is the
+  prefix itself has an empty letter. A letter below 0x80 is
+  stored as a number, another as one byte (`Ü`). A letter without a place of
+  its own in the order (Ä as AE, the Swedish W) leads to its first name even
+  where a page starts with it, and does not end the count of the letter before
+  it: in Győr `T` counts `ÜTEG UTCA`, which stands before `UJ ELET UT`. An
+  index with such a letter in its prefix counts from its first name to its
+  last (`KÖ` in Budapest, `W` in Sweden).
+  **The unit needs these indexes**: from the first name of a letter without one
+  it reads whole pages until it has 50 names, and does not find what is behind
+  them (the V19 application in the simulator, Dec 28: with a new
+  `KELMYTES GATVE` in Vilnius 56 of the now 89 names with `KELM` where the
+  letter M led to their first page, all 89 with an index).
 - *A town's 43.7* is the last name of its list (for a locality, the last
   item of its set); *42.7* is the last entry of the list's structure: the
   last name-level set where there are any, else the same as 43.7.
@@ -408,8 +459,8 @@ change:
 - A street of OSM is all pieces of one name that touch or lie within 300 m
   of each other (so the same name in two villages is two streets).
 - It *is in the data* when a street record of the same name (words
-  compared without accents, order and short words; Lithuania's names by
-  their own rule, `ntg1/lithuanian.py`) lies within 400 m of
+  compared without accents, order and short words; Lithuania's and Poland's
+  names by rules of their own, `ntg1/lithuanian.py`, `ntg1/polish.py`) lies within 400 m of
   it. Such a record stays. It moves onto the street only when no road at
   all is left within 60 m of its old position. House numbers that OSM has
   for the street and the records lack go to the nearest record (records
@@ -417,8 +468,25 @@ change:
   range to where the routing tile has the range's first number, so a new
   range has only the numbers of one side of one link, every second one, as
   the disc's ranges do, and the disc's ranges stay as they are. A record
-  that would have more than 137 items (the most on V19) gets ranges over
+  that would have more than 3,330 items (the most on V19, where 4,499
+  records have more than 137; the unit finds the numbers behind the 255th
+  item as well, 24 of 24 asked in Croatia) gets ranges over
   2, 4, 8 ... link sides instead.
+- Which numbers *the records lack* is judged by what the unit looks through
+  together (`Commune.by_name`): what the record of one village has is no use to
+  the other village of a name-level set, or to the street list of a village
+  entered by its own name. A street in several pieces gives a record near them
+  the numbers of all its pieces.
+- *A number the unit would show elsewhere* (the rules above): another record
+  answers it, or the first number of its range is far down the road. Where that
+  is more than 100 m farther from the house than need be, the number goes, as a
+  range of its own, into the record that brings the unit to the house. A house
+  farther from its road than the routing tile takes them
+  (`osm_house_numbers.MAX_M`) counts as one the tile does not have.
+  The number stays as it was where that record has explicit ranges, where its
+  block has no room, where another list with that record would then lose as
+  much, and where the unit shows another house with that number: it cannot tell
+  two villages of a group apart.
 - *Village addresses* (`addr:place` and no street; Czechia has 1.41 M):
   the original keeps them in a street record named like the village (4,363
   Czech records carry a town's name). Each number goes to the nearest
@@ -432,15 +500,32 @@ change:
   its place: a record's crossings are in list order), and a member in the
   street set of every locality that the neighbouring record belongs to;
   the boxes (62, 61) of the commune and of those localities widen to hold
-  the street. A full page is split in two; a list that was one full page
-  gets a letter index; indexes, counts and the towns' last-name references
-  are written again by the rules above.
-- Not added: a street whose name the commune's list already has for a
-  street elsewhere (that needs a group or a name-level set), a street that
-  does not fit the block's coordinate range, a member for a locality set
-  that is full (50) and has no index. A name with a character that is a
-  token code of its block is written after the token got another code
-  (below).
+  the street. A full page or set is split in two; a list that was one full
+  page or set gets a letter index, to which a postcode that leads to the list
+  then leads too, and so does a letter that grows past 50
+  names, or whose names no longer share the prefix of their index
+  (`KELMYTES GATVE` beside `KELMI`); indexes, counts and the towns' last-name
+  references are written again by the rules above.
+- A street *whose name the commune's list already has* for a street in
+  another of its villages gets a record behind that one's, and the name then
+  leads to a group of the two. On the disc 3,267 of Lithuania's 4,318 names with
+  several streets lead to such a group, whose records follow it, the others to a
+  name-level set. The unit looks through all records of a group for a house
+  number. The new record has only the numbers that the records before it do not
+  have, or that OSM does not have on the streets there: number 5 of both
+  villages stays with the first one, as the unit could show only one of the two.
+  A street with the same key but another name (`1. BERZU IELA` and
+  `2. BERZU IELA`) is not the same street and stays left out.
+  There is no such record for a street without a number of its own, nor behind a
+  name that leads to a name-level set (the unit asks for the place there). The
+  street list of another village, or of a postcode, that led to the same group
+  keeps its streets: it leads to a group with items then, one for each of them.
+  In the street list of its own village the name leads to a record with all the
+  street's numbers, unless the list has the name for another street.
+- Not added: a street that does not fit the block's coordinate range, another
+  name to a list whose names all begin alike and whose first index has that as
+  its prefix (two villages of Sweden). A name with a character that is a token
+  code of its block is written after the token got another code (below).
 - Blocks keep their numbers and grow (none beyond the largest block of the
   file, 45,807 bytes); entries are renumbered, and every reference in the
   country's blocks and in the blocks pointing into them (`incoming_index`:
@@ -626,8 +711,118 @@ all 66 rebuilt tiles, 84,126 streets):
 | Time | 9 minutes |
 
 Not done: postcodes of new streets (a new street is found by town, not by
-postcode), new places, POIs, the voice-entry lists, streets that OSM no
-longer has (they stay).
+postcode), new places but in Lithuania and Latvia (next section), POIs, the
+voice-entry lists, streets that OSM no longer has (they stay).
+
+### New places (Dec 28, `ntg1/lit_places.py`)
+
+V19 names 1,771 places in Lithuania. OpenStreetMap has 20,925 settlements
+there (5 cities, 359 towns, 18,973 villages, 1,588 hamlets), and 41 % of its
+addresses name one that the unit cannot be given. For the countries of
+`lit_places.LEVELS` (Lithuania and Latvia) `lit_for_tiles` enters the
+settlements that the data lacks, and then the streets and the house numbers by
+the settlement that each address names, in place of `update_streets`. That one
+puts a new street in the commune and the locality of the nearest street record,
+which is another village's where the street's own is not on the disc. Another
+country needs a line in `LEVELS`: the admin levels of the areas that its
+communes on the disc stand for, and of those above them.
+
+**Places**
+
+- **A place without streets** is a locality without field 54.7: its name,
+  position, a box that is that point, an id, and a page (54.6) with the one
+  name, which leads to its centre (type 36). V19 has 17 of them in Lithuania,
+  376 in Estonia, 1,875 of 4,510 places in Greece and 4,259 of 5,957 in
+  Romania. Nothing else in the file points at one, no postcode area and no POI
+  index. The commune's own 54.6 lists the centre of every locality too, with the
+  same id, and so it does here.
+- **The town list has every name once.** A name of several places leads to a
+  list of its own, whose owner is the name: a locality stands there by its
+  commune's name, a commune by the area above it, both with the postcodes that
+  tell it apart (`DOTNUVA (583XX)`, `KAUNO RAJONO SAVIVALDYBE (541XX)`). New
+  ones have the commune's name; two of one name in a commune also their postcode
+  or the nearest larger place in brackets. A place's 102 is its item in that list.
+- **A name with one place on the disc still leads straight to it.** The unit
+  asks which place is meant whenever a name has several, so with every
+  settlement entered under its plain name it asked for `VILNIUS` (a farm near
+  Kupiškis has the name) and about 270 other towns, each time one was entered.
+  A new namesake of a larger place that the original has alone gets its commune
+  in the name itself, `VILNIUS (KUPISKIS)`, as the original tells `FRANKFURT
+  (ODER)` and `NEUSTADT (HESSEN)` apart. So does one of a place that is none of
+  OpenStreetMap's settlements, such as a part of a city (`SESKINE`: 529 house
+  numbers there, 6 in the hamlet). Its centre and the street of its houses keep
+  the plain name.
+- **The commune** is that of the nearest place of the disc in the same area of
+  the lower admin level (Lithuania 6, *seniūnija*), else of the upper one: 788 of
+  the 799 localities with a position have the commune this gives without them.
+- **On the disc already**: a place of the same name within 2.5 km (the farthest
+  of the 752 pairs is 2,310 m, the next 5,015 m) that is not in another
+  municipality: a village 1.9 km from the middle of `PASILAICIAI`, a part of
+  Vilnius, has that name. A town that is a commune goes before a nearer village
+  of its name (`PANDELYS`, `RUKLA`). Farther away it is the commune of its name in
+  the same area: the disc has the middle of some elsewhere (Jurmala 4.2 km off,
+  `PAKRAZANTIS` 7.2). One that has no centre gets it and stands there, as V19's
+  1,086 places with both do (24 m apart at most); nothing else of it changes.
+- **Position**: the nearest road that is no motorway or trunk road, within 2 km.
+  99 % of the original's 2,497 centres are within 20 m of a road.
+
+**Streets**
+
+- **Whose house.** `addr:city` names the settlement of 1,085,118 of
+  Lithuania's 1,085,313 addresses. Of several near ones with the name it is the one in
+  the address's own area: 433 houses of the city of Alytus are nearer to the
+  village of Alytus, 4 km away in another municipality. A town reaches as far as
+  its municipality (Palanga 17 km, Neringa 40). An address of a name that
+  OpenStreetMap has no settlement for belongs to the disc's place of the name,
+  else to the settlement around it.
+- **A street record is one place's.** V19 has 13,140 records in the sets of
+  Lithuania's localities, each in one set; so do Latvia, Luxembourg and Slovakia
+  (Estonia has 4 exceptions, Slovenia 88). A street through two villages gets a
+  record in each, with its own numbers, for both count from 1. A record of the
+  disc that no locality has goes to the nearest street of its name within 400 m,
+  and there to the village whose house is nearest to it. It moves onto that
+  street; the record of another place moves only where no road is near it any
+  more, as in `update_streets`.
+- **Parts of a city** that are no settlements of OpenStreetMap (the 30 of Vilnius
+  and Kaunas have all but 62 of the cities' 9,000 street records) keep their
+  streets, and a new street of the city goes to the part of the street record
+  nearest to it.
+- **Which place the unit asks for.** The commune's name of the street leads to a
+  set of places. It has an entry for every locality with the street (1,110 of 1,110
+  in V19) and under the commune's own name only what is no locality's; the
+  postcodes that V19 has there stay. Not for a street that is the city's alone:
+  `LAISVES PROSPEKTAS` in Vilnius leads to a group of all its 42 records in eight
+  parts, and stays so. (V19 has a group for 423 of Lithuania's 1,191 names with
+  records in several places, for 296 of the 440 whose records are one street.) Nor
+  for another name that V19 has such a group for, unless two of its places have a
+  house of the same number. Two places of one name in a commune cannot be told
+  apart in such a set, so the name leads to the records of both; by the name of
+  the place itself each has its own. A commune without a street list (10 of
+  Latvia's 571) gets one with its first street.
+- **Several records in one place.** The name leads to a group (type 6) that stands
+  in front of its records. New ones follow the old, but for one with a number that
+  an old one has too: the unit takes the first of two equal ranges, and the new
+  record is the one beside the house. A group whose items name the
+  records (field 87) is only for the entries of sets: none of 7.2 million names in
+  29 countries leads to one.
+- **House numbers** are ranges of the houses on one side of a link
+  (`lit_country.add_house_numbers`), also those that the disc has in a longer
+  range: the unit leads all numbers of a range to its first one. A record
+  that gets numbers has no more than `MOST_ITEMS` items; those beyond get a
+  record more, near their houses.
+- **Houses without a road of their street** (a village without street names, whose
+  houses are a street named like the village; a drive; a house farther from the
+  street than the tile takes it, `osm_house_numbers.MAX_M`): the unit shows such a
+  number where its record stands. So the street has a record on the road beside
+  them for each square of 400 m, or larger ones where that would be more than 40
+  records (V19 has streets with 42), and one where the same point of a road is the
+  nearest to several.
+
+Every list is laid out again by the original's rule (`layout`), and the
+country's records are one run again, cut into blocks of up to 43 KB
+(`Book.pack`) at the end of the file. `check_update` compares every old entry,
+`check_places` reads the result back: lists, owners, rings, boxes, whose the
+streets are (`street_faults`), each settlement by its name.
 
 ## Open
 

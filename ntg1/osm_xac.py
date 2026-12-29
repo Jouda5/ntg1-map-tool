@@ -1290,6 +1290,28 @@ def settle_words(tile, transit: dict) -> None:
             tile.links[lid] = xac_tile.TileLink(lid, l.a, l.b, word, l.pair, l.lst)
 
 
+def costliest_words(tile, network, levels, dictionary: list) -> None:
+    """The words of a tile's links (in place) before levels 3 and 4 are chosen, for a size
+    that no choice exceeds: 1 off the level-2 ``network``, and on it the level among 2 and
+    ``levels`` (those above that the tile has) whose word takes the most override words
+    (``xac_tile.attribute_entry``: none, one or two, by what the disc's dictionary holds).
+    A link's word is all that the levels change of a node's bytes, and each link's own
+    word decides its override words, so the bytes counted with these are at least those
+    of any choice of levels 3 and 4."""
+    settle_words(tile, {2: network})
+    options = [lv & 3 for lv in levels]
+    if not options:
+        return
+    cache: dict = {}
+    cost = lambda w: len(xac_tile.attribute_entry(w, dictionary, cache)[1])
+    for lid in network:
+        l = tile.links[lid]
+        words = [l.word] + [l.word & ~TOP_LEVEL | v << 24 for v in options]
+        word = max(words, key=cost)                 # the level-2 word where none costs more
+        if word != l.word:
+            tile.links[lid] = xac_tile.TileLink(lid, l.a, l.b, word, l.pair, l.lst)
+
+
 def level_border(tile, level: int) -> set:
     """Border nodes that also exist at ``level`` (their tail has a slot for it)."""
     at = 2 * level - 1
@@ -2046,6 +2068,13 @@ def build(disc, tile: str, osm, sides, include=None, report: Optional[dict] = No
 
     ``sizes_only``: return only (the tile's blocks, the estimated bytes of each band) as
     ``xac_tile.build_blocks`` would lay them out (``osm`` is not needed then).
+    ``sizes_only="early"``: the same before levels 3 and 4 are chosen (``prepared`` names
+    level 2 alone): (the tile's blocks, the bytes of the first three bands together, of
+    the middle band and of the rest, how many of levels 3 and 4 the tile has). The first
+    three bands hold the level-2 network, cut where levels 3 and 4 will be chosen in it:
+    how their sum falls into blocks is not known yet, and the sum itself is the most it
+    can be, because a link's word says the highest level the road is on
+    (``costliest_words``, ``may_be_too_large``).
 
     ``own_only``: return (the tile's own two members, what ``_shared`` needs to make the
     changes in the members of others) and leave those to the caller: ``build_group`` lays
@@ -2076,6 +2105,7 @@ def build(disc, tile: str, osm, sides, include=None, report: Optional[dict] = No
         # their border nodes, and the old tile's slots (same record offsets) follow them
         nt, chosen = prepared
         records = {r.recordOffset: r for r in old.records}
+        as_given = {n: nt.tile.border[n] for n in nt.old_of_border} if sizes_only == "early" else None
         for n, key in nt.old_of_border.items():
             nt.tile.border[n] = _with_marks(_old_tail(records[key]), nt.tile.border[n])
     old1 = _sections_of(disc, m1)
@@ -2093,6 +2123,16 @@ def build(disc, tile: str, osm, sides, include=None, report: Optional[dict] = No
             _, off, size = unit_entry(raw, number, True)
             demand(unpack_from(">I", raw, off + 16)[0] + 20 == size, "Level-%d unit with several blocks" % level)
             units[level] = {"b": names, "v": names[0][:-1] + "v", "block": raw[off:off + size], "id": first_id}
+    if sizes_only == "early":
+        networks = {2: (chosen[2], set().union(*(level_border(nt.tile, lv) for lv in [2] + sorted(units))))}
+        links = dict(nt.tile.links)
+        costliest_words(nt.tile, chosen[2], sorted(units), dictionary)
+        sizes = xac_tile.build_blocks(nt.tile, [v[20:76] for v in old_vec], dictionary, tables,
+                                      bands=block_bands(nt.tile, networks), sizes_only=True)
+        nt.tile.links.update(links)     # the tile goes on to the searches as it came
+        if as_given:
+            nt.tile.border.update(as_given)
+        return len(old_vec), sum(sizes[:3]), sum(sizes[3:6]), sizes[6], len(units)
     selection, within = {}, None        # level -> (transit links, runs, kept nodes, graph)
     # the old disc's ferries on their levels, a loop of road at each landing (0: another tile's ferries at this
     # tile's border nodes, from ``build_group``)
@@ -2681,6 +2721,60 @@ def numbers_in_turn(tiles: list, spare: list, took: dict) -> tuple:
     return out, None
 
 
+def at_risk_of_blocks(tiles: list, sizes: dict, spare: int, shrink=frozenset()) -> set:
+    """The tiles that the layout can still find too large after ``too_large`` has passed
+    them (``sizes``, ``spare``, ``shrink`` as there; here every tile is given all the
+    spare numbers, as when the tiles are laid out at the same time): those whose bands no
+    longer fit once a block has to hold less than ``xac_tile.BLOCK_BYTES``. The sizes are
+    estimates; where a block of a tile comes out over the format's 32 KB the tile is laid
+    out again with less in each block (``xac_tile.BLOCK_LESS``), and a tile that has no
+    blocks left for that stops the build (France's FR0B, 898,658 bytes in 5 bands: it
+    fits 34 blocks of 30,000 bytes and not of 28,000)."""
+    out, less = set(), xac_tile.BLOCK_BYTES - xac_tile.BLOCK_LESS[1]
+    for t in tiles:
+        k, bands = sizes[t]
+        try:
+            if t in shrink:
+                k = min(k, max(1, sum(xac_tile.allot_blocks(bands, 0, xac_tile.MAX_TILE_BLOCKS, less))))
+            xac_tile.allot_blocks(bands, k, max(0, min(spare, xac_tile.MAX_TILE_BLOCKS - k)), less)
+        except xac_tile.TooMuchData:
+            out.add(t)
+    return out
+
+
+def layouts_that_decide(tiles: list, spare: list, first, lay_out, took_of) -> tuple:
+    """({tile: its layout}, the tile with too much data that stops the build or None) with
+    as few tiles laid out as decide it. ``lay_out(tiles)`` gives {tile: layout} of some
+    tiles, ``took_of(layout)`` the spare numbers a layout took, None for too much data.
+
+    The tiles in ``first`` (``at_risk_of_blocks``) are laid out before the others. When
+    one of them has too much data, only the tiles before it in the tiles' order are laid
+    out as well: they decide whether it is the one that stops the build
+    (``numbers_in_turn``), and the tiles after it are not looked at. The layout of the
+    whole group went on to its end before (France, Dec 26: FR0B was found after 13
+    minutes, the other 552 tiles took 43 minutes more, and all were laid out again with
+    FR0B split). Where the numbers run out before that tile, and where no tile of
+    ``first`` has too much data, all are laid out as before: the result is None and the
+    caller goes by ``numbers_in_turn`` over all of them, so the build ends in every case
+    as it did."""
+    done = {}
+
+    def run(some):
+        some = [t for t in some if t not in done]
+        if some:
+            done.update(lay_out(some))
+    run([t for t in tiles if t in first])
+    large = [t for t in tiles if t in done and took_of(done[t]) is None]
+    if large:
+        upto = tiles[:tiles.index(large[0]) + 1]
+        run(upto)
+        stops = numbers_in_turn(upto, spare, {t: took_of(done[t]) for t in upto})[1]
+        if took_of(done[stops]) is None:
+            return done, stops
+    run(tiles)
+    return done, None
+
+
 def with_numbers(laid: tuple, numbers: dict) -> tuple:
     """A tile's layout (its own members, state, report from ``build(..., own_only=True)``)
     with its extra block numbers exchanged: ``numbers`` {the number it took: the number
@@ -3077,7 +3171,7 @@ def set_border_slots(member: bytes, changes: dict) -> bytes:
 
 CLIP_MARGIN = 0.1           # degrees around a tile's old roads: its part of the extract
 CACHE_VERSION = 23          # bump when what the per-tile phases of build_group compute changes; 8: templates not learned from links far below a main road, 9: nor from links matched to an address building's outline, 10: a loose piece joined by its ways in the order of their ids (the same in every run), 11: a group's search with a link of no length right from both ends, equal routes by the links' order, 12: a loose piece joined in the order a set of its nodes' ids has, as before 10, the same in every run, 13: no road OSM has open to cars takes the word of a disc link closed to them, 14: pieces of road that join nothing left out (osm_tile.drop_isolated), 15: no car park kind above class 5, unpaved on class 6 alone, the pedestrian zone on closed links alone, pair words learned from every link of a kind, 16: a piece like its way's disc piece is a changed road at an old border node where the disc's link has another class (unlike_at), 17: untagged slip roads that cannot be driven one way are two-way (two_way_traps), 18: where the old disc's ferries land the network leads outside (islands keep their classes), 19: the old disc's ferries and car trains are links of the new tile, 20: the way out of a port leads to a main road, a ferry on a quay lands at the border node, 21: the old disc's ferries on the levels it had them on, a loop of road at each landing (ferry_levels), 22: a border node names every level the node across has (pair_slots), 23: a landing whose ferries would make more than seven links at a road node stays a node beside it (MAX_NODE_LINKS)
-LAYOUT_VERSION = 21         # bump when build() changes (the layouts kept in the cache); 3: Cyrillic names (latin.py), 4: V19 punctuation only, 5: old border pairs can gain a level, 6: their marks survive the second read of the slots, 7: a tail for an old node that has the slot without a node of its own, 8: the roads in a file of their own (KeptRoads), 9: Lithuanian street names (lithuanian.py), 10: Lithuania: a street's record by its place (street_records.py), 12: the numbers and names of POIs as the software reads them (xac_refs._width; 11 is taken by #11), 13: names with Å, Æ, Ø, Ä, Ö in the software's order (poi_table.weights), 14: two border nodes at one place each with its own slots at levels 2-4, 15: a street's record by its place in every country, 16: ranges of house numbers as they run along the link, 17: the attribute words of levels 2-4 from their level-1 links, the highest level in those of level 1, 18: no forbidden turn in the selection of levels 2-4, no minor-road flag (pair word 0 bit 12) on a road of class 0-2, 19: the numbers over 255 a street already has (18 is taken by #34), 20: house numbers where the unit shows them nearest to their houses, 21: a record of its own for a street whose house numbers another one of its name and place has
+LAYOUT_VERSION = 25         # bump when build() changes (the layouts kept in the cache); 3: Cyrillic names (latin.py), 4: V19 punctuation only, 5: old border pairs can gain a level, 6: their marks survive the second read of the slots, 7: a tail for an old node that has the slot without a node of its own, 8: the roads in a file of their own (KeptRoads), 9: Lithuanian street names (lithuanian.py), 10: Lithuania: a street's record by its place (street_records.py), 12: the numbers and names of POIs as the software reads them (xac_refs._width; 11 is taken by #11), 13: names with Å, Æ, Ø, Ä, Ö in the software's order (poi_table.weights), 14: two border nodes at one place each with its own slots at levels 2-4, 15: a street's record by its place in every country, 16: ranges of house numbers as they run along the link, 17: the attribute words of levels 2-4 from their level-1 links, the highest level in those of level 1, 18: no forbidden turn in the selection of levels 2-4, no minor-road flag (pair word 0 bit 12) on a road of class 0-2, 19: the numbers over 255 a street already has (18 is taken by #34), 20: house numbers where the unit shows them nearest to their houses, 21: a record of its own for a street whose house numbers another one of its name and place has, 22: Polish street names (polish.py), 23: the levels 3 and 4 of #51 and the islands of #55, and #34's 18, which went in at 21, 25: the carried ferries of #56 with master's layout (24 is #62's)
 _JOB = {}                   # what build_group's worker processes read (inherited by fork)
 
 
@@ -3284,6 +3378,37 @@ def too_large(tiles: list, sizes: dict, spare: int, shrink=frozenset()) -> list:
         except xac_tile.TooMuchData:
             out.append((t, (sum(bands), min(xac_tile.MAX_TILE_BLOCKS, k + spare))))
     return out
+
+
+def may_be_too_large(tiles: list, early: dict) -> list:
+    """[(tile, (bytes, blocks it could need))] for the tiles that could need more than
+    ``xac_tile.MAX_TILE_BLOCKS`` blocks, whatever roads levels 3 and 4 take
+    (``early[t]``: ``build(..., sizes_only="early")``, the network's bytes at the most the
+    levels can make them). The level-2 network's bytes go into up to three bands, one for each of levels 4, 3 and 2 the tile has, and every band
+    starts a block: next to the blocks their sum needs, one more for each of levels 3 and
+    4. A tile this passes fits whatever the searches over the group find (``too_large``
+    with all the numbers it asks for), so no tile is found too large after them, when a
+    split means searching the whole region again; a tile it stops could have fitted (in
+    Germany one tile in thirty), and is split all the same."""
+    out, per = [], xac_tile.BLOCK_BYTES
+    for t in tiles:
+        _, network, middle, rest, levels = early[t]
+        need = sum(-(-b // per) for b in (network, middle, rest)) + (levels if network else 0)
+        if need > xac_tile.MAX_TILE_BLOCKS:
+            out.append((t, (network + middle + rest, need)))
+    return out
+
+
+def beyond_the_early_count(tiles: list, early: dict, sizes: dict) -> tuple:
+    """(the tiles whose bytes after levels 3 and 4 are not within what the check before
+    them counted, (the least, the most) thousandths a network came out under its count).
+    ``early``, ``sizes``: as for ``may_be_too_large`` and ``too_large``. The network's
+    bytes may be fewer than counted (``costliest_words``), never more; the middle band's
+    and the rest's are the same bytes."""
+    after = {t: (sum(sizes[t][1][:3]), sum(sizes[t][1][3:6]), sizes[t][1][6]) for t in tiles}
+    off = [t for t in tiles if after[t][0] > early[t][1] or after[t][1:] != tuple(early[t][2:4])]
+    under = [1000.0 * (early[t][1] - after[t][0]) / early[t][1] for t in tiles if early[t][1]]
+    return off, (min(under, default=0.0), max(under, default=0.0))
 
 
 def blocks_wanted(tiles: list, sizes: dict, shrink=frozenset()) -> int:
@@ -4029,6 +4154,10 @@ def build_group(disc, tiles: list, osm, include=None, simplify_m: Optional[float
     told = native.refresh()             # before any job: a library left behind by an update
     if told and progress is not None:
         progress(told)
+    from . import compiled
+    told = compiled.told()
+    if told and progress is not None:
+        progress(told)
     scratch = None
     if clips is None and (workers > 1 or cache is not None):
         import tempfile
@@ -4232,7 +4361,7 @@ def build_group(disc, tiles: list, osm, include=None, simplify_m: Optional[float
         new_border = {t: set(graphs[t].new_border) for t in tiles}
         moved = {t: dict(getattr(graphs[t], "moved", {})) for t in tiles}
         key_of = {(t, n): graphs[t].free_cuts[n] for v in pairs for t, n in v}
-        del graphs
+        graphs = None                   # (not del: inner functions name it, and Cython refuses that)
         _JOB.pop("graphs")
         # the new border node pairs: one place at levels 3 and 4 wherever both tiles are
         # searched together; at level 2 only between the halves of a split tile, the other
@@ -4278,7 +4407,7 @@ def build_group(disc, tiles: list, osm, include=None, simplify_m: Optional[float
                             marks.append((t, n, level))
                         elif not _placeholder(group[t].border[n], level):
                             tails.add((t, n, level))
-        chosen = {t: ({0: frozenset(quays[t].items())} if t in quays else {}) for t in tiles}
+        chosen, early = {t: ({0: frozenset(quays[t].items())} if t in quays else {}) for t in tiles}, None
         saved, hl.WORKERS = hl.WORKERS, max(workers, 1)     # the searches over the group
         saved_threads, hl.THREADS = hl.THREADS, hl.search_threads()     # the compiled ones: by the cores
         saved_hook = hl.PROGRESS
@@ -4304,6 +4433,42 @@ def build_group(disc, tiles: list, osm, include=None, simplify_m: Optional[float
             for t in tiles:                     # levels 3 and 4 are searched within level 2
                 if isinstance(group[t], _GroupTile):        # without a cache: the tile's input itself
                     group[t].keep(within[t])
+
+            # every tile's size before levels 3 and 4 are searched: a tile found too large
+            # after them is split and the whole region searched again (France: 2 h 27 min a
+            # round, three rounds). What the searches decide of a tile's size is how its
+            # level-2 network falls into the blocks of three bands, and the words of the
+            # links they take (counted at their most, ``costliest_words``), so a tile that
+            # could come out too large is split now (``may_be_too_large``).
+            # ``NTG1_SIZES=late`` leaves the sizes to the check after the searches, as before.
+            if os.environ.get("NTG1_SIZES", "") != "late":
+                def early_of(t):
+                    h = halves.get(t)
+
+                    def estimate():
+                        if cache is None:
+                            nt = inputs[t]
+                        else:
+                            nt = apply_classes(_load(_base_name(t, new_border[t], moved[t]), cache), classes.get(t, {}))
+                            for tm, n, level in marks:
+                                if tm == t:
+                                    nt.tile.border[n][2 * level] |= 1
+                        return build(disc, t, None, sides[t], include, {}, simplify_m, prepared=(nt, {2: within[t]}),
+                                     half={"region": regions[t], "takes_over": h.get("takes_over")} if h else None,
+                                     sizes_only="early")
+                    if cache is None:
+                        return estimate()
+                    key = _stamp(CACHE_VERSION, LAYOUT_VERSION, include_key, simplify_m, t, _input_name(t, new_border[t], moved[t]),
+                                 sorted(map(repr, within[t])), sorted(repr(m) for m in marks if m[0] == t), bool(h))
+                    return _cached("%s-%s-early" % (t, key), estimate, cache)
+                if progress:
+                    progress("checking the size of %d tiles before levels 3 and 4" % len(tiles))
+                early = dict(zip(tiles, _run(early_of, tiles, workers)))
+                over = may_be_too_large(tiles, early)
+                if over:
+                    raise TileTooLarge([t for t, _ in over], "Too much data for the blocks a tile may have, whatever "
+                                       "levels 3 and 4 take: %s" % "; ".join("%s about %d bytes, up to %d blocks" % (t, b, k)
+                                                                             for t, (b, k) in over))
 
             # the disc chooses levels 3 and 4 per region (L3 GRUPPEN in ED722.xah are the 16
             # regions): tiles of different regions are searched apart, so a crossing between
@@ -4367,7 +4532,7 @@ def build_group(disc, tiles: list, osm, include=None, simplify_m: Optional[float
         else:
             for key in ("level2", "level3", "level4"):          # one tile: no search over a group
                 P.finish(progress, key)
-        del group
+        group = None                    # (as graphs above)
         stamps = _JOB.get("stamps")
     finally:
         if "saved" in locals():
@@ -4418,6 +4583,17 @@ def build_group(disc, tiles: list, osm, include=None, simplify_m: Optional[float
     if progress:
         progress("checking the size of %d tiles before the layout" % len(tiles))
     sizes = dict(zip(tiles, _run(sizes_of, tiles, workers)))
+    if early is not None:               # what the check before the searches counted on
+        off, under = beyond_the_early_count(tiles, early, sizes)
+        report["sizes_before_levels"] = {"tiles": len(tiles), "network_under": under, "other_after": off}
+        if progress and os.environ.get("NTG1_SIZES", "") == "both":
+            progress("the networks' bytes after levels 3 and 4: %.2f to %.2f %% under the most the check before them counted"
+                     % (under[0] / 10, under[1] / 10))
+        if off and progress:
+            progress("bytes after levels 3 and 4 that the check before them did not count: %s" % ", ".join(
+                "%s %s, then %s" % (t, list(early[t][1:4]), sizes[t][1]) for t in off[:12]))
+        demand(not off or os.environ.get("NTG1_SIZES", "") != "both",
+               "A tile's bytes after levels 3 and 4 are not within those the check before them counted")
     over = too_large(tiles, sizes, len(spare), set(halves))
     if over:
         # tiles that would fit if the disc had more numbers: no split helps them
@@ -4511,14 +4687,28 @@ def build_group(disc, tiles: list, osm, include=None, simplify_m: Optional[float
         P.plan_units(progress, "layout", {t: size(t) / 1e6 for t in tiles}, workers=workers,
                      cached=None if cache is None else [t for t in tiles if have(t)])
         P.start(progress, "layout", len(tiles))
-        jobs = [(t, spare) for t in tiles if cache is None or not have(t)]
-        results = dict(zip((t for t, _ in jobs), _run(
-            lay_out_own, jobs, workers, lambda job: weight(job[0]), size=lambda job: size(job[0]), report=progress,
-            done=lambda job, result: P.advance(progress, "layout", 1, "%s laid out" % job[0]))))
+
+        def lay_out(some):
+            jobs = [(t, spare) for t in some if cache is None or not have(t)]
+            results = dict(zip((t for t, _ in jobs), _run(
+                lay_out_own, jobs, workers, lambda job: weight(job[0]), size=lambda job: size(job[0]), report=progress,
+                done=lambda job, result: P.advance(progress, "layout", 1, "%s laid out" % job[0]))))
+            for t in some:
+                if t not in results:
+                    P.advance(progress, "layout", 1, "%s laid out (from the cache)" % t)
+                    results[t] = numbers_in(_cached(own_name(t, spare), None, cache)[2])
+            return results
+
+        def took_of(r):
+            return None if isinstance(r, str) else r if isinstance(r, list) else numbers_in(r[2])
+        # the tiles that can still have too much data first: one that has stops the build
+        # before the others are laid out (``layouts_that_decide``)
+        results, stops = layouts_that_decide(tiles, spare, at_risk_of_blocks(tiles, sizes, len(spare), set(halves)),
+                                             lay_out, took_of)
+        if stops is not None:
+            raise TileTooLarge([stops], "%s: %s" % (stops, results[stops]))
         for t in tiles:
-            if t not in results:
-                P.advance(progress, "layout", 1, "%s laid out (from the cache)" % t)
-            r = results[t] if t in results else numbers_in(_cached(own_name(t, spare), None, cache)[2])
+            r = results[t]
             if isinstance(r, str):      # too much data
                 took[t], why[t] = None, r
             elif isinstance(r, list):
