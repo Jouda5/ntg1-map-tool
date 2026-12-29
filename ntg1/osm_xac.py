@@ -511,10 +511,11 @@ def landing_loop(nodes: dict, at: dict, start, reach: float = LOOP_M) -> tuple:
     return tuple(dict.fromkeys(lid for lid, _ in walk)), tuple(sorted(keep - {start}, key=repr))
 
 
-def ferry_levels(nt) -> tuple:
-    """({level: links}, nodes to keep) for levels 2 to 4: what the old disc's ferries need
-    of a tile's higher levels beside the through routes (``level_selection``,
-    ``group_selection``).
+def ferry_levels(nt, quays=None) -> tuple:
+    """({level: links}, nodes to keep, {border node: level}) for levels 2 to 4: what the
+    old disc's ferries need of a tile's higher levels beside the through routes
+    (``level_selection``, ``group_selection``), and the border nodes where its ferries
+    end with the highest level of each.
 
     - A ferry or car-train link of the old disc is on the levels the disc had it on
       (``add_ferries`` notes the level). A level of a build is the through routes between
@@ -525,7 +526,11 @@ def ferry_levels(nt) -> tuple:
       190 m of road and a loop of three links; Naxos' a loop of 130 m, Santorini's the
       road up the cliff. With the landing a node of level 2 that no road of the level
       reaches, the unit found no route from Athens to Naxos town, 600 m from the quay,
-      and one to the quay itself (Dec 29)."""
+      and one to the quay itself (Dec 29).
+    - ``quays``: {border node: level}, where a ferry of another tile ends at a border
+      node of this one (``ferry_quays``; the tile cannot see it on its own): the loop is
+      this tile's. Parikia's ferries are the sea tile's and end at the quay's border
+      node; V19 has 90 m of road and a loop of three links there on Paros' level 2."""
     tile, info = nt.tile, nt.link_info
     levels, keep, top = {2: set(), 3: set(), 4: set()}, set(), {}
     for lid, l in tile.links.items():
@@ -538,13 +543,31 @@ def ferry_levels(nt) -> tuple:
         if level > 1:
             for n in (l.a, l.b):
                 top[n] = max(top.get(n, 1), level)
+    ends = {n: level for n, level in top.items() if n in tile.border}
+    for n, level in (quays or {}).items():
+        if n in tile.border:
+            top[n] = max(top.get(n, 1), level)
     at = car_roads(tile.links, info) if top else {}
     for n in sorted((n for n in top if n in at), key=repr):
         loop, nodes = landing_loop(tile.nodes, at, n)
         for k in range(2, top[n] + 1):
             levels[k].update(loop)
         keep.update(nodes)
-    return levels, keep
+    return levels, keep, ends
+
+
+def ferry_quays(places, ends: dict) -> dict:
+    """{tile: {border node: level}}: the border nodes where another tile's ferry ends,
+    with the ferry's highest level (``ferry_levels``' ``quays``). ``places``: the border
+    nodes that are one place, [(tile, node), ...] each; ``ends``: {tile: {border node:
+    level}} of the tiles' own ferries."""
+    out = collections.defaultdict(dict)
+    for v in places:
+        for t, n in v:
+            level = max((ends.get(t2, {}).get(n2, 1) for t2, n2 in v if t2 != t), default=1)
+            if level > ends.get(t, {}).get(n, 1):
+                out[t][n] = level
+    return dict(out)
 
 
 PORT_ROUNDS = 4         # a port's way is followed through this many tiles (build_group)
@@ -2033,7 +2056,9 @@ def build(disc, tile: str, osm, sides, include=None, report: Optional[dict] = No
             demand(unpack_from(">I", raw, off + 16)[0] + 20 == size, "Level-%d unit with several blocks" % level)
             units[level] = {"b": names, "v": names[0][:-1] + "v", "block": raw[off:off + size], "id": first_id}
     selection, within = {}, None        # level -> (transit links, runs, kept nodes, graph)
-    ferries, keep = ferry_levels(nt)    # the old disc's ferries on their levels, a loop of road at each landing
+    # the old disc's ferries on their levels, a loop of road at each landing (0: another tile's ferries at this
+    # tile's border nodes, from ``build_group``)
+    ferries, keep, _ = ferry_levels(nt, dict(chosen.get(0, ())))
     for level in [2] + sorted(units):
         links = chosen.get(level)
         if links is None and ferries[level]:            # a level searched here: a tile built alone
@@ -3693,15 +3718,15 @@ def _input_job(t):
     in its input: unless it is a half of a split tile, its level-2 links. With a cache
     these are kept there, and the result is (the tile's ``_GroupTile`` for the level-2
     links, the level-2 links, the first link at each new border node, the old border nodes
-    whose road has changed, the ferries' levels: ``ferry_levels``); without one, (the
-    level-2 links, the ferries' levels)."""
+    whose road has changed, the ferries' levels and ends: ``ferry_levels``); without one,
+    (the level-2 links, the ferries' levels and ends)."""
     cuts = _JOB["graphs"][t]
     if _JOB["cache"] is None:
         nt = _JOB["inputs"][t]                          # build_group has put the classes in
     else:
         nt = apply_classes(_load(_base_name(t, cuts.new_border, cuts.moved)), _JOB["classes"].get(t, {}))
 
-    ferries = ferry_levels(nt)[0]
+    ferries, _, ends = ferry_levels(nt)
 
     def make():
         # a new border node is a border node of level 2 as nearly every one of the disc's
@@ -3711,10 +3736,21 @@ def _input_job(t):
             return None
         return level_selection(nt.tile, _JOB["tables"], 2, also=nt.new_border)[0] | ferries[2]
     if _JOB["cache"] is None:
-        return make(), ferries
+        return make(), (ferries, ends)
     level2 = _cached(_input_name(t, cuts.new_border, cuts.moved), make)
     return (_GroupTile(nt.tile, level2 if level2 is not None else set(nt.tile.links)), level2, _link_at(nt),
-            _changed_at(nt), ferries)
+            _changed_at(nt), (ferries, ends))
+
+
+def _quay_job(t):
+    """For a tile with another tile's ferry at a border node (``_JOB["quays"][t]``:
+    (``ferry_quays``, the tile's level-2 links)): (``ferry_levels``' links with them, the
+    tile's ``_GroupTile`` with the level-2 links among them)."""
+    cuts = _JOB["graphs"][t]
+    quays, level2 = _JOB["quays"][t]
+    nt = apply_classes(_load(_base_name(t, cuts.new_border, cuts.moved)), _JOB["classes"].get(t, {}))
+    levels = ferry_levels(nt, quays)[0]
+    return levels, (None if level2 is None else _GroupTile(nt.tile, set(level2) | levels[2]))
 
 
 def _link_at(nt) -> dict:
@@ -4125,6 +4161,31 @@ def build_group(disc, tiles: list, osm, include=None, simplify_m: Optional[float
                 group[t], link_at[t], changed[t] = inputs[t].tile, _link_at(inputs[t]), _changed_at(inputs[t])
             else:
                 group[t], level2[t], link_at[t], changed[t], ferries[t] = result
+        # a ferry that ends at a border node whose roads are the next tile's (a quay): that
+        # tile has the landing's loop of road on the ferry's levels (``ferry_levels``)
+        ends = {t: ferries[t][1] for t in tiles}
+        ferries = {t: ferries[t][0] for t in tiles}
+        quays = {}
+        if any(ends.values()):
+            at_place = collections.defaultdict(list)
+            for t in tiles:
+                nodes = group[t].nodes
+                for n in group[t].border:
+                    at_place[nodes[n]].append((t, n))
+            del nodes
+            quays = ferry_quays([v for v in at_place.values() if len(v) > 1 and any(n in ends[t] for t, n in v)], ends)
+            del at_place
+            _JOB["quays"] = {t: (quays[t], level2[t]) for t in quays}
+            gained = ([(ferry_levels(inputs[t], quays[t])[0], None) for t in sorted(quays)] if cache is None
+                      else _run(_quay_job, sorted(quays), workers, weight, size=size))
+            for t, (levels, tile) in zip(sorted(quays), gained):
+                ferries[t] = levels
+                if level2[t] is not None:
+                    level2[t] = set(level2[t]) | levels[2]
+                    if tile is not None:
+                        group[t] = tile
+            _JOB.pop("quays")
+            report["ferry_quays"] = sum(len(v) for v in quays.values())
         _JOB.pop("inputs", None)
         P.finish(progress, "input")
         new_border = {t: set(graphs[t].new_border) for t in tiles}
@@ -4176,7 +4237,7 @@ def build_group(disc, tiles: list, osm, include=None, simplify_m: Optional[float
                             marks.append((t, n, level))
                         elif not _placeholder(group[t].border[n], level):
                             tails.add((t, n, level))
-        chosen = {t: {} for t in tiles}
+        chosen = {t: ({0: frozenset(quays[t].items())} if t in quays else {}) for t in tiles}
         saved, hl.WORKERS = hl.WORKERS, max(workers, 1)     # the searches over the group
         saved_threads, hl.THREADS = hl.THREADS, hl.search_threads()     # the compiled ones: by the cores
         saved_hook = hl.PROGRESS

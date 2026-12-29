@@ -822,8 +822,8 @@ class RuleTests(unittest.TestCase):
         self.assertEqual(ox.landing_loop(nodes, at, "x"), ((0, 1, 2, 3), ("a", "b")))
         self.assertEqual(ox.landing_loop(nodes, at, ("ferry", 1)), ((), ()))          # at sea
         self.assertEqual(ox.landing_loop(nodes, at, "x", reach=300.0), ((0,), ()))      # too far round: the road to the fork
-        nt = NS(tile=NS(nodes=nodes, links=links), link_info=info)
-        self.assertEqual(ox.ferry_levels(nt), ({2: {8, 0, 1, 2, 3}, 3: {8, 0, 1, 2, 3}, 4: set()}, {"a", "b"}))
+        nt = NS(tile=NS(nodes=nodes, links=links, border={}), link_info=info)
+        self.assertEqual(ox.ferry_levels(nt), ({2: {8, 0, 1, 2, 3}, 3: {8, 0, 1, 2, 3}, 4: set()}, {"a", "b"}, {}))
         # the roundabout the other way round: the same links, driven the other way
         links, info = tile({**roads, 1: ("a", "j", 0x23 | 0x08), 2: ("b", "a", 0x23 | 0x08), 3: ("j", "b", 0x23 | 0x08)})
         self.assertEqual(ox.landing_loop(nodes, ox.car_roads(links, info), "x"), ((0, 3, 2, 1), ("a", "b")))
@@ -834,7 +834,33 @@ class RuleTests(unittest.TestCase):
         self.assertEqual(ox.landing_loop(nodes, ox.car_roads(links, info), "x"), ((0,), ()))
         # no ferry of a level above 1: nothing
         info[8]["level"] = 1
-        self.assertEqual(ox.ferry_levels(NS(tile=NS(nodes=nodes, links=links), link_info=info)), ({2: set(), 3: set(), 4: set()}, set()))
+        self.assertEqual(ox.ferry_levels(NS(tile=NS(nodes=nodes, links=links, border={}), link_info=info)),
+                         ({2: set(), 3: set(), 4: set()}, set(), {}))
+
+    def test_a_quay_of_another_tiles_ferry_has_its_loop_too(self):
+        """Parikia: the ferry is the sea tile's and ends at the quay's border node (q); the port's roads are
+        Paros' tile's, which has the loop on the ferry's levels."""
+        from types import SimpleNamespace as NS
+        from ntg1 import osm_xac as ox
+        from ntg1.xac_tile import TileLink
+        y = 4000000
+        sea = NS(tile=NS(nodes={"q": (0, y), ("ferry", 1): (0, y - 50000), "s": (500, y)},
+                         links={8: TileLink(8, ("ferry", 1), "q", 0x20010C3, (0, 0x400)),
+                                9: TileLink(9, ("ferry", 1), "s", 0x10010C4, (0, 0x400))},
+                         border={"q": [], "s": []}),
+                 link_info={8: dict(tags=None, old=(0, True), names=[], ferry=True, level=2),
+                            9: dict(tags=None, old=(8, True), names=[], ferry=True, level=1)})
+        self.assertEqual(ox.ferry_levels(sea), ({2: {8}, 3: set(), 4: set()}, set(), {"q": 2}))
+        roads = {0: ("Q", "j", 0x23), 1: ("j", "a", 0x23 | 0x08), 2: ("a", "b", 0x23 | 0x08), 3: ("b", "j", 0x23 | 0x08)}
+        land = NS(tile=NS(nodes={"Q": (0, y), "j": (0, y + 90), "a": (-10, y + 105), "b": (10, y + 105), "S": (500, y)},
+                          links={i: TileLink(i, a, b, word) for i, (a, b, word) in roads.items()}, border={"Q": [], "S": []}),
+                  link_info={i: dict(tags={"highway": "tertiary"}, old=None, names=[]) for i in roads})
+        self.assertEqual(ox.ferry_levels(land), ({2: set(), 3: set(), 4: set()}, set(), {}))
+        quays = ox.ferry_quays([[("sea", "q"), ("land", "Q")], [("sea", "s"), ("land", "S")]], {"sea": {"q": 2}, "land": {}})
+        self.assertEqual(quays, {"land": {"Q": 2}})      # not where the ferry of level 1 ends
+        self.assertEqual(ox.ferry_levels(land, quays["land"]), ({2: {0, 1, 2, 3}, 3: set(), 4: set()}, {"a", "b"}, {}))
+        # a ferry cut at a border in the sea ends at both sides' node: no quay
+        self.assertEqual(ox.ferry_quays([[("sea", "q"), ("land", "Q")]], {"sea": {"q": 3}, "land": {"Q": 3}}), {})
 
     def test_the_way_out_of_a_port_has_the_ferrys_class(self):
         """A quay (b, a border node) with the port's service roads b-1-2, a street 2-3 and a main road 3-4;
