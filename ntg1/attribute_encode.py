@@ -22,7 +22,8 @@ Two ways to use it:
 * ``Templates.learn(rows)`` from links of the disc matched to OSM (``osm_match``), then
   ``encode(link, tags, templates)`` for a new road;
 * ``inherit(word, pair, link, tags)`` for an OSM road that matches a road of the disc:
-  keep the disc's word and change only what OSM states explicitly (one-way, maxspeed).
+  keep the disc's word and change only what OSM states explicitly (one-way, maxspeed),
+  and make a main road OSM leaves two-way two-way (``two_way_main_road``).
 
 The routing class drives the router (docs/XAC-ROUTING.md), so ``routing_class`` follows
 the measured distribution per OSM road type (motorway 0, trunk 1, primary 2, secondary 3,
@@ -978,12 +979,30 @@ def ramp_classes(pieces: dict) -> dict:
     return out
 
 
+def two_way_main_road(tags: dict) -> bool:
+    """Whether OSM has a main road (trunk to tertiary, slip roads apart) two-way by its
+    default: no ``oneway`` tag and not a roundabout."""
+    kind = str((tags or {}).get("highway", ""))
+    return kind in ("trunk", "primary", "secondary", "tertiary") and "oneway" not in tags and \
+        tags.get("junction") not in ("roundabout", "circular")
+
+
 def inherit(word: int, pair: tuple, link, tags: dict) -> int:
     """A disc word with what OSM states explicitly: direction when ``oneway`` (or a
-    roundabout / motorway) is tagged, speed when ``maxspeed`` is tagged."""
+    roundabout / motorway) is tagged, speed when ``maxspeed`` is tagged.
+
+    A main road OSM leaves two-way (``two_way_main_road``) is two-way too, whatever the
+    disc's link was. Where the 2017 data had a road as two carriageways and OSM has one
+    two-way way today, the way lies on one carriageway and would take its one direction:
+    the other direction of the main road is then missing. On the Lithuania and Latvia
+    build of Dec 28 that cut A10 (Via Baltica) northbound at Pasvalys, A6 eastbound
+    near Plavinas, A9 eastbound and A17 at Panevezys (23 km of main road in all): the
+    class-0 network ran 649 km from Panevezys to Bauska and 90 km back, and Kaunas-Riga
+    took 574 km against V19's 266. Streets keep the disc's direction: there a one-way
+    street OSM has without its tag is the likelier mistake."""
     tags = tags or {}
     explicit_dir = "oneway" in tags or tags.get("junction") in ("roundabout", "circular") or \
-        tags.get("highway") in ("motorway", "motorway_link")
+        tags.get("highway") in ("motorway", "motorway_link") or two_way_main_road(tags)
     if explicit_dir and link.direction != "closed" and word & 0x18 != 0x18:
         word = (word & ~0x18) | DIRECTION_BITS[link.direction]
         word = (word & ~0x10000) | (0x10000 if link.direction == "both" or link.dual_carriageway else 0)

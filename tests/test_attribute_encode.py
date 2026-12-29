@@ -296,6 +296,20 @@ class RuleTests(unittest.TestCase):
                        {"highway": "residential", "oneway": "yes", "maxspeed": "30"})
         self.assertEqual((w & 0x18, (w >> 5) & 7, w & 0x10000), (0x08, 6, 0))
 
+    def test_a_main_road_osm_leaves_two_way_is_two_way(self):
+        carriageway = 0x020100A4 | 0x10                     # one carriageway of 2017: one-way, backward
+        both = link(direction="both")
+        w = ae.inherit(carriageway, (), both, {"highway": "trunk", "ref": "A10", "lanes": "3"})
+        self.assertEqual((w & 0x18, w & 0x10000), (0, 0x10000))
+        self.assertTrue(ae.two_way_main_road({"highway": "tertiary"}))
+        self.assertFalse(ae.two_way_main_road({"highway": "primary", "junction": "roundabout"}))
+        # a street and a slip road without a tag keep the disc's direction, a tagged road OSM's
+        for tags in ({"highway": "residential"}, {"highway": "trunk_link"}):
+            self.assertFalse(ae.two_way_main_road(tags))
+            self.assertEqual(ae.inherit(carriageway, (), both, tags) & 0x18, 0x10)
+        w = ae.inherit(0x020110A4, (), link(direction="forward"), {"highway": "primary", "oneway": "yes"})
+        self.assertEqual(w & 0x18, 0x08)
+
     def test_roundabout_never_inherits_a_plain_road(self):
         ring, road = {"highway": "tertiary", "junction": "roundabout"}, {"highway": "tertiary"}
         self.assertFalse(ae.may_inherit(ring, ()))                  # old road without pair words
