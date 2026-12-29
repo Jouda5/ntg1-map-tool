@@ -445,6 +445,7 @@ SHORT_JOIN_M = 3000.0      # a way of lower main roads up to this long between t
 DETOUR_TIMES = 10.0         # ... rises to its class where the network's own way is this many times longer ...
 DETOUR_FLOOR_M = 30000.0    # ... and longer by at least this much, one-way rules aside and ...
 DETOUR_HOP_M = 150.0        # ... places of the network this near each other joined (two carriageways)
+THROUGH_TURN = math.radians(30)     # connect_directed(directed="through"): how far the one-way road may turn
 
 
 class _Reached:
@@ -470,7 +471,7 @@ def connect_directed(pieces: dict, anchors=(), levels=LEVELS, report: Optional[d
                      floor: float = RISE_FLOOR_M, most: float = RISE_MOST_M, sink_share: float = SINK_SHARE,
                      own: float = RISE_OWN, compiled: Optional[bool] = None, short: float = SHORT_JOIN_M,
                      detour: float = DETOUR_TIMES, detour_floor: float = DETOUR_FLOOR_M,
-                     hop: float = DETOUR_HOP_M) -> dict:
+                     hop: float = DETOUR_HOP_M, directed: bool = False) -> dict:
     """Routing classes that make the network of every class one piece **in the direction
     of travel**: from any link of class <= k every other is reached over links of class
     <= k, one-ways respected.
@@ -722,6 +723,32 @@ def connect_directed(pieces: dict, anchors=(), levels=LEVELS, report: Optional[d
 
     inf = float("inf")
 
+    def heading(x, y):
+        (ax, ay), (bx, by) = place[x], place[y]
+        return math.atan2(by - ay, bx - ax)
+
+    def turn(h1, h2):
+        return abs((h1 - h2 + math.pi) % (2 * math.pi) - math.pi)
+
+    def through(u, v, came) -> bool:
+        """Whether the lower way u -> v (``came``) is one-way pieces only, between roads of
+        class <= k that come into u and go on from v in about its heading: a few metres of
+        one carriageway or one-way street at a lower class (DN2 in Bacau, where the road
+        splits into two one-way streets), not a junction's slip road that turns off."""
+        if not place or u not in place or v not in place:
+            return False
+        x = v
+        while x != u:
+            p, x = came[x]
+            if pieces[ids[p]][4] not in (1, -1):
+                return False
+        ins = [heading(x, u) for x, p in bwd[u] if cls[p] <= k and drivable[p] and x in place]
+        outs = [heading(v, y) for y, p in fwd[v] if cls[p] <= k and drivable[p] and y in place]
+        if not ins or not outs or place[u] == place[v]:
+            return False
+        h = heading(u, v)
+        return any(turn(a, h) <= THROUGH_TURN for a in ins) and any(turn(h, b) <= THROUGH_TURN for b in outs)
+
     def short_joins(core, k: int, ways: list) -> int:
         """Raise to k the short ways of lower main roads between places of the core that
         the class <= k network joins only by a long way round; the number of pieces raised.
@@ -784,8 +811,26 @@ def connect_directed(pieces: dict, anchors=(), levels=LEVELS, report: Optional[d
                     if nd <= limit and nd < far.get(y, inf):
                         far[y] = nd
                         heapq.heappush(heap, (nd, y))
+            gone, back = {}, {}
+            if directed:                            # one way only: as driven, there and back
+                for start, adj, out in ((u, fwd, gone), (u, bwd, back)):
+                    out[start] = 0.0
+                    heap = [(0.0, start)]
+                    while heap:
+                        d, x = heapq.heappop(heap)
+                        if d > out[x]:
+                            continue
+                        for y, p in adj[x]:
+                            if cls[p] > k or not drivable[p]:
+                                continue
+                            nd = d + length[p]
+                            if nd <= limit and nd < out.get(y, inf):
+                                out[y] = nd
+                                heapq.heappush(heap, (nd, y))
             for v in sorted(found):
-                if far.get(v, inf) <= bound[v]:
+                if far.get(v, inf) <= bound[v] and not (directed and gone.get(v, inf) > bound[v] and
+                                                        back.get(v, inf) <= bound[v] and
+                                                        (directed != "through" or through(u, v, came))):
                     continue
                 x, up = v, []
                 while x != u:
@@ -795,7 +840,7 @@ def connect_directed(pieces: dict, anchors=(), levels=LEVELS, report: Optional[d
                         up.append(ids[p])
                 count += len(up)
                 if up:
-                    ways.append((found[v], far.get(v, inf), up))
+                    ways.append((found[v], far.get(v, inf) if far.get(v, inf) > bound[v] else -gone.get(v, inf), up))
         return count
 
     for k in levels:
