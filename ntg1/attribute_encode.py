@@ -987,7 +987,7 @@ def two_way_main_road(tags: dict) -> bool:
         tags.get("junction") not in ("roundabout", "circular")
 
 
-def inherit(word: int, pair: tuple, link, tags: dict) -> int:
+def inherit(word: int, pair: tuple, link, tags: dict, osm_two_way: bool = True) -> int:
     """A disc word with what OSM states explicitly: direction when ``oneway`` (or a
     roundabout / motorway) is tagged, speed when ``maxspeed`` is tagged.
 
@@ -999,10 +999,12 @@ def inherit(word: int, pair: tuple, link, tags: dict) -> int:
     near Plavinas, A9 eastbound and A17 at Panevezys (23 km of main road in all): the
     class-0 network ran 649 km from Panevezys to Bauska and 90 km back, and Kaunas-Riga
     took 574 km against V19's 266. Streets keep the disc's direction: there a one-way
-    street OSM has without its tag is the likelier mistake."""
+    street OSM has without its tag is the likelier mistake. ``osm_two_way`` False: not where
+    OSM has a one-way way of the road's name running against it beside it
+    (``osm_xac.beside_one_way``), likely the other carriageway with its tag missing."""
     tags = tags or {}
     explicit_dir = "oneway" in tags or tags.get("junction") in ("roundabout", "circular") or \
-        tags.get("highway") in ("motorway", "motorway_link") or two_way_main_road(tags)
+        tags.get("highway") in ("motorway", "motorway_link") or (osm_two_way and two_way_main_road(tags))
     if explicit_dir and link.direction != "closed" and word & 0x18 != 0x18:
         word = (word & ~0x18) | DIRECTION_BITS[link.direction]
         word = (word & ~0x10000) | (0x10000 if link.direction == "both" or link.dual_carriageway else 0)

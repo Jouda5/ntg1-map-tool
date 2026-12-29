@@ -193,6 +193,7 @@ def new_tile_input(disc, member_name: str, osm, sides, templates: Optional[ae.Te
         edges_at[e.from_].append((e, 0))
         edges_at[e.to].append((e, 1))
 
+    beside = beside_one_way(glinks, graph.nodes)
     links, info = {}, {}
     for lid, a, b, tags, wid in glinks:
         if wid is None:                 # connector to an unreached border node
@@ -209,7 +210,7 @@ def new_tile_input(disc, member_name: str, osm, sides, templates: Optional[ae.Te
             e, same = matched[lid]
             ad = e.attributeDecoding
             word = ad["expandedDictionaryWord"] if same else _flip(ad["expandedDictionaryWord"])
-            word = ae.inherit(word, (), link, tags)
+            word = ae.inherit(word, (), link, tags, osm_two_way=lid not in beside)
             pair, lst = tuple(ad["pairWords"] or ()), tuple(ad["listWords"] or ())
             info[lid] = dict(tags=tags, old=(e.recordOffset, same), names=list(e.nameIDs))
         else:
@@ -287,6 +288,82 @@ def new_tile_input(disc, member_name: str, osm, sides, templates: Optional[ae.Te
               "classes_joined": sum(1 for i in info.values() if "joined" in i)}
     return NewTile(tile, info, dict(graph.border), {n: graph.free_cuts[n] for n in new_border}, joined,
                    templates=templates)
+
+
+PARALLEL_M = 40.0          # beside_one_way: how far apart the two carriageways of one road lie at most
+PARALLEL_RUN_M = 100.0     # ... and how long the other one runs beside at least
+
+
+def beside_one_way(glinks, nodes) -> set:
+    """The links of a main road OSM leaves two-way (``attribute_encode.two_way_main_road``)
+    beside a way of the same name or number that OSM has one-way against the link's drawn
+    direction, within PARALLEL_M, over at least PARALLEL_RUN_M of such ways, and with no
+    one-way way of that name running the link's own way there. Such a link is likely the
+    other carriageway with its oneway tag missing, and keeps the disc's direction
+    (``inherit``): made two-way it would send drivers against the traffic. A junction's
+    flared approach, where a short one-way piece runs beside the two-way road, is too short
+    to count. Over the Czech inputs of Dec 25 this keeps 12 of the 569 links the rule would
+    open (0.8 km, such as Lidicka and Banskobystricka in Brno and Pocernicka in Prague); over Lithuania and
+    Latvia (Dec 28) 3 of 382."""
+    def unit(a, b):
+        (ax, ay), (bx, by) = nodes[a], nodes[b]
+        n = math.hypot(bx - ax, by - ay)
+        return ((bx - ax) / n, (by - ay) / n, n) if n else None
+    def names(tags):
+        return {tags.get("ref"), tags.get("name")} - {None, ""}
+    cells, one_way = collections.defaultdict(list), {}
+    for lid, a, b, tags, wid in glinks:
+        tags = tags or {}
+        ow = tags.get("oneway")
+        if ow not in ("yes", "1", "true", "-1") or tags.get("junction") in ("roundabout", "circular") \
+                or str(tags.get("highway", "")).endswith("_link") or not names(tags):
+            continue
+        u = unit(a, b)
+        if u is None:
+            continue
+        dx, dy, n = u
+        if ow == "-1":
+            dx, dy = -dx, -dy
+        one_way[lid] = (a, b, dx, dy, n, names(tags))
+        (ax, ay), steps = nodes[a], int(n // (PARALLEL_M / 2)) + 1
+        bx, by = nodes[b]
+        for c in {(int((ax + (bx - ax) * k / steps) // PARALLEL_M), int((ay + (by - ay) * k / steps) // PARALLEL_M))
+                  for k in range(steps + 1)}:
+            cells[c].append(lid)
+    out = set()
+    for lid, a, b, tags, wid in glinks:
+        if not ae.two_way_main_road(tags) or not names(tags):
+            continue
+        u = unit(a, b)
+        if u is None:
+            continue
+        dx, dy, n = u
+        (ax, ay), (bx, by) = nodes[a], nodes[b]
+        mx, my = (ax + bx) / 2, (ay + by) / 2
+        against, along = 0.0, False
+        seen = set()
+        for cx in range(int(mx // PARALLEL_M) - 1, int(mx // PARALLEL_M) + 2):
+            for cy in range(int(my // PARALLEL_M) - 1, int(my // PARALLEL_M) + 2):
+                for o in cells.get((cx, cy), ()):
+                    if o in seen or o == lid:
+                        continue
+                    seen.add(o)
+                    oa, ob, ex, ey, m, nm = one_way[o]
+                    cos = dx * ex + dy * ey
+                    if abs(cos) < 0.9 or not (nm & names(tags)):
+                        continue
+                    (px, py), (qx, qy) = nodes[oa], nodes[ob]
+                    t = max(0.0, min(1.0, ((mx - px) * (qx - px) + (my - py) * (qy - py)) / (m * m)))
+                    d = math.hypot(mx - px - t * (qx - px), my - py - t * (qy - py))
+                    if not 3.0 < d <= PARALLEL_M:
+                        continue
+                    if cos < 0:
+                        against += m
+                    else:
+                        along = True
+        if against >= PARALLEL_RUN_M and not along:
+            out.add(lid)
+    return out
 
 
 def two_way_traps(glinks, border=()) -> set:
@@ -2313,7 +2390,7 @@ def set_border_slots(member: bytes, changes: dict) -> bytes:
 
 
 CLIP_MARGIN = 0.1           # degrees around a tile's old roads: its part of the extract
-CACHE_VERSION = 18          # bump when what the per-tile phases of build_group compute changes; 8: templates not learned from links far below a main road, 9: nor from links matched to an address building's outline, 10: a loose piece joined by its ways in the order of their ids (the same in every run), 11: a group's search with a link of no length right from both ends, equal routes by the links' order, 12: a loose piece joined in the order a set of its nodes' ids has, as before 10, the same in every run, 13: no road OSM has open to cars takes the word of a disc link closed to them, 14: pieces of road that join nothing left out (osm_tile.drop_isolated), 15: no car park kind above class 5, unpaved on class 6 alone, the pedestrian zone on closed links alone, pair words learned from every link of a kind, 16: a piece like its way's disc piece is a changed road at an old border node where the disc's link has another class (unlike_at), 17: untagged slip roads that cannot be driven one way are two-way (two_way_traps), 18: a main road OSM leaves two-way is two-way whatever the disc's link was (attribute_encode.two_way_main_road)
+CACHE_VERSION = 18          # bump when what the per-tile phases of build_group compute changes; 8: templates not learned from links far below a main road, 9: nor from links matched to an address building's outline, 10: a loose piece joined by its ways in the order of their ids (the same in every run), 11: a group's search with a link of no length right from both ends, equal routes by the links' order, 12: a loose piece joined in the order a set of its nodes' ids has, as before 10, the same in every run, 13: no road OSM has open to cars takes the word of a disc link closed to them, 14: pieces of road that join nothing left out (osm_tile.drop_isolated), 15: no car park kind above class 5, unpaved on class 6 alone, the pedestrian zone on closed links alone, pair words learned from every link of a kind, 16: a piece like its way's disc piece is a changed road at an old border node where the disc's link has another class (unlike_at), 17: untagged slip roads that cannot be driven one way are two-way (two_way_traps), 18: a main road OSM leaves two-way is two-way whatever the disc's link was (attribute_encode.two_way_main_road), unless a one-way way of its name runs against it beside it (beside_one_way)
 LAYOUT_VERSION = 18         # bump when build() changes (the layouts kept in the cache); 3: Cyrillic names (latin.py), 4: V19 punctuation only, 5: old border pairs can gain a level, 6: their marks survive the second read of the slots, 7: a tail for an old node that has the slot without a node of its own, 8: the roads in a file of their own (KeptRoads), 9: Lithuanian street names (lithuanian.py), 10: Lithuania: a street's record by its place (street_records.py), 12: the numbers and names of POIs as the software reads them (xac_refs._width; 11 is taken by #11), 13: names with Å, Æ, Ø, Ä, Ö in the software's order (poi_table.weights), 14: two border nodes at one place each with its own slots at levels 2-4, 15: a street's record by its place in every country, 16: ranges of house numbers as they run along the link, 17: the attribute words of levels 2-4 from their level-1 links, the highest level in those of level 1, 18: no forbidden turn in the selection of levels 2-4, no minor-road flag (pair word 0 bit 12) on a road of class 0-2
 _JOB = {}                   # what build_group's worker processes read (inherited by fork)
 
