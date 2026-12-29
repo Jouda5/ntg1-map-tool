@@ -873,3 +873,47 @@ road to the south roundabout. The unit knows the restriction and turned
 at the next roundabout east. The searches (Python and compiled,
 `ntg1_through_turns_1`) now skip forbidden turns at every level; with
 them the same search takes the legal slip road.
+
+## Islands and ferries (Dec 28)
+
+**Crete had no route of 80 km.** On the Greek images up to `lv4f-GR` the unit
+found no route from Iraklio to Rethymno (V19: 81.8 km): its search gave up
+after about 17,800 expansions. Far from the ends of a trip the unit drives
+only links of class 0–3, and Crete had none, at any level: V19 has 359 km
+of class 1, 725 km of class 2 and 3,470 km of class 3 there.
+
+The cause is the search over the group's class networks
+(`attribute_encode.connect_directed`). A part of a class network that no
+road joins to the largest one sinks by a class, level after level, unless
+it leads outside the build or is longer than a tenth of the core. On V19
+an island's network leads outside by its ferries. A build writes none
+(OSM's extracts hold roads alone), so every island was a stranded part and
+all its main roads ended at class 4.
+
+**The rule.** Where a ferry of the old disc landed, the roads lead
+outside too:
+
+- `osm_xac.ferry_landings`: the places where a ferry or car train of the
+  old tile (pair word 1, bits 10 and 9) meets a road, and its ends at
+  border nodes, each with the ferry's routing class. V19's Greek tiles
+  have 205 landings; Iraklio's is of class 1, Souda's of class 2.
+- `osm_xac.port_landings`: an end at a border node that the neighbouring
+  tile has as a road is a port too. The ferries lie in large tiles of the
+  sea: Iraklio's ends at a border node between the Aegean's tile `GR0U`
+  and the town's `GR3E`.
+- `osm_xac.landing_nodes`: the nodes of the main roads within 2 km of a
+  landing.
+- `connect_directed(landings=…)`: at each level from the ferry's class on,
+  the longest stranded part with a node at a landing counts as leading
+  outside, unless the core itself has a node there (the mainland's end of
+  the ferry). The nearest road alone will not do: at Iraklio that is a
+  connector of 19 m.
+
+On the eleven tiles around Crete, made from the extract of Dec 2026 and
+searched with a stand-in for the mainland, all 6,560 km of main roads end
+at class 4 without the rule; with it 305 km stay at class 1, 628 km at
+class 2 and 3,227 km at class 3.
+
+The rule keeps the classes; it does not make the island's networks whole.
+Its fragments are not joined to each other as the mainland's are, because
+raising looks for a way to the core, and there is none without the ferry.
