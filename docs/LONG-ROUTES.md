@@ -1111,6 +1111,19 @@ border node and sails to Chios and back (249 km, V19 39; from the town
 38 km as on V19): V19 has a few metres of road in the sea's tile before the
 border node.
 
+The fifth build (Dec 29, 66 minutes, before #57 and #62 were merged in)
+confirms both: Santorini port to Fira 8.8 km (V19 8.6), Fira to Naxos port
+101.9 (101.7), Iraklio to Fira 135.8 (135.6), Syros to Santorini port 173.4
+(173.3), Athens to Santorini 350.2 (366.3), Athens to Skiathos 400.4
+(399.7) and to Skopelos 442.2 (435.8), Skiathos port to Athens 403.9
+(403.4); none of these found a route on the fourth build. Of the 101 test
+routes 97 find a route (83 before, 96 on V19) and none is lost; the four
+without one are at Kerkyra's old town. Mykonos to Naxos port finds no
+route on V19 either. So what stopped the unit at Santorini was at that one
+quay node (13 links, a record of 118 words); which of the two it is stays
+unknown, as each alone is passed elsewhere. Rafina to Santorini port takes
+Piraeus' ferry like Rafina to Naxos (374.7 km, V19 323.7).
+
 Not carried: ferries that OSM has and V19 has not (`route=ferry` is not
 read), and a landing whose port has no way out over roads open to cars
 within 3 km, which keeps its ferry and the island rule's classes. V19 has
