@@ -294,11 +294,22 @@ reference rebuilders in `ntg1/xac_refs.py`, tests `tests/test_osm_xac.py`.
    nodes (a motorway). Two tiles' areas have to be each other's reverse (a
    place in one of them and not in the other), which takes two things
    (Dec 4 night):
-   - the neighbours are all detailed tiles whose boxes come within 3,000
-     units of the tile's, not only those it shares a border node with.
-     `CZ18` and `CZ1B` lie side by side along a military area with no old
-     road between them: each took the other's roads for its own, and 655
-     road nodes of a 12 × 10 km area were built into both;
+   - the neighbours are all detailed tiles whose boxes come within the
+     clip margin (0.1 degrees) and 3,000 units of the tile's (`side_pad`),
+     not only those it shares a border node with. `CZ18` and `CZ1B` lie
+     side by side along a military area with no old road between them:
+     each took the other's roads for its own, and 655 road nodes of a
+     12 × 10 km area were built into both. Until Dec 29 the distance was
+     the 3,000 units alone, and two tiles 3 to 11 km apart were no
+     neighbours although each one's roads lay within the other's part of
+     the extract: over the strait between north Evia (`GR1U`) and
+     Skopelos (`GR1Z`), 4.9 km wide, a Greek build held 285 km of Evia's
+     roads a second time in `GR1Z` and 142 km of Skopelos' in `GR1U`,
+     each copy joined to nothing. Counted from V19's own roads under the
+     old rule: Greece 261 km in four pairs of tiles, Italy 82 km (70 of
+     them roads of the Swiss tile `CH10` in `IT0D`), Sweden 16 km,
+     Finland 6 km; none in Czechia, Croatia, Denmark, Estonia or Norway
+     (OSM has about twice V19's roads);
    - a point that the tile and a neighbour both have is left out, as the
      border nodes are (the disc has other nodes of two tiles at one place).
      Counted for both, it made each tile claim the roads around it.
