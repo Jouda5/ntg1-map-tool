@@ -97,6 +97,64 @@ class RuleTests(unittest.TestCase):
         self.assertEqual([ae.main_road_class({"highway": h}) for h in ("motorway", "primary_link", "tertiary", "service")],
                          [0, 2, 4, None])
 
+    def test_a_short_way_the_network_goes_round_one_way(self):
+        """DN2 in Bacau: two one-way streets 40 m apart with cross streets, and 50 m of the
+        northbound one at class 2. Class 0 goes 100 km round north and 130 m back: the
+        piece rises to 0 (directed "through"). A two-way piece there is no carriageway,
+        and the undirected measure alone (directed False) sees no detour at all."""
+        km = 1000.0
+
+        def town(travel):
+            return {"n0": ("s0", "s1", 500.0, 0, 1, 0, (0, 0), (0, 500)),
+                    "gap": ("s1", "s2", 50.0, 2, travel, 2, (0, 500), (0, 550)),
+                    "n2": ("s2", "s3", 500.0, 0, 1, 0, (0, 550), (0, 1050)),
+                    "m3": ("t3", "t2", 500.0, 0, 1, 0, (40, 1050), (40, 550)),
+                    "m2": ("t2", "t1", 50.0, 0, 1, 0, (40, 550), (40, 500)),
+                    "m1": ("t1", "t0", 500.0, 0, 1, 0, (40, 500), (40, 0)),
+                    "x1": ("s1", "t1", 40.0, 0, 0, 0, (0, 500), (40, 500)),
+                    "x2": ("s2", "t2", 40.0, 0, 0, 0, (0, 550), (40, 550)),
+                    "a": ("S", "s0", 100.0, 0, 1, 0, (20, -100), (0, 0)),
+                    "b": ("t0", "S", 100.0, 0, 1, 0, (40, 0), (20, -100)),
+                    "c": ("s3", "N", 100.0, 0, 1, 0, (0, 1050), (20, 1150)),
+                    "d": ("N", "t3", 100.0, 0, 1, 0, (20, 1150), (40, 1050)),
+                    "r1": ("S", "M", 50 * km, 0, 0, 0, (20, -100), (50 * km, 500)),
+                    "r2": ("M", "N", 50 * km, 0, 0, 0, (50 * km, 500), (20, 1150))}
+        report = {}
+        self.assertEqual(ae.connect_directed(town(1), levels=(0,), report=report), {"gap": 0})
+        self.assertEqual([(w[0], w[2]) for w in report[0]["short_ways"]], [(50.0, ["gap"])])
+        self.assertEqual(ae.connect_directed(town(1), levels=(0,), directed=False), {})
+        self.assertEqual(ae.connect_directed(town(0), levels=(0,)), {})
+        self.assertEqual(ae.connect_directed(town(0), levels=(0,), directed=True), {"gap": 0})
+
+    def test_a_short_way_where_the_network_goes_round(self):
+        """Two places of the class-0 network 300 m apart over a secondary road, and 180 km
+        apart over class 0 alone (a ring of 360 km; Preseka: road R2246 between the old road from Kicevo and
+        the A2): the secondary road rises to 0. A U-turn between two carriageways 30 m
+        apart is no such way, nor a network whose own way is short enough."""
+        km = 1000.0
+        loop = {"l%d" % i: ("p%d" % i, "p%d" % (i + 1), 2 * km, 0, 0, 0) for i in range(12)}
+        loop["l11"] = ("p11", "p0", 2 * km, 0, 0, 0)           # a ring of 24 km, both ways
+        gap = {"g": ("p0", "q", 150.0, 3, 0, 3), "h": ("q", "p6", 150.0, 3, 0, 3)}
+        report = {}
+        got = ae.connect_directed(dict(loop, **gap), report=report, levels=(0,))
+        self.assertEqual(got, {}, "p0 and p6 are 12 km apart: not 30 km more than 300 m")
+        far = dict(loop, **{"l%d" % i: ("p%d" % i, "p%d" % (i + 1), 30 * km, 0, 0, 0) for i in range(11)})
+        far["l11"] = ("p11", "p0", 30 * km, 0, 0, 0)
+        got = ae.connect_directed(dict(far, **gap), report=report, levels=(0,))
+        self.assertEqual(got, {"g": 0, "h": 0})
+        self.assertEqual([(w[0], sorted(w[2])) for w in report[0]["short_ways"]], [(300.0, ["g", "h"])] * 1)
+        self.assertEqual(ae.connect_directed(dict(far, **gap), levels=(0,), short=0), {})
+        # a motorway: two one-way carriageways 30 m apart that turn into each other 180 km on
+        east = {"e%d" % i: ("e%d" % i, "e%d" % (i + 1), 10 * km, 0, 1, 0, (i * 10 * km, 0), ((i + 1) * 10 * km, 0))
+                for i in range(18)}
+        west = {"w%d" % i: ("w%d" % (i + 1), "w%d" % i, 10 * km, 0, 1, 0, ((i + 1) * 10 * km, 30), (i * 10 * km, 30))
+                for i in range(18)}
+        ends = {"u0": ("e18", "w18", 30.0, 0, 1, 0, (180 * km, 0), (180 * km, 30)),
+                "u1": ("w0", "e0", 30.0, 0, 1, 0, (0, 30), (0, 0))}
+        bridge = {"b": ("e9", "w9", 400.0, 3, 0, 3, (90 * km, 0), (90 * km, 30))}     # over an interchange
+        self.assertEqual(ae.connect_directed(dict(east, **west, **ends, **bridge), levels=(0,)), {})
+        self.assertEqual(ae.connect_directed(dict(east, **west, **ends, **bridge), levels=(0,), hop=0), {"b": 0})
+
     def test_the_network_of_a_class_can_be_driven_both_ways(self):
         km = 1000.0
         # motorway A between two crossings abroad ("in", "out"), one carriageway each way
@@ -117,7 +175,7 @@ class RuleTests(unittest.TestCase):
         report = {}
         got = ae.connect_directed(dict(a, **b, **ramps), anchors={"in", "out"}, report=report)
         self.assertEqual(got, {"on": 0, "off": 0})
-        self.assertEqual(report[0], {"raised": 2, "sunk": 0, "parts_left": 0, "left": []})
+        self.assertEqual(report[0], {"raised": 2, "sunk": 0, "short": 0, "short_ways": [], "parts_left": 0, "left": []})
         done = dict(a, **b, **ramps)
         done.update(on=("e1", "b1", 400.0, 0, 1, 1), off=("c1", "e2", 500.0, 0, 1, 1))
         self.assertEqual(ae.connect_directed(done, anchors={"in", "out"}), {})
@@ -266,6 +324,20 @@ class RuleTests(unittest.TestCase):
         w = ae.inherit(disc, (), link(direction="forward", speed_category=7),
                        {"highway": "residential", "oneway": "yes", "maxspeed": "30"})
         self.assertEqual((w & 0x18, (w >> 5) & 7, w & 0x10000), (0x08, 6, 0))
+
+    def test_a_main_road_osm_leaves_two_way_is_two_way(self):
+        carriageway = 0x020100A4 | 0x10                     # one carriageway of 2017: one-way, backward
+        both = link(direction="both")
+        w = ae.inherit(carriageway, (), both, {"highway": "trunk", "ref": "A10", "lanes": "3"})
+        self.assertEqual((w & 0x18, w & 0x10000), (0, 0x10000))
+        self.assertTrue(ae.two_way_main_road({"highway": "tertiary"}))
+        self.assertFalse(ae.two_way_main_road({"highway": "primary", "junction": "roundabout"}))
+        # a street and a slip road without a tag keep the disc's direction, a tagged road OSM's
+        for tags in ({"highway": "residential"}, {"highway": "trunk_link"}):
+            self.assertFalse(ae.two_way_main_road(tags))
+            self.assertEqual(ae.inherit(carriageway, (), both, tags) & 0x18, 0x10)
+        w = ae.inherit(0x020110A4, (), link(direction="forward"), {"highway": "primary", "oneway": "yes"})
+        self.assertEqual(w & 0x18, 0x08)
 
     def test_roundabout_never_inherits_a_plain_road(self):
         ring, road = {"highway": "tertiary", "junction": "roundabout"}, {"highway": "tertiary"}

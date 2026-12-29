@@ -546,7 +546,8 @@ class RuleTests(unittest.TestCase):
         b.link_info[1] = dict(b.link_info[1], tags=dict(mw, access="no"))   # a section OSM closes: left out
         self.assertEqual(sorted(ox.class_view(b)[0]), [0, 2, 3])
         b.link_info[1] = dict(b.link_info[1], tags=mw)
-        self.assertEqual(views["B"][0][3][3:], (0, -1, 0, False))           # class, travel b -> a, motorway, no ferry
+        self.assertEqual(views["B"][0][3][3:6], (0, -1, 0))                  # class, travel b -> a, motorway
+        self.assertIs(views["B"][0][3][8], False)                           # no ferry
         report = {}
         classes = ox.group_classes(views, report=report)
         self.assertEqual(classes, {"B": {1: 0}})
@@ -835,9 +836,10 @@ class RuleTests(unittest.TestCase):
         (4 km, class 1) that no piece joins to the quay: the island's road stays, as the core has only the stub
         there. A stray kilometre at the mainland's port sinks: the core's roads are there themselves."""
         from ntg1 import attribute_encode as ae
-        pieces = {"main": ("m0", "m1", 100000.0, 1, 0, 1, False), "ferry": ("m1", "q", 50000.0, 1, 0, None, True),
-                  "stub": ("q", "s", 100.0, 1, 0, None, False), "island": ("i0", "i1", 4000.0, 1, 0, 1, False),
-                  "stray": ("t0", "t1", 1000.0, 1, 0, 1, False)}
+        pieces = {"main": ("m0", "m1", 100000.0, 1, 0, 1), "ferry": ("m1", "q", 50000.0, 1, 0, None),
+                  "stub": ("q", "s", 100.0, 1, 0, None), "island": ("i0", "i1", 4000.0, 1, 0, 1),
+                  "stray": ("t0", "t1", 1000.0, 1, 0, 1)}
+        pieces = {i: p + (None, None, i == "ferry") for i, p in pieces.items()}     # no places; which one is a ferry
         landings = [(1, ["q", "s", "i0"]), (1, ["m1", "t0"])]
         for compiled in (False, None):
             self.assertEqual(ae.connect_directed(pieces, {"m0": "north"}, compiled=compiled, landings=landings),
@@ -846,7 +848,7 @@ class RuleTests(unittest.TestCase):
             self.assertEqual(ae.connect_directed(plain, {"m0": "north"}, compiled=compiled, landings=landings),
                              {"stray": 4, "island": 4})
             # a ferry that joins nothing is no part to keep: it sinks, the island's road stays
-            lone = {**pieces, "ferry": ("x", "y", 5000.0, 1, 0, None, True)}
+            lone = {**pieces, "ferry": ("x", "y", 5000.0, 1, 0, None, None, None, True)}
             self.assertEqual(ae.connect_directed(lone, {"m0": "north"}, compiled=compiled,
                                                  landings=[(1, ["i0", "y"])]),
                              {"stray": 4, "stub": 4, "ferry": 4})
@@ -1707,3 +1709,20 @@ class DiscTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class BesideOneWayTests(unittest.TestCase):
+    def test_a_two_way_main_road_beside_its_other_carriageway_keeps_the_disc_direction(self):
+        from ntg1 import osm_xac
+        nodes = {1: (0, 0), 2: (200, 0), 3: (200, 20), 4: (0, 20), 5: (0, 300), 6: (200, 300), 7: (220, 320), 8: (210, 315)}
+        road = {"highway": "secondary", "name": "Lidicka"}
+        links = [(1, 1, 2, road, 1),                                            # untagged, eastwards
+                 (2, 3, 4, dict(road, oneway="yes", highway="residential"), 2),  # 20 m beside, one-way west
+                 (3, 5, 6, road, 3),                                            # alone: OSM's two-way stands
+                 (4, 6, 7, road, 3), (5, 7, 8, dict(road, oneway="yes"), 4)]    # a short flared piece only
+        self.assertEqual(osm_xac.beside_one_way(links, nodes), {1})
+        # the same way one-way in the link's own direction too: a junction's island, not a carriageway
+        links.append((6, 4, 3, dict(road, oneway="-1"), 5))
+        nodes[9], nodes[10] = (0, -15), (200, -15)
+        links.append((7, 9, 10, dict(road, oneway="yes"), 6))
+        self.assertEqual(osm_xac.beside_one_way(links, nodes), set())
