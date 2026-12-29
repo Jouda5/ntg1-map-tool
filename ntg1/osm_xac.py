@@ -1702,7 +1702,7 @@ UNIT_BYTES = 32000                      # estimate up to which one block is trie
 
 def level2_tile(tile, runs, graph, tables, old_level2, dictionary, headers: Optional[list] = None,
                 spare: Optional[list] = None, layout: Optional[dict] = None, region=None,
-                new_tails: Optional[dict] = None, shrink: bool = False) -> tuple:
+                new_tails: Optional[dict] = None, shrink: bool = False, sizes_only: bool = False) -> tuple:
     """Vector block payloads and LLinks of the new level-2 tile. ``old_level2``: the old
     ``_2`` member's decoded map and its first raw block (for the header and the border
     tails). ``headers``: the 56-byte headers of the level's old blocks when it has several
@@ -1713,7 +1713,8 @@ def level2_tile(tile, runs, graph, tables, old_level2, dictionary, headers: Opti
     blocks the data needs.
 
     None when the level has neither a link nor a border node (a half of a split tile
-    whose side has no through route and none of the parent's crossings at the level)."""
+    whose side has no through route and none of the parent's crossings at the level).
+    ``sizes_only``: the estimated bytes of the level alone (0 for None)."""
     from .local_records import (SPEED_KMH, SPEED_LIMITS, WIDE_CONTROL, GLink, Graph, encode_base4,
                                 short_records, wide_records, wide_words)
     from . import higher_levels as hl
@@ -1796,7 +1797,7 @@ def level2_tile(tile, runs, graph, tables, old_level2, dictionary, headers: Opti
         for k, tail in enumerate(left if len(tails_here) > 1 or not at_place.get((x, y)) else ()):
             nodes[("border2", x, y) + ((k,) if k else ())] = xv.LNode(("border2", x, y) + ((k,) if k else ()), x, y, [], tail=list(tail))
     if not nodes:
-        return None                     # no link and no border node: the tile has no such level
+        return 0 if sizes_only else None    # no link and no border node: the tile has no such level
     from .turn_restrictions import encode, fitting
     per_node = {}
     for n, f, t in forbidden2:
@@ -1823,13 +1824,24 @@ def level2_tile(tile, runs, graph, tables, old_level2, dictionary, headers: Opti
         return int(2 * words * 1.04) + 1
     sizes = {n: size(n) for n in order}
     total = sum(sizes.values())
+    if sizes_only:
+        return total
     need = max(1, -(-total // xac_tile.BLOCK_BYTES))
     if len(headers) == 1 and total <= UNIT_BYTES:
         need = 1                        # a level that has one block keeps it while the data fits
     if shrink:
         headers = headers[:need]
-    demand(need <= len(headers) + len(spare or ()), "Too much data for the level's %d blocks (about %d bytes)"
-           % (len(headers), total))
+    # a level of one block with no more to take (the unit of a tile at levels 3 and 4,
+    # always one block) is tried in its block where the estimate is over: the estimate is
+    # above the bytes (1.04 and a word a node), and the layout stops at the format's 32 KB
+    # (``xac_vector.BlockTooLarge``). Where they do not fit, the tile has too much data for
+    # its blocks, as at level 1: it is split (``TileTooLarge``), and the build goes on.
+    # Luxembourg's LU00 stopped the build at level 3 with "about 32,562 bytes" (Dec 29).
+    one = len(headers) == 1 and need > 1 + len(spare or ())
+    if one:
+        need = 1
+    if need > len(headers) + len(spare or ()):
+        raise xac_tile.TooMuchData("Too much data for the level's %d blocks (about %d bytes)" % (len(headers), total))
     added = list(spare[:need - len(headers)]) if need > len(headers) else []
     headers += [headers[-1][:32] + pack(">H", i) + headers[-1][34:] for i in added]
     demand(len(order) >= len(headers), "Fewer nodes than blocks at this level")
@@ -1845,10 +1857,23 @@ def level2_tile(tile, runs, graph, tables, old_level2, dictionary, headers: Opti
               for h, part in zip(headers, parts)]
     xac_tile.mark_extended(blocks, nodes, links)
     addresses: dict = {}
-    out = xv.layout_blocks(blocks, nodes, links, addresses=addresses, share=True)
+    try:
+        out = xv.layout_blocks(blocks, nodes, links, addresses=addresses, share=True)
+    except xv.BlockTooLarge as e:
+        raise xac_tile.TooMuchData("Too much data for the level's %d blocks (about %d bytes%s): %s" % (
+            len(headers), total, ", tried in one" if one else "", e)) from e
     if layout is not None:
         layout["added"] = added
     return out, addresses, nodes, links
+
+
+def _level_tails(nt, level: int) -> dict:
+    """The border nodes of ``nt`` (a tile's input) that exist at a level by build_group's
+    mark, with their tails. ``nt.tails``: (old border node, level) that needs a tail though
+    it has the slot."""
+    wanted = getattr(nt, "tails", ())
+    return {n: tail for n, tail in nt.tile.border.items() if len(tail) == 9 and (
+        _has_slot(tail, level) if n in nt.new_border else _placeholder(tail, level) or (n, level) in wanted)}
 
 
 def tails_of(nodes: list, tails, border: dict) -> dict:
@@ -2144,7 +2169,8 @@ def build(disc, tile: str, osm, sides, include=None, report: Optional[dict] = No
     slots and the global POIs that name them are moved to this tile's blocks.
 
     ``sizes_only``: return only (the tile's blocks, the estimated bytes of each band) as
-    ``xac_tile.build_blocks`` would lay them out (``osm`` is not needed then).
+    ``xac_tile.build_blocks`` would lay them out (``osm`` is not needed then), and {level:
+    the estimated bytes of the tile's unit} at levels 3 and 4.
     ``sizes_only="early"``: the same before levels 3 and 4 are chosen (``prepared`` names
     level 2 alone): (the tile's blocks, the bytes of the first three bands together, of
     the middle band and of the rest, how many of levels 3 and 4 the tile has). The first
@@ -2229,8 +2255,17 @@ def build(disc, tile: str, osm, sides, include=None, report: Optional[dict] = No
     transit, runs, kept, graph = selection[2]
     bands = block_bands(nt.tile, {lv: (s[0], level_border(nt.tile, lv)) for lv, s in selection.items()})
     if sizes_only:
+        # ... and the estimated bytes of the tile's units at levels 3 and 4, one block each:
+        # one over ``UNIT_BYTES`` is laid out before the others (``at_risk_of_blocks``)
+        unit_bytes = {}
+        for level, unit in sorted(units.items()):
+            old_raw = unit["block"][20:]
+            _, lruns, _, lgraph = selection[level]
+            unit_bytes[level] = level2_tile(nt.tile, lruns, lgraph, tables, (GeometryDecoder.block(old_raw, section_offset=0),
+                                                                              old_raw), dictionary, region=region,
+                                            new_tails=_level_tails(nt, level), sizes_only=True)
         return len(old_vec), xac_tile.build_blocks(nt.tile, [v[20:76] for v in old_vec], dictionary, tables,
-                                                   bands=bands, sizes_only=True)
+                                                   bands=bands, sizes_only=True), unit_bytes
     banding = {}
     payloads, addr = xac_tile.build_blocks(nt.tile, [v[20:76] for v in old_vec], dictionary, tables,
                                            bands=bands, layout=banding, spare=spare, shrink=bool(half))
@@ -2548,11 +2583,9 @@ def build(disc, tile: str, osm, sides, include=None, report: Optional[dict] = No
     back = _read_back_at(payloads, dictionary, offs)
     address_of = {lid: offs[bi] + 2 * w for lid, (bi, w) in link_of.items()}
     lay2 = {}
-    wanted = getattr(nt, "tails", ())    # (old border node, level) that needs a tail though it has the slot
 
-    def new_tails(level):               # border nodes that exist at a level by build_group's mark
-        return {n: tail for n, tail in nt.tile.border.items() if len(tail) == 9 and (
-            _has_slot(tail, level) if n in nt.new_border else _placeholder(tail, level) or (n, level) in wanted)}
+    def new_tails(level):
+        return _level_tails(nt, level)
     tails2 = new_tails(2)
     if old_vec2:
         level2 = level2_tile(nt.tile, runs, graph, tables, (g2, old_vec2[0][20:]), dictionary,
@@ -2806,10 +2839,16 @@ def at_risk_of_blocks(tiles: list, sizes: dict, spare: int, shrink=frozenset()) 
     estimates; where a block of a tile comes out over the format's 32 KB the tile is laid
     out again with less in each block (``xac_tile.BLOCK_LESS``), and a tile that has no
     blocks left for that stops the build (France's FR0B, 898,658 bytes in 5 bands: it
-    fits 34 blocks of 30,000 bytes and not of 28,000)."""
+    fits 34 blocks of 30,000 bytes and not of 28,000). So are those with a unit of level 3
+    or 4 estimated over ``UNIT_BYTES`` (``sizes[t][2]``, where given): a unit is one block
+    whatever it holds, and one over the format's 32 KB has the tile split (Luxembourg's
+    LU02, Dec 29)."""
     out, less = set(), xac_tile.BLOCK_BYTES - xac_tile.BLOCK_LESS[1]
     for t in tiles:
-        k, bands = sizes[t]
+        k, bands = sizes[t][:2]
+        if len(sizes[t]) > 2 and any(b > UNIT_BYTES for b in sizes[t][2].values()):
+            out.add(t)
+            continue
         try:
             if t in shrink:
                 k = min(k, max(1, sum(xac_tile.allot_blocks(bands, 0, xac_tile.MAX_TILE_BLOCKS, less))))
@@ -3446,7 +3485,7 @@ def too_large(tiles: list, sizes: dict, spare: int, shrink=frozenset()) -> list:
     it left; the tiles in ``shrink`` (halves of split tiles) use only the blocks they need."""
     out = []
     for t in tiles:
-        k, bands = sizes[t]
+        k, bands = sizes[t][:2]
         try:
             if t in shrink:
                 k = min(k, max(1, sum(xac_tile.allot_blocks(bands, 0, xac_tile.MAX_TILE_BLOCKS))))
@@ -3493,7 +3532,7 @@ def blocks_wanted(tiles: list, sizes: dict, shrink=frozenset()) -> int:
     (``sizes``, ``shrink``: as for ``too_large``, whose count this follows)."""
     n = 0
     for t in tiles:
-        k, bands = sizes[t]
+        k, bands = sizes[t][:2]
         if t in shrink:
             k = min(k, max(1, sum(xac_tile.allot_blocks(bands, 0, xac_tile.MAX_TILE_BLOCKS))))
         n += max(0, sum(xac_tile.allot_blocks(bands, k, max(0, xac_tile.MAX_TILE_BLOCKS - k))) - k)
@@ -4656,7 +4695,7 @@ def build_group(disc, tiles: list, osm, include=None, simplify_m: Optional[float
         key = _stamp(CACHE_VERSION, LAYOUT_VERSION, include_key, simplify_m, t, input_name(t),
                      sorted((lv, sorted(map(repr, v))) for lv, v in chosen[t].items()),
                      marks_of(t), bool(h))
-        return _cached("%s-%s-sizes" % (t, key), estimate, cache)
+        return _cached("%s-%s-sizes-units" % (t, key), estimate, cache)     # with the units' bytes
     if progress:
         progress("checking the size of %d tiles before the layout" % len(tiles))
     sizes = dict(zip(tiles, _run(sizes_of, tiles, workers)))
