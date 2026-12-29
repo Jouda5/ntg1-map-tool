@@ -880,15 +880,17 @@ class DiscTests(unittest.TestCase):
         s = next(s for s in self.disc.inspect(m).sections if s.name == name)
         return s, self.disc.read(m.offset + s.offset, s.size)
 
-    def test_unreadable_house_number_record_is_dropped(self):
-        """NL0T's street 3447 has a chain that runs past its record (so do ten of PO1D's):
-        that record comes out empty and is listed; every other record keeps its groups and links."""
+    def test_every_house_number_record_is_kept(self):
+        """Each record keeps its groups and links; NL0T's street 3447 too, whose numbers over
+        32,767 take three bytes (as in ten records of PO1D)."""
         from struct import unpack_from
         from ntg1 import xac_refs
-        _, hn = self.section("ED722_NL0T_1.xac", "HAUSNUMMERN")
+        from ntg1.house_numeric_reader import read_sides
+        from ntg1.housenumbers import HouseNumberDecoder
+        s, hn = self.section("ED722_NL0T_1.xac", "HAUSNUMMERN")
         unreadable = []
         new = xac_refs.rebuild_house_numbers(hn, lambda n, g, c: c, unreadable)
-        self.assertEqual(unreadable, [3447])
+        self.assertEqual(unreadable, [])
 
         def records(section):
             count, t_off, _, _, p_off, _ = unpack_from(">6I", section, 24)
@@ -898,12 +900,12 @@ class DiscTests(unittest.TestCase):
         def groups(recs):                   # [(group head, [(block, word)...])...] per record
             out, prev = [], None
             for i, rec in enumerate(recs):
-                if i == 3447 or rec[:1] == b"\0":
-                    out.append(rec if i != 3447 else None)
+                if rec[:1] == b"\0":
+                    out.append(rec)
                     continue
                 gs, p = [], 0
                 while p < len(rec):
-                    q = p + 1 + xac_refs._SIDE_BYTES[rec[p] & 15] + xac_refs._SIDE_BYTES[rec[p] >> 4]
+                    q = read_sides(rec, p)[-1]
                     head, chain = rec[p:q], []
                     while True:
                         h, item = rec[q], rec[q:q + xac_refs._CHAIN_LENGTH[rec[q] & 0x60]]
@@ -923,8 +925,11 @@ class DiscTests(unittest.TestCase):
             return out
         old_recs, new_recs = records(hn), records(new)
         self.assertEqual(len(new_recs), len(old_recs))
-        self.assertEqual(new_recs[3447], b"")
         self.assertEqual(groups(new_recs), groups(old_recs))
+        street = HouseNumberDecoder.decode(new, s)["streets"][3447]
+        self.assertEqual([(g.left.first, g.left.last, g.right.first, g.right.last) for g in street],
+                         [(97003, 97003, None, None), (None, None, 15, 16), (None, None, 93202, 92503),
+                          (91001, 93203, 92361, 92363)])
 
     def test_level_2_without_blocks_as_the_disc_writes_it(self):
         """A tile's level-2 member emptied (the half of a split tile without level 2) is a
@@ -1127,6 +1132,35 @@ class DiscTests(unittest.TestCase):
         stay so (``xac_refs``, Dec 22)."""
         return len(decoded.pois), sum(1 for p in decoded.pois if not p.get("linkRecordOffset"))
 
+    @staticmethod
+    def shown_far_from_their_houses(v, tile, g, recs, osm):
+        """(street, number) that the first group with the number shows far from where every
+        house that OSM has with it stands at the street, of the houses near enough to it."""
+        from collections import defaultdict
+        from ntg1 import osm_house_numbers as ohn, street_names as sn
+        from ntg1.housenumbers import HouseNumberDecoder
+        from ntg1.lit_update import _nearest_on
+        from ntg1.model import distance_m
+        sections = v.inspect(tile).sections
+        section = next(s for s in sections if s.name == "HAUSNUMMERN")
+        starts = [s.offset for s in sections if s.name == "VEKTORBLOCK"]
+        ends, roads, houses = {}, defaultdict(list), defaultdict(list)
+        for e in g.edges:
+            ends[e.recordOffset] = tuple((g.points[i].x, g.points[i].y) for i in (e.from_, e.to))
+            for nid in e.nameIDs:
+                roads[nid].append(ends[e.recordOffset])
+        for point, street, n in ohn.address_points(osm):
+            houses[sn.match_key(street), n].append(point)
+        far = []
+        streets = HouseNumberDecoder.decode(v.read(tile.offset + section.offset, section.size), section)["streets"]
+        for nid, groups in streets.items():
+            for n, (at, _) in ohn.shown_at(groups, lambda ref: ends.get(starts[ref[0]] + 2 * ref[1])).items():
+                some = [_nearest_on(roads[nid], p) for p in houses[sn.match_key(recs[nid].text), n]]
+                some = [spot for metres, spot in some if metres <= ohn.MAX_M]
+                if some and min(distance_m(at, spot) for spot in some) > 2 * ohn.NEARER_M:
+                    far.append((recs[nid].text, n))
+        return far
+
     @unittest.skipUnless(os.path.exists(OSM), "Monaco OSM extract not downloaded")
     def test_monaco_from_osm(self):
         from ntg1.geometry import GeometryDecoder
@@ -1201,6 +1235,8 @@ class DiscTests(unittest.TestCase):
         self.assertGreater(len(refs), 1000)
         self.assertEqual([x for x in refs if x[0] not in names.get(x[1], ())], [])
         self.assertGreater(report["house_numbers_added"], 50)
+        self.assertGreater(report["house_numbers_in_front"], 0)
+        self.assertEqual(self.shown_far_from_their_houses(v, m1, g, recs, osm), [])
         # turn restrictions: every one stored names the via node and the from and to ways of
         # an OSM relation
         from ntg1 import turn_restrictions as tr
