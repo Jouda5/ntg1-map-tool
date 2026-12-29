@@ -65,10 +65,19 @@ E_WITHOUT_NUMBER = ("CZ",)
 PLAIN_SHIELD = " "                                      # as France's D and Poland's national roads have it
 
 
+FERRY = 0x2000                                          # a road polyline's attribute bit 13: a ferry's line
+
+
 def is_road(e: Element) -> bool:
-    """A road polyline: categories 0-7; motorways (category 0) lack the road bit."""
+    """A road polyline: categories 0-7; motorways (category 0) lack the road bit. Not a
+    ferry's line (attribute bit 13; V19 names it after its ports, "PEIRAIAS-IRAKLEIO", on
+    the two most detailed layers): OSM's extracts hold no ferries, so the disc's lines stay
+    as they are, with the ferries of the road network (``osm_xac.add_ferries``). Bit 13 is
+    on the ferries alone: 180 lines around Athens and 123 around Tallinn and Helsinki on
+    layer 0, each with a ferry's name, and none around Prague."""
     cat = e.attribute & 0xFF
-    return e.form == FORM_POLYLINE and cat <= 7 and bool(e.attribute & ROAD or cat == 0)
+    return (e.form == FORM_POLYLINE and cat <= 7 and bool(e.attribute & ROAD or cat == 0)
+            and not e.attribute & FERRY)
 
 
 def category(word: int, tags: Optional[dict]) -> int:

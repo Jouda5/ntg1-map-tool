@@ -483,7 +483,7 @@ def connect_directed(pieces: dict, anchors=(), levels=LEVELS, report: Optional[d
     its network in one piece (docs/LONG-ROUTES.md, the Brno route of ``czechia-osm`` v6).
     Meant for all the tiles of a build together, their nodes joined at the border pairs.
 
-    ``pieces``: {id: (node a, node b, length, class, travel, main[, place a, place b])}; ``travel``: 0 both
+    ``pieces``: {id: (node a, node b, length, class, travel, main[, place a, place b[, a ferry]])}; ``travel``: 0 both
     ways, 1 a -> b, -1 b -> a, 2 closed; ``main``: the class OSM's tags give a main road
     (``main_road_class``), else None. ``anchors``: nodes where the network goes on
     outside, {node: outside place} (or just the nodes, each with a place of its own). The
@@ -510,6 +510,11 @@ def connect_directed(pieces: dict, anchors=(), levels=LEVELS, report: Optional[d
     island leads outside by its ferry, which is not among the pieces: at each level from the
     ferry's class on, the longest stranded part with a node at a landing counts as leading
     outside, unless the core itself has a node there (the mainland's side of the ferry).
+    Where the ferries are among the pieces (a seventh entry of a piece, true for a
+    ferry), the core may be at an island's landing by sea alone, with a stub of road at
+    the quay: then the core has a node there only as far as its roads go without the
+    ferries, and the stranded part stays where it has more road than that. A ferry's
+    length is not a part's.
 
     Joined is not near: a network that is one piece may still go round the world between
     two of its places that a short main road joins. Last at each level, a way of main roads
@@ -548,7 +553,7 @@ def connect_directed(pieces: dict, anchors=(), levels=LEVELS, report: Optional[d
     index = {}                                      # node or outside place -> number
     anchors = anchors if isinstance(anchors, dict) else {x: x for x in anchors}
     ids = list(pieces)
-    ends, length, cls, main, place = [], [], [], [], {}
+    ends, length, cls, main, place, ferry = [], [], [], [], {}, []
     for i in ids:
         p = pieces[i]
         ends.append(tuple(index.setdefault(("outside", anchors[x]) if x in anchors else ("node", x), len(index))
@@ -560,6 +565,7 @@ def connect_directed(pieces: dict, anchors=(), levels=LEVELS, report: Optional[d
             for x, xy in zip(ends[-1], p[6:8]):
                 if xy is not None:
                     place.setdefault(x, xy)
+        ferry.append(len(p) > 8 and bool(p[8]))
     n = len(index)
     outside = {x for key, x in index.items() if key[0] == "outside"}
     landed = [(first, sorted({index[key] for key in ((("outside", anchors[x]) if x in anchors else ("node", x))
@@ -911,13 +917,33 @@ def connect_directed(pieces: dict, anchors=(), levels=LEVELS, report: Optional[d
         if near:
             in_core = (lambda x: bool(core[x])) if isinstance(core, (bytes, bytearray)) else core.__contains__
             part_at = {x: g[0] for g in groups for p in g for x in ends[p] if not in_core(x)}
-            sizes = {g[0]: sum(length[p] for p in g) for g in groups}
+            sizes = {g[0]: sum(length[p] for p in g if not ferry[p]) for g in groups}
+            by_road = None                          # with ferries among the pieces: the core's roads in parts
+            if any(ferry):
+                parent, by_road = {}, collections.Counter()
+
+                def find(x):
+                    while parent.setdefault(x, x) != x:
+                        parent[x] = parent[parent[x]]
+                        x = parent[x]
+                    return x
+                roads = [p for p in range(len(ids)) if cls[p] <= k and drivable[p] and not ferry[p]
+                         and in_core(ends[p][0]) and in_core(ends[p][1])]
+                for p in roads:
+                    parent[find(ends[p][0])] = find(ends[p][1])
+                for p in roads:
+                    by_road[find(ends[p][0])] += length[p]
             for nodes in near:
-                if any(in_core(x) for x in nodes):
-                    continue
+                there = [x for x in nodes if in_core(x)]
+                if by_road is None:
+                    core_road = inf if there else 0.0
+                else:
+                    core_road = max((by_road[find(x)] for x in there if x in parent), default=0.0)
                 parts = {part_at[x] for x in nodes if x in part_at}
                 if parts:
-                    kept.add(max(parts, key=lambda p: (sizes[p], -p)))
+                    best = max(parts, key=lambda p: (sizes[p], -p))
+                    if sizes[best] > core_road:
+                        kept.add(best)
         for g in groups:
             size = sum(length[p] for p in g)
             out = g[0] in kept or any(x in outside for p in g for x in ends[p])
@@ -937,6 +963,7 @@ def connect_directed(pieces: dict, anchors=(), levels=LEVELS, report: Optional[d
 
 ROUNDABOUT_TAGS = ("roundabout", "circular")
 PAIR_ROUNDABOUT = 0x100                 # pair word 0 bit 8
+PAIR_FERRY = 0x600                      # pair word 1: bit 10 a ferry, bit 9 a car train
 PAIR_MINOR = 0x1000                     # pair word 0 bit 12: a minor road (below)
 MINOR_FROM_CLASS = 3
 
@@ -993,9 +1020,16 @@ def may_inherit(tags: dict, pair: tuple, word: Optional[int] = None) -> bool:
     beside a main road, would get the main road's class, road numbers and street name,
     and the map would draw it as the main road.
 
+    Nor does any road take the word of a ferry or a car train (pair word 1, bits 10 and
+    9): a quay or a pier beside the ferry's line would be a ferry to the unit's route
+    options, cost what a ferry costs and be drawn as one (80 quay links of Greece's build
+    of Dec 26).
+
     Such a piece is a new road and is encoded from the templates."""
     disc = bool(pair and pair[0] & PAIR_ROUNDABOUT)
     if is_roundabout(tags) != disc:
+        return False
+    if len(pair) > 1 and pair[1] & PAIR_FERRY:
         return False
     if word is None:
         return True

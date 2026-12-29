@@ -761,15 +761,17 @@ def level_link(words: list, pairs: list, direction: int, speed: int) -> tuple:
 def kept_nodes(graph: Graph, links: set) -> set:
     """Nodes of a selected network that stay nodes one level up: border nodes, nodes where
     it branches or ends, where the road's kind changes (``run_key``) and where opposite
-    one-ways meet."""
+    one-ways meet; and the nodes the graph names (``graph.keep``, where it has one: inside
+    the loop of road at a ferry's landing, ``osm_xac.landing_loop``)."""
     near = {}
+    named = getattr(graph, "keep", ())
     for i in links:
         link = graph.links[i]
         near.setdefault(link.a, []).append(link)
         near.setdefault(link.b, []).append(link)
     kept = set()
     for node, inc in near.items():
-        if node in graph.border or len(inc) != 2 or inc[0].id == inc[1].id:
+        if node in graph.border or node in named or len(inc) != 2 or inc[0].id == inc[1].id:
             kept.add(node)
         elif run_key(inc[0].word) != run_key(inc[1].word):
             kept.add(node)
