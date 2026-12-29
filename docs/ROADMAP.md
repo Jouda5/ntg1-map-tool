@@ -428,7 +428,8 @@ path for an updated map.
       and a read-back check. Test disc `luxembourg-osm`.
 - [ ] LIT, rest: postcodes of new streets, a street name that a commune
       already has for another street (needs a group or a name-level set),
-      new places and postcode areas, POIs (spatial trees, category sets),
+      new places outside Lithuania and Latvia (`ntg1/lit_places.py`),
+      postcode areas, POIs (spatial trees, category sets),
       a token-table builder and whole new blocks.
 - [x] GDB writer, re-encoding and edits (`ntg1/gdb_writer.py`, GDB-LIT.md
       "Writer"): tiles (elements, point streams, strings), whole file with
