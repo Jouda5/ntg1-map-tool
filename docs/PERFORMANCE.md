@@ -1308,7 +1308,9 @@ SHA-256 `40eb8f0d…2145e`).
   (`cc2ec6092f97…f21b70a20`, 14 min 13 s on four workers), and the 704
   unit tests pass. On the master of Dec 28 (`7ab68f9`): the same build
   with `NTG1_SEARCH=both` writes master's image there
-  (`f991f1395028…edb6b6288`, 13 min 06 s).
+  (`f991f1395028…edb6b6288`, 13 min 06 s), and so does the build with
+  `NTG1_SIZES=both` as well on the final code (Dec 29; its networks 1.59
+  to 3.63 % under their counts).
 
 ## Next, by gain
 
