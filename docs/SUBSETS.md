@@ -202,7 +202,19 @@ Promachonas needed the raster. On V19 cut to region 6 the trips beside
 Greece and Italy are back too: Skopje to Bitola 178.2 km, Bitola to Skopje
 174.0, Skopje to Prilep 131.7, Ljubljana to Maribor 127.9, Maribor to
 Koper 231.3, each at full V19's length and each without a route on the
-subset before. Not tested on the unit.
+subset before.
+
+And on a disc built from OSM: Greece alone (region 15, Dec 29), the same
+build assembled without and with the fix. Only `ED722.xah`, `ED722.ras` and
+the date stamp in the region's `.gdb` differ between the two images;
+`subset.check(view, [], table, raster=True)` counts 57 `NACHBARN` entries
+and 5,882,268 raster cells of left-out tiles on the first and none on the
+second. Of the same 16 trips the first routes only the two away from the
+border; the second routes all 16: Serres to Promachonas 43.6 km (V19
+43.6), to Sidirokastro 26.8 (26.9), to Drama 68.2 (68.3), Thessaloniki to
+Promachonas 111.1 (113.2), the trip at the crossing 2.3 (2.8). Serres to
+Kilkis comes out at 104.5 km against V19's 75.5: a matter of the OSM
+roads' classes, not of the subset. Not tested on the unit.
 
 ### `L4 LOAD TABLE` (Dec 13)
 
