@@ -679,6 +679,24 @@ def _country_entry_input(code: str, new_paths, area, taken, extracts: str, cut: 
     return entry_points(osm), left
 
 
+def _country_places(code: str, extracts: str, cut: Optional[str] = None, workers: int = 1) -> Optional[tuple]:
+    """The country's settlements and its addresses with the settlement of each
+    (``lit_places.read``); None for a country whose settlements are not entered
+    (``lit_places.LEVELS``). ``cut``: as for ``_country_entry_input``."""
+    from . import lit_places
+    from .osm_cut import records
+    from .osm_house_numbers import _raw_addresses
+    if code not in lit_places.LEVELS:
+        return None
+    paths = country(code).extracts
+    beside = [_beside_parts(p, cut, extracts) for p in paths]
+    if all(beside):
+        raw = ((xy, tags) for files in beside for _, _, xy, tags in records(files[0]))
+    else:
+        raw = (a for p in paths for a in _raw_addresses(road_extract(extract_file(p, extracts))))
+    return lit_places.read([extract_file(p, extracts) for p in paths], code, country(code).iso, raw, workers)
+
+
 def _beside_parts(path: str, cut: Optional[str], extracts: str):
     """(addresses file, map-only ways file) of the extract ``path`` in the parts'
     directory ``cut``, None unless both were written by a finished cut of the extract as
@@ -694,7 +712,7 @@ def _beside_parts(path: str, cut: Optional[str], extracts: str):
 
 # the modules whose code decides what destination entry and the map compute: a change to
 # any of them makes their cached results stale (stage_key)
-STAGE_MODULES = ("osm_country", "lit", "lit_update", "lit_move", "lit_country", "lit_writer", "lit_records",
+STAGE_MODULES = ("osm_country", "lit", "lit_compiled", "lit_update", "lit_places", "lit_move", "lit_country", "lit_writer", "lit_records",
                  "lit_build", "lit_street", "gdb", "gdb_country", "gdb_areas", "gdb_writer", "gdb_generate",
                  "latin", "lithuanian", "polish", "street_names", "osm_house_numbers", "model_osm", "osm_pbf", "osm_cut",
                  "osm_tile", "street_records")
@@ -971,11 +989,12 @@ def _entry(disc, report: dict, progress, taken, extracts: str, cut: Optional[str
             # process held 1.9 GB beside the update's 11, Dec 19)
             points, segments = apart(lambda: _country_entry_input(code, new_paths, report_area(report), taken,
                                                                   extracts, cut))
+            settled = apart(lambda: _country_places(code, extracts, cut, workers))
             own = {t: v for t, v in report.items() if t in set(tiles)}
             # each country on the LIT as the ones before left it: blocks that point into two
             # countries (neighbours, shared indexes) carry both updates (Benelux: 10 or more)
             new = lit_for_tiles(Patched(lit, dict(blocks)) if blocks else lit, code, own, None, incoming, points=points,
-                                tell=say)
+                                tell=say, settled=settled)
             return segments, new, own["entry"], incoming
 
         def told(done, at=at):

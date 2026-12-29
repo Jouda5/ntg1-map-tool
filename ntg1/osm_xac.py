@@ -4363,21 +4363,37 @@ def check_borders(view, tile: str) -> dict:
 
 
 SIDE_SAMPLE = 40                        # native units between the points taken along an old link
-SIDE_PAD = 3000             # native units: how near another tile's box has to come to count as a neighbour
+SIDE_PAD = 3000             # native units: how near another tile's box has to come to count as a neighbour, beyond the
+                            # clip margin (``side_pad``)
+
+
+def side_pad(margin: float = CLIP_MARGIN) -> tuple:
+    """(x, y) in native units: how near another tile's box has to come to count as a
+    neighbour. A tile is built from the OSM roads within ``margin`` degrees of its old
+    ones (``tile_box``), so every tile whose roads can lie in that part has to be asked,
+    and ``SIDE_PAD`` more. With ``SIDE_PAD`` alone two tiles 3 to 11 km apart each took
+    the other's roads for its own: Greece's GR1U (north Evia) and GR1Z (Skopelos) are
+    4.9 km apart, and the builds held 285 km of north Evia's roads a second time in
+    GR1Z and 142 km of Skopelos' in GR1U, each copy joined to nothing (Dec 29)."""
+    from .model import native
+    x0, y0 = native(0.0, 0.0)
+    x1, y1 = native(margin, margin)
+    return abs(x1 - x0) + SIDE_PAD, abs(y1 - y0) + SIDE_PAD
 
 
 def side_neighbours(disc, tile: str) -> list:
     """The members of the detailed tiles whose boxes (member header) come within
-    ``SIDE_PAD`` of the tile's own (``tile_sides`` reads their roads)."""
+    ``side_pad`` of the tile's own (``tile_sides`` reads their roads)."""
     from struct import unpack_from
     m1 = next(m for m in disc.members if m.name == tile + "_1.xac")
     box = unpack_from(">4i", disc.read(m1.offset, 100), 84)
+    px, py = side_pad()
     out = []
     for m in disc.members:
         if m is m1 or not m.name.endswith("_1.xac"):
             continue
         b = unpack_from(">4i", disc.read(m.offset, 100), 84)
-        if b[0] > box[2] + SIDE_PAD or b[2] < box[0] - SIDE_PAD or b[1] > box[3] + SIDE_PAD or b[3] < box[1] - SIDE_PAD:
+        if b[0] > box[2] + px or b[2] < box[0] - px or b[1] > box[3] + py or b[3] < box[1] - py:
             continue
         out.append(m)
     return out
@@ -4391,7 +4407,7 @@ def sides_stamp(disc, tile: str) -> str:
     m1 = next(m for m in disc.members if m.name == tile + "_1.xac")
     for m in [m1] + sorted(side_neighbours(disc, tile), key=lambda m: m.name):
         h.update(m.name.encode() + b"\0" + hashlib.sha1(disc.read(m.offset, m.size)).digest())
-    return _stamp(SIDE_SAMPLE, SIDE_PAD, h.hexdigest())
+    return _stamp(SIDE_SAMPLE, side_pad(), h.hexdigest())
 
 
 def side_points(disc, member) -> tuple:
@@ -4427,7 +4443,7 @@ def tile_sides(disc, tile: str, kept=None):
     left out.
 
     The neighbours are the detailed tiles whose boxes (member header) come within
-    ``SIDE_PAD`` of this tile's, not only those it shares a border node with: two tiles
+    ``side_pad`` of this tile's, not only those it shares a border node with: two tiles
     can lie side by side with no old road between them (``CZ18`` and ``CZ1B`` along a
     military area), and each would take the other's roads for its own. Points that this
     tile and a neighbour both have are left out as well, so that two tiles' sides are
