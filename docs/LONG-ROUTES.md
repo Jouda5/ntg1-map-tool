@@ -1059,6 +1059,34 @@ ferry and no way to the network. `side_pad`: the neighbours are the tiles
 within the clip margin and 3 km. Counted from V19's roads under the old
 rule: 261 km in Greece (OSM has about twice that), none in Czechia.
 
+#### The fourth build: a slot across a missing level, and a full quay
+
+`fer3-GR` (Dec 29, with the compiled search 42 minutes): the copies are
+gone (class 4 outside the network 3,122 to 2,564 km), and Athens to Naxos
+(245.5 km, V19 247.7), to Mytilini (409.7) and to Kalloni (447.3, V19
+449.7; was 1,005) route as on V19, as do Naxos to Mykonos and Syros. Still
+without a route: everything to Santorini, and Athens to Skiathos and
+Skopelos.
+
+**A border node names every level the node across has.** Volos to Skiathos
+routed, Athens to Skiathos did not. West of Volos the road is level 3 in
+GR3B up to the border, and Volos' tile GR20 has no level-3 unit. The unit
+holds GR3B at level 3 and GR20 at level 2 on such a trip and changes at the
+border node, through slot 3 of GR20's node, which names GR3B's level-3
+node. V19 has 148 level-3 crossings in Greece with a node on one side only,
+and at every one the other side's slot 3 names it. The build wrote, for a
+pair whose node gains a level, the levels both nodes have, and so emptied
+GR20's slot 3 (the one such place in Greece: of 75 one-sided crossings 73
+kept V19's slot). `pair_slots`: each node of a pair gets a slot for every
+level the node across exists at. Rehearsed on GR3B, GR20 and GR1Z: GR20's
+slots are V19's again.
+
+Open after the fourth build: Rafina to Naxos takes Piraeus' ferry (282 km,
+V19 231); a start at Mytilini's quay snaps to the ferry at the quay's
+border node and sails to Chios and back (249 km, V19 39; from the town
+38 km as on V19): V19 has a few metres of road in the sea's tile before the
+border node.
+
 Not carried: ferries that OSM has and V19 has not (`route=ferry` is not
 read), and a landing whose port has no way out over roads open to cars
 within 3 km, which keeps its ferry and the island rule's classes. V19 has

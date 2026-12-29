@@ -441,6 +441,20 @@ class RuleTests(unittest.TestCase):
         self.assertEqual(ox._with_marks(list(plain), marked), plain[:8] + [1])
         self.assertEqual(ox._with_marks(list(plain), plain), plain)
 
+    def test_a_border_node_names_every_level_the_node_across_has(self):
+        # West of Volos GR3B's road is level 3 up to the border and GR20 has no level 3 at
+        # all. The disc's GR20 nodes name GR3B's level-3 node in their slot 3; without it
+        # no route from far away reached the ferries of Volos (Athens to Skiathos, Dec 29)
+        from ntg1 import osm_xac as ox
+        gr3b = {1: (1, 10626), 2: (0, 2140), 3: (0, 633)}       # the node at levels 1-3
+        gr20 = {1: (2, 6578), 2: (0, 2153)}                     # across: no level-3 unit
+        blocks_3b = {1: list(range(31196, 31208)), 2: [31208], 3: [31209]}
+        blocks_20 = {1: list(range(30589, 30600)), 2: [30600], 3: []}
+        self.assertEqual(ox.pair_slots(gr3b, blocks_3b),         # GR20's slots
+                         {1: (31197, 21252), 2: (31208, 4280), 3: (31209, 1266)})
+        self.assertEqual(ox.pair_slots(gr20, blocks_20),         # GR3B's: none at level 3
+                         {1: (30591, 13156), 2: (30600, 4306)})
+
     def test_an_old_border_node_whose_road_changed(self):
         # The disc's slots at an old border node were chosen for the road of 2017. Where
         # the road there is still the disc's, they stand; where it is a road built since

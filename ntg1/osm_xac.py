@@ -3038,7 +3038,7 @@ def set_border_slots(member: bytes, changes: dict) -> bytes:
 
 
 CLIP_MARGIN = 0.1           # degrees around a tile's old roads: its part of the extract
-CACHE_VERSION = 21          # bump when what the per-tile phases of build_group compute changes; 8: templates not learned from links far below a main road, 9: nor from links matched to an address building's outline, 10: a loose piece joined by its ways in the order of their ids (the same in every run), 11: a group's search with a link of no length right from both ends, equal routes by the links' order, 12: a loose piece joined in the order a set of its nodes' ids has, as before 10, the same in every run, 13: no road OSM has open to cars takes the word of a disc link closed to them, 14: pieces of road that join nothing left out (osm_tile.drop_isolated), 15: no car park kind above class 5, unpaved on class 6 alone, the pedestrian zone on closed links alone, pair words learned from every link of a kind, 16: a piece like its way's disc piece is a changed road at an old border node where the disc's link has another class (unlike_at), 17: untagged slip roads that cannot be driven one way are two-way (two_way_traps), 18: where the old disc's ferries land the network leads outside (islands keep their classes), 19: the old disc's ferries and car trains are links of the new tile, 20: the way out of a port leads to a main road, a ferry on a quay lands at the border node, 21: the old disc's ferries on the levels it had them on, a loop of road at each landing (ferry_levels)
+CACHE_VERSION = 22          # bump when what the per-tile phases of build_group compute changes; 8: templates not learned from links far below a main road, 9: nor from links matched to an address building's outline, 10: a loose piece joined by its ways in the order of their ids (the same in every run), 11: a group's search with a link of no length right from both ends, equal routes by the links' order, 12: a loose piece joined in the order a set of its nodes' ids has, as before 10, the same in every run, 13: no road OSM has open to cars takes the word of a disc link closed to them, 14: pieces of road that join nothing left out (osm_tile.drop_isolated), 15: no car park kind above class 5, unpaved on class 6 alone, the pedestrian zone on closed links alone, pair words learned from every link of a kind, 16: a piece like its way's disc piece is a changed road at an old border node where the disc's link has another class (unlike_at), 17: untagged slip roads that cannot be driven one way are two-way (two_way_traps), 18: where the old disc's ferries land the network leads outside (islands keep their classes), 19: the old disc's ferries and car trains are links of the new tile, 20: the way out of a port leads to a main road, a ferry on a quay lands at the border node, 21: the old disc's ferries on the levels it had them on, a loop of road at each landing (ferry_levels), 22: a border node names every level the node across has (pair_slots)
 LAYOUT_VERSION = 21         # bump when build() changes (the layouts kept in the cache); 3: Cyrillic names (latin.py), 4: V19 punctuation only, 5: old border pairs can gain a level, 6: their marks survive the second read of the slots, 7: a tail for an old node that has the slot without a node of its own, 8: the roads in a file of their own (KeptRoads), 9: Lithuanian street names (lithuanian.py), 10: Lithuania: a street's record by its place (street_records.py), 12: the numbers and names of POIs as the software reads them (xac_refs._width; 11 is taken by #11), 13: names with Å, Æ, Ø, Ä, Ö in the software's order (poi_table.weights), 14: two border nodes at one place each with its own slots at levels 2-4, 15: a street's record by its place in every country, 16: ranges of house numbers as they run along the link, 17: the attribute words of levels 2-4 from their level-1 links, the highest level in those of level 1, 18: no forbidden turn in the selection of levels 2-4, no minor-road flag (pair word 0 bit 12) on a road of class 0-2, 19: the numbers over 255 a street already has (18 is taken by #34), 20: house numbers where the unit shows them nearest to their houses, 21: a record of its own for a street whose house numbers another one of its name and place has
 _JOB = {}                   # what build_group's worker processes read (inherited by fork)
 
@@ -3764,6 +3764,22 @@ def _changed_at(nt) -> set:
         if not as_on_disc or any(why in info for why in ("ramp", "joined", "driven", "unlike")):
             out.update(n for n in (l.a, l.b) if n in nt.old_of_border)
     return out
+
+
+def pair_slots(theirs: dict, their_blocks: dict) -> dict:
+    """{level: (global block number, byte offset)}: the slots of a border node of a pair,
+    from the node across (``theirs``: {level: (block of the tile's level, node word)} for
+    the levels it exists at; ``their_blocks``: {level: the tile's global block numbers}).
+
+    Every level the node across exists at, whether or not this one does. The two differ
+    where one tile's road is in a level and the other tile has no unit of it: west of
+    Volos the road in GR3B is level 3 up to the border and GR20 has no level 3 at all.
+    The disc's GR20 nodes there name GR3B's level-3 node in their slot 3 (V19 has 148
+    such crossings in Greece), and a route whose next tile is held at level 3 passes
+    only so. With the levels both have alone (until Dec 29) GR20's slot 3 was emptied,
+    and no route from far away reached the port of Volos' ferries: Athens to Skiathos
+    and Skopelos had none."""
+    return {lv: (their_blocks[lv][block], 2 * word) for lv, (block, word) in theirs.items()}
 
 
 def _has_slot(tail, level: int) -> bool:
@@ -4568,7 +4584,7 @@ def build_group(disc, tiles: list, osm, include=None, simplify_m: Optional[float
                 len(reports), ": " + ", ".join("%s %s" % r for r in reports[:12]) if reports else ""))
         demand(not differ and not reports and extra == both[1], "The layouts at the same time are not the layouts one after another")
         both = None
-    # the new border nodes name each other, at every level both have
+    # the new border nodes name each other, each at every level the other exists at (pair_slots)
     changes = collections.defaultdict(dict)         # (tile, level) -> {(block ordinal, word): slots}
     gained = {(t, n) for t, n, _ in marks}
     gained = [v for v in old_pairs if v[0] in gained or v[1] in gained]     # old pairs with a new level
@@ -4576,9 +4592,8 @@ def build_group(disc, tiles: list, osm, include=None, simplify_m: Optional[float
         level for t, n, level in set(marks) if key_of.get((t, n), (None,))[0] == "old"))
     for (ta, na), (tb, nb) in pairs + gained:
         a, b = report[ta]["new_border"][key_of[(ta, na)]], report[tb]["new_border"][key_of[(tb, nb)]]
-        levels = [lv for lv in (1, 2, 3, 4) if lv in a and lv in b]
         for t, mine, theirs, other in ((ta, a, b, tb), (tb, b, a, ta)):
-            slots = {lv: (report[other]["level_ids"][lv][theirs[lv][0]], 2 * theirs[lv][1]) for lv in levels}
+            slots = pair_slots(theirs, report[other]["level_ids"])
             for lv in mine:
                 changes[(t, lv)][mine[lv]] = slots
     for (t, lv), ch in changes.items():
