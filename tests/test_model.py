@@ -103,7 +103,8 @@ class XacModelTests(unittest.TestCase):
         require_iso()
         m = from_xac(disc(), ["ED722_MO00_1.xac"])
         s = m.summary()
-        self.assertEqual((s["nodes"], s["links"], s["pois"], s["house_numbers"]), (2105, 2332, 579, 2252))
+        # 2,252 house numbers until Dec 28: 24 to 26 across from 25 was read as 24, 25, 26
+        self.assertEqual((s["nodes"], s["links"], s["pois"], s["house_numbers"]), (2105, 2332, 579, 2215))
         self.assertAlmostEqual(s["km"], 63.4, delta=0.2)
         larvotto = [l for l in m.links.values() if l.names == ["LARVOTTO, BOULEVARD DU"]]
         self.assertTrue(larvotto and all(l.functional_class in (3, 4) for l in larvotto))
