@@ -2,16 +2,21 @@
 ntg1/lit_update.py)."""
 from __future__ import annotations
 
+import itertools
 import os
 import pickle
 import unittest
+import unittest.mock
 from collections import Counter
+from types import SimpleNamespace
 
 from ntg1 import gdb_country as gc
 from ntg1.lit import LitError
 from ntg1 import lit_update as lu
 from ntg1.lit_country import house_struct
-from ntg1.lit_records import house_numbers
+from ntg1.lit_records import Field, Record, Ref, answering_range, house_numbers
+from ntg1.model import distance_m
+from ntg1.model_osm import normalize_name
 
 MOTORWAY_WORD = 0x0001                  # functional class 2, both ways
 LOCAL_WORD = 0x0004                     # functional class 5
@@ -269,12 +274,55 @@ class CollationTests(unittest.TestCase):
                          ["BYSTRINOVA", "BZENECKA", "BÖHMOVA", "CACOVICE"])
         self.assertLess(last("ZVONKOVA"), last("5. KVETNA"))             # digits after letters in both
 
+    def test_the_order_of_the_punctuation(self):
+        names = ["A LA CARTE", "A'VEJ", "A, ALLEE", "A-VEJ", "A. C. MEYERS VEJ", "AAVEJ"]
+        self.assertEqual(sorted(reversed(names), key=lu.collation_key), names)
+        self.assertLess(lu.collation_key("RÜXBÜLLER STRASSE"), lu.collation_key("RØMØVEJ"))      # Germany's only Ø
+
     def test_the_letters_of_the_nordic_countries(self):
         names = ["VESTERVEJ", "ZENITVEJ", "ÆBLEVEJ", "ØSTERGADE", "ÅVEJ", "ÜBERVEJ", "1. MAJ VEJ"]     # Denmark, Norway
         self.assertEqual(sorted(reversed(names), key=lu.nordic), names)
         self.assertNotEqual(sorted(names, key=lu.collation_key), names)
         names = ["WENNERTS VÄG", "VERKSTADSGATAN", "WESTRUPS VÄG", "VETERINÄRVÄGEN", "YRVÄGEN", "ÅKERVÄGEN", "ÄNGSVÄGEN", "ÖSTERGATAN"]
         self.assertEqual(sorted(reversed(names), key=lu.swedish), names)
+
+    def test_the_count_of_a_letter_index(self):
+        def count(key, prefix, *names) -> int:
+            lst = lu.PagedList.__new__(lu.PagedList)
+            lst.s = SimpleNamespace(key=key)
+            self.assertEqual(sorted(names, key=key), list(names))
+            return lst._count(prefix, [(n, None, None) for n in names], next(k for k, n in enumerate(names) if n.startswith(prefix)))
+        gyor = "SZEL UTCA", "TABOR UTCA", "TUZMADAR UTCA", "ÜTEG UTCA", "UJ ELET UT"
+        self.assertEqual(count(lu.collation_key, "T", *gyor), 3)
+        budapest = "KOBANYAI UT", "KÖR UTCA", "KOERNER UTCA", "KÖZ UTCA", "KOETT UTCA", "KOFARAGO UTCA", "KUTYA UTCA"
+        self.assertEqual([count(lu.collation_key, p, *sorted(budapest, key=lu.collation_key)) for p in ("KO", "KÖ")], [6, 4])
+        sweden = "VAGNMAKARGATAN", "WALLINGATAN", "VASAGATAN", "WENDESVÄGEN", "VERKSTADSGATAN", "YMERS VÄG"
+        self.assertEqual([count(lu.swedish, p, *sweden) for p in ("V", "W")], [5, 3])
+
+    def test_what_a_letter_leads_to(self):
+        """A page where its first name starts one, else the name: and the name for a letter
+        without a place of its own, and for a name that is the prefix of the index."""
+        class List(lu.PagedList):
+            def __init__(self, prefix, *pages):
+                self.s, self.indexes = SimpleNamespace(key=lu.collation_key), [prefix]
+                self.pages = [SimpleNamespace(type=lu.PAGE, items=[[n] for n in names]) for names in pages]
+
+            def entries(self):
+                return [(item[0], page, item) for page in self.pages for item in page.items]
+
+            def _prefix(self, index):
+                return index
+        lst = List("K", ["JURA", "K", "KABEL"], ["KÄFERHOLZ", "KAISER", "KILIAN"], ["KLOSTER", "LOEWE"])
+        (_, count, first, letters), = lst.index_content()
+        self.assertEqual((count, first), (6, (lst.pages[0], ["K"])))
+        self.assertEqual([(letter, lst.pages.index(page), item and item[0]) for letter, (page, item) in letters],
+                         [(b"", 0, "K"), (ord("A"), 0, "KABEL"), (b"\xc4", 1, "KÄFERHOLZ"), (ord("I"), 1, "KILIAN"), (ord("L"), 2, None)])
+
+    def test_a_list_of_names_that_all_begin_alike(self):
+        """Two village lists of Sweden: their first index has a prefix. Another name does not go in."""
+        lst = lu.PagedList.__new__(lu.PagedList)
+        lst.head, lst.indexes, lst._prefix = None, [None], lambda index: "STÖMNE"
+        self.assertIsNone(lst.insert("BACKEN", None))
 
     def test_a_country_has_the_order_of_its_own_lists(self):
         class Commune:
@@ -288,18 +336,66 @@ class CollationTests(unittest.TestCase):
             return lu.choose_collation(Country(), [Commune(*names) for names in lists])
         self.assertIs(chosen(["MÜHLE", "MUHR"], ["ALLEE", "ZOLL"]), lu.collation_key)
         self.assertEqual(chosen(["MUZEJNI", "MÜHLOVA"], ["ALEJ", "ZELENA"]).keywords, {"umlauts_last": True})
-        self.assertIs(chosen(["VANGEN", "ÆBLEVEJ", "ØSTERGADE", "ÅVEJ"], ["VEJEN", "WAIS"]), lu.nordic)
+        self.assertIs(chosen(["VANGEN", "ÆBLEVEJ", "ØSTERGADE", "ÅVEJ", "ÜBERVEJ"], ["VEJEN", "WAIS"]), lu.nordic)
         self.assertIs(chosen(["WENNERTS VÄG", "VERKSTADSGATAN", "ÅKERVÄGEN", "ÄNGSVÄGEN"], ["ASPVÄGEN", "ÅVÄGEN"]), lu.swedish)
-        # Belgium: a few lists out of order do not make another country's rule its own
+        # the Netherlands and Belgium: RÖNTGENSTRAAT stands behind RUYTERSHOVEWEG
+        self.assertEqual(chosen(["ROZENSTRAAT", "RUYTERSHOVEWEG", "RÖNTGENSTRAAT"], ["AAKSTRAAT"]).keywords, {"umlauts_last": True})
+        # a list out of order by every rule does not make another country's rule its own
         self.assertIs(chosen(*[["AVENUE", "RUE"]] * 9, ["RUE", "AVENUE"]), lu.collation_key)
-        self.assertIs(chosen(["ZENITVEJ", "ÅVEJ"], ["RUE", "AVENUE"]), lu.collation_key)       # nor one that fits no better
+
+
+class GroupTests(unittest.TestCase):
+    """The records of a group (type 6)."""
+
+    def setUp(self):
+        self.streets = [Record(lu.STREET, entry=e) for e in (1, 2, 6, 7)]
+        self.behind = Record(lu.GROUP, [Field(69, 0, 2), Field(87, 0, Ref(5, 6))], entry=5)
+        self.named = Record(lu.GROUP, [Field(69, 0, 2)], [[Field(87, 0, Ref(5, 1))], [Field(87, 0, Ref(5, 7))]], entry=8)
+        records = [*self.streets[:2], self.behind, *self.streets[2:], self.named, Record(lu.STREET, entry=11)]
+        s = self.session = lu.Session.__new__(lu.Session)
+        s.first = s.last = 5
+        s.blocks, s.where, s.holder = {5: SimpleNamespace(records=records)}, {id(r): 5 for r in records}, {}
+        s.old = lu._Entries()
+        s.old.add(5, records)
+
+    def test_without_items_the_records_behind_it(self):
+        self.assertEqual([r.entry for r in self.session.members(self.behind)], [6, 7])
+
+    def test_with_items_the_records_they_name(self):
+        self.assertEqual([r.entry for r in self.session.members(self.named)], [1, 7])      # not 11, another name's
+
+    def test_what_a_name_leads_to(self):
+        commune = lu.Commune.__new__(lu.Commune)
+        commune.s = self.session
+        self.assertEqual([r.entry for r in commune._records(Ref(5, 5))], [6, 7])
+        self.assertEqual([r.entry for r in commune._records(Ref(5, 8))], [1, 7])
+
+    def test_what_the_unit_looks_through_together(self):
+        """The records of a street or a group, but of a name-level set one item's."""
+        commune = lu.Commune.__new__(lu.Commune)
+        commune.s = s = self.session
+        village = Record(lu.SET, [], [[Field(60, 2, Ref(5, 5))], [Field(60, 2, Ref(5, 1))]], entry=12)
+        s.old.add(5, [village])
+        s.where[id(village)] = 5
+        together = lambda e: [[r.entry for r in some] for some in commune.asked(Ref(5, e))]
+        self.assertEqual((together(1), together(8), together(12)), ([[1]], [[1, 7]], [[6, 7], [1]]))
+        self.assertEqual(commune.asked(None), [])
+
+    def test_a_village_entered_by_its_own_name(self):
+        """The commune's name leads to a group; the villages' own lists to one record of it, or to all."""
+        commune = lu.Commune.__new__(lu.Commune)
+        commune.s, commune.names = self.session, [("RUE DE LA GARE", None, [Field(60, 2, Ref(5, 5))], None)]
+        page = SimpleNamespace(items=[[Field(60, 2, Ref(5, 7))], [Field(60, 2, Ref(5, 5))]])
+        villages = SimpleNamespace(pages=[page], text=lambda page, k: "RUE DE LA GARE")
+        commune.localities = [(None, None), (None, villages)]
+        self.assertEqual([[r.entry for r in some] for some in commune.by_name()[normalize_name("RUE DE LA GARE")]], [[6, 7], [7]])
 
 
 LIT = "ED722a.LIT"
 DIRECTORY_END = 0x1FF8 + 44401 * 6
 
 
-class LuxembourgEntryTests(unittest.TestCase):
+class _EntryTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
         from tests.support import member, member_range, require_iso
@@ -316,6 +412,191 @@ class LuxembourgEntryTests(unittest.TestCase):
             raise unittest.SkipTest("the LIT's reverse index is not cached (lit_country.incoming_index)")
         with open(cache, "rb") as f:
             cls.incoming = pickle.load(f)
+
+
+class BigCityListTests(_EntryTests):
+    """The street lists of Riga and Tallinn, whose letter indexes have what Luxembourg's
+    have not: an index several letters longer than the one that leads to it, and names with
+    Ä among those with A."""
+
+    def country(self, code: str, lit=None) -> tuple:
+        """(session, its communes, the one with the longest street list)"""
+        s = lu.Session(lit or self.lit, *lu.country_blocks(self.lit, code))
+        found = lu.communes(s)
+        return s, found, max(found, key=lambda c: len(c.names))
+
+    def new_streets(self, code: str, *names, city=None, **more) -> tuple:
+        """The country with new streets of these names in the middle of a commune, by default
+        its biggest city: (the update's report, the session after it, its communes, the one
+        with the longest list)."""
+        s, _, longest = self.country(code)
+        city = city or longest
+        s = city.s
+        places = [s.native(r, r.get(34)) for n in city.names for r in n[3]]
+        middle = [sorted(p[k] for p in places)[len(places) // 2] for k in (0, 1)]
+        x, y = min(places, key=lambda p: lu.distance_m(p, middle))
+        roads = [((x + 20, y + 3 * k), (x + 60, y + 3 * k), 0, (), {"name": name}) for k, name in enumerate(names)]
+        first, last = lu.country_blocks(self.lit, code)
+        report = {}
+        blocks = lu.update_streets(self.lit, first, last, roads, [], self.incoming, report, **more)
+        lu.check_update(self.lit, first, last, blocks, report["renumbered"])
+        return (report, *self.country(code, lu.Patched(self.lit, blocks)))
+
+    def leads(self, lst, text: str) -> tuple:
+        """What the letters of a name lead to, as the unit walks them: (the indexes'
+        prefixes, the places in the list that it then looks at: whole pages, until it has
+        50 names from the letter's first one)."""
+        entries, way, ix = lst.entries(), [], lst.head
+        while True:
+            p = lst._prefix(ix)
+            way.append(p)
+            self.assertTrue(text.startswith(p), (text, way))
+            letter = text[len(p):len(p) + 1]
+            code = ord(letter) if "" < letter < "\x80" else letter.encode("latin-1")
+            record, item = lst.s.hit(next(ix.get(60, item=i) for i in range(len(ix.items)) if ix.get(83, item=i) == code))
+            if record.type != lu.INDEX:
+                spot = record.items[0] if item is None else item
+                start = next(k for k, e in enumerate(entries) if e[2] is spot)
+                ends = itertools.accumulate(len(p.items) for p in lst.pages)
+                return way, range(start, next((n for n in ends if n - start >= 50), len(entries)))
+            ix = record
+
+    def test_every_list_follows_the_rules(self):
+        for code, lists, names, longest in (("LV", 561, 10321, 1814), ("EE", 206, 6627, 1581)):
+            _, found, city = self.country(code)
+            self.assertEqual((len(found), sum(len(c.names) for c in found), len(city.names)), (lists, names, longest))
+            self.assertTrue(all(c.usable for c in found))
+            for lst in [c.streets for c in found] + [x[1] for c in found for x in c.localities if x[1] is not None]:
+                keys = lst._keys()
+                self.assertEqual(keys, sorted(keys))
+        way, _ = self.leads(self.country("LV")[2].streets, "DARZINU IELA")
+        self.assertEqual(way, ["", "D", "DA", "DAR", "DARZ", "DARZINU "])
+
+    def test_new_streets_of_a_big_city(self):
+        """Riga: a name that goes on as the others of its index do, and one that parts from
+        them before the index's prefix ends, so that the 64 names with DARZI need another
+        index, in front of that one; and 128 names with a letter that had none, 64 with QUA
+        and 64 with QUB. All names are found by their letters."""
+        many = ["Qu%s%s%s iela" % (a, b, c) for a in "ab" for b in "aeiourst" for c in "bdfgklmn"]
+        report, _, _, city = self.new_streets("LV", "Dārziņu 990. līnija", "Dārziedu iela", "Abavas otrā iela", *many)
+        self.assertEqual((report["added"], report["lists_not_usable"]), (131, 0))
+        self.assertTrue(city.usable)
+        lst = city.streets
+        texts = [text for text, _, _ in lst.entries()]
+        self.assertEqual(len(texts), 1814 + 131)
+        for text in ("DARZINU 990. LINIJA", "DARZIEDU IELA", "ABAVAS OTRA IELA", "QUBTN IELA"):
+            self.assertIn(text, texts)
+        self.assertEqual(report["letter_indexes_added"], 4)
+        self.assertEqual(self.leads(lst, "DARZINU IELA")[0], ["", "D", "DA", "DAR", "DARZ", "DARZI", "DARZINU "])
+        self.assertEqual(self.leads(lst, "QUBTN IELA")[0], ["", "QU", "QUB"])
+        order = [lst._prefix(ix) for ix in lst.indexes]                 # as their records stand
+        self.assertFalse([(p, q) for k, p in enumerate(order) for q in order[k + 1:] if p != q and p.startswith(q)])
+        for k, text in enumerate(texts):
+            way, places = self.leads(lst, text)
+            self.assertIn(k, places, (text, way))
+
+    def test_no_room_for_an_index(self):
+        """The block of Riga's index DARZINU may grow by 316 bytes: DARZIEDU IELA gets in, but not
+        the index that DARZI needs then. The report says so."""
+        s, _, city = self.country("LV")
+        index = next(ix for ix in city.streets.indexes if city.streets._prefix(ix) == "DARZINU ")
+        block = s.where[id(index)]
+        report, *_ = self.new_streets("LV", "Dārziedu iela", budgets={block: s.sizes[block] + 316})
+        self.assertEqual([report.get(k, 0) for k in ("added", "letter_indexes_added", "letters_without_their_index")], [1, 0, 1])
+
+    def test_a_postcode_leads_to_the_whole_list(self):
+        """Latvia: the one postcode of a commune leads to its street list. A list that outgrows
+        its page starts with a letter index from then on."""
+        def postcodes(s, found) -> list:
+            lists = {id(r): c.streets for c in found for r in c.streets.indexes + c.streets.pages}
+            refs = [it[-1].value for b in s.blocks.values() for r in b.records if r.type == lu.PAGE for it in r.items]
+            refs += [r.get(54, 7) for b in s.blocks.values() for r in b.records if r.type == 4]
+            return [(r, lists[id(r)]) for r, item in (s.hit(ref) for ref in refs if ref and s.inside(ref))
+                    if item is None and id(r) in lists]
+        s, found, _ = self.country("LV")
+        before = postcodes(s, found)
+        self.assertTrue(all(r is lst.head for r, lst in before))
+        page, lst = max((x for x in before if x[0].type == lu.PAGE), key=lambda x: len(x[0].items))
+        city = next(c for c in found if c.streets is lst)
+        names = ["%s%s iela" % (a, b * 3) for a in "ABCDEFGHIJKLMNOPRSTUVZ" for b in "ao"]
+        with unittest.mock.patch.dict(os.environ, NTG1_FINISH="both"):  # both ways of finishing a session
+            report, _, after, city = self.new_streets("LV", *names, city=city)
+        self.assertGreater(len(page.items) + report["added"], 50)
+        self.assertEqual(report["letter_indexes_added"], 1)
+        leads = postcodes(after[0].s, after)
+        self.assertEqual(len(leads), len(before))
+        self.assertTrue(all(r is lst.head for r, lst in leads))
+        self.assertGreater(sum(r.type == lu.INDEX for r, _ in leads), sum(r.type == lu.INDEX for r, _ in before))
+
+    def test_a_list_with_another_index_is_let_be(self):
+        s, _, city = self.country("LV")
+        next(f for f in city.streets.indexes[1].fields if f.id == 101).value += 1
+        found = lu.communes(s, lu.nordic)
+        self.assertIs(s.key, lu.nordic)
+        self.assertEqual([len(c.names) for c in found if not c.usable], [1814])
+
+    def test_names_with_an_umlaut_among_the_others(self):
+        """Tallinn: Ä is AE in the order, and the index of A counts its names."""
+        _, _, city = self.country("EE")
+        index = next(ix for ix in city.streets.indexes if city.streets._prefix(ix) == "A")
+        texts = [text for text, _, _ in city.streets.entries()]
+        self.assertEqual(index.get(101), 72)
+        self.assertEqual((sum(t[0] == "A" for t in texts), sum(t[0] == "Ä" for t in texts)), (67, 5))
+        report, _, _, city = self.new_streets("EE", "Ääretu tee")
+        self.assertEqual(report["added"], 1)
+        self.assertTrue(city.usable)
+        index = next(ix for ix in city.streets.indexes if city.streets._prefix(ix) == "A")
+        self.assertEqual(index.get(101), 73)
+
+    def test_a_new_street_beside_one_that_a_village_list_has_twice(self):
+        """Estonia: MUUGA TEE and NARVA MAANTEE lead to one record. The new name goes in once."""
+        s, found, _ = self.country("EE")
+        c, loc, record = next((c, loc, r) for c in found for loc, lst in c.localities if lst is not None
+                              for r, n in Counter(id(r) for _, _, item in lst.entries() for r in c._records(item[0].value)).items()
+                              if n > 1 for r in [next(x for name in c.names for x in name[3] if id(x) == r)])
+        x, y = s.native(record, record.get(34))
+        first, last = lu.country_blocks(self.lit, "EE")
+        report = {}
+        blocks = lu.update_streets(self.lit, first, last, [((x + 6, y), (x + 60, y), 0, (), {"name": "Zuzu tee"})], [], self.incoming, report)
+        _, after, _ = self.country("EE", lu.Patched(self.lit, blocks))
+        lists = [[text for text, _, _ in lst.entries()] for c in after for _, lst in c.localities if lst is not None]
+        self.assertEqual({texts.count("ZUZU TEE") for texts in lists}, {0, 1})
+
+    def test_a_village_list_that_is_full(self):
+        """A locality's street list is one set of up to 50. A full one gets a letter index."""
+        s, found, _ = self.country("LV")
+        count = lambda lst: len(lst.pages[0].items)
+        c, loc, lst = max(((c, loc, lst) for c in found for loc, lst in c.localities if lst is not None and not lst.indexes),
+                          key=lambda x: count(x[2]))
+        had, more = count(lst), 60 - count(lst)
+        record = s.hit(lst.pages[0].items[0][0].value)[0]
+        x, y = s.native(record, record.get(34))
+        roads = [((x + 20, y + 3 * k), (x + 60, y + 3 * k), 0, (), {"name": "%s%s iela" % (chr(65 + k % 24), "abc"[k // 24] * 3)})
+                 for k in range(more)]
+        first, last = lu.country_blocks(self.lit, "LV")
+        report = {}
+        blocks = lu.update_streets(self.lit, first, last, roads, [], self.incoming, report)
+        lu.check_update(self.lit, first, last, blocks, report["renumbered"])
+        self.assertEqual((report["added"], report["added_to_locality"]), (more, more))
+        self.assertNotIn("locality_set_full", report)
+        _, after, _ = self.country("LV", lu.Patched(self.lit, blocks))
+        long = [lst for c in after for _, lst in c.localities if lst is not None and lst.indexes]
+        self.assertEqual([(lst.kind, len(lst.entries())) for lst in long], [(lu.SET, had + more)])
+        self.assertTrue(long[0].index_matches())
+        self.assertEqual(report["letter_indexes_added"], 1)
+        # the check sees a village's list whose index was not written
+        write = lu.PagedList.write_indexes
+        with unittest.mock.patch.object(lu.PagedList, "write_indexes", lambda lst: None if lst.kind == lu.SET else write(lst)):
+            blocks = lu.update_streets(self.lit, first, last, roads, [], self.incoming, report)
+        for check in (lu.check_update, lu.check_update_together):
+            with self.assertRaisesRegex(LitError, "a village's street list can no longer be read"):
+                check(self.lit, first, last, blocks, report["renumbered"])
+
+
+class LuxembourgEntryTests(_EntryTests):
+    @classmethod
+    def setUpClass(cls):
+        super().setUpClass()
         cls.first, cls.last = lu.country_blocks(cls.lit, "LUXEMBOURG")
 
     def test_the_country_as_it_is(self):
@@ -331,6 +612,19 @@ class LuxembourgEntryTests(unittest.TestCase):
             self.assertEqual(keys, sorted(keys))
         self.assertIs(lu.choose_collation(s, found), lu.collation_key)
         self.assertEqual(lu.update_streets(self.lit, self.first, self.last, [], [], self.incoming), {})
+
+    def test_every_street_record_belongs_to_a_name(self):
+        """With the groups that have items read as the records behind them, 106 records
+        belonged to no name and 281 to two of their commune."""
+        s = lu.Session(self.lit, self.first, self.last)
+        records = [r for b in s.blocks.values() for r in b.records]
+        groups = [r for r in records if r.type == lu.GROUP]
+        self.assertEqual((sum(1 for r in groups if r.items), sum(1 for r in groups if not r.items)), (345, 931))
+        self.assertTrue(all(len(s.members(r)) == r.get(69) for r in groups))
+        names = Counter((id(c), id(r)) for c in lu.communes(s) for n in c.names for r in {id(r): r for r in n[3]}.values())
+        named = {r for _, r in names}
+        self.assertEqual([r.entry for r in records if r.type == lu.STREET and id(r) not in named], [])
+        self.assertEqual(sum(1 for n in names.values() if n > 1), 21)           # streets with two names
 
     def test_a_new_street_and_new_house_numbers(self):
         s = lu.Session(self.lit, self.first, self.last)
@@ -358,6 +652,265 @@ class LuxembourgEntryTests(unittest.TestCase):
         self.assertLess(abs(px - (x + 400)) + abs(py - (y + 300)), 150)
         old = next(n for n in bech.names if n[0] == text)
         self.assertIn(missing, lu._numbers(old[3][0]))
+
+    def numbers_after(self, text, roads, addresses):
+        report = {}
+        blocks = lu.update_streets(self.lit, self.first, self.last, roads, addresses, self.incoming, report)
+        after = lu.Session(lu.Patched(self.lit, blocks), self.first, self.last)
+        return report, after, [c.asked(n[2][-1].value) for c in lu.communes(after) for n in c.names if n[0] == text]
+
+    def beside(self, kind: int, records: int) -> tuple:
+        """A name of a commune's list that leads to a record of this ``kind`` and has so many
+        street records, and two places of the commune at other streets, more than 1 km from
+        those records and from each other: (name, [positions of the records], [two places])."""
+        s = lu.Session(self.lit, self.first, self.last)
+        at = lambda r: s.native(r, r.get(34))
+        for c in lu.communes(s):
+            every = [at(r) for n in c.names for r in n[3]]
+            for text, _, item, some in c.names:
+                if len(some) != records or s.hit(item[-1].value)[0].type != kind or not all(lu._numbers(r) for r in some):
+                    continue
+                same = [at(r) for d in lu.communes(s) for n in d.names if n[0] == text for r in n[3]]
+                far = [p for p in every if all(distance_m(p, q) > 1000 for q in same)]
+                pair = next(((p, q) for p in far for q in far if distance_m(p, q) > 1000), None)
+                if pair:
+                    return text, [at(r) for r in some], pair
+        self.fail("no such name")
+
+    def second(self, text: str, *streets) -> tuple:
+        """The country with these streets of the name, each (its place, house numbers): (the
+        report, [[(position, numbers) of the records looked through together]])."""
+        name = text.title()
+        roads = [((x - 40, y), (x + 40, y), 0, (), {"name": name}) for (x, y), _ in streets]
+        addresses = [((x - 30 + 4 * k, y + 8), name, n) for (x, y), numbers in streets for k, n in enumerate(numbers)]
+        report = {}
+        blocks = lu.update_streets(self.lit, self.first, self.last, roads, addresses, self.incoming, report)
+        self.assertEqual(lu.check_update(self.lit, self.first, self.last, blocks, report["renumbered"]),
+                         lu.check_update_together(self.lit, self.first, self.last, blocks, report["renumbered"]))
+        self.after = after = lu.Session(lu.Patched(self.lit, blocks), self.first, self.last)
+        return report, [[(after.native(r, r.get(34)), lu._numbers(r)) for r in some] for c in lu.communes(after)
+                        for n in c.names if n[0] == text for some in c.asked(n[2][-1].value)]
+
+    def test_a_street_of_the_name_in_another_village(self):
+        """It gets a record behind the one of its name, and the name leads to both: with the
+        numbers that OSM does not have in the first village."""
+        for kind, count in ((lu.STREET, 1), (lu.GROUP, 2)):
+            text, places, (one, two) = self.beside(kind, count)
+            report, found = self.second(text, (places[0], [901, 903]), (one, [901, 905, 907]), (two, [905, 909]))
+            self.assertEqual((report["matched"], report["added_beside_their_name"]), (1, 2))
+            some = next(x for x in found if len(x) == count + 2)
+            self.assertLessEqual({901, 903}, set().union(*(numbers for _, numbers in some[:count])))
+            self.assertEqual([numbers for _, numbers in some[count:]], [{905, 907}, {909}])
+            for (at, _), place in zip(some[count:], (one, two)):
+                self.assertLess(distance_m(at, place), 60)
+
+    def test_a_street_of_the_name_in_a_village_with_a_list_of_its_own(self):
+        """There the name leads to a record with all its numbers, also those that the first
+        village has, and also when it has no other. The village did not have the name."""
+        s = lu.Session(self.lit, self.first, self.last)
+        at = lambda r: s.native(r, r.get(34))
+        found, places = lu.communes(s), {}
+        for c in found:
+            for name, _, _, some in c.names:
+                places.setdefault(name, []).extend(map(at, some))
+
+        def of_villages(session, communes, name) -> list:
+            return [[lu._numbers(r) for r in c._records(item[0].value)] for c in communes for _, lst in c.localities
+                    if lst is not None for text, _, item in lst.entries() if text == name]
+        villages = ((c, at(r)) for c in found for _, lst in c.localities if lst is not None
+                    for r in c._records(lst.pages[0].items[0][0].value))
+        text, first, village = next(
+            (name, at(some[0]), p) for c, p in villages for name, _, item, some in c.names
+            if len(some) == 1 and s.hit(item[-1].value)[0].type == lu.STREET and lu._numbers(some[0])
+            and all(distance_m(p, q) > 1000 for q in places[name]))
+        had = of_villages(s, found, text)
+        for numbers, own, added in (([901, 905], [{905}], 1), ([901], [], 0)):
+            report, asked = self.second(text, (first, [901, 903]), (village, numbers))
+            self.assertEqual((report.get("added_beside_their_name", 0), report["added_to_its_village_only"]), (added, 1))
+            self.assertEqual([more for _, more in next(x for x in asked if x[0][1] >= {901, 903})[1:]], own)
+            after = self.after
+            self.assertEqual([x for x in of_villages(after, lu.communes(after), text) if x == [set(numbers)]], [[set(numbers)]])
+            self.assertEqual(len(of_villages(after, lu.communes(after), text)), len(had) + 1)
+
+    def test_lists_that_lead_to_the_group_of_a_name_keep_their_streets(self):
+        """The street list of a village or a postcode can lead to the same group as the name in
+        the commune's list. It does not get the street of the other village."""
+        s = lu.Session(self.lit, self.first, self.last)
+        found, sets, places = lu.communes(s), s.from_sets(), {}
+        for c in found:
+            for name, _, _, some in c.names:
+                places.setdefault(name, []).extend(s.native(r, r.get(34)) for r in some)
+        villages = {id(p) for c in found for _, lst in c.localities if lst is not None for p in lst.pages}
+        where = lambda session, group: [session.native(r, r.get(34)) for r in session.members(group)]
+        for kind in (True, False):              # a group that a village's list leads to, and one that only postcodes do
+            text, group, far = next(
+                (name, group, p) for c in found for name, _, item, some in c.names for group in [s.hit(item[-1].value)[0]]
+                if group.type == lu.GROUP and not group.items and any(id(r) in villages for r, _ in sets.get(id(group), ())) == kind
+                and id(group) in sets for n in c.names for r in n[3] for p in [s.native(r, r.get(34))]
+                if all(distance_m(p, q) > 1000 for q in places[name]))
+            had, lists = where(s, group), len(sets[id(group)])
+            report, asked = self.second(text, (far, [901]))
+            self.assertEqual(report["added_beside_their_name"], 1)
+            now = self.after
+            theirs = [g for g in (now.hit(refs[0][1].value)[0] for refs in now.from_sets().values()) if where(now, g) == had]
+            self.assertEqual([(g.get(69), len(g.items), len(now.from_sets()[id(g)])) for g in theirs], [(len(had), len(had), lists)])
+            self.assertIn([*had, 901], [[*(p for p, _ in some[:-1]), max(some[-1][1])] for some in asked])
+
+    def test_the_box_of_the_commune_reaches_the_second_street(self):
+        """Also where it is only in the list of its village, 300 m outside the commune's box."""
+        s = lu.Session(self.lit, self.first, self.last)
+        at = lambda r: s.native(r, r.get(34))
+        found = lu.communes(s)
+        every = [at(r) for c in found for n in c.names for r in n[3]]
+
+        def outside():
+            for c in found:
+                low, high = (s.native(c.record, c.record.get(k)) for k in (62, 61))
+                for name, _, _, some in c.names:
+                    for r in some:
+                        x, y = at(r)
+                        for p in ((low[0] - 300, y), (high[0] + 300, y), (x, low[1] - 300), (x, high[1] + 300)):
+                            if c.sets_of.get(id(r)) and distance_m(p, (x, y)) < 1400 and min(every, key=lambda q: distance_m(p, q)) == (x, y):
+                                yield c, p
+        c, place = next(outside())
+        inside = {text for _, lst in c.localities if lst is not None for text, _, _ in lst.entries()}
+        text, first = next((name, at(some[0])) for name, _, item, some in c.names if len(some) == 1 and name not in inside
+                           and s.hit(item[-1].value)[0].type == lu.STREET and distance_m(at(some[0]), place) > 1500)
+        report, _ = self.second(text, (first, [901]), (place, [901]))
+        self.assertEqual((report.get("added_beside_their_name", 0), report["added_to_its_village_only"]), (0, 1))
+        now = self.after
+        boxes = [[now.native(d.record, d.record.get(k)) for k in (62, 61)] for d in lu.communes(now) if d.names[0][0] == c.names[0][0]]
+        self.assertTrue(any(low[0] <= place[0] + 40 and low[1] <= place[1] and place[0] - 40 <= high[0] and place[1] <= high[1]
+                            for low, high in boxes))
+
+    def test_a_street_of_the_name_where_osm_lacks_the_first_one(self):
+        """The numbers that the disc has in the first village stay with it: the ranges of both
+        records together lead there."""
+        text, places, (one, _) = self.beside(lu.STREET, 1)
+        s = lu.Session(self.lit, self.first, self.last)
+        record = next(n[3][0] for c in lu.communes(s) for n in c.names
+                      if n[0] == text and len(n[3]) == 1 and s.native(n[3][0], n[3][0].get(34)) == places[0])
+        theirs = sorted(lu._numbers(record))[:2]
+        report, found = self.second(text, (one, [*theirs, 905]))
+        self.assertEqual((report.get("matched", 0), report["added_beside_their_name"]), (0, 1))
+        some = next(x for x in found if x[0][0] == places[0])
+        self.assertEqual([numbers for _, numbers in some[1:]], [{905}])
+        ranges = [[(n, n, 1) for n in sorted(numbers)] for _, numbers in some]
+        self.assertEqual([answering_range(ranges, n)[1] for n in (*theirs, 905)], [[0], [0], [1]])
+
+    def test_another_name_of_the_same_key(self):
+        """``normalize_name`` leaves out words of two letters. A new Um Treppchen is not AM
+        TREPPCHEN of another village; where the list has both, it goes behind its own name."""
+        s = lu.Session(self.lit, self.first, self.last)
+        at, found = lambda r: s.native(r, r.get(34)), lu.communes(s)
+        every = lambda text: [at(r) for c in found for n in c.names if n[0] == text for r in n[3]]
+
+        def far(c, *texts):
+            """A place of the commune more than 1 km from every street of these names."""
+            spots = [p for text in texts for p in every(text)]
+            return next((p for n in c.names for r in n[3] for p in [at(r)] if all(distance_m(p, q) > 1000 for q in spots)), None)
+        one, other, place = next(
+            (text, name, p) for c in found for text, _, item, some in c.names if len(some) == 1 and text.startswith("AM ")
+            and s.hit(item[-1].value)[0].type == lu.STREET for name in ["UM" + text[2:]] if name not in {n[0] for n in c.names}
+            for p in [far(c, text, name)] if p)
+        report, _ = self.second(other, (place, [901]))
+        self.assertEqual((report.get("added_beside_their_name", 0), report["new_same_name_elsewhere_in_commune"]), (0, 1))
+        self.assertFalse(any(901 in lu._numbers(r) for c in lu.communes(self.after) for n in c.names if n[0] == one for r in n[3]))
+        pairs = ((c, n, m) for c in found for n in c.names for m in c.names if n[0] < m[0] and len(n[3]) == len(m[3]) == 1
+                 and normalize_name(n[0]) == normalize_name(m[0]) and lu._words(n[0]) != lu._words(m[0])
+                 and all(s.hit(x[2][-1].value)[0].type == lu.STREET for x in (n, m)))
+        first, second, place = next((n[0], m[0], p) for c, n, m in pairs for p in [far(c, n[0], m[0])] if p)
+        for name in (first, second):
+            report, _ = self.second(name, (place, [901]))
+            self.assertEqual(report["added_beside_their_name"], 1)
+            self.assertEqual({n[0] for c in lu.communes(self.after) for n in c.names for r in n[3] if 901 in lu._numbers(r)}, {name})
+
+    def test_a_number_that_only_the_neighbour_s_list_has(self):
+        """A street of two communes has a record in the list of each. A number that OSM has there
+        beside the other commune's is not in this one's, so the second street keeps it."""
+        s = lu.Session(self.lit, self.first, self.last)
+        at, lists = lambda r: s.native(r, r.get(34)), {}
+        for c in lu.communes(s):
+            for text, _, item, some in c.names:
+                if len(some) == 1 and s.hit(item[-1].value)[0].type == lu.STREET:
+                    lists.setdefault(text, []).append((c, at(some[0])))
+        text, here, there, place = next(
+            (text, p, q, far) for text, two in lists.items() if len(two) == 2 for (c, p), (_, q) in (two, two[::-1])
+            if 100 < distance_m(p, q) < 700 for n in c.names for r in n[3] for far in [at(r)] if min(distance_m(far, p), distance_m(far, q)) > 1000)
+        name, report = text.title(), {}
+        roads = [(here, there, 0, (), {"name": name}), ((place[0] - 40, place[1]), (place[0] + 40, place[1]), 0, (), {"name": name})]
+        addresses = [(here, name, 903), (there, name, 901), (place, name, 901), (place, name, 903), (place, name, 905)]
+        blocks = lu.update_streets(self.lit, self.first, self.last, roads, addresses, self.incoming, report)
+        self.assertEqual((report["matched"], report["added_beside_their_name"]), (1, 1))
+        after = lu.Session(lu.Patched(self.lit, blocks), self.first, self.last)
+        numbers = [[lu._numbers(r) & {901, 903, 905} for r in n[3]] for c in lu.communes(after) for n in c.names if n[0] == text]
+        self.assertEqual(sorted(numbers, key=len), [[{901}], [{903}, {901, 905}]])
+
+    def test_a_street_of_the_name_that_adds_no_number(self):
+        text, places, (one, _) = self.beside(lu.STREET, 1)
+        for numbers in ([], [901]):
+            report, found = self.second(text, (places[0], [901, 903]), (one, numbers))
+            self.assertEqual((report.get("added_beside_their_name", 0), report["new_same_name_elsewhere_in_commune"]), (0, 1))
+            self.assertTrue(all(len(x) == 1 for x in found))
+
+    def test_a_name_of_which_the_unit_asks_the_place_first(self):
+        """A name-level set stays as it is."""
+        text, _, (one, _) = self.beside(lu.SET, 2)
+        report, found = self.second(text, (one, [901]))
+        self.assertNotIn("added_beside_their_name", report)
+        self.assertFalse(any(901 in numbers for some in found for _, numbers in some))
+
+    def test_a_new_street_with_a_long_road(self):
+        """23 houses along one link of 600 m: the unit takes a number of their range to house 1."""
+        s = lu.Session(self.lit, self.first, self.last)
+        commune = next(c for c in lu.communes(s) if s.name_text(*s.hit(c.record.get(102))) == "BECH")
+        record = next(n for n in commune.names if n[3])[3][0]
+        x, y = s.native(record, record.get(34))
+        roads = [((x + 300, y + 300), (x + 900, y + 300), 0, (), {"name": "Rue de l'Essai NTG"})]
+        addresses = [((x + 300 + 13 * n, y + 310), "Rue de l'Essai NTG", n) for n in range(1, 47, 2)]
+        report, after, found = self.numbers_after("ESSAI NTG, RUE DE L", roads, addresses)
+        ranges = [house_numbers(found[0][0][0].get(52, 10))]
+        self.assertEqual((report["added"], ranges[0][0]), (1, (1, 45, 2)))
+        self.assertEqual([answering_range(ranges, n) for n in (5, 45)], [(1, [0]), (45, [0])])
+
+    def test_a_number_the_next_village_has(self):
+        """A name in two villages: the unit asks for the village first, so what the record of
+        one has is no use to the other."""
+        s = lu.Session(self.lit, self.first, self.last)
+        single = lambda some: len(some) == 1 and lu._numbers(some[0])
+        text, (a,), (b,) = next((n[0], one, two) for c in lu.communes(s) for n in c.names for lists in [c.asked(n[2][-1].value)]
+                                if len(lists) > 1 for one, two in [lists[:2]] if single(one) and single(two) and one[0] is not two[0]
+                                and lu._numbers(two[0]) - lu._numbers(one[0]) and max(lu._numbers(one[0])) < 1000)
+        (ax, ay), (bx, by) = (s.native(r, r.get(34)) for r in (a, b))
+        number = min(lu._numbers(b) - lu._numbers(a))
+        roads = [((ax, ay), (bx, by), 0, (), {"name": text.title()})]           # a road past both records
+        report, after, found = self.numbers_after(text, roads, [((ax, ay + 10), text.title(), number)])
+        self.assertEqual(report["numbers_added"], 1)
+        self.assertTrue(any(after.native(r, r.get(34)) == (ax, ay) and number in lu._numbers(r)
+                            for lists in found for some in lists for r in some))
+
+    def test_both_pieces_of_a_street_give_their_numbers(self):
+        s = lu.Session(self.lit, self.first, self.last)
+        commune = next(c for c in lu.communes(s) if s.name_text(*s.hit(c.record.get(102))) == "BECH")
+        text, _, _, (record, *_) = next(n for n in commune.names if n[3] and lu._numbers(n[3][0]))
+        x, y = s.native(record, record.get(34))
+        name = text.title()                                                     # two pieces, 340 m from each other
+        roads = [((x - 260, y), (x - 170, y), 0, (), {"name": name}), ((x + 170, y), (x + 260, y), 0, (), {"name": name})]
+        report, after, found = self.numbers_after(text, roads, [((x - 210, y + 10), name, 1001), ((x + 210, y + 10), name, 1003)])
+        self.assertEqual((report["matched"], report["numbers_added"]), (2, 2))
+        self.assertTrue(any({1001, 1003} <= lu._numbers(r) for lists in found for some in lists for r in some))
+
+    def test_more_numbers_than_a_byte_counts(self):
+        """V19 has records with up to 3,330 items; the range of a number alone is one."""
+        s = lu.Session(self.lit, self.first, self.last)
+        commune = next(c for c in lu.communes(s) if s.name_text(*s.hit(c.record.get(102))) == "BECH")
+        text, _, _, (record, *_) = next(n for n in commune.names if n[3] and lu._numbers(n[3][0]))
+        x, y = s.native(record, record.get(34))
+        had, numbers = house_numbers(record.get(52, 10)), range(1001, 2201, 4)
+        report, after, found = self.numbers_after(text, [((x - 40, y), (x + 40, y), 0, (), {"name": text.title()})],
+                                                  [((x + n % 60 - 30, y + 10), text.title(), n) for n in numbers])
+        self.assertEqual((report["numbers_added"], report.get("numbers_not_added", 0)), (300, 0))
+        self.assertIn(had + [(n, n, 1) for n in numbers], [house_numbers(r.get(52, 10)) for lists in found for some in lists for r in some])
 
     def test_house_numbers_in_a_range_per_side_of_a_link(self):
         """A record of the disc whose ranges one run could hold two of, on a street of three
@@ -388,9 +941,9 @@ class LuxembourgEntryTests(unittest.TestCase):
         self.assertEqual(new[:len(disc)], disc)                 # byte for byte, in their order
 
     def test_a_name_the_original_has_without_a_street_record(self):
-        """A name of a street list that leads to no street record: Lithuania's V19 list
-        has one (it leads to a set, Dec 21). In the original it is let be, and counted; a
-        name the update leaves so is a fault."""
+        """A name of a street list that leads to no street record. None is known in the
+        original since groups with items are read right (Lithuania seemed to have one), but
+        one would be let be, and counted; a name the update leaves so is a fault."""
         from ntg1.lit_records import Field
         s = lu.Session(self.lit, self.first, self.last)
         c = next(c for c in lu.communes(s) if c.usable and len(c.names) > 3)
@@ -571,15 +1124,30 @@ class LuxembourgEntryTests(unittest.TestCase):
         s.ordered = {id(c)}
         self.assertTrue(lu._add_crossing(s, record, ref))
 
-    def test_lists_out_of_order_on_the_disc_stay_as_they_were(self):
-        # Belgium's original lists: 31 out of order under both collations, 4 with another
-        # index; the check stopped the Benelux build (Dec 9) though nothing made them so
-        first, last = lu.country_blocks(self.lit, "BE")
-        s = lu.Session(self.lit, first, last)
+    def test_a_list_out_of_order_on_the_disc_stays_as_it_was(self):
+        # the check stopped the Benelux build for such lists (Dec 9), though nothing made
+        # them so. Here the first two names of a list change places
+        s = lu.Session(self.lit, self.first, self.last)
+        c = next(c for c in lu.communes(s) if c.usable and not c.streets.indexes and len(c.names) > 3)
+        page = c.streets.pages[0]
+        for some in (page.items, s.page_raws(page)):
+            some[0], some[1] = some[1], some[0]
+        s.touch(page)
         blocks, remap = s.finish()
-        check = lu.check_update(self.lit, first, last, blocks, remap)
-        self.assertEqual(check["lists_not_in_order_before"], 33)      # two are both
-        self.assertEqual(check, lu.check_update_together(self.lit, first, last, blocks, remap))
+        sources = {b for moved in remap for b in self.incoming.get(moved, ()) if not self.first <= b <= self.last}
+        blocks.update(lu.patch_outside(self.lit, remap, sources))
+        original = lu.Patched(self.lit, blocks)
+        check = lu.check_update(original, self.first, self.last, {}, {})
+        self.assertEqual(check["lists_not_in_order_before"], 1)
+        self.assertEqual(check, lu.check_update_together(original, self.first, self.last, {}, {}))
+
+    def test_the_lists_of_belgium(self):
+        # 33 of them were out of order by the rules known before (Dec 28): their order is
+        # Czechia's, and three have an index with an empty letter
+        s = lu.Session(self.lit, *lu.country_blocks(self.lit, "BE"))
+        found = lu.communes(s)
+        self.assertEqual(s.key.keywords, {"umlauts_last": True})
+        self.assertTrue(all(lu._in_order_by(s.key, c) for c in found))
 
     def test_the_addresses_of_a_village_are_not_the_street_s(self):
         """By the Polish key Podlesie is PODLESIE, ULICA too. Croatia's lists have such pairs, in
