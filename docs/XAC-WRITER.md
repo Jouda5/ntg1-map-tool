@@ -645,11 +645,21 @@ road on a link of the disc still keeps the link's names; for the others:
 3. It gets the record of its name and place; else the record of its name
    with a link within 300 m; else a new record of that name and place. The
    records are numbered with 15 bits in the links per name: 32,768 a tile
-   (the most on the disc: 13,411).
+   (the most on the disc: 13,411). Two streets of one name in one place, in
+   two villages of a town that the disc has no places for, share the record
+   unless OSM has a house of the same number on both: then the second one
+   gets the record of its name within 300 m, else one of its own. The unit
+   shows a number at the first group of the record that has it, and with one
+   record it showed the houses of one village in the other. The disc has
+   1,166 pairs of records of one name and place: 999 touch, 57 are more than
+   300 m apart.
 4. Records of one name whose roads meet are pieces of one street and name
    each other in the auxiliary table, as on the disc (3,767 of 3,777
    records in Lithuania); not where a street has a piece in another tile
-   already, whose row would not name the new piece.
+   already, whose row would not name the new piece. A new record and the first
+   one of its name and place name each other as well (the disc does so for 52
+   of its 1,166 pairs): the unit takes the record of the road nearest to the
+   street's address, and looks for a number that it lacks in those it names.
 
 Until every country had this, a road outside Lithuania got the first record
 of its text, and all new streets of one name in a tile one record. Luxembourg
@@ -658,22 +668,56 @@ built from V19 both ways, 300 addresses asked in the disc's software: 8 of the
 **House numbers along a link** (measured with the disc's software in an
 emulator): the unit puts the first number of a group's range at the link's
 start and the last at its end, the others in proportion, and a number alone
-at the middle. A range of OSM numbers is therefore written from high to low
-where the numbers fall along the link.
+at the middle. So the houses of OSM on one side of a link become the runs
+that show them nearest to their places (`runs`, `fitted`): from high to low
+where the numbers fall along the link; of every second number, or of every
+number where the houses are numbered one by one; and going on over up to
+five numbers without a house at either end, as the disc's own ranges do:
+houses 1, 3 and 5 in the first third of a link are `1`-`13`. One run more on a
+link must bring its houses 50 m nearer, all together. Until Dec 28 only every
+second number made a run, and it ended on houses: the 43 houses of Mažojo
+Londono gatvė in Klaipėda, numbered one by one along one link, were 43 groups
+there and all shown in its middle. A run goes over no number that OSM has on a
+street of its name within 2 km (`nearby`): the unit also looks for a number in
+the street's next record, and would find the run first. (In destination entry
+the unit asks the tile for the first number of the address base's range, not
+for the house's own, [LIT.md](LIT.md).)
 
 **House numbers from OSM** (`ntg1/osm_house_numbers.py`). A record per
 street holds groups: a flags byte (low nibble the left side, high
 nibble the right, of the link's stored direction), the numbers, and a chain
 of link references ([archive/HOUSE-NUMBERS.md](archive/HOUSE-NUMBERS.md)).
-The disc's groups are kept; OSM adds the numbers a street does not have:
+The disc's groups are kept; OSM adds the numbers a street does not have
+(until Dec 28 numbers over 255 and the steps of derived ranges were misread
+here: a number read that is not on the disc was then left out, and one that is
+there but misread was written once more):
 address points (`addr:housenumber` with `addr:street`, on nodes and
 buildings; the leading digits, as the disc stores no letter suffixes) go to
-the nearest link that has a street of that name, within 80 m, on its left or
-right. The disc's own numbers whose road is gone go to the nearest link of
+the nearest link that has a street of that name, within 300 m, on its left or
+right. (That is as far as the destination entry takes a house to its street,
+[LIT.md](LIT.md): of a number that the tile lacks the unit shows only where the
+street's address record is. Until Dec 28 it was 80 m.) The disc's own numbers whose road is gone go to the nearest link of
 the same record. The link can have any of the records of the
 name, a record with streets in two places has the numbers of both, and the
 disc's numbers go to the nearest road when the record's next link is more
 than 300 m away.
+**The first group that has a number shows it.** Some of the disc's groups are
+a wide run on one link (`8`-`87`) that has the numbers of half the street. So
+a run of OSM's that shows a number more than 50 m nearer to its house goes in
+front of the disc's groups (`in_front`), which stay as they are behind it; a
+number it would show 50 m farther is taken out of it first. A number that the
+disc shows on another street of the record, in the next village, stays if OSM
+has such a house there: the record cannot tell the two apart. A run is
+written whole also where the street has some of its numbers: without them the
+rest would be spread over the link, or one alone put in its middle.
+
+**A group with several links** (measured with the disc's software): the unit
+starts with the first link of the chain and joins the others to it, those
+that start where the path ends or end where it starts, whatever their order.
+A link that does not join is left out. The disc lists more chains from the last
+link to the first (185,237 of the 404,551 in 130 tiles) than the other way
+(135,866), and a fifth in another order, so the first number of a range is at
+the start of the path, not of the first link listed (`joined`, `shown_at`).
 **Czech and Slovak numbers** written `1234/5` (conscription number /
 orientation number) give the orientation number, 5, as does
 `addr:streetnumber`: the original stores that one (85,272 of the numbers in
@@ -681,10 +725,9 @@ four Czech tiles are the orientation number of an OSM address on the same
 street nearby, 81 only the conscription number). **Village addresses**
 (`addr:place`, no street) count as the street named like the place: the
 original names the roads of villages without street names after the
-village (`CZ06`: 6,654 of 26,256 named links). Numbers then go
-per link and side;
-per link and side, steps of 2 become a run (nibble 3), other numbers stay
-single; one group per link, with an absolute reference. Records that start
+village (`CZ06`: 6,654 of 26,256 named links). Per link and side the numbers
+become runs ("House numbers along a link", above); one group per link pairs
+the left and right ones, with an absolute reference. Records that start
 with `00` are **aliases** of an earlier street (`00 nn`: the street
 `nn + 1` names back; Monaco's two are duplicates of the name before them):
 they have no links and are copied unchanged. Header +36 has no known
