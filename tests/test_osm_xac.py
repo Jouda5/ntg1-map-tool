@@ -849,6 +849,9 @@ class RuleTests(unittest.TestCase):
         self.assertEqual(ox.port_ways(nodes, links, info, {"b": 1}, reach=990.0, border={"b", 5}, passed=passed),
                          {0: 1, 1: 1, 4: 1})            # node 5 is 963 m away, the main road 1001 m
         self.assertEqual(passed, {5: 1})
+        passed = {}                                 # a road of the ferry's class in the tile comes first
+        self.assertEqual(ox.port_ways(nodes, links, info, {"b": 1}, border={"b", 5}, passed=passed), {0: 1, 1: 1, 2: 1})
+        self.assertEqual(passed, {})
         # a road OSM closes to the public is no way out
         links, info = tile()
         info[0]["tags"]["access"] = "private"
@@ -861,9 +864,20 @@ class RuleTests(unittest.TestCase):
         views = {"SEA": sea, "TOWN": ({}, {"b": (0, 400000)}, {}, ((), []), {}),
                  "SEA2": ({}, {"s": (7, 7)}, {}, ((), [(7, 7, 2)]), {})}
         self.assertEqual(ox.border_ports(views), {"TOWN": {"b": 1}})
-        town.old_of_border = {"b": 100}
-        pieces, raised, xy, passed = ox.port_view(town, {"b": 1})
-        self.assertEqual(passed, [])
+        town.old_of_border, town.new_border = {"b": 100}, {}
+        pieces, raised, xy, passed, passed_new = ox.port_view(town, {"b": 1})
+        self.assertEqual((passed, passed_new), ([], []))
+        # the town's tile has no road of the ferry's class and the port's roads leave it at a new border node
+        # (5): the tile beyond takes the way up there, and this tile's own main road is reached with class 3
+        links[4], town.new_border = TileLink(4, 2, 5, 0xC6), {5: "key"}
+        info[4] = dict(tags={"highway": "service"}, old=None, names=[])
+        links[3] = TileLink(3, 3, 4, 0x24)
+        self.assertEqual(ox.port_view(town, {"b": 1})[1::2], ({0: 1, 1: 1, 4: 1, 2: 3}, []))
+        self.assertEqual(ox.port_view(town, {"b": 1})[4], [(5, 1)])
+        links[3] = TileLink(3, 3, 4, 0x21)
+        self.assertEqual(ox.port_view(town, {"b": 1})[3:], ([], []))        # a road of class 1 in the tile: no need
+        views["TOWN"] = views["TOWN"][:3] + (((), (), ((5, 1),)),) + views["TOWN"][4:]
+        self.assertEqual(ox.border_ports(views, [[("TOWN", 5), ("SEA2", "n")]]), {"TOWN": {"b": 1}, "SEA2": {"n": 1}})
         self.assertEqual(raised, {0: 1, 1: 1, 2: 1})
         self.assertEqual(pieces[1], (1, 2, 300.0, 1, 0, None, False))
         self.assertEqual(set(xy), {"b", 1, 2, 3})
