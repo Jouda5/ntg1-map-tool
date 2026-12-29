@@ -299,11 +299,11 @@ same functions `testdisc … czechia-osm` runs in one go), opened again with all
   nodes share a point (see [XAC-WRITER.md](XAC-WRITER.md)). Do not use it.
 
 Ten house-number rows (3 records in `CZ09` and `CZ0A`, 7 rows in `CZ16`)
-come out wrong in *our* reader only: OSM has a few numbers above 32,767,
+came out wrong in *our* reader only: OSM has a few numbers above 32,767,
 which the single-number form (nibble 5) stores in three bytes. The
 firmware reads that form with variable width
 ([REA-HOUSE-NUMERIC-ENCODER.md](archive/REA-HOUSE-NUMERIC-ENCODER.md));
-the old `HouseNumberDecoder` assumes two bytes. Parsed with the
+`HouseNumberDecoder` assumed two bytes until Dec 28. Parsed with the
 firmware's grammar, the records end exactly where they should.
 
 Total build time from nothing: about 3 h 50 min (routing 2 h 25 min,

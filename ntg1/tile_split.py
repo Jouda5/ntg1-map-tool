@@ -126,7 +126,8 @@ def link_streets(parent: int, parent_mmi: bytes, halves: dict, others: dict) -> 
 
     ``parent``: the divided tile's number, ``parent_mmi``: its payload before the split.
     ``halves``: {tile number: (member bytes, {"old": {parent name ID: ID here}, "new":
-    {(text, ID of the parent place): ID here}})} for the halves (or the pieces of a tile
+    {(text, ID of the parent place): [IDs here]}, "twins": {parent name ID: [IDs here of the
+    new records of its text and place]}})} for the halves (or the pieces of a tile
     split more than once), whose tables hold their own pieces only (``osm_xac.build``
     with ``half``). ``others``: {tile number: member bytes} of the tiles around, which
     name the parent's streets by the old IDs.
@@ -163,11 +164,16 @@ def link_streets(parent: int, parent_mmi: bytes, halves: dict, others: dict) -> 
     for i, ta in enumerate(order):
         for tb in order[i + 1:]:
             map_a, map_b = maps[ta], maps[tb]
-            for mine, theirs in [(map_a["old"][o], map_b["old"][o]) for o in set(map_a["old"]) & set(map_b["old"])] + \
+            for mine, theirs in [([map_a["old"][o]], [map_b["old"][o]]) for o in set(map_a["old"]) & set(map_b["old"])] + \
                                 [(map_a["new"][key], map_b["new"][key]) for key in set(map_a["new"]) & set(map_b["new"])]:
-                if street[ta][mine] and street[tb][theirs]:     # places are in both halves anyway
-                    union((ta, mine), (tb, theirs))
+                if street[ta][mine[0]] and street[tb][theirs[0]]:       # places are in both halves anyway
+                    for x in [(ta, k) for k in mine] + [(tb, k) for k in theirs[1:]]:
+                        union(x, (tb, theirs[0]))
                     both += 1
+    for t in order:                             # streets of one name and place (``street_records``)
+        for o, ids in maps[t].get("twins", {}).items():
+            for x in pieces_of(o) + [(t, k) for k in ids[1:]]:
+                union(x, (t, ids[0]))
     for k, flags, vals in name_order.aux_table(parent_mmi):
         linked = [x for o in [k] + [v & 0xFFFF for v in vals if (v >> 16) & 0x7FFF == parent] for x in pieces_of(o)]
         for x in linked:

@@ -28,6 +28,7 @@ from struct import pack, pack_into, unpack_from
 from typing import Optional
 
 from .core import InvalidError, demand
+from .house_numeric_reader import read_sides
 
 
 def _split(remap: dict) -> tuple:
@@ -98,7 +99,6 @@ def remap_names(payload: bytes, remap: dict) -> bytes:
 
 # -- HAUSNUMMERN ------------------------------------------------------------------------
 
-_SIDE_BYTES = (0, 1, 2, 2, 0, 2, 4, 4, 2, 2, 3, 3, 1, 1, 1, 1)
 _CHAIN_LENGTH = {0x00: 1, 0x20: 2, 0x40: 3, 0x60: 3}
 
 
@@ -132,8 +132,7 @@ def remap_house_numbers(section: bytes, remap: dict) -> bytes:
         out, p, n = bytearray(), 0, len(rec)
         try:
             while p < n:
-                flags = rec[p]
-                q = p + 1 + _SIDE_BYTES[flags & 15] + _SIDE_BYTES[flags >> 4]
+                q = read_sides(rec, p)[-1]
                 demand(q < n, "group past record")
                 out += rec[p:q]
                 while True:
@@ -363,10 +362,9 @@ def rebuild_house_numbers(section: bytes, chain_fn, unreadable: Optional[list] =
     links are dropped. Chains are written in the shortest form (absolute at a record start
     and on a block change).
 
-    A record whose groups do not read to its end (11 of the disc's 10.9 million, one in
-    ``NL0T``, ten in ``PO1D``; a chain runs past the record) is left empty, as a street
-    whose groups all lost their links: its numbers are dropped, its name id is listed in
-    ``unreadable``."""
+    A record whose groups do not read to its end (none on the disc) is left empty, as a
+    street whose groups all lost their links: its numbers are dropped, its name id is listed
+    in ``unreadable``."""
     count, t_off, t_size, entries, p_off, p_size = unpack_from(">6I", section, 24)
     bounds = [int.from_bytes(section[t_off + 3 * i:t_off + 3 * i + 3], "big") for i in range(count)]
     records = [section[p_off + bounds[i]:p_off + bounds[i + 1]] for i in range(count - 1)]
@@ -380,8 +378,7 @@ def rebuild_house_numbers(section: bytes, chain_fn, unreadable: Optional[list] =
         groups = []
         try:
             while p < n:
-                flags = rec[p]
-                q = p + 1 + _SIDE_BYTES[flags & 15] + _SIDE_BYTES[flags >> 4]
+                q = read_sides(rec, p)[-1]
                 head_bytes = rec[p:q]
                 chain = []
                 while True:

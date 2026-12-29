@@ -4,29 +4,23 @@ One record per street name ID of the tile's ZE-NAMEN section, holding a sequence
 address groups. A group carries a left-side and a right-side house-number descriptor
 plus a chain of references to the VEKTORBLOCK link records the numbers sit on.
 
-Verified on every intact HAUSNUMMERN section on the disc: 99.8% of records are
-consumed byte-exactly by this grammar, and every resolved link reference points at a
-link record that carries the record's own street name ID. See docs/HOUSE-NUMBERS.md.
+The descriptors are read as the original software reads them (house_numeric_reader; its
+forms are in docs/archive/REA-HOUSE-NUMERIC-ENCODER.md). Verified on every intact
+HAUSNUMMERN section on the disc: every record is consumed byte-exactly by this grammar,
+and every resolved link reference points at a link record that carries the record's own
+street name ID. See docs/archive/HOUSE-NUMBERS.md.
 """
 from __future__ import annotations
 
 from .core import Section, demand, uint
+from .house_numeric_reader import read_sides
 
 # Length of one position-chain element, by bits 5-6 of its first byte. Bit 7 of that
 # byte means "another element follows".
 _CHAIN_LENGTH = {0x00: 1, 0x20: 2, 0x40: 3, 0x60: 3}
 
-# Number of payload bytes a side descriptor (one nibble of the group's flag byte)
-# consumes. Bits 0-1 give the shape (0 none, 1 single number, 2 a run of consecutive
-# numbers, 3 a run of every second number); bit 2 widens each number to two bytes;
-# bit 3 adds one leading byte whose meaning is not established; bits 2+3 together
-# mean this side's range is derived from the other side's and is always one byte.
-# Widths for nibbles 8 and A are empirical: they are the only ones that let every
-# record that uses them be consumed exactly, and both are rarer than 0.05%.
-_SIDE_BYTES = (0, 1, 2, 2,  0, 2, 4, 4,  2, 2, 3, 3,  1, 1, 1, 1)
-
 # Shape names for the decoded side descriptors.
-NONE, SINGLE, RUN, STEP2, DERIVED, WIDE = "none", "single", "run", "step2", "derived", "wide"
+NONE, SINGLE, RUN, STEP2 = "none", "single", "run", "step2"
 
 
 class HouseNumberSide:
@@ -38,76 +32,24 @@ class HouseNumberSide:
     the link and 97% of high-nibble numbers fall right of it.
     """
 
-    def __init__(self, nibble: int, data: bytes):
+    def __init__(self, nibble: int, data: bytes, side: dict):
+        """``side``: the first and last number and the step, as ``read_sides`` gives them."""
         self.nibble = nibble
         self.data = data
-        self.kind = NONE if nibble in (0, 4) else WIDE
-        self.modifier = None
-        self.first = None
-        self.last = None
-        self.step = 1
-        if nibble == 1:
-            self.kind, self.first, self.last = SINGLE, data[0], data[0]
-        elif nibble == 2:
-            self.kind, self.first, self.last = RUN, data[0], data[1]
-        elif nibble == 3:
-            self.kind, self.first, self.last, self.step = STEP2, data[0], data[1], 2
-        elif nibble == 5:
-            self.kind = SINGLE
-            self.first = self.last = (data[0] << 8) | data[1]
-        elif nibble in (0x0A, 0x0B):
-            # Two-byte start, then a signed count of steps biased by 0x80. On streets
-            # that also carry nibble-5 wide numbers, the two-byte reading matches the
-            # street's own number scale in 7,900 of 8,031 cases, and only the stepped
-            # end keeps a step-2 range on one parity (the raw delta is odd half the
-            # time, so "first + delta" would flip parity).
-            self.step = 1 if nibble == 0x0A else 2
-            self.kind = RUN if nibble == 0x0A else STEP2
-            self.first = (data[0] << 8) | data[1]
-            self.last = self.first + self.step * (data[2] - 0x80)
-        elif nibble == 9:
-            # A leading byte of unknown meaning, then a one-byte number. The number is
-            # fixed by magnitude: it lands inside the street's own number range for
-            # 93.7% of these fields, against 0.1% for a two-byte reading. The leading
-            # byte is near-unique per address point and does not track the number, the
-            # enclosing range, or the position within it -- see docs/HOUSE-NUMBERS.md.
-            self.kind, self.first, self.last = SINGLE, data[1], data[1]
-            self.modifier = data[0]
-        elif nibble & 0x0C == 0x0C:
-            self.kind = DERIVED
+        self.first, self.last, self.step = side["first"], side["last"], side["step"]
+        self.kind = (NONE if self.first is None else SINGLE if self.first == self.last
+                     else STEP2 if self.step == 2 else RUN)
 
     def numbers(self) -> list:
-        if self.first is None or self.last is None:
+        if self.first is None:
             return []
         step = self.step if self.last >= self.first else -self.step
-        if (self.last - self.first) % step:
-            out = [self.first, self.last]
-        else:
-            out = list(range(self.first, self.last + step, step))
-        # A derived range can be shifted below 1, and a handful of nibble-9 fields
-        # carry a zero number byte; 0.004% of sides, never a real house number.
-        return [n for n in out if n >= 1]
+        return list(range(self.first, self.last + step, step))
 
     def to_json(self) -> dict:
         return {"kind": self.kind, "first": self.first, "last": self.last,
-                "step": self.step, "flags": self.nibble, "modifier": self.modifier,
+                "step": self.step, "flags": self.nibble,
                 "raw": " ".join("%02X" % b for b in self.data)}
-
-
-def _resolve_derived(left: HouseNumberSide, right: HouseNumberSide) -> None:
-    """A DERIVED side takes the other side's range shifted by two signed nibbles.
-
-    The byte holds (first offset, last offset), each biased by 8, so 0x97 on a
-    1-9 odd range on the other side gives 2-8 on this one.
-    """
-    for side, other in ((left, right), (right, left)):
-        if side is None or other is None or side.kind != DERIVED or other.first is None:
-            continue
-        byte = side.data[0]
-        side.first = other.first + (byte >> 4) - 8
-        side.last = other.last + (byte & 15) - 8
-        side.step = other.step
-        side.kind = STEP2 if other.step == 2 else RUN
 
 
 class AddressGroup:
@@ -154,13 +96,10 @@ class HouseNumberDecoder:
         out, p, n = [], 0, len(rec)
         while p < n:
             flags = rec[p]
-            lo, hi = flags & 15, flags >> 4
-            width = _SIDE_BYTES[lo] + _SIDE_BYTES[hi]
-            q = p + 1 + width
+            low, high, middle, q = read_sides(rec, p)
             demand(q < n, "House-number group runs past its record")
-            left = HouseNumberSide(lo, rec[p + 1:p + 1 + _SIDE_BYTES[lo]])
-            right = HouseNumberSide(hi, rec[p + 1 + _SIDE_BYTES[lo]:q])
-            _resolve_derived(left, right)
+            left = HouseNumberSide(flags & 15, rec[p + 1:middle], low)
+            right = HouseNumberSide(flags >> 4, rec[middle:q], high)
             chain = []
             while True:
                 demand(q < n, "House-number link chain runs past its record")
