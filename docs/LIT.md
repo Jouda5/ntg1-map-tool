@@ -717,8 +717,118 @@ all 66 rebuilt tiles, 84,126 streets):
 | Time | 9 minutes |
 
 Not done: postcodes of new streets (a new street is found by town, not by
-postcode), new places, POIs, the voice-entry lists, streets that OSM no
-longer has (they stay).
+postcode), new places but in Lithuania and Latvia (next section), POIs, the
+voice-entry lists, streets that OSM no longer has (they stay).
+
+### New places (Dec 28, `ntg1/lit_places.py`)
+
+V19 names 1,771 places in Lithuania. OpenStreetMap has 20,925 settlements
+there (5 cities, 359 towns, 18,973 villages, 1,588 hamlets), and 41 % of its
+addresses name one that the unit cannot be given. For the countries of
+`lit_places.LEVELS` (Lithuania and Latvia) `lit_for_tiles` enters the
+settlements that the data lacks, and then the streets and the house numbers by
+the settlement that each address names, in place of `update_streets`. That one
+puts a new street in the commune and the locality of the nearest street record,
+which is another village's where the street's own is not on the disc. Another
+country needs a line in `LEVELS`: the admin levels of the areas that its
+communes on the disc stand for, and of those above them.
+
+**Places**
+
+- **A place without streets** is a locality without field 54.7: its name,
+  position, a box that is that point, an id, and a page (54.6) with the one
+  name, which leads to its centre (type 36). V19 has 17 of them in Lithuania,
+  376 in Estonia, 1,875 of 4,510 places in Greece and 4,259 of 5,957 in
+  Romania. Nothing else in the file points at one, no postcode area and no POI
+  index. The commune's own 54.6 lists the centre of every locality too, with the
+  same id, and so it does here.
+- **The town list has every name once.** A name of several places leads to a
+  list of its own, whose owner is the name: a locality stands there by its
+  commune's name, a commune by the area above it, both with the postcodes that
+  tell it apart (`DOTNUVA (583XX)`, `KAUNO RAJONO SAVIVALDYBE (541XX)`). New
+  ones have the commune's name; two of one name in a commune also their postcode
+  or the nearest larger place in brackets. A place's 102 is its item in that list.
+- **A name with one place on the disc still leads straight to it.** The unit
+  asks which place is meant whenever a name has several, so with every
+  settlement entered under its plain name it asked for `VILNIUS` (a farm near
+  Kupiškis has the name) and about 270 other towns, each time one was entered.
+  A new namesake of a larger place that the original has alone gets its commune
+  in the name itself, `VILNIUS (KUPISKIS)`, as the original tells `FRANKFURT
+  (ODER)` and `NEUSTADT (HESSEN)` apart. So does one of a place that is none of
+  OpenStreetMap's settlements, such as a part of a city (`SESKINE`: 529 house
+  numbers there, 6 in the hamlet). Its centre and the street of its houses keep
+  the plain name.
+- **The commune** is that of the nearest place of the disc in the same area of
+  the lower admin level (Lithuania 6, *seniūnija*), else of the upper one: 788 of
+  the 799 localities with a position have the commune this gives without them.
+- **On the disc already**: a place of the same name within 2.5 km (the farthest
+  of the 752 pairs is 2,310 m, the next 5,015 m) that is not in another
+  municipality: a village 1.9 km from the middle of `PASILAICIAI`, a part of
+  Vilnius, has that name. A town that is a commune goes before a nearer village
+  of its name (`PANDELYS`, `RUKLA`). Farther away it is the commune of its name in
+  the same area: the disc has the middle of some elsewhere (Jurmala 4.2 km off,
+  `PAKRAZANTIS` 7.2). One that has no centre gets it and stands there, as V19's
+  1,086 places with both do (24 m apart at most); nothing else of it changes.
+- **Position**: the nearest road that is no motorway or trunk road, within 2 km.
+  99 % of the original's 2,497 centres are within 20 m of a road.
+
+**Streets**
+
+- **Whose house.** `addr:city` names the settlement of 1,085,118 of
+  Lithuania's 1,085,313 addresses. Of several near ones with the name it is the one in
+  the address's own area: 433 houses of the city of Alytus are nearer to the
+  village of Alytus, 4 km away in another municipality. A town reaches as far as
+  its municipality (Palanga 17 km, Neringa 40). An address of a name that
+  OpenStreetMap has no settlement for belongs to the disc's place of the name,
+  else to the settlement around it.
+- **A street record is one place's.** V19 has 13,140 records in the sets of
+  Lithuania's localities, each in one set; so do Latvia, Luxembourg and Slovakia
+  (Estonia has 4 exceptions, Slovenia 88). A street through two villages gets a
+  record in each, with its own numbers, for both count from 1. A record of the
+  disc that no locality has goes to the nearest street of its name within 400 m,
+  and there to the village whose house is nearest to it. It moves onto that
+  street; the record of another place moves only where no road is near it any
+  more, as in `update_streets`.
+- **Parts of a city** that are no settlements of OpenStreetMap (the 30 of Vilnius
+  and Kaunas have all but 62 of the cities' 9,000 street records) keep their
+  streets, and a new street of the city goes to the part of the street record
+  nearest to it.
+- **Which place the unit asks for.** The commune's name of the street leads to a
+  set of places. It has an entry for every locality with the street (1,110 of 1,110
+  in V19) and under the commune's own name only what is no locality's; the
+  postcodes that V19 has there stay. Not for a street that is the city's alone:
+  `LAISVES PROSPEKTAS` in Vilnius leads to a group of all its 42 records in eight
+  parts, and stays so. (V19 has a group for 423 of Lithuania's 1,191 names with
+  records in several places, for 296 of the 440 whose records are one street.) Nor
+  for another name that V19 has such a group for, unless two of its places have a
+  house of the same number. Two places of one name in a commune cannot be told
+  apart in such a set, so the name leads to the records of both; by the name of
+  the place itself each has its own. A commune without a street list (10 of
+  Latvia's 571) gets one with its first street.
+- **Several records in one place.** The name leads to a group (type 6) that stands
+  in front of its records. New ones follow the old, but for one with a number that
+  an old one has too: the unit takes the first of two equal ranges, and the new
+  record is the one beside the house. A group whose items name the
+  records (field 87) is only for the entries of sets: none of 7.2 million names in
+  29 countries leads to one.
+- **House numbers** are ranges of the houses on one side of a link
+  (`lit_country.add_house_numbers`), also those that the disc has in a longer
+  range: the unit leads all numbers of a range to its first one. A record
+  that gets numbers has no more than `MOST_ITEMS` items; those beyond get a
+  record more, near their houses.
+- **Houses without a road of their street** (a village without street names, whose
+  houses are a street named like the village; a drive; a house farther from the
+  street than the tile takes it, `osm_house_numbers.MAX_M`): the unit shows such a
+  number where its record stands. So the street has a record on the road beside
+  them for each square of 400 m, or larger ones where that would be more than 40
+  records (V19 has streets with 42), and one where the same point of a road is the
+  nearest to several.
+
+Every list is laid out again by the original's rule (`layout`), and the
+country's records are one run again, cut into blocks of up to 43 KB
+(`Book.pack`) at the end of the file. `check_update` compares every old entry,
+`check_places` reads the result back: lists, owners, rings, boxes, whose the
+streets are (`street_faults`), each settlement by its name.
 
 ## Open
 

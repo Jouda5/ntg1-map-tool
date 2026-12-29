@@ -43,6 +43,7 @@ class NewTile:
     payloads: list = field(default_factory=list)
     addresses: dict = field(default_factory=dict)
     templates: Optional[ae.Templates] = None            # for a class changed later (apply_classes)
+    landings: tuple = ((), ())          # the old disc's ferries: where they land, where they leave the tile (ferry_landings)
 
 
 def _old_tail(record) -> list:
@@ -116,6 +117,82 @@ def old_border_nodes(disc, member_name: str, old=None) -> tuple:
     return border, inward
 
 
+
+PORT_M = 10000.0        # a crossing no road reaches: its port is joined to the network this near
+PLACE_M = 2000.0        # an old junction of level 3 or 4 is joined to the network this near
+
+
+FERRY_BITS = 0x600      # pair word 1: bit 10 a ferry, bit 9 a car train
+LANDING_M = 2000.0      # the roads this near a ferry landing are the landing's
+
+
+def ferry_landings(old, old_border=()) -> tuple:
+    """(landings, ends) of the ferries and car trains of an old tile, each a sorted list of
+    (x, y, routing class). A landing is a node where a link with the ferry or the car-train
+    bit meets a road, or where one ends that is no border node (a pier without a road); an
+    end is a border node with such links alone: the ferry goes on in the next tile, or it
+    lands there and the road is the next tile's (``port_landings``). The class is that of
+    the best such link at the node. ``old``: the tile's decoded geometry; ``old_border``:
+    the record offsets of its border nodes.
+
+    V19 has 29,522 ferry links (121,923 km) and 929 car-train links, of every routing
+    class, and its class networks are one piece because of them: Crete hangs on the
+    mainland by a class-1 ferry from Iraklio, which ends at a border node between the
+    sea's tile (GR0U) and the town's (GR3E), and a class-2 ferry from Souda, which meets
+    the road in its own tile (GR18). A build writes no ferry, so the landings stand in for
+    them in ``group_classes``."""
+    ferry, road = collections.defaultdict(list), set()
+    for e in old.edges:
+        ad = e.attributeDecoding
+        pair = ad["pairWords"] or ()
+        if len(pair) > 1 and pair[1] & FERRY_BITS:
+            for i in (e.from_, e.to):
+                ferry[i].append(ad["expandedDictionaryWord"] & 7)
+        else:
+            road.update((e.from_, e.to))
+    landings, ends = [], []
+    for i, classes in ferry.items():
+        p = old.points[i]
+        if i in road:
+            landings.append((p.x, p.y, min(classes)))
+        elif p.recordOffset in old_border:
+            ends.append((p.x, p.y, min(classes)))
+        elif len(classes) == 1:
+            landings.append((p.x, p.y, min(classes)))
+    return sorted(landings), sorted(ends)
+
+
+def old_ports(disc, member_name: str, keys) -> dict:
+    """{record offset: (x, y)} for border nodes (``keys``) that no road of the new tile
+    reaches: the far end of the old road from each, followed through nodes with two
+    roads. Such a crossing is a ferry in nearly every case (Tallinn-Helsinki leaves
+    EE03 at sea, 41 km from the port), and the far end is its port."""
+    from .geometry import GeometryDecoder
+    keys = set(keys)
+    if not keys:
+        return {}
+    member = next((m for m in disc.members if m.name == member_name), None)
+    if member is None:
+        return {}
+    old = GeometryDecoder.decode(disc, member, plain=True)
+    index = {p.recordOffset: i for i, p in enumerate(old.points)}
+    at = collections.defaultdict(list)
+    for e in old.edges:
+        at[e.from_].append(e.to)
+        at[e.to].append(e.from_)
+    ports = {}
+    for key in keys & set(index):
+        start = index[key]
+        prev, cur = None, start
+        for _ in range(100000):
+            nxt = [n for n in at[cur] if n != prev]
+            if cur != start and len(at[cur]) != 2 or not nxt or nxt[0] == start:
+                break                   # a junction, the road's end or back where it began
+            prev, cur = cur, nxt[0]
+        if cur != start:
+            ports[key] = (old.points[cur].x, old.points[cur].y)
+    return ports
+
 def new_tile_input(disc, member_name: str, osm, sides, templates: Optional[ae.Templates] = None,
                    include=None, simplify_m: Optional[float] = None, graph=None, region=None) -> NewTile:
     """``graph``: the tile's ``osm_tile.tile_graph_from_osm`` when the caller has it
@@ -138,10 +215,16 @@ def new_tile_input(disc, member_name: str, osm, sides, templates: Optional[ae.Te
     if graph is None:
         graph = osm_tile.tile_graph_from_osm(osm, sides, old_border, inward=inward, **options)
     templates = templates or learn_templates(disc, member_name, osm)
-    segs = [(lid, graph.nodes[a], graph.nodes[b]) for lid, a, b, tags, wid in graph.links if wid is not None]
+    # slip roads OSM leaves without a direction that cannot be driven one way (two_way_traps)
+    glinks = graph.links
+    trapped = two_way_traps(glinks, set(graph.border) | set(graph.free_cuts) | set(graph.new_border))
+    if trapped:
+        glinks = [(lid, a, b, dict(tags, oneway="no") if lid in trapped else tags, wid)
+                  for lid, a, b, tags, wid in glinks]
+    segs = [(lid, graph.nodes[a], graph.nodes[b]) for lid, a, b, tags, wid in glinks if wid is not None]
     matched = ae.match_segments(segs, old)
     # a piece of a new roundabout on a plain old road (or the reverse) is not that road
-    tags_of = {lid: tags for lid, a, b, tags, wid in graph.links}
+    tags_of = {lid: tags for lid, a, b, tags, wid in glinks}
     matched = {lid: m for lid, m in matched.items()
                if ae.may_inherit(tags_of[lid], tuple(m[0].attributeDecoding["pairWords"] or ()),
                                  m[0].attributeDecoding["expandedDictionaryWord"])}
@@ -152,7 +235,7 @@ def new_tile_input(disc, member_name: str, osm, sides, templates: Optional[ae.Te
         edges_at[e.to].append((e, 1))
 
     links, info = {}, {}
-    for lid, a, b, tags, wid in graph.links:
+    for lid, a, b, tags, wid in glinks:
         if wid is None:                 # connector to an unreached border node
             key = graph.border[a]
             e, end = edges_at[position[key]][0]
@@ -179,7 +262,7 @@ def new_tile_input(disc, member_name: str, osm, sides, templates: Optional[ae.Te
     # template's. Otherwise the road class changes back and forth along one road, which
     # cuts the long-distance links there and sends the class-limited searches elsewhere.
     by_way = collections.defaultdict(list)
-    for lid, a, b, tags, wid in graph.links:
+    for lid, a, b, tags, wid in glinks:
         if wid is not None:
             by_way[wid].append(lid)
     for lids in by_way.values():
@@ -191,6 +274,10 @@ def new_tile_input(disc, member_name: str, osm, sides, templates: Optional[ae.Te
                 like = links[lids[min(have, key=lambda h: abs(h - k))]]
                 links[lid] = xac_tile.TileLink(lid, links[lid].a, links[lid].b, like.word, like.pair, like.lst)
                 info[lid]["like"] = like.id
+    # ... which is the disc's road at an old border node only where the disc's link there has
+    # that class (unlike_at)
+    unlike_at(links, info, {n: {e.attributeDecoding["expandedDictionaryWord"] & 7 for e, _ in edges_at[position[key]]}
+                            for n, key in graph.border.items()})
     # A piece of a numbered road whose class would still come from a template: the class
     # of the nearest piece of that road that has the disc's (attribute_encode.even_classes)
     import math
@@ -198,7 +285,7 @@ def new_tile_input(disc, member_name: str, osm, sides, templates: Optional[ae.Te
     # no class network counts it, and none of the rules below raises it
     shut = {lid for lid, l in links.items() if l.word & 7 >= ae.CLOSED_CLASS and ae.restricted(info[lid]["tags"])}
     pieces = {}
-    for lid, a, b, tags, wid in graph.links:
+    for lid, a, b, tags, wid in glinks:
         if wid is not None and lid not in shut:
             (ax, ay), (bx, by) = graph.nodes[a], graph.nodes[b]
             known = info[lid]["old"] or "like" in info[lid]
@@ -225,12 +312,12 @@ def new_tile_input(disc, member_name: str, osm, sides, templates: Optional[ae.Te
     for n in new_border:                # the slots are filled when both tiles are laid out
         border[n] = list(NEW_BORDER_TAIL)
     from .turn_restrictions import from_osm
-    forbidden, _ = from_osm(osm, {lid: (a, b, wid, links[lid].word) for lid, a, b, tags, wid in graph.links})
+    forbidden, _ = from_osm(osm, {lid: (a, b, wid, links[lid].word) for lid, a, b, tags, wid in glinks})
     tile = xac_tile.TileInput(dict(graph.nodes), links, border, forbidden=forbidden)
     # how the old border nodes are attached: on a road of the new graph, by a connector
     # link, or not at all; "higher": the latter two among the nodes of levels 2-4, where
     # long-distance routes enter and leave the tile
-    loose = {graph.border[a] for _, a, _, _, wid in graph.links if wid is None} | set(graph.unmatched_border)
+    loose = {graph.border[a] for _, a, _, _, wid in glinks if wid is None} | set(graph.unmatched_border)
     joined = {"road": len(old_border) - len(loose),
               "connector": len(loose) - len(graph.unmatched_border), "alone": len(graph.unmatched_border),
               "higher": sum(1 for n, key in graph.border.items() if key in loose and (border[n][3] or border[n][4] & 0x7FFF)),
@@ -239,8 +326,88 @@ def new_tile_input(disc, member_name: str, osm, sides, templates: Optional[ae.Te
               "classes_evened": sum(1 for i in info.values() if "evened" in i),
               "classes_ramp": sum(1 for i in info.values() if "ramp" in i),
               "classes_joined": sum(1 for i in info.values() if "joined" in i)}
+    landings = tuple([l for l in part if region is None or region(l[:2])] for part in ferry_landings(old, old_border))
     return NewTile(tile, info, dict(graph.border), {n: graph.free_cuts[n] for n in new_border}, joined,
-                   templates=templates)
+                   templates=templates, landings=landings)
+
+
+def two_way_traps(glinks, border=()) -> set:
+    """The links of OSM slip roads (``motorway_link``) without a ``oneway`` tag that are
+    to be two-way: OSM's default makes such a link one-way in its drawn direction
+    (``model_osm._oneway``), and where that leaves a node that can be entered and not left
+    (or left and not entered), the mapper meant no direction. Over a tile's graph
+    (``glinks``: [(link, a, b, tags, way)]): the untagged slip-road links joined among
+    themselves are a group, and a group with such a node (not a ``border`` node: the
+    network goes on beyond) is two-way as a whole, unless a link of it is closed to
+    traffic (``attribute_encode.restricted``). A ramp that is one half of a pair leads
+    on, and stays one-way.
+
+    At the north end of the open A2 over the Preseka pass (MK00, 41.480,20.818, OSM of
+    Dec 2026) the northbound carriageway leaves over ramps to road R2246 that OSM draws
+    towards the motorway: one-way, the northbound A2 had no way out at all. The class
+    networks over the group could not join the 13 km of motorway, sank it to class 4
+    (``connect_directed``), and Skopje-Ohrid ran 425 km over Demir Hisar against V19's
+    184 (Dec 26). In the OSM extracts of Dec 2026 that group of 5 ways is the only one
+    in North Macedonia, Croatia, Albania, Kosovo, Greece, Romania and Czechia."""
+    from .model_osm import link_from_tags
+    travel, untagged = {}, []
+    for lid, a, b, tags, wid in glinks:
+        if wid is None or not tags:
+            travel[lid] = (a, b, 0)
+            continue
+        d = link_from_tags(lid, a, b, [], tags, wid).direction
+        travel[lid] = (a, b, {"both": 0, "forward": 1, "backward": -1}.get(d, 2))
+        if tags.get("highway") == "motorway_link" and "oneway" not in tags and travel[lid][2] in (1, -1):
+            untagged.append(lid)
+    if not untagged:
+        return set()
+    out, into = collections.Counter(), collections.Counter()
+    for a, b, d in travel.values():
+        if d in (0, 1):
+            out[a] += 1
+            into[b] += 1
+        if d in (0, -1):
+            out[b] += 1
+            into[a] += 1
+    tags_of = {lid: tags for lid, a, b, tags, wid in glinks}
+    parent, at = {}, {}
+
+    def find(x):
+        while parent.setdefault(x, x) != x:
+            parent[x] = parent[parent[x]]
+            x = parent[x]
+        return x
+    for lid in untagged:
+        for n in travel[lid][:2]:
+            parent[find(lid)] = find(at.setdefault(n, lid))
+    groups = collections.defaultdict(set)
+    for lid in untagged:
+        groups[find(lid)].add(lid)
+    return {lid for g in groups.values()
+            if not any(ae.restricted(tags_of[x]) for x in g)
+            and any(n not in border and not (out[n] and into[n]) for x in g for n in travel[x][:2]) for lid in g}
+
+
+def unlike_at(links: dict, info: dict, disc_classes: dict) -> None:
+    """Note ``"unlike"`` (the disc's classes there) on a piece that took its word from
+    another piece of its way (``"like"``) and ends at an old border node where the
+    disc's link has another class (``disc_classes``: {old border node: classes of the
+    disc's links at it}). Such a piece is not the road the disc's slots there were
+    chosen for (``_changed_at``): the A1 northbound at the Tempi tunnels crosses from
+    GR32 into GR33 at 39.9682,22.6414, where V19 has a class-6 link and no level-3 slot;
+    the piece took the motorway's class 0 from further along its way. Left as the disc's
+    road, the pair stayed apart at level 3, level 3 had no northbound A1 through Tempi
+    (the old road EO1 beside it, class 0 on the disc, is class 3 now), and the
+    class-limited searches far from start and destination sent Larisa-Thessaloniki over
+    Kozani and the Egnatia (313 km against V19's 154, Dec 26)."""
+    for lid, l in links.items():
+        if "like" not in info[lid]:
+            continue
+        for n in (l.a, l.b):
+            have = disc_classes.get(n)
+            if have and l.word & 7 not in have:
+                info[lid]["unlike"] = sorted(have)
+                break
 
 
 def _with_class(links: dict, info: dict, templates, lid, cls: int, why: str) -> None:
@@ -285,7 +452,10 @@ def class_view(nt: NewTile) -> tuple:
     """What ``group_classes`` needs of a tile: ({link: (node a, node b, length, class,
     travel, the class of OSM's road type)} for its main roads (by OSM's type or a class
     <= 3; a road OSM restricts only by its class), {old border node: place}, {link: class}
-    raised before the group search (``low_motorways``))."""
+    raised before the group search (``low_motorways``), the old disc's ferries
+    (``ferry_landings``), {node: place} for the nodes of the roads of the classes
+    ``group_classes`` works on that came from OSM, when the tile or a neighbour may have a
+    ferry landing)."""
     tile, pieces = nt.tile, {}
     raised = low_motorways(nt)
     for lid, l in tile.links.items():
@@ -296,7 +466,63 @@ def class_view(nt: NewTile) -> tuple:
             continue
         (ax, ay), (bx, by) = tile.nodes[l.a], tile.nodes[l.b]
         pieces[lid] = (l.a, l.b, math.hypot(bx - ax, by - ay), cls, TRAVEL[l.word & 0x18], main)
-    return pieces, {n: tile.nodes[n] for n in nt.old_of_border}, raised
+    landings = tuple(map(tuple, getattr(nt, "landings", ((), ()))))
+    # where the roads of each class are, for the search from a landing (``landing_nodes``):
+    # in a tile with a landing, and in one with an old border node, where a neighbour's
+    # ferry may land (``port_landings``); a tile's own class view otherwise stays small
+    xy = {}
+    if landings[0] or nt.old_of_border:
+        for lid, (a, b, _, cls, travel, _) in pieces.items():
+            if cls <= ae.LEVELS[-1] and travel != 2 and nt.link_info[lid]["tags"] is not None:
+                xy[a], xy[b] = tile.nodes[a], tile.nodes[b]
+    return pieces, {n: tile.nodes[n] for n in nt.old_of_border}, raised, landings, xy
+
+
+def port_landings(views: dict) -> list:
+    """[(x, y, routing class)] of the old disc's ferry landings over the tiles of
+    ``views`` ({tile: ``class_view``}), sorted: each tile's own, and the ends of ferries at
+    border nodes where exactly one of the tiles there has the ferry (the other has the
+    road: a port; where two have it the ferry crosses from tile to tile at sea). A place
+    named twice has the best class."""
+    best, ends, border = {}, collections.defaultdict(list), collections.Counter()
+    for t, view in views.items():
+        for xy in set(view[1].values()):
+            border[xy] += 1
+        if len(view) > 3:
+            for x, y, cls in view[3][0]:
+                best[(x, y)] = min(best.get((x, y), cls), cls)
+            for x, y, cls in view[3][1]:
+                ends[(x, y)].append(cls)
+    for xy, classes in ends.items():
+        if len(classes) == 1 and border[xy] > 1:
+            best[xy] = min(best.get(xy, classes[0]), classes[0])
+    return sorted(xy + (cls,) for xy, cls in best.items())
+
+
+def landing_nodes(views: dict, landings, within: float = LANDING_M) -> list:
+    """[(routing class, [(tile, node)])] for the ferry landings (x, y, routing class) that
+    have a road near: the nodes of the tiles' main roads at most ``within`` metres from the
+    landing, sorted. Of the parts of a class network that hold one of them, the longest
+    leads outside (``attribute_encode.connect_directed``): where the old disc's ferry
+    joined an island to the rest, the island's roads keep their classes."""
+    if not landings:
+        return []
+    from math import ceil, cos, radians
+    cell = 1000
+    grid = collections.defaultdict(list)
+    for t, view in views.items():
+        for n, (x, y) in (view[4] if len(view) > 4 else {}).items():
+            grid[(x // cell, y // cell)].append((t, n, x, y))
+    out, ky = [], 0.000009 * 111195.0
+    for x, y, cls in landings:
+        kx = 111195.0 / 72000.0 * cos(radians(y * 0.000009))
+        rx, ry = int(ceil(within / (kx * cell))), int(ceil(within / (ky * cell)))
+        near = [(t, n) for i in range(int(x // cell) - rx, int(x // cell) + rx + 1)
+                for j in range(int(y // cell) - ry, int(y // cell) + ry + 1)
+                for t, n, px, py in grid.get((i, j), ()) if math.hypot((px - x) * kx, (py - y) * ky) <= within]
+        if near:
+            out.append((cls, sorted(near, key=repr)))
+    return out
 
 
 def group_classes(views: dict, pairs=(), report: Optional[dict] = None) -> dict:
@@ -338,6 +564,12 @@ def group_classes(views: dict, pairs=(), report: Optional[dict] = None) -> dict:
         a, b = tuple(a), tuple(b)
         if a[0] in views and b[0] in views:
             joined[b] = joined[a] = joined.get(a, joined.get(b, a))
+    # where a ferry of the old disc landed the roads lead outside too, from the ferry's
+    # class on: an island keeps its main roads' classes. Without it every part that no road
+    # joins to the largest sinks to class 4: Crete had no road of class 0-3, and the unit
+    # found no route of 80 km there (Dec 28).
+    landings = [(cls, sorted({joined.get(tn, tn) for tn in near}, key=repr))
+                for cls, near in landing_nodes(views, port_landings(views))]
     pieces = {}
     for t, view in views.items():
         for lid, piece in view[0].items():
@@ -351,10 +583,12 @@ def group_classes(views: dict, pairs=(), report: Optional[dict] = None) -> dict:
     # "both" runs them both ways and demands the same classes and report
     import time
     mode, began = os.environ.get("NTG1_CLASSES", ""), time.time()
-    found = ae.connect_directed(pieces, anchors, report=levels, compiled=False if mode in ("python", "both") else None)
+    found = ae.connect_directed(pieces, anchors, report=levels, compiled=False if mode in ("python", "both") else None,
+                                landings=landings)
     if mode == "both":
         again, took, began = {}, time.time() - began, time.time()
-        demand(ae.connect_directed(pieces, anchors, report=again, compiled=True) == found and again == levels,
+        demand(ae.connect_directed(pieces, anchors, report=again, compiled=True, landings=landings) == found
+               and again == levels,
                "The compiled passes of the class networks give other classes than Python's")
         if report is not None:
             report["both"] = "the class networks in Python (%d s) and compiled (%d s): the same classes and report" % (
@@ -363,7 +597,7 @@ def group_classes(views: dict, pairs=(), report: Optional[dict] = None) -> dict:
         out[t][lid] = cls
     if report is not None:
         report.update(levels=levels, links=sum(map(len, out.values())), tiles=len(out), main_road_links=len(pieces),
-                      outside_places=len(set(anchors.values())))
+                      outside_places=len(set(anchors.values())), landings=len(landings))
     return dict(out)
 
 
@@ -395,6 +629,28 @@ def settle_words(tile, transit: dict) -> None:
         top.update(dict.fromkeys(links, level))
     for lid, l in tile.links.items():
         word = l.word & ~TOP_LEVEL | (top.get(lid, 1) & 3) << 24
+        if word != l.word:
+            tile.links[lid] = xac_tile.TileLink(lid, l.a, l.b, word, l.pair, l.lst)
+
+
+def costliest_words(tile, network, levels, dictionary: list) -> None:
+    """The words of a tile's links (in place) before levels 3 and 4 are chosen, for a size
+    that no choice exceeds: 1 off the level-2 ``network``, and on it the level among 2 and
+    ``levels`` (those above that the tile has) whose word takes the most override words
+    (``xac_tile.attribute_entry``: none, one or two, by what the disc's dictionary holds).
+    A link's word is all that the levels change of a node's bytes, and each link's own
+    word decides its override words, so the bytes counted with these are at least those
+    of any choice of levels 3 and 4."""
+    settle_words(tile, {2: network})
+    options = [lv & 3 for lv in levels]
+    if not options:
+        return
+    cache: dict = {}
+    cost = lambda w: len(xac_tile.attribute_entry(w, dictionary, cache)[1])
+    for lid in network:
+        l = tile.links[lid]
+        words = [l.word] + [l.word & ~TOP_LEVEL | v << 24 for v in options]
+        word = max(words, key=cost)                 # the level-2 word where none costs more
         if word != l.word:
             tile.links[lid] = xac_tile.TileLink(lid, l.a, l.b, word, l.pair, l.lst)
 
@@ -446,8 +702,27 @@ def without_level2(disc, tiles) -> list:
     return [t for t in tiles if t in number and table.rows[(number[t], 1)][0] and not table.rows[(number[t], 2)][0]]
 
 
+def one_side_slots(at: dict, partners: dict) -> dict:
+    """``at`` ({place: [(tile, border node with a slot for the level)]}) with each place's
+    partners in other tiles added (``partners``: the same for the nodes without the slot).
+
+    The disc gives a pair of border nodes the slot of a level on one side only in places:
+    on the A2 out of Bucharest the nodes at 44.4065,26.2169 and 44.4066,26.2181 have a
+    level-3 slot in RO0E and none in RO0F, and V19's level 3 runs through both. Taken by
+    their own slots the RO0E node was an outer crossing and the RO0F one nothing, so the
+    three short RO0F pieces between them joined nothing at level 3, the search left them
+    out, and every long trip from central Bucharest left north over Ploiesti
+    (Bucharest-Iasi 657 km against V19's 386, Dec 26). A place is one place at the level
+    when a side has the slot; a place where neither has it stays apart, as the disc has it."""
+    out = {}
+    for place, group in at.items():
+        have = {t for t, _ in group}
+        out[place] = group + [tn for tn in partners.get(place, ()) if tn[0] not in have]
+    return out
+
+
 def group_selection(tiles: dict, tables, level: int, within: dict, joins=(), also=(),
-                    packed: Optional[bool] = None) -> dict:
+                    packed: Optional[bool] = None, ports: Optional[dict] = None, places=()) -> dict:
     """{tile: transit links} at level 3 or 4 for tiles built together (``tiles``: name ->
     TileInput, ``within``: name -> the links of the level below). The disc chooses these
     levels over a group of tiles, a country or several (docs/XAC-ROUTING.md): the tiles are
@@ -459,7 +734,18 @@ def group_selection(tiles: dict, tables, level: int, within: dict, joins=(), als
     road that crosses where the disc has no border node; at level 2 only between the
     halves of a split tile, which is searched as the whole it was). ``also``: (tile,
     node) that are outer border nodes of the level without a slot for it (at level 2 a
-    half's new border nodes towards other tiles).
+    half's new border nodes towards other tiles). ``ports``: {(tile, node): (x, y)} for
+    border nodes of the old disc that no new road reaches, with their port (``old_ports``):
+    the node of the network nearest the port stands in for the crossing at this level.
+    Without it a country whose crossings of a level are ferries has none: the Baltic
+    group kept 16 level-4 links of V19's 1,008, all at the Polish border (Dec 25).
+    ``places``: (x, y) of the old disc's junctions of this level (``old_junctions``); the
+    network's node nearest each, within ``PLACE_M``, is a search end as well, so the level
+    joins the places V19's did (with ports alone the Baltic level 4 ran Kaunas-Klaipeda-
+    Siauliai, not Kaunas-Siauliai: Vilnius-Siauliai was 470 km).
+    A country inside a group needs it at level 3 too: no best route between the western
+    Balkans' outer crossings runs through Bosnia, which kept 18 level-3 links of V19's 568,
+    and Banja Luka-Sarajevo was 1,305 km (Dec 26).
 
     With the compiled search (``native.through_kept``) the network is made as arrays
     (``_group_selection_packed``); ``packed=False`` makes it of objects as before, the
@@ -468,11 +754,14 @@ def group_selection(tiles: dict, tables, level: int, within: dict, joins=(), als
     from . import higher_levels as hl
     from .local_records import GLink, Graph
     at = collections.defaultdict(list)              # place -> [(tile, border node of the level)]
+    partners = collections.defaultdict(list)        # place -> [(tile, border node without the level)]
     for t, tile in tiles.items():
         nodes = tile.nodes                          # once a tile: a _GroupTile makes them anew each time
-        for n in level_border(tile, level):
-            at[nodes[n]].append((t, n))
+        of_level = level_border(tile, level)
+        for n in tile.border:
+            (at if n in of_level else partners)[nodes[n]].append((t, n))
     del nodes
+    at = one_side_slots(at, partners)
     joined = {tn: group[0] for group in at.values() if len(group) > 1 for tn in group}
     inner = set()
     for a, b in joins:
@@ -481,6 +770,10 @@ def group_selection(tiles: dict, tables, level: int, within: dict, joins=(), als
             inner.update((a, b))
     lat0 = next(iter(next(iter(tiles.values())).nodes.values()))[1] * 0.000009
     kx, ky = 111195.0 / 72000.0 * cos(radians(lat0)), 0.000009 * 111195.0
+    if ports:
+        also = list(also) + port_nodes(tiles, level, within, joined, ports, kx, ky)
+    if places:
+        also = list(also) + place_nodes(tiles, within, joined, places, kx, ky)
     if packed is None:
         from . import native
         packed = native.through_kept() is not None
@@ -508,6 +801,62 @@ def group_selection(tiles: dict, tables, level: int, within: dict, joins=(), als
     out = {t: set() for t in tiles}
     for t, i in used:
         out[t].add(i)
+    return out
+
+
+def port_nodes(tiles: dict, level: int, within: dict, joined: dict, ports: dict, kx: float, ky: float) -> list:
+    """(tile, node) of the level-below network nearest each port of ``ports`` whose border
+    node has a slot for ``level`` and no road of that network, at most ``PORT_M`` away. A
+    place two tiles share is left out: it is no border node of its own."""
+    near, ended = _network_nodes(tiles, within, joined, kx, ky)
+    want = [xy for (t, n), xy in sorted(ports.items(), key=repr)
+            if t in tiles and (t, n) not in ended and n in level_border(tiles[t], level)]
+    return _nearest_nodes(near, want, kx, ky, PORT_M)
+
+
+def place_nodes(tiles: dict, within: dict, joined: dict, places, kx: float, ky: float) -> list:
+    """(tile, node) of the level-below network nearest each of ``places`` (x, y), at most
+    ``PLACE_M`` away: the old disc's junctions of the level (``old_junctions``)."""
+    near, _ = _network_nodes(tiles, within, joined, kx, ky)
+    return _nearest_nodes(near, list(places), kx, ky, PLACE_M)
+
+
+def _network_nodes(tiles: dict, within: dict, joined: dict, kx: float, ky: float) -> tuple:
+    near, ended = {}, set()
+    for t, tile in tiles.items():
+        nodes, links = tile.nodes, tile.links
+        for i in within[t]:
+            for n in (links[i].a, links[i].b):
+                ended.add((t, n))
+                if (t, n) not in joined:
+                    near[(t, n)] = (nodes[n][0] * kx, nodes[n][1] * ky)
+    return near, ended
+
+
+def _nearest_nodes(near: dict, points: list, kx: float, ky: float, limit: float) -> list:
+    """The node of ``near`` nearest each point, if within ``limit`` metres; each once, in
+    the points' order. A grid of 2 km cells keeps it quick for many points."""
+    if not near or not points:
+        return []
+    cell = 2000.0
+    grid = collections.defaultdict(list)
+    for tn, (x, y) in near.items():
+        grid[(int(x // cell), int(y // cell))].append(tn)
+    reach = int(limit // cell) + 1
+    out, seen = [], set()
+    for px, py in points:
+        x, y = px * kx, py * ky
+        cx, cy = int(x // cell), int(y // cell)
+        best, bd = None, limit * limit
+        for i in range(cx - reach, cx + reach + 1):
+            for j in range(cy - reach, cy + reach + 1):
+                for tn in grid.get((i, j), ()):
+                    d = (near[tn][0] - x) ** 2 + (near[tn][1] - y) ** 2
+                    if d <= bd and (best is None or d < bd or repr(tn) < repr(best)):
+                        best, bd = tn, d
+        if best is not None and best not in seen:
+            seen.add(best)
+            out.append(best)
     return out
 
 
@@ -1060,6 +1409,13 @@ def build(disc, tile: str, osm, sides, include=None, report: Optional[dict] = No
 
     ``sizes_only``: return only (the tile's blocks, the estimated bytes of each band) as
     ``xac_tile.build_blocks`` would lay them out (``osm`` is not needed then).
+    ``sizes_only="early"``: the same before levels 3 and 4 are chosen (``prepared`` names
+    level 2 alone): (the tile's blocks, the bytes of the first three bands together, of
+    the middle band and of the rest, how many of levels 3 and 4 the tile has). The first
+    three bands hold the level-2 network, cut where levels 3 and 4 will be chosen in it:
+    how their sum falls into blocks is not known yet, and the sum itself is the most it
+    can be, because a link's word says the highest level the road is on
+    (``costliest_words``, ``may_be_too_large``).
 
     ``own_only``: return (the tile's own two members, what ``_shared`` needs to make the
     changes in the members of others) and leave those to the caller: ``build_group`` lays
@@ -1090,6 +1446,7 @@ def build(disc, tile: str, osm, sides, include=None, report: Optional[dict] = No
         # their border nodes, and the old tile's slots (same record offsets) follow them
         nt, chosen = prepared
         records = {r.recordOffset: r for r in old.records}
+        as_given = {n: nt.tile.border[n] for n in nt.old_of_border} if sizes_only == "early" else None
         for n, key in nt.old_of_border.items():
             nt.tile.border[n] = _with_marks(_old_tail(records[key]), nt.tile.border[n])
     old1 = _sections_of(disc, m1)
@@ -1107,6 +1464,16 @@ def build(disc, tile: str, osm, sides, include=None, report: Optional[dict] = No
             _, off, size = unit_entry(raw, number, True)
             demand(unpack_from(">I", raw, off + 16)[0] + 20 == size, "Level-%d unit with several blocks" % level)
             units[level] = {"b": names, "v": names[0][:-1] + "v", "block": raw[off:off + size], "id": first_id}
+    if sizes_only == "early":
+        networks = {2: (chosen[2], set().union(*(level_border(nt.tile, lv) for lv in [2] + sorted(units))))}
+        links = dict(nt.tile.links)
+        costliest_words(nt.tile, chosen[2], sorted(units), dictionary)
+        sizes = xac_tile.build_blocks(nt.tile, [v[20:76] for v in old_vec], dictionary, tables,
+                                      bands=block_bands(nt.tile, networks), sizes_only=True)
+        nt.tile.links.update(links)     # the tile goes on to the searches as it came
+        if as_given:
+            nt.tile.border.update(as_given)
+        return len(old_vec), sum(sizes[:3]), sum(sizes[3:6]), sizes[6], len(units)
     selection, within = {}, None        # level -> (transit links, runs, kept nodes, graph)
     for level in [2] + sorted(units):
         selection[level] = level_selection(nt.tile, tables, level, within, chosen.get(level))
@@ -1687,6 +2054,60 @@ def numbers_in_turn(tiles: list, spare: list, took: dict) -> tuple:
     return out, None
 
 
+def at_risk_of_blocks(tiles: list, sizes: dict, spare: int, shrink=frozenset()) -> set:
+    """The tiles that the layout can still find too large after ``too_large`` has passed
+    them (``sizes``, ``spare``, ``shrink`` as there; here every tile is given all the
+    spare numbers, as when the tiles are laid out at the same time): those whose bands no
+    longer fit once a block has to hold less than ``xac_tile.BLOCK_BYTES``. The sizes are
+    estimates; where a block of a tile comes out over the format's 32 KB the tile is laid
+    out again with less in each block (``xac_tile.BLOCK_LESS``), and a tile that has no
+    blocks left for that stops the build (France's FR0B, 898,658 bytes in 5 bands: it
+    fits 34 blocks of 30,000 bytes and not of 28,000)."""
+    out, less = set(), xac_tile.BLOCK_BYTES - xac_tile.BLOCK_LESS[1]
+    for t in tiles:
+        k, bands = sizes[t]
+        try:
+            if t in shrink:
+                k = min(k, max(1, sum(xac_tile.allot_blocks(bands, 0, xac_tile.MAX_TILE_BLOCKS, less))))
+            xac_tile.allot_blocks(bands, k, max(0, min(spare, xac_tile.MAX_TILE_BLOCKS - k)), less)
+        except xac_tile.TooMuchData:
+            out.add(t)
+    return out
+
+
+def layouts_that_decide(tiles: list, spare: list, first, lay_out, took_of) -> tuple:
+    """({tile: its layout}, the tile with too much data that stops the build or None) with
+    as few tiles laid out as decide it. ``lay_out(tiles)`` gives {tile: layout} of some
+    tiles, ``took_of(layout)`` the spare numbers a layout took, None for too much data.
+
+    The tiles in ``first`` (``at_risk_of_blocks``) are laid out before the others. When
+    one of them has too much data, only the tiles before it in the tiles' order are laid
+    out as well: they decide whether it is the one that stops the build
+    (``numbers_in_turn``), and the tiles after it are not looked at. The layout of the
+    whole group went on to its end before (France, Dec 26: FR0B was found after 13
+    minutes, the other 552 tiles took 43 minutes more, and all were laid out again with
+    FR0B split). Where the numbers run out before that tile, and where no tile of
+    ``first`` has too much data, all are laid out as before: the result is None and the
+    caller goes by ``numbers_in_turn`` over all of them, so the build ends in every case
+    as it did."""
+    done = {}
+
+    def run(some):
+        some = [t for t in some if t not in done]
+        if some:
+            done.update(lay_out(some))
+    run([t for t in tiles if t in first])
+    large = [t for t in tiles if t in done and took_of(done[t]) is None]
+    if large:
+        upto = tiles[:tiles.index(large[0]) + 1]
+        run(upto)
+        stops = numbers_in_turn(upto, spare, {t: took_of(done[t]) for t in upto})[1]
+        if took_of(done[stops]) is None:
+            return done, stops
+    run(tiles)
+    return done, None
+
+
 def with_numbers(laid: tuple, numbers: dict) -> tuple:
     """A tile's layout (its own members, state, report from ``build(..., own_only=True)``)
     with its extra block numbers exchanged: ``numbers`` {the number it took: the number
@@ -2082,8 +2503,8 @@ def set_border_slots(member: bytes, changes: dict) -> bytes:
 
 
 CLIP_MARGIN = 0.1           # degrees around a tile's old roads: its part of the extract
-CACHE_VERSION = 15          # bump when what the per-tile phases of build_group compute changes; 8: templates not learned from links far below a main road, 9: nor from links matched to an address building's outline, 10: a loose piece joined by its ways in the order of their ids (the same in every run), 11: a group's search with a link of no length right from both ends, equal routes by the links' order, 12: a loose piece joined in the order a set of its nodes' ids has, as before 10, the same in every run, 13: no road OSM has open to cars takes the word of a disc link closed to them, 14: pieces of road that join nothing left out (osm_tile.drop_isolated), 15: no car park kind above class 5, unpaved on class 6 alone, the pedestrian zone on closed links alone, pair words learned from every link of a kind
-LAYOUT_VERSION = 22         # bump when build() changes (the layouts kept in the cache); 3: Cyrillic names (latin.py), 4: V19 punctuation only, 5: old border pairs can gain a level, 6: their marks survive the second read of the slots, 7: a tail for an old node that has the slot without a node of its own, 8: the roads in a file of their own (KeptRoads), 9: Lithuanian street names (lithuanian.py), 10: Lithuania: a street's record by its place (street_records.py), 12: the numbers and names of POIs as the software reads them (xac_refs._width; 11 is taken by #11), 13: names with Å, Æ, Ø, Ä, Ö in the software's order (poi_table.weights), 14: two border nodes at one place each with its own slots at levels 2-4, 15: a street's record by its place in every country, 16: ranges of house numbers as they run along the link, 17: the attribute words of levels 2-4 from their level-1 links, the highest level in those of level 1, 19: the numbers over 255 a street already has (18 is taken by #34), 20: house numbers where the unit shows them nearest to their houses, 21: a record of its own for a street whose house numbers another one of its name and place has, 22: Polish street names (polish.py)
+CACHE_VERSION = 18          # bump when what the per-tile phases of build_group compute changes; 8: templates not learned from links far below a main road, 9: nor from links matched to an address building's outline, 10: a loose piece joined by its ways in the order of their ids (the same in every run), 11: a group's search with a link of no length right from both ends, equal routes by the links' order, 12: a loose piece joined in the order a set of its nodes' ids has, as before 10, the same in every run, 13: no road OSM has open to cars takes the word of a disc link closed to them, 14: pieces of road that join nothing left out (osm_tile.drop_isolated), 15: no car park kind above class 5, unpaved on class 6 alone, the pedestrian zone on closed links alone, pair words learned from every link of a kind, 16: a piece like its way's disc piece is a changed road at an old border node where the disc's link has another class (unlike_at), 17: untagged slip roads that cannot be driven one way are two-way (two_way_traps), 18: where the old disc's ferries land the network leads outside (islands keep their classes)
+LAYOUT_VERSION = 23         # bump when build() changes (the layouts kept in the cache); 3: Cyrillic names (latin.py), 4: V19 punctuation only, 5: old border pairs can gain a level, 6: their marks survive the second read of the slots, 7: a tail for an old node that has the slot without a node of its own, 8: the roads in a file of their own (KeptRoads), 9: Lithuanian street names (lithuanian.py), 10: Lithuania: a street's record by its place (street_records.py), 12: the numbers and names of POIs as the software reads them (xac_refs._width; 11 is taken by #11), 13: names with Å, Æ, Ø, Ä, Ö in the software's order (poi_table.weights), 14: two border nodes at one place each with its own slots at levels 2-4, 15: a street's record by its place in every country, 16: ranges of house numbers as they run along the link, 17: the attribute words of levels 2-4 from their level-1 links, the highest level in those of level 1, 18: no forbidden turn in the selection of levels 2-4, no minor-road flag (pair word 0 bit 12) on a road of class 0-2, 19: the numbers over 255 a street already has (18 is taken by #34), 20: house numbers where the unit shows them nearest to their houses, 21: a record of its own for a street whose house numbers another one of its name and place has, 22: Polish street names (polish.py), 23: the levels 3 and 4 of #51 and the islands of #55, and #34's 18, which went in at 21
 _JOB = {}                   # what build_group's worker processes read (inherited by fork)
 
 
@@ -2290,6 +2711,37 @@ def too_large(tiles: list, sizes: dict, spare: int, shrink=frozenset()) -> list:
         except xac_tile.TooMuchData:
             out.append((t, (sum(bands), min(xac_tile.MAX_TILE_BLOCKS, k + spare))))
     return out
+
+
+def may_be_too_large(tiles: list, early: dict) -> list:
+    """[(tile, (bytes, blocks it could need))] for the tiles that could need more than
+    ``xac_tile.MAX_TILE_BLOCKS`` blocks, whatever roads levels 3 and 4 take
+    (``early[t]``: ``build(..., sizes_only="early")``, the network's bytes at the most the
+    levels can make them). The level-2 network's bytes go into up to three bands, one for each of levels 4, 3 and 2 the tile has, and every band
+    starts a block: next to the blocks their sum needs, one more for each of levels 3 and
+    4. A tile this passes fits whatever the searches over the group find (``too_large``
+    with all the numbers it asks for), so no tile is found too large after them, when a
+    split means searching the whole region again; a tile it stops could have fitted (in
+    Germany one tile in thirty), and is split all the same."""
+    out, per = [], xac_tile.BLOCK_BYTES
+    for t in tiles:
+        _, network, middle, rest, levels = early[t]
+        need = sum(-(-b // per) for b in (network, middle, rest)) + (levels if network else 0)
+        if need > xac_tile.MAX_TILE_BLOCKS:
+            out.append((t, (network + middle + rest, need)))
+    return out
+
+
+def beyond_the_early_count(tiles: list, early: dict, sizes: dict) -> tuple:
+    """(the tiles whose bytes after levels 3 and 4 are not within what the check before
+    them counted, (the least, the most) thousandths a network came out under its count).
+    ``early``, ``sizes``: as for ``may_be_too_large`` and ``too_large``. The network's
+    bytes may be fewer than counted (``costliest_words``), never more; the middle band's
+    and the rest's are the same bytes."""
+    after = {t: (sum(sizes[t][1][:3]), sum(sizes[t][1][3:6]), sizes[t][1][6]) for t in tiles}
+    off = [t for t in tiles if after[t][0] > early[t][1] or after[t][1:] != tuple(early[t][2:4])]
+    under = [1000.0 * (early[t][1] - after[t][0]) / early[t][1] for t in tiles if early[t][1]]
+    return off, (min(under, default=0.0), max(under, default=0.0))
 
 
 def blocks_wanted(tiles: list, sizes: dict, shrink=frozenset()) -> int:
@@ -2768,14 +3220,15 @@ def _link_at(nt) -> dict:
 def _changed_at(nt) -> set:
     """The old border nodes whose road is not the disc's road of 2017 any more: a link
     there has no disc link under it (a road built since, or one too far from the disc's
-    link to take its attributes: ``attribute_encode.may_inherit``), or a rule has given
-    it another class (``ramp_classes``, ``connect_classes``, ``group_classes``). The
-    disc's slots at such a node were chosen for another road."""
+    link to take its attributes: ``attribute_encode.may_inherit``), a piece that took
+    another piece's word has another class than the disc's link there (``unlike_at``),
+    or a rule has given it another class (``ramp_classes``, ``connect_classes``,
+    ``group_classes``). The disc's slots at such a node were chosen for another road."""
     out = set()
     for i, l in nt.tile.links.items():
         info = nt.link_info[i]
         as_on_disc = info["tags"] is None or info["old"] or "like" in info
-        if not as_on_disc or any(why in info for why in ("ramp", "joined", "driven")):
+        if not as_on_disc or any(why in info for why in ("ramp", "joined", "driven", "unlike")):
             out.update(n for n in (l.a, l.b) if n in nt.old_of_border)
     return out
 
@@ -2864,6 +3317,63 @@ def _split_level2(group: dict, tables, tiles: list, whole: dict, joins, progress
              if cache is not None and kept else None)
     return within
 
+
+def _group_ports(disc, group: dict, tiles: list, whole: dict, within: dict) -> dict:
+    """{(tile, node): port} for the border nodes of levels 3 and 4 that no road of the
+    level-2 network reaches (``old_ports``), for ``group_selection``."""
+    out = {}
+    for t in tiles:
+        tile = group[t]
+        links = tile.links
+        ended = {n for i in within[t] for n in (links[i].a, links[i].b)}
+        keys = {n[1]: n for n in level_border(tile, 3) | level_border(tile, 4)
+                if isinstance(n, tuple) and len(n) == 2 and n[0] == "border" and n not in ended}
+        if not keys:
+            continue
+        w = whole.get(t, t)
+        name = (w if w.startswith("ED722_") else "ED722_" + w) + "_1.xac"
+        for key, xy in old_ports(disc, name, keys).items():
+            out[(t, keys[key])] = xy
+    return out
+
+def old_junctions(disc, tiles: list, whole: dict, level: int) -> list:
+    """(x, y) of the old disc's junctions at ``level`` (nodes of three or more links in a
+    tile's unit of ``ED722_<region>_<level>.b``) in these tiles, sorted."""
+    from .attributes import AttributeDictionary
+    from .subset import tile_table
+    from . import xac_vector as xv
+    table = tile_table(disc, strict=False)
+    index = {"ED722_" + c: i for i, c in enumerate(table.codes)}
+    numbers = collections.defaultdict(set)              # region -> tile numbers
+    for t in tiles:
+        w = whole.get(t, t)
+        i = index.get(w if w.startswith("ED722_") else "ED722_" + w)
+        if i is not None and table.region.get(i) is not None:
+            numbers[table.region[i]].add(i)
+    if not numbers:
+        return []
+    members = {m.name: m for m in disc.members}
+    words = AttributeDictionary.decode(disc).words
+    out = set()
+    for region, wanted in numbers.items():
+        m = members.get("ED722_%d_%d.b" % (region, level))
+        if m is None:
+            continue
+        raw = disc.read(m.offset, m.size)
+        for k in range(unpack_from(">H", raw, 22)[0]):
+            at = 24 + 16 * k
+            number = unpack_from(">H", raw, at)[0]
+            off, size = unpack_from(">2I", raw, at + 4)
+            if number not in wanted or size <= 20 + xv.HEADER_BYTES or raw[off:off + 11] != b"VEKTORBLOCK":
+                continue
+            _, nodes, links, _ = xv.tile_graph([raw[off + 20:off + size]], words, level)
+            degree = collections.Counter()
+            for l in links.values():
+                if l.a != l.b:
+                    degree[(nodes[l.a].x, nodes[l.a].y)] += 1
+                    degree[(nodes[l.b].x, nodes[l.b].y)] += 1
+            out.update(p for p, d in degree.items() if d >= 3)
+    return sorted(out)
 
 def _level_groups(disc, tiles: list, whole: dict) -> list:
     """The tiles split by the disc's region (a split tile's new half by its parent's), in
@@ -3132,7 +3642,7 @@ def build_group(disc, tiles: list, osm, include=None, simplify_m: Optional[float
                             marks.append((t, n, level))
                         elif not _placeholder(group[t].border[n], level):
                             tails.add((t, n, level))
-        chosen = {t: {} for t in tiles}
+        chosen, early = {t: {} for t in tiles}, None
         saved, hl.WORKERS = hl.WORKERS, max(workers, 1)     # the searches over the group
         saved_threads, hl.THREADS = hl.THREADS, hl.search_threads()     # the compiled ones: by the cores
         saved_hook = hl.PROGRESS
@@ -3157,12 +3667,55 @@ def build_group(disc, tiles: list, osm, include=None, simplify_m: Optional[float
                 if isinstance(group[t], _GroupTile):        # without a cache: the tile's input itself
                     group[t].keep(within[t])
 
+            # every tile's size before levels 3 and 4 are searched: a tile found too large
+            # after them is split and the whole region searched again (France: 2 h 27 min a
+            # round, three rounds). What the searches decide of a tile's size is how its
+            # level-2 network falls into the blocks of three bands, and the words of the
+            # links they take (counted at their most, ``costliest_words``), so a tile that
+            # could come out too large is split now (``may_be_too_large``).
+            # ``NTG1_SIZES=late`` leaves the sizes to the check after the searches, as before.
+            if os.environ.get("NTG1_SIZES", "") != "late":
+                def early_of(t):
+                    h = halves.get(t)
+
+                    def estimate():
+                        if cache is None:
+                            nt = inputs[t]
+                        else:
+                            nt = apply_classes(_load(_base_name(t, new_border[t], moved[t]), cache), classes.get(t, {}))
+                            for tm, n, level in marks:
+                                if tm == t:
+                                    nt.tile.border[n][2 * level] |= 1
+                        return build(disc, t, None, sides[t], include, {}, simplify_m, prepared=(nt, {2: within[t]}),
+                                     half={"region": regions[t], "takes_over": h.get("takes_over")} if h else None,
+                                     sizes_only="early")
+                    if cache is None:
+                        return estimate()
+                    key = _stamp(CACHE_VERSION, LAYOUT_VERSION, include_key, simplify_m, t, _input_name(t, new_border[t], moved[t]),
+                                 sorted(map(repr, within[t])), sorted(repr(m) for m in marks if m[0] == t), bool(h))
+                    return _cached("%s-%s-early" % (t, key), estimate, cache)
+                if progress:
+                    progress("checking the size of %d tiles before levels 3 and 4" % len(tiles))
+                early = dict(zip(tiles, _run(early_of, tiles, workers)))
+                over = may_be_too_large(tiles, early)
+                if over:
+                    raise TileTooLarge([t for t, _ in over], "Too much data for the blocks a tile may have, whatever "
+                                       "levels 3 and 4 take: %s" % "; ".join("%s about %d bytes, up to %d blocks" % (t, b, k)
+                                                                             for t, (b, k) in over))
+
             # the disc chooses levels 3 and 4 per region (L3 GRUPPEN in ED722.xah are the 16
             # regions): tiles of different regions are searched apart, so a crossing between
             # two regions stays an outer border node of both (a split half: its parent's)
             parts = _level_groups(disc, tiles, whole)
 
             def higher(within=within):
+                ports = _group_ports(disc, group, tiles, whole, within)
+                if ports and progress:
+                    progress("crossings without a road (ferries), joined at their ports: %d" % len(ports))
+                places = {level: old_junctions(disc, tiles, whole, level) for level in (3, 4)}
+                if progress:
+                    progress("the old disc's junctions in the group: %d at level 3, %d at level 4"
+                             % (len(places[3]), len(places[4])))
                 levels = {}
                 for level in (3, 4):
                     key = "level%d" % level
@@ -3172,7 +3725,8 @@ def build_group(disc, tiles: list, osm, include=None, simplify_m: Optional[float
                         chosen_level = {}
                         for part in parts:
                             chosen_level.update(group_selection({t: group[t] for t in part}, tables, level,
-                                                                {t: within[t] for t in part}, every + old_pairs))
+                                                                {t: within[t] for t in part}, every + old_pairs,
+                                                                ports=ports, places=places.get(level, ())))
                         within = chosen_level
                         for t in tiles:
                             if isinstance(group[t], _GroupTile):
@@ -3189,6 +3743,9 @@ def build_group(disc, tiles: list, osm, include=None, simplify_m: Optional[float
             if classes:
                 stamp.append(["classes"] + sorted((t, sorted(c.items(), key=repr)) for t, c in classes.items()))
             stamp.append("new pairs and old pairs whose road changed are one place at levels 3 and 4")
+            stamp.append("crossings without a road count at their ports at levels 3 and 4")
+            stamp.append("the old junctions of levels 3 and 4 are search ends at their level")
+            stamp.append("a border place is one place at a level when one side has its slot")
             if len(parts) > 1:
                 stamp.append(["by region"] + parts)     # one region: the key of the builds before
             if local:
@@ -3257,6 +3814,17 @@ def build_group(disc, tiles: list, osm, include=None, simplify_m: Optional[float
     if progress:
         progress("checking the size of %d tiles before the layout" % len(tiles))
     sizes = dict(zip(tiles, _run(sizes_of, tiles, workers)))
+    if early is not None:               # what the check before the searches counted on
+        off, under = beyond_the_early_count(tiles, early, sizes)
+        report["sizes_before_levels"] = {"tiles": len(tiles), "network_under": under, "other_after": off}
+        if progress and os.environ.get("NTG1_SIZES", "") == "both":
+            progress("the networks' bytes after levels 3 and 4: %.2f to %.2f %% under the most the check before them counted"
+                     % (under[0] / 10, under[1] / 10))
+        if off and progress:
+            progress("bytes after levels 3 and 4 that the check before them did not count: %s" % ", ".join(
+                "%s %s, then %s" % (t, list(early[t][1:4]), sizes[t][1]) for t in off[:12]))
+        demand(not off or os.environ.get("NTG1_SIZES", "") != "both",
+               "A tile's bytes after levels 3 and 4 are not within those the check before them counted")
     over = too_large(tiles, sizes, len(spare), set(halves))
     if over:
         # tiles that would fit if the disc had more numbers: no split helps them
@@ -3350,14 +3918,28 @@ def build_group(disc, tiles: list, osm, include=None, simplify_m: Optional[float
         P.plan_units(progress, "layout", {t: size(t) / 1e6 for t in tiles}, workers=workers,
                      cached=None if cache is None else [t for t in tiles if have(t)])
         P.start(progress, "layout", len(tiles))
-        jobs = [(t, spare) for t in tiles if cache is None or not have(t)]
-        results = dict(zip((t for t, _ in jobs), _run(
-            lay_out_own, jobs, workers, lambda job: weight(job[0]), size=lambda job: size(job[0]), report=progress,
-            done=lambda job, result: P.advance(progress, "layout", 1, "%s laid out" % job[0]))))
+
+        def lay_out(some):
+            jobs = [(t, spare) for t in some if cache is None or not have(t)]
+            results = dict(zip((t for t, _ in jobs), _run(
+                lay_out_own, jobs, workers, lambda job: weight(job[0]), size=lambda job: size(job[0]), report=progress,
+                done=lambda job, result: P.advance(progress, "layout", 1, "%s laid out" % job[0]))))
+            for t in some:
+                if t not in results:
+                    P.advance(progress, "layout", 1, "%s laid out (from the cache)" % t)
+                    results[t] = numbers_in(_cached(own_name(t, spare), None, cache)[2])
+            return results
+
+        def took_of(r):
+            return None if isinstance(r, str) else r if isinstance(r, list) else numbers_in(r[2])
+        # the tiles that can still have too much data first: one that has stops the build
+        # before the others are laid out (``layouts_that_decide``)
+        results, stops = layouts_that_decide(tiles, spare, at_risk_of_blocks(tiles, sizes, len(spare), set(halves)),
+                                             lay_out, took_of)
+        if stops is not None:
+            raise TileTooLarge([stops], "%s: %s" % (stops, results[stops]))
         for t in tiles:
-            if t not in results:
-                P.advance(progress, "layout", 1, "%s laid out (from the cache)" % t)
-            r = results[t] if t in results else numbers_in(_cached(own_name(t, spare), None, cache)[2])
+            r = results[t]
             if isinstance(r, str):      # too much data
                 took[t], why[t] = None, r
             elif isinstance(r, list):
@@ -3704,21 +4286,37 @@ def check_borders(view, tile: str) -> dict:
 
 
 SIDE_SAMPLE = 40                        # native units between the points taken along an old link
-SIDE_PAD = 3000             # native units: how near another tile's box has to come to count as a neighbour
+SIDE_PAD = 3000             # native units: how near another tile's box has to come to count as a neighbour, beyond the
+                            # clip margin (``side_pad``)
+
+
+def side_pad(margin: float = CLIP_MARGIN) -> tuple:
+    """(x, y) in native units: how near another tile's box has to come to count as a
+    neighbour. A tile is built from the OSM roads within ``margin`` degrees of its old
+    ones (``tile_box``), so every tile whose roads can lie in that part has to be asked,
+    and ``SIDE_PAD`` more. With ``SIDE_PAD`` alone two tiles 3 to 11 km apart each took
+    the other's roads for its own: Greece's GR1U (north Evia) and GR1Z (Skopelos) are
+    4.9 km apart, and the builds held 285 km of north Evia's roads a second time in
+    GR1Z and 142 km of Skopelos' in GR1U, each copy joined to nothing (Dec 29)."""
+    from .model import native
+    x0, y0 = native(0.0, 0.0)
+    x1, y1 = native(margin, margin)
+    return abs(x1 - x0) + SIDE_PAD, abs(y1 - y0) + SIDE_PAD
 
 
 def side_neighbours(disc, tile: str) -> list:
     """The members of the detailed tiles whose boxes (member header) come within
-    ``SIDE_PAD`` of the tile's own (``tile_sides`` reads their roads)."""
+    ``side_pad`` of the tile's own (``tile_sides`` reads their roads)."""
     from struct import unpack_from
     m1 = next(m for m in disc.members if m.name == tile + "_1.xac")
     box = unpack_from(">4i", disc.read(m1.offset, 100), 84)
+    px, py = side_pad()
     out = []
     for m in disc.members:
         if m is m1 or not m.name.endswith("_1.xac"):
             continue
         b = unpack_from(">4i", disc.read(m.offset, 100), 84)
-        if b[0] > box[2] + SIDE_PAD or b[2] < box[0] - SIDE_PAD or b[1] > box[3] + SIDE_PAD or b[3] < box[1] - SIDE_PAD:
+        if b[0] > box[2] + px or b[2] < box[0] - px or b[1] > box[3] + py or b[3] < box[1] - py:
             continue
         out.append(m)
     return out
@@ -3732,7 +4330,7 @@ def sides_stamp(disc, tile: str) -> str:
     m1 = next(m for m in disc.members if m.name == tile + "_1.xac")
     for m in [m1] + sorted(side_neighbours(disc, tile), key=lambda m: m.name):
         h.update(m.name.encode() + b"\0" + hashlib.sha1(disc.read(m.offset, m.size)).digest())
-    return _stamp(SIDE_SAMPLE, SIDE_PAD, h.hexdigest())
+    return _stamp(SIDE_SAMPLE, side_pad(), h.hexdigest())
 
 
 def side_points(disc, member) -> tuple:
@@ -3768,7 +4366,7 @@ def tile_sides(disc, tile: str, kept=None):
     left out.
 
     The neighbours are the detailed tiles whose boxes (member header) come within
-    ``SIDE_PAD`` of this tile's, not only those it shares a border node with: two tiles
+    ``side_pad`` of this tile's, not only those it shares a border node with: two tiles
     can lie side by side with no old road between them (``CZ18`` and ``CZ1B`` along a
     military area), and each would take the other's roads for its own. Points that this
     tile and a neighbour both have are left out as well, so that two tiles' sides are

@@ -460,6 +460,52 @@ class RuleTests(unittest.TestCase):
                 old_of_border={0: 100, 1: 108, 2: 116, 3: 124, 4: 132, 5: 140})
         self.assertEqual(ox._changed_at(nt), {1, 2, 5})
 
+    def test_a_like_piece_at_an_old_border_node_with_another_class(self):
+        # A piece that took its word from another piece of its way ("like") is the disc's
+        # road at an old border node only where the disc's link there has its class. The
+        # A1 northbound at Tempi: V19 has a class-6 link at the GR32/GR33 crossing, the
+        # piece took class 0 from further along the motorway; that pair is decided again
+        # at levels 3 and 4, a like piece of the disc's class (or away from the border)
+        # stays the disc's road
+        from types import SimpleNamespace as NS
+        from ntg1 import osm_xac as ox
+        tags = {"highway": "motorway"}
+        links = {0: NS(a=0, b=9, word=0x08), 1: NS(a=1, b=9, word=0x08), 2: NS(a=8, b=9, word=0x08),
+                 3: NS(a=3, b=9, word=0x08)}
+        info = {0: dict(tags=tags, old=None, names=[], like=7),           # at node 0: the disc has class 6
+                1: dict(tags=tags, old=None, names=[], like=7),           # at node 1: the disc has class 0
+                2: dict(tags=tags, old=None, names=[], like=7),           # at no old border node
+                3: dict(tags=tags, old=(40, True), names=[])}             # the disc's own link
+        ox.unlike_at(links, info, {0: {6}, 1: {0, 6}, 3: {6}})
+        self.assertEqual([lid for lid in links if "unlike" in info[lid]], [0])
+        self.assertEqual(info[0]["unlike"], [6])
+        nt = NS(tile=NS(links=links), link_info=info, old_of_border={0: 100, 1: 108, 3: 124})
+        self.assertEqual(ox._changed_at(nt), {0})
+
+    def test_untagged_slip_roads_that_trap_are_two_way(self):
+        # OSM's default makes a motorway_link without a oneway tag one-way as drawn. At the
+        # north end of the A2 over Preseka the ramps from the northbound carriageway to the
+        # road beside it are drawn towards the motorway: the carriageway had no way out. A
+        # group of such links with a node that cannot be both entered and left is two-way;
+        # an untagged ramp that works one way, a tagged one, one at the border and one
+        # closed to traffic stay
+        from ntg1 import osm_xac as ox
+        mw, ramp = {"highway": "motorway", "oneway": "yes"}, {"highway": "motorway_link"}
+        road = {"highway": "secondary"}
+        links = [(1, 1, 2, road, 10), (2, 2, 3, road, 10), (3, 3, 1, road, 10),          # a two-way road
+                 (4, 1, 5, ramp, 11), (5, 5, 6, mw, 12), (6, 6, 7, ramp, 13), (7, 7, 3, ramp, 13),
+                 (8, 8, 6, ramp, 14), (9, 2, 8, mw, 15),                                    # works one way
+                 (14, 2, 9, dict(ramp, oneway="yes"), 20), (10, 9, 10, mw, 16),            # a motorway that ...
+                 (11, 10, 11, ramp, 17), (12, 12, 11, ramp, 18), (13, 12, 2, road, 19),     # ... ends at 11
+                 (15, 3, 13, road, 21), (16, 13, 15, ramp, 22)]                             # to the border (15)
+        self.assertEqual(ox.two_way_traps(links, border={15}), {11, 12})
+        self.assertEqual(ox.two_way_traps(links[:9]), set())
+        tagged = [(l, a, b, dict(t, oneway="yes") if t is ramp else t, w) for l, a, b, t, w in links]
+        self.assertEqual(ox.two_way_traps(tagged, border={15}), set())
+        self.assertEqual(ox.two_way_traps(links), {11, 12, 16})
+        closed = [(l, a, b, dict(t, access="no") if l == 12 else t, w) for l, a, b, t, w in links]
+        self.assertEqual(ox.two_way_traps(closed, border={15}), set())
+
     def test_classes_over_a_group_of_tiles(self):
         # A motorway (class 0, one-way west -> east) crosses from tile A into tile B at an
         # old border node pair; in B a piece of it took a service road's class. A second
@@ -546,6 +592,81 @@ class RuleTests(unittest.TestCase):
         self.assertEqual(ox.low_motorways(b), {2: 0})
         self.assertEqual(ox.group_classes(dict(views, B=ox.class_view(b))), {"B": {2: 4}})
 
+    def test_an_island_keeps_its_classes_where_a_ferry_landed(self):
+        """A mainland road of class 1 (100 km, leading outside at both ends) and an island with 4 km of class 1
+        and 3 km of class 2 that no road joins to it. Without the old disc's ferry the island's roads sink to
+        class 4 (Crete on the Greek builds of December). Where a class-1 ferry landed they keep their classes;
+        where a class-2 ferry landed the class-1 road sinks to 2 and stays there. The ferry may land in the
+        island's own tile, or end at a border node that the sea's tile shares with the island's."""
+        from types import SimpleNamespace as NS
+        from ntg1 import osm_xac as ox
+        from ntg1.xac_tile import TileLink
+
+        def tile(nodes, links, border, landings=(), ends=()):
+            info = {i: dict(tags={"highway": kind}, old=(8 * i, True), names=[]) for i, (a, b, w, kind) in links.items()}
+            return ox.NewTile(NS(nodes=nodes, links={i: TileLink(i, *l[:3]) for i, l in links.items()}),
+                              info, {n: 100 + n for n in border}, landings=(list(landings), list(ends)))
+        main = {0: (0, 0), 1: (100000, 0), 5: (500, 300), 6: (900, 300)}
+        land = tile(main, {0: (0, 1, 0x21, "trunk")}, (0, 1))
+        nodes = {0: (0, -50000), 1: (4000, -50000), 2: (4000, -53000), 9: (0, -50500)}
+        links = {0: (0, 1, 0x21, "trunk"), 1: (1, 2, 0x22, "primary")}
+        port = (0, -50500)
+
+        def classes(*landings, sea=None, land=land, links=links, nodes=nodes):
+            report = {}
+            views = {"A": ox.class_view(land), "B": ox.class_view(tile(nodes, links, (9,), landings))}
+            if sea is not None:
+                views["S"] = ox.class_view(sea)
+            return ox.group_classes(views, report=report), report
+        found, report = classes()
+        self.assertEqual((found, report["landings"], report["outside_places"]), ({"B": {0: 4, 1: 4}}, 0, 3))
+        found, report = classes(port + (1,))
+        self.assertEqual((found, report["landings"], report["outside_places"]), ({}, 1, 3))
+        self.assertEqual([(l["sunk"], l["parts_left"]) for _, l in sorted(report["levels"].items())],
+                         [(0, 0), (0, 1), (0, 1), (0, 1)])
+        self.assertEqual(classes(port + (2,))[0], {"B": {0: 2}})
+        self.assertEqual(classes(port + (4,))[0], {"B": {0: 4, 1: 4}})      # a local ferry holds no main road
+        self.assertEqual(classes((0, -70000, 1))[0], {"B": {0: 4, 1: 4}})   # 19.5 km from the island's roads
+        # of two parts at the landing the longer is the island's network: a stub at the quay sinks
+        stub = ({**nodes, 7: (0, -50600), 8: (50, -50600)}, {**links, 2: (7, 8, 0x21, "trunk")})
+        self.assertEqual(classes(port + (1,), nodes=stub[0], links=stub[1])[0], {"B": {2: 4}})
+        # the mainland's end of the ferry holds nothing: the largest network is there itself
+        stray = tile(main, {0: (0, 1, 0x21, "trunk"), 1: (5, 6, 0x21, "trunk")}, (0, 1), [(0, 300, 1)])
+        self.assertEqual(classes(port + (1,), land=stray), ({"A": {1: 4}}, classes(port + (1,), land=stray)[1]))
+        self.assertEqual(classes(port + (1,), land=stray)[1]["landings"], 2)
+        # the ferry is the sea tile's and ends at the border node (9) it shares with the island's tile
+        sea = tile({5: port, 6: (0, -10000)}, {}, (5, 6), ends=[port + (1,), (0, -10000, 1)])
+        self.assertEqual(ox.port_landings({"S": ox.class_view(sea), "B": ox.class_view(tile(nodes, links, (9,)))}),
+                         [port + (1,)])
+        found, report = classes(sea=sea)
+        self.assertEqual((found, report["landings"]), ({}, 1))
+        # ... and crosses to another sea tile at a border node where both have it: no port
+        sea2 = tile({7: port}, {}, (7,), ends=[port + (1,)])
+        views = {"S": ox.class_view(sea), "T": ox.class_view(sea2), "B": ox.class_view(tile(nodes, links, (9,)))}
+        self.assertEqual(ox.port_landings(views), [])
+        # the nodes of the main roads within 2 km of a landing
+        views = {"B": ox.class_view(tile(nodes, links, (9,)))}
+        self.assertEqual(ox.landing_nodes(views, [port + (1,)]), [(1, [("B", 0)])])
+        self.assertEqual(ox.landing_nodes(views, [(4000, -53400, 2), (2000, -51500, 1)]), [(2, [("B", 2)])])
+        self.assertEqual(ox.landing_nodes(views, [(4000, -51500, 3)]), [(3, [("B", 1), ("B", 2)])])
+        self.assertEqual(ox.landing_nodes(views, []), [])
+
+    def test_ferry_landings_of_an_old_tile(self):
+        """A ferry from a border node at sea (0) by a junction at sea (1) to a port with a road (2), a car train
+        from the junction to a pier without a road (4), and a bridge, which has bit 10 in the other pair word."""
+        from types import SimpleNamespace as NS
+        from ntg1 import osm_xac as ox
+        points = [NS(x=10 * i, y=7 * i, recordOffset=100 + i) for i in range(6)]
+
+        def edge(a, b, word, pair=()):
+            return NS(from_=a, to=b, attributeDecoding=dict(pairWords=list(pair), expandedDictionaryWord=word))
+        old = NS(points=points, edges=[edge(0, 1, 0x40000C1, (0, 0x400)), edge(1, 2, 0x40000C1, (0x1000, 0x400)),
+                                       edge(2, 3, 0x22), edge(1, 4, 0x40000A4, (0, 0x200)),
+                                       edge(3, 5, 0x40000022, (0x400, 0))])
+        self.assertEqual(ox.ferry_landings(old, {100: (0, 0)}), ([(20, 14, 1), (40, 28, 4)], [(0, 0, 1)]))
+        self.assertEqual(ox.ferry_landings(old), ([(0, 0, 1), (20, 14, 1), (40, 28, 4)], []))
+        self.assertEqual(ox.ferry_landings(NS(points=points, edges=old.edges[2:3])), ([], []))
+
     def test_replace_unit(self):
         from struct import pack, unpack_from
         from ntg1 import osm_xac as ox
@@ -586,6 +707,109 @@ class TooLargeTests(unittest.TestCase):
         sizes = {"H": (10, [B]), "T": (1, [3 * B])}
         self.assertEqual(osm_xac.too_large(["H", "T"], sizes, 2, {"H"}), [])
         self.assertEqual([t for t, _ in osm_xac.too_large(["H", "T"], sizes, 1, {"H"})], ["T"])
+
+
+class MayBeTooLargeTests(unittest.TestCase):
+    """The size check before levels 3 and 4 are searched (``osm_xac.may_be_too_large``)."""
+
+    def test_a_block_more_for_each_level_the_network_is_cut_at(self):
+        from ntg1 import osm_xac
+        from ntg1.xac_tile import BLOCK_BYTES as B, MAX_TILE_BLOCKS as M
+        early = {"fits": (20, (M - 4) * B, B, B, 2),            # M - 4 + 2 for the cuts + 1 + 1
+                 "cut twice": (20, (M - 3) * B, B, B, 2),       # one block too many, if both cuts fall badly
+                 "cut once": (20, (M - 3) * B, B, B, 1),
+                 "no level above": (20, (M - 2) * B, B, B, 0),
+                 "no network": (20, 0, B, (M - 1) * B, 2),      # nothing to cut: no block for the cuts
+                 "a byte over": (20, (M - 4) * B + 1, B, B, 2)}
+        over = osm_xac.may_be_too_large(list(early), early)
+        self.assertEqual([t for t, _ in over], ["cut twice", "a byte over"])
+        self.assertEqual(dict(over)["cut twice"], ((M - 1) * B, M + 1))
+
+    def test_a_tile_it_passes_fits_however_the_levels_fall(self):
+        import random
+        from ntg1 import osm_xac
+        from ntg1.xac_tile import BLOCK_BYTES as B, MAX_TILE_BLOCKS as M
+        rnd = random.Random(7)
+        for _ in range(3000):
+            levels = rnd.choice((0, 1, 2))
+            network, middle, rest = (rnd.choice((0, rnd.randrange(1, 16 * B))) for _ in range(3))
+            early = {"T": (rnd.randrange(1, M + 1), network, middle, rest, levels)}
+            if osm_xac.may_be_too_large(["T"], early) or not network + middle + rest:
+                continue
+            # the network's bytes cut into its bands at any two places (one band for each level it has)
+            cuts = sorted(rnd.randrange(network + 1) for _ in range(levels))
+            bands = [b - a for a, b in zip([0] + cuts, cuts + [network])]
+            bands = [0] * (3 - len(bands)) + bands
+            slot = rnd.randrange(3)
+            sizes = {"T": (early["T"][0], bands + [middle if i == slot else 0 for i in range(3)] + [rest])}
+            self.assertEqual(osm_xac.too_large(["T"], sizes, 10 * M), [], sizes)
+            self.assertEqual(osm_xac.too_large(["T"], sizes, 10 * M, {"T"}), [], sizes)
+
+    def test_the_tiles_it_stops_are_those_that_could_fail(self):
+        # a tile it stops has a way of falling into bands that the check after the searches refuses
+        from ntg1 import osm_xac
+        from ntg1.xac_tile import BLOCK_BYTES as B, MAX_TILE_BLOCKS as M
+        early = {"T": (20, (M - 3) * B, B, B, 2)}
+        self.assertTrue(osm_xac.may_be_too_large(["T"], early))
+        sizes = {"T": (20, [1, 1, (M - 3) * B - 2, B, 0, 0, B])}
+        self.assertEqual([t for t, _ in osm_xac.too_large(["T"], sizes, 10 * M)], ["T"])
+
+    def test_the_bytes_after_the_searches_are_held_against_those_counted_before(self):
+        from ntg1 import osm_xac
+        early = {"same": (20, 300000, 20000, 400000, 2), "fewer": (20, 300000, 20000, 400000, 2),
+                 "more": (20, 300000, 20000, 400000, 2), "another band": (20, 300000, 20000, 400000, 1),
+                 "no network": (3, 0, 0, 50000, 0)}
+        sizes = {"same": (20, [100000, 50000, 150000, 20000, 0, 0, 400000]),
+                 "fewer": (20, [100000, 50000, 135000, 0, 20000, 0, 400000]),         # 5 % under the count
+                 "more": (20, [100000, 50000, 150001, 20000, 0, 0, 400000]),          # a byte over it
+                 "another band": (20, [0, 50000, 240000, 20000, 0, 0, 400001]),       # the rest is not to change
+                 "no network": (3, [0, 0, 0, 0, 0, 0, 50000])}
+        off, under = osm_xac.beyond_the_early_count(list(early), early, sizes)
+        self.assertEqual(off, ["more", "another band"])
+        self.assertEqual([round(u, 3) for u in under], [round(-1000.0 / 300000, 3), 50.0])
+        self.assertEqual(osm_xac.beyond_the_early_count(["no network"], early, sizes), ([], (0.0, 0.0)))
+
+    def test_before_the_searches_a_link_is_counted_with_the_word_that_costs_it_most(self):
+        # a link's word says the highest level the road is on, so the words of the roads that levels 3
+        # and 4 take are known after the searches; what a word costs is its override words
+        import random
+        from types import SimpleNamespace
+        from ntg1 import osm_xac, xac_tile
+        base, L = 0x00410023, osm_xac.TOP_LEVEL
+        at = lambda word, level: word & ~L | (level & 3) << 24
+        # the dictionary has the level-2 and the level-4 word of ``base``, and takes any other with two overrides
+        dictionary = [at(base, 2), at(base, 4), 0x80008000, at(base + 1, 3)]
+        cost = lambda w: len(xac_tile.attribute_entry(w, dictionary)[1])
+        link = lambda i, word: xac_tile.TileLink(i, i, i + 1, word, (), ())
+        tile = SimpleNamespace(links={1: link(1, base), 2: link(2, base), 3: link(3, base + 1), 4: link(4, base + 1)})
+        osm_xac.costliest_words(tile, {1, 3}, [3, 4], dictionary)
+        self.assertEqual(tile.links[1].word, at(base, 3))               # level 3 has no entry: two words more
+        self.assertEqual(tile.links[2].word, at(base, 1))               # off the network: level 1 whatever comes
+        self.assertEqual(tile.links[3].word, at(base + 1, 2))           # its level-3 word is the cheap one
+        self.assertEqual(tile.links[4].word, at(base + 1, 1))
+        tile = SimpleNamespace(links={1: link(1, base), 3: link(3, base + 1)})
+        osm_xac.costliest_words(tile, {1, 3}, [4], dictionary)          # a tile without level 3
+        self.assertEqual([tile.links[i].word for i in (1, 3)], [at(base, 2), at(base + 1, 2)])
+        tile = SimpleNamespace(links={1: link(1, base)})
+        osm_xac.costliest_words(tile, {1}, [], dictionary)              # no level above 2: the level-2 word
+        self.assertEqual(tile.links[1].word, at(base, 2))
+        # whatever the searches choose, no link costs more than it was counted with
+        rnd = random.Random(3)
+        words = [rnd.choice((base, base + 1, base + 2)) for _ in range(200)]
+        for levels in ([3, 4], [3], [4]):
+            tile = SimpleNamespace(links={i: link(i, w) for i, w in enumerate(words)})
+            network = {i for i in tile.links if rnd.random() < 0.7}
+            osm_xac.costliest_words(tile, network, levels, dictionary)
+            counted = {i: cost(l.word) for i, l in tile.links.items()}
+            for _ in range(20):
+                chosen = SimpleNamespace(links={i: link(i, w) for i, w in enumerate(words)})
+                transit = {2: network}
+                within = network
+                for level in levels:
+                    within = {i for i in within if rnd.random() < 0.6}
+                    transit[level] = within
+                osm_xac.settle_words(chosen, transit)
+                self.assertTrue(all(cost(l.word) <= counted[i] for i, l in chosen.links.items()))
 
 
 class NoBlockNumbersTests(unittest.TestCase):

@@ -2682,7 +2682,7 @@ def country_blocks(lit, name: str) -> tuple:
 
 
 def lit_for_tiles(lit, country: str, report: dict, osm, incoming: dict, points: Optional[tuple] = None,
-                  move: bool = True, tell=None) -> dict:
+                  move: bool = True, tell=None, settled: Optional[tuple] = None) -> dict:
     """New LIT blocks for ``country`` (its name in the English country list, or its code) from the
     roads of a ``build_group`` report and the address points of ``osm``; the result is
     read back and compared (``check_update``). ``report["entry"]`` gets the counts.
@@ -2693,9 +2693,16 @@ def lit_for_tiles(lit, country: str, report: dict, osm, incoming: dict, points: 
     (``lit_move``, unless ``move`` is false) and is updated there; the new blocks are in
     the result, and ``incoming`` is brought up to the new numbering in place. ``tell``:
     called now and then with (named road pieces done, of all, the pass: 0, and 1 or more
-    for a country that is entered again in the blocks it moved to), for progress."""
+    for a country that is entered again in the blocks it moved to), for progress.
+    ``settled``: the country's settlements and addresses (``lit_places.read``); those that
+    the data lacks, the streets and the house numbers are then entered by ``lit_places.enter``,
+    which knows the settlement of each house, in place of ``update_streets``."""
     from .latin import style_for
     with style_for(country if len(country) == 2 else ""):         # Cyrillic as the country writes it
+        if settled is not None:
+            from .lit_places import enter
+            blocks, report["entry"] = enter(lit, *country_blocks(lit, country), settled, incoming, report, tell)
+            return blocks
         return _lit_for_tiles(lit, country, report, osm, incoming, points, move, tell)
 
 
@@ -3220,7 +3227,7 @@ def check_update(lit, first: int, last: int, new_blocks: dict, remap: dict, kept
         count["locality_sets"] += sum(1 for _, lst in c.localities if lst is not None)
         count["names_in_locality_sets"] += sum(len(p.items) for _, lst in c.localities if lst is not None for p in lst.pages)
     count["communes"] = len(after)
-    if len(after) != before.communes:
+    if len(after) < before.communes:            # one without a street list can have one now
         raise LitError("communes lost")
     if _village_lists(after) < before.villages:
         raise LitError("a village's street list can no longer be read")
@@ -3325,7 +3332,7 @@ def check_update_together(lit, first: int, last: int, new_blocks: dict, remap: d
         count["locality_sets"] += sum(1 for _, lst in c.localities if lst is not None)
         count["names_in_locality_sets"] += sum(len(p.items) for _, lst in c.localities if lst is not None for p in lst.pages)
     count["communes"] = len(after)
-    if len(after) != len(before):
+    if len(after) < len(before):
         raise LitError("communes lost")
     if _village_lists(after) < _village_lists(before.values()):
         raise LitError("a village's street list can no longer be read")

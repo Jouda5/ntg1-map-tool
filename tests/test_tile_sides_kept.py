@@ -62,6 +62,36 @@ class KeptSidePointsTests(unittest.TestCase):
                              ox.old_border_nodes(disc(), m.name, GeometryDecoder.decode(disc(), m)))
 
 
+class NeighbourTests(unittest.TestCase):
+    """Which tiles a tile's sides ask (``osm_xac.side_neighbours``): every tile whose roads can
+    lie in the part of the extract the tile is built from."""
+
+    class _Disc:
+        def __init__(self, boxes):
+            from collections import namedtuple
+            from struct import pack
+            member = namedtuple("member", "name offset")
+            self.members = [member(n + "_1.xac", 200 * i) for i, n in enumerate(boxes)]
+            self.data = b"".join((b"\0" * 84 + pack(">4i", *b)).ljust(200, b"\0") for b in boxes.values())
+
+        def read(self, offset, size):
+            return self.data[offset:offset + size]
+
+    def test_a_tile_within_the_clip_margin_is_a_neighbour(self):
+        from ntg1 import osm_xac as ox
+        from ntg1.model import native
+        x, y = native(ox.CLIP_MARGIN, ox.CLIP_MARGIN)
+        self.assertEqual(ox.side_pad(), (x + ox.SIDE_PAD, y + ox.SIDE_PAD))
+        # north Evia and Skopelos: two tiles 4.9 km apart, each within the other's part of the extract
+        d = self._Disc({"A": (0, 0, 50000, 30000),
+                        "NEAR": (1000, 30000 + 4900, 60000, 70000),          # 4.9 km to the north
+                        "EDGE": (50000 + x + ox.SIDE_PAD, 0, 90000, 30000),  # just within, to the east
+                        "FAR": (50000 + x + ox.SIDE_PAD + 1, 0, 90000, 30000),
+                        "NORTH": (0, 30000 + y + ox.SIDE_PAD + 1, 50000, 90000)})
+        self.assertEqual([m.name for m in ox.side_neighbours(d, "A")], ["NEAR_1.xac", "EDGE_1.xac"])
+        self.assertEqual([m.name for m in ox.side_neighbours(d, "NEAR")], ["A_1.xac", "EDGE_1.xac", "FAR_1.xac", "NORTH_1.xac"])
+
+
 class RoadFilterTests(unittest.TestCase):
     def test_the_roads_a_country_is_built_with(self):
         from ntg1 import osm_country as oc
