@@ -1059,7 +1059,7 @@ ferry and no way to the network. `side_pad`: the neighbours are the tiles
 within the clip margin and 3 km. Counted from V19's roads under the old
 rule: 261 km in Greece (OSM has about twice that), none in Czechia.
 
-#### The fourth build: a slot across a missing level, and a full quay
+#### The fourth build: a slot across a missing level, and Santorini's quay
 
 `fer3-GR` (Dec 29, with the compiled search 42 minutes): the copies are
 gone (class 4 outside the network 3,122 to 2,564 km), and Athens to Naxos
@@ -1081,20 +1081,29 @@ kept V19's slot). `pair_slots`: each node of a pair gets a slot for every
 level the node across exists at. Rehearsed on GR3B, GR20 and GR1Z: GR20's
 slots are V19's again.
 
-**No more than seven links at a node.** From Santorini's port every trip
-routed (to Athens 337 km), none arrived, and none passed between the ferry
-and the island's roads: Fira to the port 7.6 km, the port to Fira no route,
-Naxos to the road 200 m above the quay no route. V19 has two landings
-there, 40 m apart, with six and seven links, each joined to the quay's road
-by 20 to 40 m of road. `add_ferries` tied both to the nearest road node:
-eleven ferry links and two roads at one node. V19 has no node with more
-than seven links in Greece (13 nodes with seven), and a turn restriction
-names a link by four bits ([XAC-ROUTING.md](XAC-ROUTING.md)). Where the
-ferries of the landings tied to a road node would make more than
-`MAX_NODE_LINKS` there, each landing stays a node at its old place, and one
-leg, a link like the landing's main ferry on its highest level, joins it to
-the road node. Whether the unit fails at every node of more than seven
-links is not known; this is the one such node among the ferries.
+**Santorini's quay: the landings stay beside the road.** From Santorini's
+port every trip routed (to Athens 337 km), none arrived, and none passed
+between the ferry and the island's roads: Fira to the port 7.6 km, the port
+to Fira no route, Naxos to the road 200 m above the quay no route. V19 has
+two landings there, 40 m apart, with six and seven links, each joined to
+the quay's road by 20 to 40 m of road. `add_ferries` tied both to the
+nearest road node: eleven ferry links and two roads at one node.
+
+The number of links alone is not what stops the unit. On the same build
+routes pass from the ferry to the road through Kos' quay node of 12 links
+(8 ferries) and Skiathos' of 10 (7 ferries), and on a Czech build through
+road nodes of 10 links. Two things are outside V19's range at Santorini's
+node and nowhere else on the build: 13 links (V19 has seven at most in
+Greece, at 13 nodes) and a node record of 118 words (V19 75 at most in
+Greece; Kos' node 68). Which of them it is, or a third thing, is not known.
+
+The rule gives the quay V19's shape, which brings both back into its
+range. Where the ferries of the landings tied to a road node would make
+more than `MAX_NODE_LINKS` (seven) there, each landing stays a node at its
+old place, and one leg, a link like the landing's main ferry on its highest
+level, joins it to the road node. Rehearsed on the Aegean's tile: the
+landings have six and seven links and records of 70 and 73 words, the road
+node four links. The fifth build has to show that the routes pass.
 
 Open after the fourth build: Rafina to Naxos takes Piraeus' ferry (282 km,
 V19 231); a start at Mytilini's quay snaps to the ferry at the quay's

@@ -125,7 +125,7 @@ PLACE_M = 2000.0        # an old junction of level 3 or 4 is joined to the netwo
 
 FERRY_BITS = ae.PAIR_FERRY      # pair word 1: bit 10 a ferry, bit 9 a car train
 FERRY_TIE_M = 2000.0    # a ferry's landing is tied to a road of the new tile this near
-MAX_NODE_LINKS = 7      # links at a node: the disc has seven at most (docs/XAC-ROUTING.md, "Turn restrictions")
+MAX_NODE_LINKS = 7      # links at a landing's road node: as many as the disc has at a node at most (not the unit's limit: it routes through 12 at Kos)
 LANDING_M = 2000.0      # the roads this near a ferry landing are the landing's
 
 
@@ -323,8 +323,9 @@ def add_ferries(old, nodes: dict, links: dict, info: dict, border: dict, planes=
     of its own at its old place, and a short leg joins it to the road node: a link like
     the landing's main ferry (``legs``). Santorini's port has eleven ferry links at two
     landings 40 m apart; the disc joins each to the quay's road by 20 to 40 m of road. Tied
-    to the one road node they made a node of 13 links, and the unit found no way between
-    a ferry and the island's roads there, to either side (Dec 29).
+    to the one road node they made a node of 13 links and a record of 118 words, both
+    beyond anything on the disc, and the unit found no way between a ferry and the island's
+    roads there, to either side (Dec 29; which of the two stops it is not known).
 
     Returns the counts: ``links`` added, ``landings`` tied to a road, ``quays``, ``alone`` (landings
     without one), ``cut``, ``legs``, ``tie_m`` (the longest tie) and ``km``."""
