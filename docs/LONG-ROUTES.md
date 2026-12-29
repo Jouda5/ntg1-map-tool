@@ -1081,6 +1081,21 @@ kept V19's slot). `pair_slots`: each node of a pair gets a slot for every
 level the node across exists at. Rehearsed on GR3B, GR20 and GR1Z: GR20's
 slots are V19's again.
 
+**No more than seven links at a node.** From Santorini's port every trip
+routed (to Athens 337 km), none arrived, and none passed between the ferry
+and the island's roads: Fira to the port 7.6 km, the port to Fira no route,
+Naxos to the road 200 m above the quay no route. V19 has two landings
+there, 40 m apart, with six and seven links, each joined to the quay's road
+by 20 to 40 m of road. `add_ferries` tied both to the nearest road node:
+eleven ferry links and two roads at one node. V19 has no node with more
+than seven links in Greece (13 nodes with seven), and a turn restriction
+names a link by four bits ([XAC-ROUTING.md](XAC-ROUTING.md)). Where the
+ferries of the landings tied to a road node would make more than
+`MAX_NODE_LINKS` there, each landing stays a node at its old place, and one
+leg, a link like the landing's main ferry on its highest level, joins it to
+the road node. Whether the unit fails at every node of more than seven
+links is not known; this is the one such node among the ferries.
+
 Open after the fourth build: Rafina to Naxos takes Piraeus' ferry (282 km,
 V19 231); a start at Mytilini's quay snaps to the ferry at the quay's
 border node and sails to Chios and back (249 km, V19 39; from the town

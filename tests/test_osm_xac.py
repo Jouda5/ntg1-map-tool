@@ -693,6 +693,46 @@ class RuleTests(unittest.TestCase):
         with mock.patch.object(ox, "FERRY_TIE_M", 60.0):
             self.assertEqual(ox.quays(old, {100, 103, 105}), {2: 3})        # the nearest border node
 
+    def test_a_landing_with_many_ferries_stays_a_node_beside_the_road(self):
+        """Santorini's port: more ferries at a landing than a node may have links with the road node's own.
+        The landing stays a node at its old place, and a leg like its main ferry joins it to the road."""
+        from types import SimpleNamespace as NS
+        from ntg1 import osm_xac as ox
+        from ntg1.xac_tile import TileLink
+        at = [(0, 440000), (100, 440000)] + [(1000 * k, 400000) for k in range(6)]
+        points = [NS(x=x, y=y, recordOffset=100 + i) for i, (x, y) in enumerate(at)]
+
+        def edge(k, a, b, word):
+            return NS(from_=a, to=b, recordOffset=8 * k, nameIDs=[k],
+                      attributeDecoding=dict(pairWords=[0, 0x400] if k < 9 else [], expandedDictionaryWord=word, listWords=[]))
+        # the landing (0) with a stub of road (0-1) and a ferry to each of six nodes at sea; the fourth is the
+        # main one (class 3, the others 4), the sixth is on level 3
+        words = [0x20010C4, 0x20010C4, 0x20010C4, 0x20010C3, 0x20010C4, 0x30010C4]
+
+        def old(n):
+            return NS(points=points, edges=[edge(9, 0, 1, 0x22)] + [edge(k, 0, 2 + k, words[k]) for k in range(n)])
+
+        def new():
+            nodes = {10: (0, 440300), 11: (400, 440300), 12: (0, 441000)}
+            links = {0: TileLink(0, 10, 11, 0x24), 1: TileLink(1, 10, 12, 0x24)}
+            info = {k: dict(tags={"highway": "residential"}, old=None, names=[]) for k in links}
+            return nodes, links, info
+        nodes, links, info = new()
+        counts = ox.add_ferries(old(5), nodes, links, info, {})                 # 2 roads and 5 ferries: seven links
+        self.assertEqual((counts["landings"], counts["legs"], counts["links"]), (1, 0, 5))
+        self.assertEqual(sum(1 for l in links.values() if 10 in (l.a, l.b)), ox.MAX_NODE_LINKS)
+        nodes, links, info = new()
+        counts = ox.add_ferries(old(6), nodes, links, info, {})                 # one more: the landing stays apart
+        self.assertEqual((counts["landings"], counts["legs"], counts["links"]), (1, 1, 7))
+        self.assertEqual(nodes[("ferry", 100)], at[0])
+        at_road = [l for l in links.values() if 10 in (l.a, l.b)]
+        self.assertEqual(len(at_road), 3)
+        leg = at_road[2]
+        self.assertEqual((leg.a, leg.b, leg.word, leg.pair), (("ferry", 100), 10, 0x20010C3, (0, 0x400)))
+        self.assertEqual(info[leg.id],
+                         dict(tags=None, old=(24, True), names=[3], ferry=True, level=3))
+        self.assertEqual(sum(1 for l in links.values() if ("ferry", 100) in (l.a, l.b)), 7)
+
     def test_the_old_ferries_are_links_of_the_new_tile(self):
         """The old tile: a ferry from a border node at sea (0) by a junction at sea (1) to a port with a road
         (2), a car train from the junction to a pier without a road (4), a road 2-3 and a bridge 3-5. The new

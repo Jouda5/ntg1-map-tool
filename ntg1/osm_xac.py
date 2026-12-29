@@ -125,6 +125,7 @@ PLACE_M = 2000.0        # an old junction of level 3 or 4 is joined to the netwo
 
 FERRY_BITS = ae.PAIR_FERRY      # pair word 1: bit 10 a ferry, bit 9 a car train
 FERRY_TIE_M = 2000.0    # a ferry's landing is tied to a road of the new tile this near
+MAX_NODE_LINKS = 7      # links at a node: the disc has seven at most (docs/XAC-ROUTING.md, "Turn restrictions")
 LANDING_M = 2000.0      # the roads this near a ferry landing are the landing's
 
 
@@ -317,14 +318,23 @@ def add_ferries(old, nodes: dict, links: dict, info: dict, border: dict, planes=
     for it (``cuts``: {(the link's record offset, axis, at): node}, ``ferry_cuts``). A
     part without its cut node is left out (counted as ``cut``).
 
+    No more than ``MAX_NODE_LINKS`` links meet at a node. Where the ferries of the landings
+    tied to one road node would be more with its roads, each of those landings stays a node
+    of its own at its old place, and a short leg joins it to the road node: a link like
+    the landing's main ferry (``legs``). Santorini's port has eleven ferry links at two
+    landings 40 m apart; the disc joins each to the quay's road by 20 to 40 m of road. Tied
+    to the one road node they made a node of 13 links, and the unit found no way between
+    a ferry and the island's roads there, to either side (Dec 29).
+
     Returns the counts: ``links`` added, ``landings`` tied to a road, ``quays``, ``alone`` (landings
-    without one), ``cut``, ``tie_m`` (the longest tie) and ``km``."""
+    without one), ``cut``, ``legs``, ``tie_m`` (the longest tie) and ``km``."""
     ferry = old_ferries(old)
     at_sea = {id(e) for e in ferry}
     road = {i for e in old.edges if id(e) not in at_sea for i in (e.from_, e.to)}
-    counts = dict(links=0, landings=0, quays=0, alone=0, cut=0, tie_m=0.0, km=0.0)
+    counts = dict(links=0, landings=0, quays=0, alone=0, cut=0, legs=0, tie_m=0.0, km=0.0)
     if not ferry:
         return counts
+    legs = {}                           # landing -> the road node its leg leads to
     place = lambda i: (old.points[i].x, old.points[i].y)
     planes, cuts = list(planes), cuts or {}
     inside = lambda i: all((place(i)[axis] < at) == low for axis, at, low in planes)
@@ -397,7 +407,43 @@ def add_ferries(old, nodes: dict, links: dict, info: dict, border: dict, planes=
                 counts["tie_m"] = max(counts["tie_m"], round(best[i][0], 1))
             else:
                 counts["alone"] += 1
+        # no more links at a node than the disc has anywhere (MAX_NODE_LINKS): where the
+        # ferries of the landings tied to a road node would be too many there, each of
+        # those landings stays a node of its own at its old place, a short leg from the road
+        tied = collections.defaultdict(list)
+        for i in landings:
+            if i in best:
+                tied[node_of[i]].append(i)
+        roads_at = collections.Counter(n for l in links.values() for n in (l.a, l.b) if n in tied)
+        for n, here in tied.items():
+            if roads_at[n] + sum(degree[i] for i in here) > MAX_NODE_LINKS:
+                for i in here:
+                    legs[i] = n
+                    node_of[i] = ("ferry", old.points[i].recordOffset)
+                    nodes[node_of[i]] = place(i)
     lid = max((k for k in links if isinstance(k, int)), default=-1) + 1
+
+    def add(e, a, b):
+        nonlocal lid
+        ad = e.attributeDecoding
+        links[lid] = xac_tile.TileLink(lid, a, b, ad["expandedDictionaryWord"],
+                                       tuple(ad["pairWords"] or ()), tuple(ad["listWords"] or ()))
+        info[lid] = dict(tags=None, old=(e.recordOffset, True), names=list(e.nameIDs), ferry=True,
+                         level=(ad["expandedDictionaryWord"] >> 24 & 3) or 4)
+        (ax, ay), (bx, by) = nodes[a], nodes[b]
+        k = scale_of(ay)
+        counts["km"] += math.hypot((bx - ax) * k[0], (by - ay) * k[1]) / 1000
+        counts["links"] += 1
+        lid += 1
+    # a landing's leg to its road node: as the landing's main ferry (the lowest class, then
+    # the highest level), so the way from the road to every ferry there is that ferry's
+    for i, n in sorted(legs.items()):
+        here = [e for e in ferry if i in (e.from_, e.to)]
+        main = min(here, key=lambda e: (e.attributeDecoding["expandedDictionaryWord"] & 7,
+                                        -((e.attributeDecoding["expandedDictionaryWord"] >> 24 & 3) or 4), e.recordOffset))
+        add(main, node_of[i], n)
+        info[lid - 1]["level"] = max((e.attributeDecoding["expandedDictionaryWord"] >> 24 & 3) or 4 for e in here)
+        counts["legs"] += 1
     for e in ferry:
         span = ferry_span(place(e.from_), place(e.to), planes)
         if span is None:
@@ -416,16 +462,7 @@ def add_ferries(old, nodes: dict, links: dict, info: dict, border: dict, planes=
             continue
         if ends[0] == ends[1]:
             continue                    # both landings at one road node: nothing to cross
-        ad = e.attributeDecoding
-        links[lid] = xac_tile.TileLink(lid, ends[0], ends[1], ad["expandedDictionaryWord"],
-                                       tuple(ad["pairWords"] or ()), tuple(ad["listWords"] or ()))
-        info[lid] = dict(tags=None, old=(e.recordOffset, True), names=list(e.nameIDs), ferry=True,
-                         level=(ad["expandedDictionaryWord"] >> 24 & 3) or 4)
-        (ax, ay), (bx, by) = nodes[ends[0]], nodes[ends[1]]
-        k = scale_of(ay)
-        counts["km"] += math.hypot((bx - ax) * k[0], (by - ay) * k[1]) / 1000
-        counts["links"] += 1
-        lid += 1
+        add(e, ends[0], ends[1])
     counts["km"] = round(counts["km"], 1)
     return counts
 
@@ -3038,7 +3075,7 @@ def set_border_slots(member: bytes, changes: dict) -> bytes:
 
 
 CLIP_MARGIN = 0.1           # degrees around a tile's old roads: its part of the extract
-CACHE_VERSION = 22          # bump when what the per-tile phases of build_group compute changes; 8: templates not learned from links far below a main road, 9: nor from links matched to an address building's outline, 10: a loose piece joined by its ways in the order of their ids (the same in every run), 11: a group's search with a link of no length right from both ends, equal routes by the links' order, 12: a loose piece joined in the order a set of its nodes' ids has, as before 10, the same in every run, 13: no road OSM has open to cars takes the word of a disc link closed to them, 14: pieces of road that join nothing left out (osm_tile.drop_isolated), 15: no car park kind above class 5, unpaved on class 6 alone, the pedestrian zone on closed links alone, pair words learned from every link of a kind, 16: a piece like its way's disc piece is a changed road at an old border node where the disc's link has another class (unlike_at), 17: untagged slip roads that cannot be driven one way are two-way (two_way_traps), 18: where the old disc's ferries land the network leads outside (islands keep their classes), 19: the old disc's ferries and car trains are links of the new tile, 20: the way out of a port leads to a main road, a ferry on a quay lands at the border node, 21: the old disc's ferries on the levels it had them on, a loop of road at each landing (ferry_levels), 22: a border node names every level the node across has (pair_slots)
+CACHE_VERSION = 23          # bump when what the per-tile phases of build_group compute changes; 8: templates not learned from links far below a main road, 9: nor from links matched to an address building's outline, 10: a loose piece joined by its ways in the order of their ids (the same in every run), 11: a group's search with a link of no length right from both ends, equal routes by the links' order, 12: a loose piece joined in the order a set of its nodes' ids has, as before 10, the same in every run, 13: no road OSM has open to cars takes the word of a disc link closed to them, 14: pieces of road that join nothing left out (osm_tile.drop_isolated), 15: no car park kind above class 5, unpaved on class 6 alone, the pedestrian zone on closed links alone, pair words learned from every link of a kind, 16: a piece like its way's disc piece is a changed road at an old border node where the disc's link has another class (unlike_at), 17: untagged slip roads that cannot be driven one way are two-way (two_way_traps), 18: where the old disc's ferries land the network leads outside (islands keep their classes), 19: the old disc's ferries and car trains are links of the new tile, 20: the way out of a port leads to a main road, a ferry on a quay lands at the border node, 21: the old disc's ferries on the levels it had them on, a loop of road at each landing (ferry_levels), 22: a border node names every level the node across has (pair_slots), 23: a landing whose ferries would make more than seven links at a road node stays a node beside it (MAX_NODE_LINKS)
 LAYOUT_VERSION = 21         # bump when build() changes (the layouts kept in the cache); 3: Cyrillic names (latin.py), 4: V19 punctuation only, 5: old border pairs can gain a level, 6: their marks survive the second read of the slots, 7: a tail for an old node that has the slot without a node of its own, 8: the roads in a file of their own (KeptRoads), 9: Lithuanian street names (lithuanian.py), 10: Lithuania: a street's record by its place (street_records.py), 12: the numbers and names of POIs as the software reads them (xac_refs._width; 11 is taken by #11), 13: names with Å, Æ, Ø, Ä, Ö in the software's order (poi_table.weights), 14: two border nodes at one place each with its own slots at levels 2-4, 15: a street's record by its place in every country, 16: ranges of house numbers as they run along the link, 17: the attribute words of levels 2-4 from their level-1 links, the highest level in those of level 1, 18: no forbidden turn in the selection of levels 2-4, no minor-road flag (pair word 0 bit 12) on a road of class 0-2, 19: the numbers over 255 a street already has (18 is taken by #34), 20: house numbers where the unit shows them nearest to their houses, 21: a record of its own for a street whose house numbers another one of its name and place has
 _JOB = {}                   # what build_group's worker processes read (inherited by fork)
 
