@@ -532,7 +532,7 @@ class RuleTests(unittest.TestCase):
         b.link_info[1] = dict(b.link_info[1], tags=dict(mw, access="no"))   # a section OSM closes: left out
         self.assertEqual(sorted(ox.class_view(b)[0]), [0, 2, 3])
         b.link_info[1] = dict(b.link_info[1], tags=mw)
-        self.assertEqual(views["B"][0][3][3:], (0, -1, 0))                  # class, travel b -> a, motorway
+        self.assertEqual(views["B"][0][3][3:6], (0, -1, 0))                  # class, travel b -> a, motorway
         report = {}
         classes = ox.group_classes(views, report=report)
         self.assertEqual(classes, {"B": {1: 0}})
@@ -1370,3 +1370,20 @@ class DiscTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class BesideOneWayTests(unittest.TestCase):
+    def test_a_two_way_main_road_beside_its_other_carriageway_keeps_the_disc_direction(self):
+        from ntg1 import osm_xac
+        nodes = {1: (0, 0), 2: (200, 0), 3: (200, 20), 4: (0, 20), 5: (0, 300), 6: (200, 300), 7: (220, 320), 8: (210, 315)}
+        road = {"highway": "secondary", "name": "Lidicka"}
+        links = [(1, 1, 2, road, 1),                                            # untagged, eastwards
+                 (2, 3, 4, dict(road, oneway="yes", highway="residential"), 2),  # 20 m beside, one-way west
+                 (3, 5, 6, road, 3),                                            # alone: OSM's two-way stands
+                 (4, 6, 7, road, 3), (5, 7, 8, dict(road, oneway="yes"), 4)]    # a short flared piece only
+        self.assertEqual(osm_xac.beside_one_way(links, nodes), {1})
+        # the same way one-way in the link's own direction too: a junction's island, not a carriageway
+        links.append((6, 4, 3, dict(road, oneway="-1"), 5))
+        nodes[9], nodes[10] = (0, -15), (200, -15)
+        links.append((7, 9, 10, dict(road, oneway="yes"), 6))
+        self.assertEqual(osm_xac.beside_one_way(links, nodes), set())

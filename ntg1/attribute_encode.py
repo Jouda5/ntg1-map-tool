@@ -22,7 +22,8 @@ Two ways to use it:
 * ``Templates.learn(rows)`` from links of the disc matched to OSM (``osm_match``), then
   ``encode(link, tags, templates)`` for a new road;
 * ``inherit(word, pair, link, tags)`` for an OSM road that matches a road of the disc:
-  keep the disc's word and change only what OSM states explicitly (one-way, maxspeed).
+  keep the disc's word and change only what OSM states explicitly (one-way, maxspeed),
+  and make a main road OSM leaves two-way two-way (``two_way_main_road``).
 
 The routing class drives the router (docs/XAC-ROUTING.md), so ``routing_class`` follows
 the measured distribution per OSM road type (motorway 0, trunk 1, primary 2, secondary 3,
@@ -31,6 +32,7 @@ tertiary and local roads 4, restricted 6, steps and pedestrian 7).
 from __future__ import annotations
 
 import collections
+import math
 import re
 from dataclasses import dataclass, field
 from typing import Optional
@@ -439,6 +441,12 @@ RISE_MOST_M = 40000.0       # ... and never more than this
 SINK_SHARE = 0.1            # a part that cannot be joined sinks when it is at most this share of the core's length
 RISE_OWN = 0.05             # what a metre costs on a road that is of the level's class by OSM's type
 RISE_ROUNDS = 400
+SHORT_JOIN_M = 3000.0      # a way of lower main roads up to this long between two places of a class network ...
+DETOUR_TIMES = 10.0         # ... rises to its class where the network's own way is this many times longer ...
+DETOUR_FLOOR_M = 30000.0    # ... and longer by at least this much, one-way rules aside and ...
+DETOUR_HOP_M = 150.0        # ... places of the network this near each other joined (two carriageways)
+THROUGH = "through"         # connect_directed(directed=): one-direction short joins of one-way pieces only ...
+THROUGH_TURN = math.radians(30)     # ... where the roads of the network come in and go on within this of their heading
 
 
 class _Reached:
@@ -462,7 +470,9 @@ class _Reached:
 
 def connect_directed(pieces: dict, anchors=(), levels=LEVELS, report: Optional[dict] = None, share: float = RISE_SHARE,
                      floor: float = RISE_FLOOR_M, most: float = RISE_MOST_M, sink_share: float = SINK_SHARE,
-                     own: float = RISE_OWN, compiled: Optional[bool] = None, landings=()) -> dict:
+                     own: float = RISE_OWN, compiled: Optional[bool] = None, landings=(), short: float = SHORT_JOIN_M,
+                     detour: float = DETOUR_TIMES, detour_floor: float = DETOUR_FLOOR_M,
+                     hop: float = DETOUR_HOP_M, directed=THROUGH) -> dict:
     """Routing classes that make the network of every class one piece **in the direction
     of travel**: from any link of class <= k every other is reached over links of class
     <= k, one-ways respected.
@@ -473,7 +483,7 @@ def connect_directed(pieces: dict, anchors=(), levels=LEVELS, report: Optional[d
     its network in one piece (docs/LONG-ROUTES.md, the Brno route of ``czechia-osm`` v6).
     Meant for all the tiles of a build together, their nodes joined at the border pairs.
 
-    ``pieces``: {id: (node a, node b, length, class, travel, main)}; ``travel``: 0 both
+    ``pieces``: {id: (node a, node b, length, class, travel, main[, place a, place b])}; ``travel``: 0 both
     ways, 1 a -> b, -1 b -> a, 2 closed; ``main``: the class OSM's tags give a main road
     (``main_road_class``), else None. ``anchors``: nodes where the network goes on
     outside, {node: outside place} (or just the nodes, each with a place of its own). The
@@ -501,8 +511,33 @@ def connect_directed(pieces: dict, anchors=(), levels=LEVELS, report: Optional[d
     ferry's class on, the longest stranded part with a node at a landing counts as leading
     outside, unless the core itself has a node there (the mainland's side of the ferry).
 
+    Joined is not near: a network that is one piece may still go round the world between
+    two of its places that a short main road joins. Last at each level, a way of main roads
+    of lower classes up to ``short`` long from a place of the core to another rises to k
+    where the core's own way between them is more than ``detour`` times as long and longer
+    by ``detour_floor`` (``short_joins``). That way is measured with the one-way rules aside
+    and places of one-way pieces up to ``hop`` apart joined (where pieces give their ends'
+    places: ``pieces`` values (..., main, place a, place b)): the two carriageways of a
+    motorway are not far apart because a U-turn is, but a two-way road beside a motorway
+    is (the old road at Preseka runs along the A2). V19's level 3 has 14 such short ways at
+    class 0 in its whole region of eastern Europe, the western Balkans of an OSM build 90. At Preseka 0.3 km of road R2246 between the old
+    road from Kicevo and the A2's north end was class 3, and class 0 alone went 532 km
+    round through Albania; in Bacau 500 m of the town's main road left a class-0 loop of
+    1,059 km (docs/LONG-ROUTES.md, Dec 28). ``short`` 0 leaves this out.
+
+    The network that is near both ways may still be far one way: in Bacau DN2 runs as two
+    one-way streets, and 51 m and 69 m of the northbound one were class 2, so class 0 went
+    878 km round for 1 km north and 1 km back. ``directed`` "through" (THROUGH) raises too
+    a way of one-way pieces that the core goes over the bound as driven but comes back
+    within it, where roads of the core come into the way and go on from it within
+    THROUGH_TURN of its heading: a few metres of one carriageway or one-way street at a
+    lower class, not a junction's slip road that turns off. ``directed`` True raises every
+    such way, slip roads too: in Czechia 182 ways, 105 at class 0, where V19's level 3 of
+    eastern Europe has 78 (junctions it lives with); "through" raised 9 in Czechia, 5 in
+    Lithuania and Latvia and 25 in Romania. False leaves it out.
+
     Returns {id: new class} for the pieces that change; ``report`` gets per level the
-    pieces raised and sunk and the stranded parts left (``left``: (length, a piece's id,
+    pieces raised and sunk, those raised as short joins (``short``) and the stranded parts left (``left``: (length, a piece's id,
     leads outside) each).
 
     The three passes over the whole network (``core_of``, ``reach``, ``stranded_parts``)
@@ -513,7 +548,7 @@ def connect_directed(pieces: dict, anchors=(), levels=LEVELS, report: Optional[d
     index = {}                                      # node or outside place -> number
     anchors = anchors if isinstance(anchors, dict) else {x: x for x in anchors}
     ids = list(pieces)
-    ends, length, cls, main = [], [], [], []
+    ends, length, cls, main, place = [], [], [], [], {}
     for i in ids:
         p = pieces[i]
         ends.append(tuple(index.setdefault(("outside", anchors[x]) if x in anchors else ("node", x), len(index))
@@ -521,6 +556,10 @@ def connect_directed(pieces: dict, anchors=(), levels=LEVELS, report: Optional[d
         length.append(float(p[2]))
         cls.append(p[3])
         main.append(p[5] if len(p) > 5 else None)
+        if len(p) > 7:
+            for x, xy in zip(ends[-1], p[6:8]):
+                if xy is not None:
+                    place.setdefault(x, xy)
     n = len(index)
     outside = {x for key, x in index.items() if key[0] == "outside"}
     landed = [(first, sorted({index[key] for key in ((("outside", anchors[x]) if x in anchors else ("node", x))
@@ -702,6 +741,127 @@ def connect_directed(pieces: dict, anchors=(), levels=LEVELS, report: Optional[d
         demand(compiled is not True, "The compiled passes of the class networks cannot take these classes")
 
     inf = float("inf")
+
+    def heading(x, y):
+        (ax, ay), (bx, by) = place[x], place[y]
+        return math.atan2(by - ay, bx - ax)
+
+    def turn(h1, h2):
+        return abs((h1 - h2 + math.pi) % (2 * math.pi) - math.pi)
+
+    def through(u, v, came) -> bool:
+        """Whether the lower way u -> v (``came``) is one-way pieces only, between roads of
+        class <= k that come into u and go on from v in about its heading: a few metres of
+        one carriageway or one-way street at a lower class (DN2 in Bacau, where the road
+        splits into two one-way streets), not a junction's slip road that turns off."""
+        if not place or u not in place or v not in place:
+            return False
+        x = v
+        while x != u:
+            p, x = came[x]
+            if pieces[ids[p]][4] not in (1, -1):
+                return False
+        ins = [heading(x, u) for x, p in bwd[u] if cls[p] <= k and drivable[p] and x in place]
+        outs = [heading(v, y) for y, p in fwd[v] if cls[p] <= k and drivable[p] and y in place]
+        if not ins or not outs or place[u] == place[v]:
+            return False
+        h = heading(u, v)
+        return any(turn(a, h) <= THROUGH_TURN for a in ins) and any(turn(h, b) <= THROUGH_TURN for b in outs)
+
+    def short_joins(core, k: int, ways: list) -> int:
+        """Raise to k the short ways of lower main roads between places of the core that
+        the class <= k network joins only by a long way round; the number of pieces raised.
+        ``ways`` gets (length, the network's way or inf, the ids raised) of each."""
+        inside = core.__contains__ if isinstance(core, (set, frozenset)) else (lambda x: core[x])
+        count = 0
+        both = [[] for _ in range(n)]                # node -> [(next node, cost)]: class <= k, either way
+        one_way = set()                             # the nodes of one-way pieces: carriageways
+        for p in range(len(ids)):
+            if cls[p] <= k and drivable[p]:
+                a, b = ends[p]
+                both[a].append((b, length[p]))
+                both[b].append((a, length[p]))
+                if pieces[ids[p]][4] in (1, -1):
+                    one_way.update((a, b))
+        if hop > 0 and place:
+            grid = collections.defaultdict(list)
+            for x, xy in place.items():
+                if inside(x) and x in one_way:
+                    grid[(int(xy[0] // hop), int(xy[1] // hop))].append(x)
+            for (gx, gy), xs in grid.items():
+                for x in xs:
+                    for ox in (gx - 1, gx, gx + 1):
+                        for oy in (gy - 1, gy, gy + 1):
+                            for y in grid.get((ox, oy), ()):
+                                if y != x:
+                                    h = math.hypot(place[x][0] - place[y][0], place[x][1] - place[y][1])
+                                    if h <= hop:
+                                        both[x].append((y, h))
+        for u in range(n):
+            if not inside(u):
+                continue
+            near, came, heap, found = {u: 0.0}, {}, [(0.0, u)], {}
+            while heap:                             # the lower main roads from u, up to ``short``
+                d, x = heapq.heappop(heap)
+                if d > near[x]:
+                    continue
+                if x != u and inside(x):
+                    found[x] = d
+                    continue
+                for y, p in fwd[x]:
+                    if cls[p] <= k or main[p] is None or not drivable[p]:
+                        continue
+                    nd = d + length[p]
+                    if nd <= short and nd < near.get(y, inf):
+                        near[y] = nd
+                        came[y] = (p, x)
+                        heapq.heappush(heap, (nd, y))
+            if not found:
+                continue
+            bound = {v: max(detour * d, d + detour_floor) for v, d in found.items()}
+            limit, far = max(bound.values()), {u: 0.0}
+            heap = [(0.0, u)]
+            while heap:                             # the network's own way from u, as far as it matters
+                d, x = heapq.heappop(heap)
+                if d > far[x]:
+                    continue
+                for y, c in both[x]:
+                    nd = d + c
+                    if nd <= limit and nd < far.get(y, inf):
+                        far[y] = nd
+                        heapq.heappush(heap, (nd, y))
+            gone, back = {}, {}
+            if directed:                            # one way only: as driven, there and back
+                for start, adj, out in ((u, fwd, gone), (u, bwd, back)):
+                    out[start] = 0.0
+                    heap = [(0.0, start)]
+                    while heap:
+                        d, x = heapq.heappop(heap)
+                        if d > out[x]:
+                            continue
+                        for y, p in adj[x]:
+                            if cls[p] > k or not drivable[p]:
+                                continue
+                            nd = d + length[p]
+                            if nd <= limit and nd < out.get(y, inf):
+                                out[y] = nd
+                                heapq.heappush(heap, (nd, y))
+            for v in sorted(found):
+                if far.get(v, inf) <= bound[v] and not (directed and gone.get(v, inf) > bound[v] and
+                                                        back.get(v, inf) <= bound[v] and
+                                                        (directed != THROUGH or through(u, v, came))):
+                    continue
+                x, up = v, []
+                while x != u:
+                    p, x = came[x]
+                    if cls[p] > k:
+                        cls[p] = k
+                        up.append(ids[p])
+                count += len(up)
+                if up:
+                    ways.append((found[v], far.get(v, inf) if far.get(v, inf) > bound[v] else -gone.get(v, inf), up))
+        return count
+
     for k in levels:
         raised, hopeless = 0, set()
         for _ in range(RISE_ROUNDS):
@@ -767,8 +927,11 @@ def connect_directed(pieces: dict, anchors=(), levels=LEVELS, report: Optional[d
             for p in g:
                 cls[p] = k + 1
             sunk += len(g)
+        ways = []
+        joins = short_joins(core, k, ways) if short > 0 else 0
         if report is not None:
-            report[k] = {"raised": raised, "sunk": sunk, "parts_left": len(left), "left": sorted(left, key=repr, reverse=True)}
+            report[k] = {"raised": raised, "sunk": sunk, "short": joins, "short_ways": ways, "parts_left": len(left),
+                         "left": sorted(left, key=repr, reverse=True)}
     return {i: c for p, (i, c) in enumerate(zip(ids, cls)) if c != pieces[i][3]}
 
 
@@ -893,12 +1056,32 @@ def ramp_classes(pieces: dict) -> dict:
     return out
 
 
-def inherit(word: int, pair: tuple, link, tags: dict) -> int:
+def two_way_main_road(tags: dict) -> bool:
+    """Whether OSM has a main road (trunk to tertiary, slip roads apart) two-way by its
+    default: no ``oneway`` tag and not a roundabout."""
+    kind = str((tags or {}).get("highway", ""))
+    return kind in ("trunk", "primary", "secondary", "tertiary") and "oneway" not in tags and \
+        tags.get("junction") not in ("roundabout", "circular")
+
+
+def inherit(word: int, pair: tuple, link, tags: dict, osm_two_way: bool = True) -> int:
     """A disc word with what OSM states explicitly: direction when ``oneway`` (or a
-    roundabout / motorway) is tagged, speed when ``maxspeed`` is tagged."""
+    roundabout / motorway) is tagged, speed when ``maxspeed`` is tagged.
+
+    A main road OSM leaves two-way (``two_way_main_road``) is two-way too, whatever the
+    disc's link was. Where the 2017 data had a road as two carriageways and OSM has one
+    two-way way today, the way lies on one carriageway and would take its one direction:
+    the other direction of the main road is then missing. On the Lithuania and Latvia
+    build of Dec 28 that cut A10 (Via Baltica) northbound at Pasvalys, A6 eastbound
+    near Plavinas, A9 eastbound and A17 at Panevezys (23 km of main road in all): the
+    class-0 network ran 649 km from Panevezys to Bauska and 90 km back, and Kaunas-Riga
+    took 574 km against V19's 266. Streets keep the disc's direction: there a one-way
+    street OSM has without its tag is the likelier mistake. ``osm_two_way`` False: not where
+    OSM has a one-way way of the road's name running against it beside it
+    (``osm_xac.beside_one_way``), likely the other carriageway with its tag missing."""
     tags = tags or {}
     explicit_dir = "oneway" in tags or tags.get("junction") in ("roundabout", "circular") or \
-        tags.get("highway") in ("motorway", "motorway_link")
+        tags.get("highway") in ("motorway", "motorway_link") or (osm_two_way and two_way_main_road(tags))
     if explicit_dir and link.direction != "closed" and word & 0x18 != 0x18:
         word = (word & ~0x18) | DIRECTION_BITS[link.direction]
         word = (word & ~0x10000) | (0x10000 if link.direction == "both" or link.dual_carriageway else 0)
