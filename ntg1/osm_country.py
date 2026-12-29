@@ -696,7 +696,7 @@ def _beside_parts(path: str, cut: Optional[str], extracts: str):
 # any of them makes their cached results stale (stage_key)
 STAGE_MODULES = ("osm_country", "lit", "lit_update", "lit_move", "lit_country", "lit_writer", "lit_records",
                  "lit_build", "lit_street", "gdb", "gdb_country", "gdb_areas", "gdb_writer", "gdb_generate",
-                 "latin", "lithuanian", "street_names", "osm_house_numbers", "model_osm", "osm_pbf", "osm_cut",
+                 "latin", "lithuanian", "polish", "street_names", "osm_house_numbers", "model_osm", "osm_pbf", "osm_cut",
                  "osm_tile", "street_records")
 
 
@@ -737,8 +737,9 @@ def _module_code(module) -> bytes:
     """The source of ``module``; in the packaged app, where the modules are archived and
     their ``__file__`` does not exist, its compiled code (fixed for one app version)."""
     import marshal
+    from . import compiled
     try:
-        with open(module.__file__, "rb") as f:
+        with open(compiled.source_path(module) or module.__file__, "rb") as f:     # the source also of a compiled module
             return f.read()
     except (OSError, TypeError):
         return marshal.dumps(module.__loader__.get_code(module.__name__))

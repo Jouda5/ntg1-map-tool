@@ -59,10 +59,10 @@ _TABLE.update({ord(k): v.translate({ord(a): b for a, b in _LETTERS.items()})
 # North Macedonia: the letters where its romanization differs from the Serbian one
 _MACEDONIAN = {"Ж": "Zh", "Ч": "Ch", "Ш": "Sh", "Џ": "Dzh", "Ќ": "Kj", "Ѓ": "Gj", "Ѕ": "Dz", "Ц": "C"}
 _MACEDONIAN.update({k.lower(): v.lower() for k, v in list(_MACEDONIAN.items())})
-_TABLES = {"sr": _TABLE, "mk": {**_TABLE, **{ord(k): v for k, v in _MACEDONIAN.items()}}, "lt": _TABLE}
-# country code -> style; every other country: "sr". "lt" romanizes like it and has rules
-# of its own for street names (``lithuanian``)
-STYLE_OF = {"MK": "mk", "LT": "lt"}
+_TABLES = {"sr": _TABLE, "mk": {**_TABLE, **{ord(k): v for k, v in _MACEDONIAN.items()}}, "lt": _TABLE, "pl": _TABLE}
+# country code -> style; every other country: "sr". "lt" and "pl" romanize like it and have
+# rules of their own for street names (``lithuanian``, ``polish``)
+STYLE_OF = {"MK": "mk", "LT": "lt", "PL": "pl"}
 _STYLE = ["sr"]
 
 

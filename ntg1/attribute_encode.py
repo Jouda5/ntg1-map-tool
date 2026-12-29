@@ -176,7 +176,7 @@ class Templates:
             # a link without pair words counts as well: else the few that have them speak for
             # all (harkis123, #10: in Lithuania 25,000 new unpaved roads were marked as roads
             # of rest areas, bit 13 of word 1, and 17,000 tracks as pedestrian, bit 2 of word 0)
-            pairs[k][tuple(w & 0x7FFF for w in pair) if pair else (0, 0)] += 1
+            pairs[k][tuple([w & 0x7FFF for w in pair]) if pair else (0, 0)] += 1
         t = Templates()
         top = lambda d: {k: c.most_common(1)[0][0] for k, c in d.items()}
         t.classes, t.speeds, t.words, t.pairs, t.by_class = map(top, (classes, speeds, words, pairs, by_class))

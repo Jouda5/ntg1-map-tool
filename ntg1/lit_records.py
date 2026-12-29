@@ -896,6 +896,26 @@ def house_numbers(numbers: Struct, suffix_bits: int = 0) -> list[tuple[int, int,
     return out
 
 
+def answering_range(records: list, number: int) -> Optional[tuple[int, list]]:
+    """What answers a house number when the unit looks through several records of a street
+    name: (the first number of the range, the indices of the records it can be in), or None.
+
+    ``records``: ``house_numbers`` of each record. The unit looks at the ranges of all of
+    them (docs/LIT.md, "Which record answers a house number"): one that starts with the
+    number wins, then the smallest first number, then the smallest last one. Of several
+    that start with the number, and of equal ones, it can take any."""
+    best, having = None, []
+    for i, ranges in enumerate(records):
+        for first, last, step in ranges:
+            if first <= number <= last and not (number - first) % step:
+                rank = (False, first, first) if first == number else (True, first, last)
+                if best is None or rank < best:
+                    best, having = rank, [i]
+                elif rank == best and i not in having:
+                    having.append(i)
+    return None if best is None else (best[1], having)
+
+
 def format_value(block: Block, value) -> str:
     if isinstance(value, Struct):
         parts = [format_field(block, f) for f in value.fields]

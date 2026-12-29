@@ -1120,6 +1120,50 @@ SHA-256 `40eb8f0d…2145e`).
   from the peaks as before. `NTG1_COLLECTOR=on` leaves the collector on.
   Not measured yet: destination entry, the map and the classes over the
   group, whose jobs do not go through `_run`.
+- **The modules compiled with Cython, for a computer that builds much**
+  (Dec 24; optional and off until its command is run).
+  `python3 -m ntg1 build-modules` compiles the package's own modules as
+  they are, with no types added, into `ntg1/_compiled` (not in git; needs
+  Cython and a C compiler, about 5 minutes with six at a time). 104 of
+  110 compile; `gdb`, `gdb_refs`, `global_locality_index`, `locality_ids`
+  and `locality_ids_v2` end Cython 3.3.2 with an error inside itself and
+  `higher_levels` with a type error of its own making, and stay Python.
+  `core` is left out: compiled code takes a built-in's name from the
+  built-ins and not from the module, and a test puts its own `open` into
+  `core` (the disc opened once after a fork).
+  A module is loaded from there only while its source is the one it was
+  compiled from (`compiled._Finder`, by the source's hash), so after an
+  update the changed modules run as Python until the command is run
+  again; the build's first lines say how many run compiled and which do
+  not. `NTG1_COMPILED=0` runs everything as Python, `build-modules
+  --remove` takes them away. The build cache's stamps read a compiled
+  module's `.py` as before (`compiled.source_path`).
+  - One Polish tile (`PL0V`) from its roads to its members, one process,
+    collector off, four runs each in turn beside another build: 164 to
+    177 s as Python, 128 to 135 s compiled (roads 39–49 to 30–34 s, input
+    35–45 to 27–32 s, sizes and layout 68–76 to 56–59 s), the same 13
+    members.
+  - The Luxembourg check build, four workers, the same tree with and
+    without `NTG1_COMPILED=0`, beside another build: 15 min 48 s as
+    Python (user 1,958 s), 13 min 33 s compiled (user 1,746 s), peaks
+    6.14 and 6.06 GB, the same image (`cc2ec6092f97…f21b70a20`).
+  - Memory: a compiled function that holds inner functions keeps what
+    they share in a cycle, which only the collector frees. With the
+    collector off, one process doing all of a tile's steps peaked at
+    2.7 to 2.8 GB against 1.7 GB; with it on 1.64 GB (and 151 s). In a
+    build each step is a process of its own that ends, and the jobs'
+    estimates learn from the peaks, so the Luxembourg build's peak is no
+    higher; a big country is still to be measured.
+  - The code compiles with annotations left as Python reads them
+    (`annotation_typing=False`: `tail: list = ()` takes a tuple), and
+    with no fused multiply-add, as the C search. Two rewordings made
+    `osm_xac` and `attribute_encode` compile: a name that inner
+    functions use is set to None where it was deleted, and a generator
+    inside `tuple()` is a list.
+  - Not done: Windows (the command should work there with Visual
+    Studio's build tools; not tried), the packaged app (it stays
+    Python), and types in the hot loops, which is where Cython's larger
+    gains are.
 - **The searches over a group: a plan, and threads by the cores** (Dec
   24). Two changes to `higher_levels.transit_marks`:
   - *A plan of each part* (`ntg1_plan_new_1`, `ntg1_plan_search_1` in
@@ -1166,6 +1210,151 @@ SHA-256 `40eb8f0d…2145e`).
   assembly after them the same in both. Again after master `23c3128` was
   merged in: master and this change with `NTG1_SEARCH=both` wrote the
   same image (`cc2ec6092f97…f21b70a20`), and the 698 unit tests pass.
+- **A tile's size decided before levels 3 and 4** (Dec 24; this one
+  changes which tiles are split, and so the image). A tile too large for
+  34 blocks was found by the size check after the searches over the
+  group, and a split there means the next round searches the whole
+  region again: in nearly every country that splits tiles (Germany,
+  Poland, Italy, the Netherlands…), once; France's level 3 took 2 h 27 min
+  a round. What the searches decide of a tile's size is little: the bytes
+  of its level-2 network, its middle band and the rest are known when
+  level 2 is, and levels 3 and 4 only cut the network's bytes into up to
+  three bands, each of which starts a block. So `build_group` now checks
+  every tile before the searches (`build(..., sizes_only="early")`, in
+  the workers, kept per tile; `osm_xac.may_be_too_large`) and splits a
+  tile that *could* need more than 34 blocks: the blocks its three sums
+  need and one more for each of levels 3 and 4 the tile has. A tile that
+  passes fits however the levels fall, so the check after the searches
+  finds no tile too large any more (it still counts the spare block
+  numbers); a tile that is stopped could have fitted, and is split all
+  the same. On the kept caches' final rounds that is 14 of Germany's 443
+  tiles (3 %), 4 of 124 in Benelux, 2 of 99 in the four Balkan countries
+  and none of Czechia's 66. The check after the searches compares its
+  bytes with the early ones and says where they differ
+  (`report["sizes_before_levels"]`); `NTG1_SIZES=both` stops the build
+  there, `NTG1_SIZES=late` is the build as it was, with the old image.
+  Checked on Bosnia (Dec 24, a fresh cache each): with the check and
+  with `NTG1_SIZES=late` the same two tiles are split (`BA0B`, `BA0E`),
+  before the searches and after them, and the same image is written
+  (`2f9a9f29f89f…aa520db37`); `NTG1_SIZES=both` found the bytes equal in
+  every tile, there and in Luxembourg, whose check image stays
+  `cc2ec6092f97…f21b70a20`. The early check took 22 s for 22 tiles on
+  four workers.
+  **Since PR 33 (Dec 26) the early bytes are an upper limit, no longer
+  the bytes themselves**, and what is said above of equal bytes is of the
+  code before it: a link's attribute word now says the highest level the
+  road is on (`settle_words`), so the words of the roads that levels 3
+  and 4 take are known only after the searches. Found on Dec 28 by the
+  Luxembourg check on the current master: `NTG1_SIZES=both` stopped the
+  build, every tile's bytes differed. What a word costs is its override
+  words, none, one or two by what the disc's dictionary holds
+  (`xac_tile.attribute_entry`), and nothing else of a node's bytes
+  follows the levels. So the early check now counts every link of the
+  level-2 network with the word, among those of the levels the tile has,
+  that takes the most override words, and the links off it with their
+  level-1 word (`osm_xac.costliest_words`): no choice of levels 3 and 4
+  needs more bytes, and a tile that passes still fits however the levels
+  fall. (A margin on the level-2 bytes was tried first: Czechia's
+  networks grew by 0.64 % at most after the searches, Luxembourg's
+  largest tile by 1.67 %, too near any margin worth having.) Measured on
+  the current master, Dec 28, Luxembourg's 5 tiles and Czechia's 66 built
+  up to the check after the searches: no network over its count, the
+  middle band and the rest the same to the byte, the networks 1.3 to
+  7.2 % under their count (the tiles over 700 KB: 4.5 % at the median).
+  That slack is the price: a tile whose network would have just fitted
+  is split. Counted on France's 564 tiles of Dec 26 with 4 to 6 % more
+  network, about 8 to 12 more tiles are split than the exact check of
+  Dec 26 split (an estimate; France has not been built on the current
+  master). `NTG1_SIZES=both` stops the build where a network came out
+  over its count or another band changed, and says how far under their
+  counts the networks are (`beyond_the_early_count`). The Luxembourg
+  build writes master's image (`f991f1395028…edb6b6288`), and Czechia
+  built whole in 38 min 04 s on 16 workers (no tile of its 66 is split,
+  early or late; `54a3ad5ceae1…8808626385`, verified).
+  The France measurement below is of the exact check, before PR 33.
+  **Poland (Dec 24–25, Mac Pro, region 6, 16 workers, from nothing, each
+  once on a free machine): no time gained.** With the check, 10 tiles are
+  split before the searches (2 min for 143 tiles), 153 tiles in the end,
+  2 h 21 min with the cut (8 min 30 s); with `NTG1_SIZES=late` 6 tiles
+  are split after them, 149 tiles, 2 h 10 min on the first build's
+  clips. Both reach the layout 54 min after the cut; from there the build
+  with four more tiles took about 3 min longer. Poland's levels 3 and 4
+  over the group take about 2 min on 23 threads (about 5 min with six
+  workers on Dec 22), so a round thrown away after them costs no more
+  than the early check does, twice 2 min here.
+  Both discs verify.
+  **France (Dec 26, Mac Pro, region 0, 16 workers, from nothing, once,
+  the machine to itself): about 55 min gained, for 12 more tiles.** The
+  check stopped 40 of 523 tiles before the searches, in 7 min; on Dec 23
+  the check after them found 28 too large. One round of levels 3 and 4
+  over France takes 60 min on 23 threads (58 min for level 3's 21,423
+  searches, 2 min for level 4; 2 h 27 min with six workers on Dec 23),
+  and the check after them 7 min. The old order was not built again: it
+  would have searched 523 tiles, checked, split and searched 563 once
+  more, so one round of searches and one late check more, less the
+  10 min of the early checks. `NTG1_SIZES=both` found no tile's bytes
+  different after the searches. The whole build: 9 h 44 min, 564 tiles,
+  1,633,140,736 bytes, `4b7a63fc91db…afc636f667`, verified, peak
+  10.0 GB, 25 GB of cache (22 h 05 min, 552 tiles and 1,629,589,504
+  bytes on Dec 23, with six workers and the code before the collector
+  and the search changes). Its steps: the cut 24 min, roads 28 min, 24
+  tiles split for their links at 55 min, the roads agreed and the tiles'
+  inputs until 2 h 20 min, the 40 tiles split until 3 h 00 min, searches
+  until 4 h 03 min, the layouts until 5 h 07 min, where FR0B was found
+  too large (below): split, searched again until 6 h 19 min, laid out
+  again and put together until 7 h 35 min; destination entry 80 min, the
+  map 35 min, the image 14 min. The Mac Pro held back jobs for memory in
+  the roads and at the start of each layout: 18 GB of its 48 were free
+  for the build (a virtual machine of another program holds 13 GB).
+  Not covered by the check: a tile that passes it and whose layout then
+  needs smaller blocks than 30,000 bytes (`BLOCK_LESS`) and more than 34
+  of them. That was one tile each in France, Ireland, Sweden and Bulgaria
+  on Dec 21 to 24; counting every tile at 28,000 bytes a block would
+  catch them and split three times as many tiles (41 in Germany), so it
+  is not done. The next two changes are for these tiles.
+- **Block sizes between two before a tile is given up as too large**
+  (Dec 26; `xac_tile.BLOCK_STEP`). The sizes that cut a tile into blocks
+  are estimates, and where a block comes out over the format's 32 KB the
+  tile is laid out again with 2,000 bytes less in each. A tile that has
+  not the blocks for that was given up there, split, and its whole
+  region searched again. France's FR0B: 898,658 bytes in 5 bands, 33
+  blocks at 30,000 bytes, one of them too large, 36 at 28,000, and a
+  tile may have 34. That one tile cost France's build 2 h 09 min on Dec
+  26 (the layouts of all 563 tiles thrown away, FR0B split, 60 min of
+  searches, the layouts again), and a round on Dec 23. Now the sizes
+  between the two are tried first, 500 bytes apart: FR0B takes its 34
+  blocks at 29,500. Tiles that were laid out before are laid out the
+  same, so the image changes only where a build split such a tile.
+  Checked on France's cache of Dec 26: with this change FR0B is laid out
+  whole (10 spare numbers, 34 blocks) and the layouts of the 563 tiles
+  go together without the third round. That build was stopped there,
+  before entry and the map (the Mac Pro was needed), so France without
+  the third round is an estimate: 9 h 44 min less 2 h 09 min, about
+  7 h 35 min. Not built: the image with FR0B whole, and Ireland, Sweden
+  and Bulgaria, whose tile may or may not fit a size in between.
+- **The tiles that can still be too large are laid out first** (Dec 26;
+  `osm_xac.at_risk_of_blocks`, `layouts_that_decide`). The tiles are
+  laid out at the same time, and a tile with too much data stopped the
+  build only when all were done: FR0B was found 13 min into France's
+  layouts, the other 562 tiles took 43 min more, and all were laid out
+  again after the split. Only a tile whose bands no longer fit at the
+  next block size below can end so (34 of France's 564). Those are laid
+  out first; when one has too much data,
+  only the tiles before it in the tiles' order are laid out as well,
+  because they decide whether the spare block numbers run out before it,
+  and the build stops with the same tile and the same message as before.
+  When none has, the rest follow and nothing else changes. Measured only
+  as the 43 min above; with the change before it, France has no such
+  tile left.
+  Checked on Dec 26 with these two changes and the early size check
+  together: the Luxembourg build from its clips alone, with
+  `NTG1_SEARCH=both` and `NTG1_SIZES=both`, writes the image of master
+  (`cc2ec6092f97…f21b70a20`, 14 min 13 s on four workers), and the 704
+  unit tests pass. On the master of Dec 28 (`7ab68f9`): the same build
+  with `NTG1_SEARCH=both` writes master's image there
+  (`f991f1395028…edb6b6288`, 13 min 06 s), and so does the build with
+  `NTG1_SIZES=both` as well on the final code (Dec 29; its networks 1.59
+  to 3.63 % under their counts).
 
 ## Next, by gain
 
