@@ -982,6 +982,33 @@ never run across a change of bits 10–12, so the rule keeps those bits.
 Without bit 30, the rule finds 54 more of V19's own records in those
 tiles, and its share of wrong chains does not grow (`local_records.CHAIN_MASK`).
 
+**Hradec Králové is still open.** The bridge fix brought Pardubice → Ostrava
+back to 234 km (V19 236), but not the Hradec trips: Hradec → Přerov is
+still 392 km. On the bridge-fix disc, Hradec → Přerov stays at 392 km
+with the stage-1 budget raised ×1.25, ×1.5 or ×1.76. ×2 fixed it on the
+disc before the bridge fix and was not repeated after it. So the search
+work in that stage must drop by at least about 43%.
+
+Two smaller fixes were ruled out:
+
+- **More climb points.** A search climbs only at crossings on V19's tile
+  grid that carry the slot of the higher level, and the grid is fixed.
+  Around Hradec our disc has more such crossings than V19 (`CZ1J`:
+  slot 2 on 168 against 123, slot 3 on 49 against 17). At every slow end
+  checked, the first crossing a class ≤ 2 search reaches already carries
+  slots 2 and 3. So no added slot would come sooner.
+- **A leaner level 2.** Our level 2 is bigger in the number of links
+  (`CZ1D_2`: 1,523 links against 1,120), but only a little bigger in
+  length (1,070 km against 890). The extra links are short one-way pieces
+  from dual carriageways and junctions. Making it as cheap to search as
+  V19's would save about 25%.
+
+The rest is the cost of the level-1 network, above all main roads drawn
+as two one-way carriageways (`CZ1J`: 38% of class 1 is one-way, V19 20%;
+`CZ18` at Přerov: 62% against 16%). Merging them into one two-way road is
+the remaining fix. It brings risks for turns across the median and for
+the map display, and is left for a decision.
+
 **Measuring.** A fix can be judged without a car. For each end, note the
 expansion count and the stage at which that side first expands a
 level-3 link. On V19 every end reaches level 3 by stage 1. On `pr62-CZ`,
