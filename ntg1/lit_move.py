@@ -186,10 +186,10 @@ def check_relocated(lit, first: int, last: int, at: int, blocks: dict) -> dict:
 def trim(lit, first: int, last: int, moved: dict, new: dict) -> int:
     """The last block of the run that holds entries after the update; ``moved`` (the copy)
     and ``new`` (the update) lose the empty blocks after it (they are at the end of the
-    file, so no number changes)."""
+    file, so no number changes). A block that ``lit`` itself has stays, empty."""
     from .lit_update import Patched
     p = Patched(Patched(lit, moved), new)
-    while last > first and p.decode_block(last).entry_count == 0:
+    while last > first and last >= block_count(lit) and p.decode_block(last).entry_count == 0:
         if last != block_count(p) - 1:
             raise LitError("an empty block %d is not the last of the file" % last)
         moved.pop(last, None)
@@ -197,6 +197,16 @@ def trim(lit, first: int, last: int, moved: dict, new: dict) -> int:
         p = Patched(Patched(lit, moved), new)
         last -= 1
     return last
+
+
+def without_blocks(incoming: dict, first: int) -> None:
+    """``incoming`` (``lit_country.incoming_index``) without the blocks from ``first`` on, which the
+    file has no more (``trim``): neither as blocks that something points into nor as sources."""
+    for b in [b for b in incoming if b >= first]:
+        del incoming[b]
+    for b, sources in incoming.items():
+        if max(sources, default=0) >= first:
+            incoming[b] = {s for s in sources if s < first}
 
 
 def blocks_needed(stats: dict, blocks: int, limit: int, margin: int) -> int:
@@ -229,8 +239,7 @@ def move_country(lit, first: int, last: int, update, incoming: dict, stats: Opti
     else:
         raise LitError("the country does not fit in %d blocks" % want)
     z = trim(lit, a, z, moved, new)
-    for b in range(z + 1, a + want):
-        moved_incoming.pop(b, None)
+    without_blocks(moved_incoming, z + 1)
     upd["moved"] = {"from": [first, last], "to": [a, z], "blocks_added": z - a + 1 - n,
                     "tries": attempt + 1, "copy": check}
     return moved, new, (a, z), upd, moved_incoming
