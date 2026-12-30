@@ -30,6 +30,7 @@ from .core import InvalidError, demand
 from .osm_tile import BORDER_SNAP_M as BORDER_SNAP
 from . import attribute_encode as ae
 from . import progress as P
+from . import slip_class
 from . import xac_tile, xac_vector as xv
 
 
@@ -1138,7 +1139,8 @@ def class_view(nt: NewTile) -> tuple:
     raised before the group search (``low_motorways``), the old disc's ferries
     (``ferry_landings``), {node: place} for the nodes of the roads of the classes
     ``group_classes`` works on that came from OSM, when the tile or a neighbour may have a
-    ferry landing)."""
+    ferry landing, {link: (node a, node b, class, travel, place a, place b)} for the other
+    roads at the nodes of slip roads). A piece's tenth entry: a slip road."""
     tile, pieces = nt.tile, {}
     raised = low_motorways(nt)
     for lid, l in tile.links.items():
@@ -1149,7 +1151,12 @@ def class_view(nt: NewTile) -> tuple:
             continue
         (ax, ay), (bx, by) = tile.nodes[l.a], tile.nodes[l.b]
         pieces[lid] = (l.a, l.b, math.hypot(bx - ax, by - ay), cls, TRAVEL[l.word & 0x18], main, (ax, ay), (bx, by),
-                       bool(nt.link_info[lid].get("ferry")))
+                       bool(nt.link_info[lid].get("ferry")),
+                       bool(l.word & 0x400) or str((tags or {}).get("highway", "")).endswith("_link"))
+    # the other roads at the slip roads' nodes: what a slip road joins (slip_class.slip_classes)
+    at_slip = {n for p in pieces.values() if p[9] for n in p[:2]}
+    others = {lid: (l.a, l.b, l.word & 7, TRAVEL[l.word & 0x18], tile.nodes[l.a], tile.nodes[l.b])
+              for lid, l in tile.links.items() if lid not in pieces and (l.a in at_slip or l.b in at_slip)}
     landings = tuple(map(tuple, getattr(nt, "landings", ((), ()))))
     # where the roads of each class are, for the search from a landing (``landing_nodes``):
     # in a tile with a landing, and in one with an old border node, where a neighbour's
@@ -1159,7 +1166,7 @@ def class_view(nt: NewTile) -> tuple:
         for lid, (a, b, _, cls, travel, *_) in pieces.items():
             if cls <= ae.LEVELS[-1] and travel != 2 and nt.link_info[lid]["tags"] is not None:
                 xy[a], xy[b] = tile.nodes[a], tile.nodes[b]
-    return pieces, {n: tile.nodes[n] for n in nt.old_of_border}, raised, landings, xy
+    return pieces, {n: tile.nodes[n] for n in nt.old_of_border}, raised, landings, xy, others
 
 
 def border_ports(views: dict, pairs=()) -> dict:
@@ -1268,7 +1275,8 @@ def group_classes(views: dict, pairs=(), report: Optional[dict] = None) -> dict:
     with the other such nodes near it. Each tile has made its
     own networks one piece before (``connect_classes``), without the direction of travel
     and without its neighbours: a motorway junction's slip roads, a piece that took a
-    side road's class, and the same across a tile edge are closed here."""
+    side road's class, and the same across a tile edge are closed here. Before that a slip
+    road takes the class of the lesser road it joins (``slip_class.slip_classes``)."""
     at = collections.defaultdict(list)
     for t, view in views.items():
         for n, xy in view[1].items():
@@ -1313,6 +1321,19 @@ def group_classes(views: dict, pairs=(), report: Optional[dict] = None) -> dict:
     for t, view in views.items():
         if len(view) > 2 and view[2]:
             out[t].update(view[2])
+    # the slip roads by what they join, before the networks are made drivable: that step
+    # raises again what a network needs. After it the rule cut the networks apart (a
+    # motorway's end turns round over its slip roads): the largest part of Czechia's class 0
+    # that can be driven both ways fell from 2,899 km to 1,546 km, and 22 of 37 routes or more
+    # were longer than V19's, with 11 before (Dec 30; docs/LONG-ROUTES.md).
+    others = {(t, lid): tuple(joined.get((t, n), (t, n)) for n in o[:2]) + tuple(o[2:])
+              for t, view in views.items() for lid, o in (view[5] if len(view) > 5 else {}).items()
+              if (t, lid) not in pieces}
+    slips = {}
+    lowered = slip_class.slip_classes(pieces, others, report=slips)
+    pieces = {key: p[:3] + (lowered.get(key, p[3]),) + p[4:] for key, p in pieces.items()}
+    for (t, lid), cls in lowered.items():
+        out[t][lid] = cls
     # NTG1_CLASSES: "python" keeps the passes over the network in Python (the reference),
     # "both" runs them both ways and demands the same classes and report
     import time
@@ -1330,6 +1351,7 @@ def group_classes(views: dict, pairs=(), report: Optional[dict] = None) -> dict:
     for (t, lid), cls in found.items():
         out[t][lid] = cls
     if report is not None:
+        report["slip_roads"] = dict(slips, lowered=len(lowered), kept=sum(1 for key in lowered if key not in found))
         report.update(levels=levels, links=sum(map(len, out.values())), tiles=len(out), main_road_links=len(pieces),
                       outside_places=len(set(anchors.values())), landings=len(landings))
     return dict(out)
@@ -4337,7 +4359,7 @@ def build_group(disc, tiles: list, osm, include=None, simplify_m: Optional[float
         # ``group_classes`` is given): building Germany again from its cache read 443 inputs
         # for their views and searched 17 minutes at 7.6 GB, in each round of splits.
         bases = {t: _base_name(t, graphs[t].new_border, getattr(graphs[t], "moved", None)) for t in tiles} if cache is not None else {}
-        kept = cache and os.path.join(cache, "classes-%s.pkl" % _stamp(CACHE_VERSION, sorted(bases.items()), pairs, "motorways at 0", "short joins"))
+        kept = cache and os.path.join(cache, "classes-%s.pkl" % _stamp(CACHE_VERSION, sorted(bases.items()), pairs, "motorways at 0", "short joins", "slip roads by what they join"))
         if kept and os.path.exists(kept) and all(os.path.exists(os.path.join(cache, name + ".pkl")) for name in bases.values()):
             classes, report["classes_driven"] = _load(os.path.basename(kept)[:-4], cache)
             _JOB["classes"] = classes
@@ -4394,6 +4416,10 @@ def build_group(disc, tiles: list, osm, include=None, simplify_m: Optional[float
                 report["classes_driven"]["tiles"], "; ".join(
                     "class %d: %d raised, %d sunk, %d parts left" % (k, v["raised"], v["sunk"], v["parts_left"])
                     for k, v in sorted(report["classes_driven"]["levels"].items()))))
+            slips = report["classes_driven"].get("slip_roads")
+            if slips:
+                progress("slip roads by what they join: %d of %d slip road links lowered, %d of them still after the networks were made drivable" % (
+                    slips["lowered"], slips.get("slip_roads", 0), slips["kept"]))
             for k, v in sorted(report["classes_driven"]["levels"].items()):
                 for metres, (t, lid), out in v["left"][:10]:
                     progress("  class %d, left stranded: %.1f km at %s link %s%s" % (
