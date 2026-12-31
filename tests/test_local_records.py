@@ -52,6 +52,18 @@ class RuleTests(unittest.TestCase):
             g.links[i].word |= 0x08              # one-way along
         self.assertEqual({(r.source, r.target) for r in lr.wide_records(g)}, {(0, 4), (4, 0), (5, 9), (9, 5)})
 
+    def test_bridge_does_not_break_the_chain(self):
+        g = chain_graph(10)
+        g.links[4].word |= 0x40000000            # pair words follow: a bridge
+        g.links[4].pair = (0x8400, 0x8000)
+        self.assertEqual({(r.source, r.target) for r in lr.wide_records(g)}, {(0, 9), (9, 0)})
+
+    def test_tunnel_breaks_the_chain(self):
+        g = chain_graph(11)
+        g.links[5].word |= 0x40000000
+        g.links[5].pair = (0x8800, 0x8000)
+        self.assertEqual({(r.source, r.target) for r in lr.wide_records(g)}, {(0, 4), (4, 0), (6, 10), (10, 6)})
+
     def test_summary_word(self):
         g = chain_graph(6)
         for i in (1, 2, 3, 4):
