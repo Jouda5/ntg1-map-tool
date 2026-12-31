@@ -4630,6 +4630,7 @@ def build_group(disc, tiles: list, osm, include=None, simplify_m: Optional[float
                     key = "level%d" % level
                     P.start(progress, key, None)
                     hl.PROGRESS = _search_hook(progress, key)
+                    hl.JOINED[:] = [0, 0]
                     try:
                         chosen_level = {}
                         for part in parts:
@@ -4645,8 +4646,10 @@ def build_group(disc, tiles: list, osm, include=None, simplify_m: Optional[float
                         hl.PROGRESS = saved_hook
                     levels[level] = within
                     mark(level, within)
-                    P.finish(progress, key, "level %d over the group: %s links"
-                             % (level, {t[6:]: len(v) for t, v in within.items()}))
+                    P.finish(progress, key, "level %d over the group: %s links%s"
+                             % (level, {t[6:]: len(v) for t, v in within.items()},
+                                "; %d searches with runs joined, %d of them searched as before (two routes of one cost)"
+                                % tuple(hl.JOINED) if hl.JOINED[0] else ""))
                 return levels
             stamp = [[(t, _JOB.get("stamps", {}).get(t)) for t in tiles], sorted(map(sorted, pairs)),
                      include_key, sorted((t, sorted(a.items())) for t, a in agreed.items())]

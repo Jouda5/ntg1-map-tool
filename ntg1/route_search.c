@@ -530,3 +530,412 @@ done:
     free(heap.items);
     return rc;
 }
+
+/* -- the same search with runs of links joined -----------------------------------------
+ *
+ * A network of levels 2 and up is mostly runs: every side street cuts a main road into
+ * links, and the side streets are not in it. Nine nodes in ten of Belgium's (Dec 31) are
+ * plain: two links of the part meet there, no search starts or ends there and no turn
+ * is forbidden there. A state entered at a plain node has one state before it, so its
+ * cost follows from that state's alone, and no queue is needed to find it.
+ *
+ * A joined plan holds a part's states entered at the other nodes (heads), each with the
+ * run of states that follows it up to the next such node (steps: cost and bend of each)
+ * and the heads its last state leads into (edges). The search pops heads only; a run is
+ * walked with the additions of ``ntg1_plan_search_1`` in their order, (d + cost) + bend
+ * for each state, so every cost is that search's to the last bit. Belgium's level 3:
+ * six times fewer records, the searches 5 to 8 times as fast.
+ *
+ * What the costs do not settle is the state before a head that two states reach at the
+ * same cost: there the order of the queue decides in ``through`` (the first to reach it
+ * stays), and that order is not kept here. Such a head is noted (tie). The states before
+ * all others are the same whatever the order, each being the one state that gives the
+ * cost. So a source none of whose traced routes passes a tied head has the routes of
+ * ``through``, link for link; a source with one is marked in ``redo`` and nothing of it
+ * in ``used_links``: the caller searches it with ``ntg1_plan_search_1``. Of equal
+ * arrivals at a target the first in the caller's order is taken, as there.
+ * (tests/test_search_joined.py; NTG1_SEARCH=both checks every call of a build.) */
+
+typedef struct {
+    double cost, bend;
+} Step;                             /* a state of a run: its link's cost, the bend into it */
+
+typedef struct {
+    double cost, bend;
+    int32_t to, pad;
+} Edge;                             /* from a run's last state into a head */
+
+typedef struct {
+    double cost;                    /* of its own link */
+    int32_t step, steps;            /* its run: steps[step .. step + steps) */
+    int32_t edge, edges;            /* what the run's last state leads into */
+    int32_t link, dead;             /* dead: the run ends where nothing goes on */
+} Head;
+
+typedef struct {
+    double dist, tail;              /* the cost at the head, and at its run's last state */
+    int32_t prev, seen, tie, pad;
+} Far;
+
+typedef struct {
+    int32_t n_nodes, n_heads, n_steps, n_edges;
+    int64_t states;                 /* the part's states: what a search of the caller's own takes goes by them */
+    Head *heads;
+    Step *steps;
+    int32_t *step_link;
+    Edge *edges;
+    int32_t *run;                   /* run[node] .. run[node + 1]: the heads entered at the node */
+    int32_t *ar_ptr, *ar_head;      /* the heads whose run arrives at the node, in the caller's order */
+} Joined;
+
+EXPORT void ntg1_joined_free_1(void *plan) {
+    Joined *p = (Joined *)plan;
+    if (!p)
+        return;
+    free(p->heads);
+    free(p->steps);
+    free(p->step_link);
+    free(p->edges);
+    free(p->run);
+    free(p->ar_ptr);
+    free(p->ar_head);
+    free(p);
+}
+
+/* The joined plan of the network of ``ntg1_plan_new_2``'s arguments, in *plan. ``ends``:
+ * every node a search on it will start from or end at (``ntg1_joined_search_1``'s
+ * sources and border must be among them). Returns 0; -1 when memory runs out; -2 for a
+ * network a plan cannot hold (as ``ntg1_plan_new_2``; the caller then searches as
+ * before). The caller's arrays are not needed after the call. */
+EXPORT int ntg1_joined_new_1(int32_t n_nodes, int32_t n_states,
+                             const int32_t *st_link, const int32_t *st_exit, const double *st_head,
+                             const double *st_rate,
+                             const int32_t *en_ptr, const int32_t *en_state, const double *en_cost,
+                             const int32_t *ar_ptr, const int32_t *ar_state,
+                             const uint8_t *kept,
+                             const int32_t *fb_ptr, const int32_t *fb_from, const int32_t *fb_to,
+                             const int32_t *ends, int32_t n_ends,
+                             void **plan) {
+    int rc = 0;
+    size_t states = (size_t)(n_states ? n_states : 1), nodes = (size_t)n_nodes + 1;
+    Joined *p = (Joined *)calloc(1, sizeof(Joined));
+    uint8_t *plain = (uint8_t *)calloc(nodes, 1);
+    int32_t *head = (int32_t *)malloc(states * sizeof(int32_t));      /* a state's head number, -1: none */
+    int32_t *last_of = (int32_t *)malloc(states * sizeof(int32_t));   /* the head a state is the last of */
+    uint8_t *entered = (uint8_t *)calloc(states, 1);
+    double *cost_of = (double *)malloc(states * sizeof(double));
+    int32_t *state_of = NULL;
+    int32_t h = 0, m = 0;
+    *plan = NULL;
+    if (!p || !plain || !head || !last_of || !entered || !cost_of) {
+        rc = -1;
+        goto done;
+    }
+    for (int32_t s = 0; s < n_states; s++)
+        head[s] = last_of[s] = -1;
+    for (int32_t k = 0; k < en_ptr[n_nodes]; k++) {
+        int32_t s = en_state[k];
+        if (s < 0 || s >= n_states || st_exit[s] < 0 || st_exit[s] >= n_nodes) {
+            rc = -2;
+            goto done;
+        }
+        if (kept && !kept[st_link[s]])
+            continue;
+        if (entered[s]) {               /* entered twice: as ``ntg1_plan_new_2`` */
+            rc = -2;
+            goto done;
+        }
+        entered[s] = 1;
+        cost_of[s] = en_cost[k];
+    }
+    for (int32_t k = 0; k < ar_ptr[n_nodes]; k++)
+        if (ar_state[k] < 0 || ar_state[k] >= n_states) {
+            rc = -2;
+            goto done;
+        }
+    for (int32_t k = 0; k < n_ends; k++)
+        if (ends[k] < 0 || ends[k] >= n_nodes) {
+            rc = -2;
+            goto done;
+        }
+    /* the plain nodes: two links of the part, neither with both ends there, no forbidden turn */
+    for (int32_t v = 0; v < n_nodes; v++) {
+        int32_t l[3], n = 0, loop = 0;
+        for (int32_t k = en_ptr[v]; k < en_ptr[v + 1] && n < 3; k++) {
+            int32_t s = en_state[k], link = st_link[s], j = 0;
+            if (kept && !kept[link])
+                continue;
+            if (st_exit[s] == v)
+                loop = 1;
+            while (j < n && l[j] != link)
+                j++;
+            if (j == n)
+                l[n++] = link;
+        }
+        for (int32_t k = ar_ptr[v]; k < ar_ptr[v + 1] && n < 3; k++) {
+            int32_t s = ar_state[k], link = st_link[s], j = 0;
+            if (kept && !kept[link])
+                continue;
+            if (st_exit[s] != v)        /* not a state that leaves its link here: no run may pass */
+                loop = 1;
+            while (j < n && l[j] != link)
+                j++;
+            if (j == n)
+                l[n++] = link;
+        }
+        plain[v] = (uint8_t)(n == 2 && !loop && !(fb_ptr && fb_ptr[v + 1] > fb_ptr[v]));
+    }
+    for (int32_t k = 0; k < n_ends; k++)
+        plain[ends[k]] = 0;
+    /* the heads: the part's states entered at a node that is not plain, node by node */
+    p->n_nodes = n_nodes;
+    p->run = (int32_t *)malloc(nodes * sizeof(int32_t));
+    p->ar_ptr = (int32_t *)malloc(nodes * sizeof(int32_t));
+    if (!p->run || !p->ar_ptr) {
+        rc = -1;
+        goto done;
+    }
+    for (int32_t v = 0; v < n_nodes; v++) {
+        p->run[v] = h;
+        for (int32_t k = en_ptr[v]; k < en_ptr[v + 1]; k++) {
+            int32_t s = en_state[k];
+            if (kept && !kept[st_link[s]])
+                continue;
+            p->states++;
+            if (!plain[v])
+                head[s] = h++;
+        }
+    }
+    p->run[n_nodes] = h;
+    p->n_heads = h;
+    p->heads = (Head *)calloc((size_t)h + 1, sizeof(Head));
+    state_of = (int32_t *)malloc(((size_t)h + 1) * sizeof(int32_t));
+    if (!p->heads || !state_of) {
+        rc = -1;
+        goto done;
+    }
+    for (int32_t s = 0; s < n_states; s++)
+        if (head[s] >= 0)
+            state_of[head[s]] = s;
+    /* the runs, twice: counted, then written */
+    for (int pass = 0; pass < 2; pass++) {
+        int64_t n_steps = 0, n_edges = 0;
+        for (int32_t i = 0; i < h; i++) {
+            int32_t cur = state_of[i], count = 0, dead = 0;
+            Head *hd = &p->heads[i];
+            if (pass) {
+                hd->cost = cost_of[cur];
+                hd->link = st_link[cur];
+                hd->step = (int32_t)n_steps;
+                hd->edge = (int32_t)n_edges;
+            }
+            while (plain[st_exit[cur]]) {
+                int32_t v = st_exit[cur], next = -1;
+                for (int32_t k = en_ptr[v]; k < en_ptr[v + 1]; k++) {
+                    int32_t t = en_state[k];
+                    if ((kept && !kept[st_link[t]]) || st_link[t] == st_link[cur])
+                        continue;
+                    next = t;
+                    break;
+                }
+                if (next < 0 || count >= n_states) {    /* a one-way against it; or round and round */
+                    dead = 1;
+                    break;
+                }
+                if (pass) {
+                    p->steps[n_steps].cost = cost_of[next];
+                    p->steps[n_steps].bend = bend(st_rate[cur], st_head[cur], st_head[next]);
+                    p->step_link[n_steps] = st_link[next];
+                }
+                n_steps++;
+                count++;
+                cur = next;
+            }
+            if (pass) {
+                hd->steps = count;
+                hd->dead = dead;
+            }
+            if (!dead) {
+                int32_t z = st_exit[cur], link = st_link[cur];
+                int64_t e0 = n_edges;
+                int32_t f0 = fb_ptr ? fb_ptr[z] : 0, f1 = fb_ptr ? fb_ptr[z + 1] : 0;
+                for (int32_t k = en_ptr[z]; k < en_ptr[z + 1]; k++) {
+                    int32_t t = en_state[k];
+                    if ((kept && !kept[st_link[t]]) || st_link[t] == link)
+                        continue;
+                    if (f1 > f0 && forbidden(fb_from, fb_to, f0, f1, link, st_link[t]))
+                        continue;
+                    if (pass) {
+                        p->edges[n_edges].cost = cost_of[t];
+                        p->edges[n_edges].bend = bend(st_rate[cur], st_head[cur], st_head[t]);
+                        p->edges[n_edges].to = head[t];
+                    }
+                    n_edges++;
+                }
+                if (pass) {
+                    hd->edges = (int32_t)(n_edges - e0);
+                    last_of[cur] = i;
+                }
+            }
+        }
+        if (!pass) {
+            if (n_steps > INT32_MAX - 1 || n_edges > INT32_MAX - 1) {
+                rc = -2;
+                goto done;
+            }
+            p->n_steps = (int32_t)n_steps;
+            p->n_edges = (int32_t)n_edges;
+            p->steps = (Step *)malloc(((size_t)n_steps + 1) * sizeof(Step));
+            p->step_link = (int32_t *)malloc(((size_t)n_steps + 1) * sizeof(int32_t));
+            p->edges = (Edge *)calloc((size_t)n_edges + 1, sizeof(Edge));
+            if (!p->steps || !p->step_link || !p->edges) {
+                rc = -1;
+                goto done;
+            }
+        }
+    }
+    /* the arrivals at each node, in the caller's order, by the head whose run arrives */
+    p->ar_head = (int32_t *)malloc(((size_t)ar_ptr[n_nodes] + 1) * sizeof(int32_t));
+    if (!p->ar_head) {
+        rc = -1;
+        goto done;
+    }
+    for (int32_t v = 0; v < n_nodes; v++) {
+        p->ar_ptr[v] = m;
+        for (int32_t k = ar_ptr[v]; k < ar_ptr[v + 1]; k++) {
+            int32_t s = ar_state[k];
+            if ((kept && !kept[st_link[s]]) || last_of[s] < 0)
+                continue;
+            p->ar_head[m++] = last_of[s];
+        }
+    }
+    p->ar_ptr[n_nodes] = m;
+done:
+    free(plain);
+    free(head);
+    free(last_of);
+    free(entered);
+    free(cost_of);
+    free(state_of);
+    if (rc)
+        ntg1_joined_free_1(p);
+    else
+        *plan = p;
+    return rc;
+}
+
+/* The bytes one call of ``ntg1_joined_search_1`` takes for itself while it runs. */
+EXPORT int64_t ntg1_joined_search_bytes_1(const void *plan) {
+    const Joined *p = (const Joined *)plan;
+    return (int64_t)(p->n_heads ? p->n_heads : 1) * (int64_t)(sizeof(Far) + 2 * sizeof(int32_t));
+}
+
+/* what: 0 the heads, 1 the steps, 2 the edges, 3 the part's states (what a joined plan
+ * holds, for the log and the tests). */
+EXPORT int64_t ntg1_joined_size_1(const void *plan, int32_t what) {
+    const Joined *p = (const Joined *)plan;
+    return what == 0 ? p->n_heads : what == 1 ? p->n_steps : what == 2 ? p->n_edges : p->states;
+}
+
+/* ``ntg1_plan_search_1`` on a joined plan, for the sources whose routes the costs alone
+ * settle: redo[k] is set to 1 for sources[k] where they do not, and nothing of that
+ * source is marked (the caller searches it with ``ntg1_plan_search_1``). Returns 0, or
+ * -1 when memory runs out. */
+EXPORT int ntg1_joined_search_1(const void *plan,
+                                const int32_t *sources, int32_t n_sources,
+                                const int32_t *border, int32_t n_border,
+                                uint8_t *used_links, uint8_t *redo) {
+    const Joined *p = (const Joined *)plan;
+    const Head *heads = p->heads;
+    int rc = 0;
+    size_t m = (size_t)(p->n_heads ? p->n_heads : 1);
+    Far *reach = (Far *)calloc(m, sizeof(Far));
+    int32_t *traced = (int32_t *)calloc(m, sizeof(int32_t));
+    int32_t *list = (int32_t *)malloc(m * sizeof(int32_t));
+    Heap heap = {NULL, 0, 0};
+    if (!reach || !traced || !list) {
+        rc = -1;
+        goto done;
+    }
+    for (int32_t q = 0; q < n_sources; q++) {
+        int32_t stamp = q + 1, source = sources[q], count = 0, tied = 0;
+        int64_t n = 0;
+        heap.size = 0;
+        for (int32_t s = p->run[source]; s < p->run[source + 1]; s++) {
+            reach[s].dist = heads[s].cost;
+            reach[s].prev = -1;
+            reach[s].seen = stamp;
+            reach[s].tie = 0;
+            if (push(&heap, heads[s].cost, n++, s)) {
+                rc = -1;
+                goto done;
+            }
+        }
+        while (heap.size > 0) {
+            Item it = pop(&heap);
+            if (it.d > reach[it.s].dist)
+                continue;
+            const Head *hd = &heads[it.s];
+            const Step *st = &p->steps[hd->step];
+            double d = it.d;
+            for (int32_t k = 0; k < hd->steps; k++) {
+                d = d + st[k].cost;
+                d = d + st[k].bend;
+            }
+            reach[it.s].tail = d;
+            const Edge *e = &p->edges[hd->edge], *end = e + hd->edges;
+            for (; e < end; e++) {
+                double nd = d + e->cost;
+                nd = nd + e->bend;
+                Far *r = &reach[e->to];
+                if (r->seen != stamp || nd < r->dist) {
+                    r->dist = nd;
+                    r->prev = it.s;
+                    r->seen = stamp;
+                    r->tie = 0;
+                    if (push(&heap, nd, n++, e->to)) {
+                        rc = -1;
+                        goto done;
+                    }
+                } else if (nd == r->dist) {
+                    r->tie = stamp;
+                }
+            }
+        }
+        for (int32_t b = 0; b < n_border; b++) {
+            int32_t target = border[b];
+            if (target == source)
+                continue;
+            int32_t best = -1;
+            for (int32_t k = p->ar_ptr[target]; k < p->ar_ptr[target + 1]; k++) {
+                int32_t s = p->ar_head[k];
+                if (reach[s].seen == stamp && !heads[s].dead && (best < 0 || reach[s].tail < reach[best].tail))
+                    best = s;
+            }
+            while (best >= 0 && traced[best] != stamp) {
+                traced[best] = stamp;
+                list[count++] = best;
+                if (reach[best].tie == stamp)
+                    tied = 1;
+                best = reach[best].prev;
+            }
+        }
+        if (tied) {
+            redo[q] = 1;
+            continue;
+        }
+        for (int32_t k = 0; k < count; k++) {
+            const Head *hd = &heads[list[k]];
+            const int32_t *links = &p->step_link[hd->step];
+            used_links[hd->link] = 1;
+            for (int32_t j = 0; j < hd->steps; j++)
+                used_links[links[j]] = 1;
+        }
+    }
+done:
+    free(reach);
+    free(traced);
+    free(list);
+    free(heap.items);
+    return rc;
+}
