@@ -1,0 +1,18 @@
+# PARKED PROOF OF CONCEPT (31 Dec 2026). Not part of the disc build. Not to be developed further, and not to be
+# used on a real unit, without a new decision by the project owner. List for swbatch2.py. See docs/POC-ROUTE-NUMBERS.md.
+b-vilnius-klaipeda|54.6906, 25.2700|55.6958, 21.1498
+b-klaipeda-vilnius|55.6958, 21.1498|54.6906, 25.2700
+b-vilnius-siauliai|54.6906, 25.2700|55.9333, 23.3167
+b-kaunas-panevezys|54.8946, 23.9101|55.7271, 24.3544
+b-siauliai-alytus|55.9333, 23.3167|54.3985, 24.0473
+b-vilnius-marijampole|54.6906, 25.2700|54.5553, 23.3479
+b-utena-kaunas|55.4964, 25.6015|54.8946, 23.9101
+b-vilnius-riga|54.6906, 25.2700|56.9460, 24.1149
+b-riga-daugavpils|56.9460, 24.1149|55.8670, 26.5129
+b-daugavpils-riga|55.8670, 26.5129|56.9460, 24.1149
+b-riga-liepaja|56.9460, 24.1149|56.5085, 21.0113
+b-riga-ventspils|56.9460, 24.1149|57.3897, 21.5701
+b-liepaja-daugavpils|56.5085, 21.0113|55.8670, 26.5129
+b-valmiera-jelgava|57.5410, 25.4263|56.6620, 23.7494
+b-riga-rezekne|56.9460, 24.1149|56.5086, 27.3317
+b-riga-tallinn|56.9460, 24.1149|59.4364, 24.7527

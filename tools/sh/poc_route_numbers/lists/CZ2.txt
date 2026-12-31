@@ -1,0 +1,156 @@
+# PARKED PROOF OF CONCEPT (31 Dec 2026). Not part of the disc build. Not to be developed further, and not to be
+# used on a real unit, without a new decision by the project owner. List for swbatch2.py. See docs/POC-ROUTE-NUMBERS.md.
+hk-prerov|CZ/HRADEC KRALOVE|CZ/PREROV
+pard-ostrava|CZ/PARDUBICE|CZ/OSTRAVA
+praha-brno|CZ/PRAHA|CZ/BRNO
+plzen-olomouc|CZ/PLZEN|CZ/OLOMOUC
+liberec-jihlava|CZ/LIBEREC|CZ/JIHLAVA
+usti-zlin|CZ/USTI NAD LABEM|CZ/ZLIN
+budejovice-opava|CZ/CESKE BUDEJOVICE|CZ/OPAVA
+kvary-trebic|CZ/KARLOVY VARY|CZ/TREBIC
+trutnov-znojmo|CZ/TRUTNOV|CZ/ZNOJMO
+chomutov-kromeriz|CZ/CHOMUTOV|CZ/KROMERIZ
+mboleslav-prostejov|CZ/MLADA BOLESLAV|CZ/PROSTEJOV
+decin-hbrod|CZ/DECIN|CZ/HAVLICKUV BROD
+teplice-frydek|CZ/TEPLICE|CZ/FRYDEK-MISTEK
+kolin-strakonice|CZ/KOLIN|CZ/STRAKONICE
+hk-olomouc|CZ/HRADEC KRALOVE|CZ/OLOMOUC
+trut-olomouc|CZ/TRUTNOV|CZ/OLOMOUC
+hk-prostejov|CZ/HRADEC KRALOVE|CZ/PROSTEJOV
+hk-sumperk|CZ/HRADEC KRALOVE|CZ/SUMPERK
+hk-ostrava|CZ/HRADEC KRALOVE|CZ/OSTRAVA
+olomouc-hk|CZ/OLOMOUC|CZ/HRADEC KRALOVE
+hk-brno|CZ/HRADEC KRALOVE|CZ/BRNO
+kvary-praha|CZ/KARLOVY VARY|CZ/PRAHA
+kvary-brno|CZ/KARLOVY VARY|CZ/BRNO
+cheb-hk|CZ/CHEB|CZ/HRADEC KRALOVE
+strakonice-hk|CZ/STRAKONICE|CZ/HRADEC KRALOVE
+liberec-olomouc|CZ/LIBEREC|CZ/OLOMOUC
+mboleslav-pardubice|CZ/MLADA BOLESLAV|CZ/PARDUBICE
+turnov-brno|CZ/TURNOV|CZ/BRNO
+jicin-zlin|CZ/JICIN|CZ/ZLIN
+chrudim-olomouc|CZ/CHRUDIM|CZ/OLOMOUC
+vmyto-praha|CZ/VYSOKE MYTO|CZ/PRAHA
+svitavy-plzen|CZ/SVITAVY|CZ/PLZEN
+litomysl-ostrava|CZ/LITOMYSL|CZ/OSTRAVA
+sumperk-praha|CZ/SUMPERK|CZ/PRAHA
+uhradiste-praha|CZ/UHERSKE HRADISTE|CZ/PRAHA
+fmistek-budejovice|CZ/FRYDEK-MISTEK|CZ/CESKE BUDEJOVICE
+njicin-liberec|CZ/NOVY JICIN|CZ/LIBEREC
+louny-zlin|CZ/LOUNY|CZ/ZLIN
+pardubice-liberec|CZ/PARDUBICE|CZ/LIBEREC
+olomouc-pardubice|CZ/OLOMOUC|CZ/PARDUBICE
+pard-zlin|CZ/PARDUBICE|CZ/ZLIN
+strakonice-chomutov|CZ/STRAKONICE|CZ/CHOMUTOV
+praha-strakonice|CZ/PRAHA|CZ/STRAKONICE
+praha-ostrava|CZ/PRAHA|CZ/OSTRAVA
+praha-kvary|CZ/PRAHA|CZ/KARLOVY VARY
+praha-trutnov|CZ/PRAHA|CZ/TRUTNOV
+brno-ostrava|CZ/BRNO|CZ/OSTRAVA
+praha-olomouc|CZ/PRAHA|CZ/OLOMOUC
+praha-liberec|CZ/PRAHA|CZ/LIBEREC
+praha-chomutov|CZ/PRAHA|CZ/CHOMUTOV
+praha-cheb|CZ/PRAHA|CZ/CHEB
+brno-zlin|CZ/BRNO|CZ/ZLIN
+plzen-ostrava|CZ/PLZEN|CZ/OSTRAVA
+praha-budejovice|CZ/PRAHA|CZ/CESKE BUDEJOVICE
+liberec-brno|CZ/LIBEREC|CZ/BRNO
+g-svitavy-praha|CZ/SVITAVY|CZ/PRAHA
+g-svitavy-plzen|CZ/SVITAVY|CZ/PLZEN
+g-svitavy-brno|CZ/SVITAVY|CZ/BRNO
+g-svitavy-ostrava|CZ/SVITAVY|CZ/OSTRAVA
+g-svitavy-budejovice|CZ/SVITAVY|CZ/CESKE BUDEJOVICE
+g-svitavy-liberec|CZ/SVITAVY|CZ/LIBEREC
+g-svitavy-usti|CZ/SVITAVY|CZ/USTI NAD LABEM
+g-svitavy-jihlava|CZ/SVITAVY|CZ/JIHLAVA
+g-svitavy-kvary|CZ/SVITAVY|CZ/KARLOVY VARY
+g-litomysl-praha|CZ/LITOMYSL|CZ/PRAHA
+g-litomysl-plzen|CZ/LITOMYSL|CZ/PLZEN
+g-litomysl-brno|CZ/LITOMYSL|CZ/BRNO
+g-litomysl-ostrava|CZ/LITOMYSL|CZ/OSTRAVA
+g-litomysl-budejovice|CZ/LITOMYSL|CZ/CESKE BUDEJOVICE
+g-litomysl-liberec|CZ/LITOMYSL|CZ/LIBEREC
+g-litomysl-usti|CZ/LITOMYSL|CZ/USTI NAD LABEM
+g-litomysl-jihlava|CZ/LITOMYSL|CZ/JIHLAVA
+g-litomysl-kvary|CZ/LITOMYSL|CZ/KARLOVY VARY
+g-vmyto-praha|CZ/VYSOKE MYTO|CZ/PRAHA
+g-vmyto-plzen|CZ/VYSOKE MYTO|CZ/PLZEN
+g-vmyto-brno|CZ/VYSOKE MYTO|CZ/BRNO
+g-vmyto-ostrava|CZ/VYSOKE MYTO|CZ/OSTRAVA
+g-vmyto-budejovice|CZ/VYSOKE MYTO|CZ/CESKE BUDEJOVICE
+g-vmyto-liberec|CZ/VYSOKE MYTO|CZ/LIBEREC
+g-vmyto-usti|CZ/VYSOKE MYTO|CZ/USTI NAD LABEM
+g-vmyto-jihlava|CZ/VYSOKE MYTO|CZ/JIHLAVA
+g-vmyto-kvary|CZ/VYSOKE MYTO|CZ/KARLOVY VARY
+g-mtrebova-praha|CZ/MORAVSKA TREBOVA|CZ/PRAHA
+g-mtrebova-plzen|CZ/MORAVSKA TREBOVA|CZ/PLZEN
+g-mtrebova-brno|CZ/MORAVSKA TREBOVA|CZ/BRNO
+g-mtrebova-ostrava|CZ/MORAVSKA TREBOVA|CZ/OSTRAVA
+g-mtrebova-budejovice|CZ/MORAVSKA TREBOVA|CZ/CESKE BUDEJOVICE
+g-mtrebova-liberec|CZ/MORAVSKA TREBOVA|CZ/LIBEREC
+g-mtrebova-usti|CZ/MORAVSKA TREBOVA|CZ/USTI NAD LABEM
+g-mtrebova-jihlava|CZ/MORAVSKA TREBOVA|CZ/JIHLAVA
+g-mtrebova-kvary|CZ/MORAVSKA TREBOVA|CZ/KARLOVY VARY
+g-sumperk-praha|CZ/SUMPERK|CZ/PRAHA
+g-sumperk-plzen|CZ/SUMPERK|CZ/PLZEN
+g-sumperk-brno|CZ/SUMPERK|CZ/BRNO
+g-sumperk-ostrava|CZ/SUMPERK|CZ/OSTRAVA
+g-sumperk-budejovice|CZ/SUMPERK|CZ/CESKE BUDEJOVICE
+g-sumperk-liberec|CZ/SUMPERK|CZ/LIBEREC
+g-sumperk-usti|CZ/SUMPERK|CZ/USTI NAD LABEM
+g-sumperk-jihlava|CZ/SUMPERK|CZ/JIHLAVA
+g-sumperk-kvary|CZ/SUMPERK|CZ/KARLOVY VARY
+g-zabreh-praha|CZ/ZABREH|CZ/PRAHA
+g-zabreh-plzen|CZ/ZABREH|CZ/PLZEN
+g-zabreh-brno|CZ/ZABREH|CZ/BRNO
+g-zabreh-ostrava|CZ/ZABREH|CZ/OSTRAVA
+g-zabreh-budejovice|CZ/ZABREH|CZ/CESKE BUDEJOVICE
+g-zabreh-liberec|CZ/ZABREH|CZ/LIBEREC
+g-zabreh-usti|CZ/ZABREH|CZ/USTI NAD LABEM
+g-zabreh-jihlava|CZ/ZABREH|CZ/JIHLAVA
+g-zabreh-kvary|CZ/ZABREH|CZ/KARLOVY VARY
+g-jicin-praha|CZ/JICIN|CZ/PRAHA
+g-jicin-plzen|CZ/JICIN|CZ/PLZEN
+g-jicin-brno|CZ/JICIN|CZ/BRNO
+g-jicin-ostrava|CZ/JICIN|CZ/OSTRAVA
+g-jicin-budejovice|CZ/JICIN|CZ/CESKE BUDEJOVICE
+g-jicin-liberec|CZ/JICIN|CZ/LIBEREC
+g-jicin-usti|CZ/JICIN|CZ/USTI NAD LABEM
+g-jicin-jihlava|CZ/JICIN|CZ/JIHLAVA
+g-jicin-kvary|CZ/JICIN|CZ/KARLOVY VARY
+g-horice-praha|CZ/HORICE|CZ/PRAHA
+g-horice-plzen|CZ/HORICE|CZ/PLZEN
+g-horice-brno|CZ/HORICE|CZ/BRNO
+g-horice-ostrava|CZ/HORICE|CZ/OSTRAVA
+g-horice-budejovice|CZ/HORICE|CZ/CESKE BUDEJOVICE
+g-horice-liberec|CZ/HORICE|CZ/LIBEREC
+g-horice-usti|CZ/HORICE|CZ/USTI NAD LABEM
+g-horice-jihlava|CZ/HORICE|CZ/JIHLAVA
+g-horice-kvary|CZ/HORICE|CZ/KARLOVY VARY
+g-turnov-praha|CZ/TURNOV|CZ/PRAHA
+g-turnov-plzen|CZ/TURNOV|CZ/PLZEN
+g-turnov-brno|CZ/TURNOV|CZ/BRNO
+g-turnov-ostrava|CZ/TURNOV|CZ/OSTRAVA
+g-turnov-budejovice|CZ/TURNOV|CZ/CESKE BUDEJOVICE
+g-turnov-liberec|CZ/TURNOV|CZ/LIBEREC
+g-turnov-usti|CZ/TURNOV|CZ/USTI NAD LABEM
+g-turnov-jihlava|CZ/TURNOV|CZ/JIHLAVA
+g-turnov-kvary|CZ/TURNOV|CZ/KARLOVY VARY
+g-slany-praha|CZ/SLANY|CZ/PRAHA
+g-slany-plzen|CZ/SLANY|CZ/PLZEN
+g-slany-brno|CZ/SLANY|CZ/BRNO
+g-slany-ostrava|CZ/SLANY|CZ/OSTRAVA
+g-slany-budejovice|CZ/SLANY|CZ/CESKE BUDEJOVICE
+g-slany-liberec|CZ/SLANY|CZ/LIBEREC
+g-slany-usti|CZ/SLANY|CZ/USTI NAD LABEM
+g-slany-jihlava|CZ/SLANY|CZ/JIHLAVA
+g-slany-kvary|CZ/SLANY|CZ/KARLOVY VARY
+g-zlin-praha|CZ/ZLIN|CZ/PRAHA
+g-zlin-plzen|CZ/ZLIN|CZ/PLZEN
+g-zlin-brno|CZ/ZLIN|CZ/BRNO
+g-zlin-ostrava|CZ/ZLIN|CZ/OSTRAVA
+g-zlin-budejovice|CZ/ZLIN|CZ/CESKE BUDEJOVICE
+g-zlin-liberec|CZ/ZLIN|CZ/LIBEREC
+g-zlin-usti|CZ/ZLIN|CZ/USTI NAD LABEM
+g-zlin-jihlava|CZ/ZLIN|CZ/JIHLAVA
+g-zlin-kvary|CZ/ZLIN|CZ/KARLOVY VARY

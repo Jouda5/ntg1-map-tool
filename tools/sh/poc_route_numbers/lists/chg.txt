@@ -1,0 +1,25 @@
+# PARKED PROOF OF CONCEPT (31 Dec 2026). Not part of the disc build. Not to be developed further, and not to be
+# used on a real unit, without a new decision by the project owner. List for swbatch2.py. See docs/POC-ROUTE-NUMBERS.md.
+hk-prerov|CZ/HRADEC KRALOVE|CZ/PREROV
+pard-ostrava|CZ/PARDUBICE|CZ/OSTRAVA
+praha-brno|CZ/PRAHA|CZ/BRNO
+usti-zlin|CZ/USTI NAD LABEM|CZ/ZLIN
+trutnov-znojmo|CZ/TRUTNOV|CZ/ZNOJMO
+mboleslav-prostejov|CZ/MLADA BOLESLAV|CZ/PROSTEJOV
+teplice-frydek|CZ/TEPLICE|CZ/FRYDEK-MISTEK
+jicin-zlin|CZ/JICIN|CZ/ZLIN
+sumperk-praha|CZ/SUMPERK|CZ/PRAHA
+fmistek-budejovice|CZ/FRYDEK-MISTEK|CZ/CESKE BUDEJOVICE
+pardubice-liberec|CZ/PARDUBICE|CZ/LIBEREC
+liberec-brno|CZ/LIBEREC|CZ/BRNO
+g-vmyto-liberec|CZ/VYSOKE MYTO|CZ/LIBEREC
+g-sumperk-praha|CZ/SUMPERK|CZ/PRAHA
+g-sumperk-plzen|CZ/SUMPERK|CZ/PLZEN
+g-sumperk-liberec|CZ/SUMPERK|CZ/LIBEREC
+g-sumperk-usti|CZ/SUMPERK|CZ/USTI NAD LABEM
+g-sumperk-kvary|CZ/SUMPERK|CZ/KARLOVY VARY
+g-jicin-brno|CZ/JICIN|CZ/BRNO
+g-jicin-ostrava|CZ/JICIN|CZ/OSTRAVA
+g-slany-praha|CZ/SLANY|CZ/PRAHA
+g-zlin-budejovice|CZ/ZLIN|CZ/CESKE BUDEJOVICE
+g-zlin-usti|CZ/ZLIN|CZ/USTI NAD LABEM

@@ -1,0 +1,21 @@
+# PARKED PROOF OF CONCEPT (31 Dec 2026). Not part of the disc build. Not to be developed further, and not to be
+# used on a real unit, without a new decision by the project owner. List for swbatch2.py. See docs/POC-ROUTE-NUMBERS.md.
+base|
+t10|thr4=10
+t12|thr4=12
+t16|thr4=16
+t24|thr4=24
+toff|thr4=100
+s450|soft3=450
+s600|soft3=600
+s600h1400|soft3=600,hard3=1400
+toff_h1000|thr4=100,hard3=1000
+toff_h1400|thr4=100,hard3=1400
+t16_s450|thr4=16,soft3=450
+t16_s450_h1000|thr4=16,soft3=450,hard3=1000
+tall12|thr1=15,thr2=12,thr3=12,thr4=12
+tall16|thr1=20,thr2=16,thr3=16,thr4=16
+t34_16|thr3=16,thr4=16
+t34_off|thr3=100,thr4=100
+x15|soft0=180,hard0=525,soft1=180,hard1=525,soft2=300,hard2=675,soft3=450,hard3=1050,soft4=630,hard4=1200,soft5=570,hard5=3750
+x2|soft0=240,hard0=700,soft1=240,hard1=700,soft2=400,hard2=900,soft3=600,hard3=1400,soft4=840,hard4=1600,soft5=760,hard5=5000

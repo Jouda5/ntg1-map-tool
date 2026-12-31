@@ -1,0 +1,263 @@
+# PARKED PROOF OF CONCEPT (31 Dec 2026). Not part of the disc build. Not to be developed further, and not to be
+# used on a real unit, without a new decision by the project owner. List for swbatch2.py. See docs/POC-ROUTE-NUMBERS.md.
+hk-prerov|CZ/HRADEC KRALOVE|CZ/PREROV
+pard-ostrava|CZ/PARDUBICE|CZ/OSTRAVA
+praha-brno|CZ/PRAHA|CZ/BRNO
+plzen-olomouc|CZ/PLZEN|CZ/OLOMOUC
+liberec-jihlava|CZ/LIBEREC|CZ/JIHLAVA
+usti-zlin|CZ/USTI NAD LABEM|CZ/ZLIN
+budejovice-opava|CZ/CESKE BUDEJOVICE|CZ/OPAVA
+kvary-trebic|CZ/KARLOVY VARY|CZ/TREBIC
+trutnov-znojmo|CZ/TRUTNOV|CZ/ZNOJMO
+chomutov-kromeriz|CZ/CHOMUTOV|CZ/KROMERIZ
+mboleslav-prostejov|CZ/MLADA BOLESLAV|CZ/PROSTEJOV
+decin-hbrod|CZ/DECIN|CZ/HAVLICKUV BROD
+teplice-frydek|CZ/TEPLICE|CZ/FRYDEK-MISTEK
+kolin-strakonice|CZ/KOLIN|CZ/STRAKONICE
+hk-olomouc|CZ/HRADEC KRALOVE|CZ/OLOMOUC
+trut-olomouc|CZ/TRUTNOV|CZ/OLOMOUC
+hk-prostejov|CZ/HRADEC KRALOVE|CZ/PROSTEJOV
+hk-sumperk|CZ/HRADEC KRALOVE|CZ/SUMPERK
+hk-ostrava|CZ/HRADEC KRALOVE|CZ/OSTRAVA
+olomouc-hk|CZ/OLOMOUC|CZ/HRADEC KRALOVE
+hk-brno|CZ/HRADEC KRALOVE|CZ/BRNO
+kvary-praha|CZ/KARLOVY VARY|CZ/PRAHA
+kvary-brno|CZ/KARLOVY VARY|CZ/BRNO
+cheb-hk|CZ/CHEB|CZ/HRADEC KRALOVE
+strakonice-hk|CZ/STRAKONICE|CZ/HRADEC KRALOVE
+liberec-olomouc|CZ/LIBEREC|CZ/OLOMOUC
+mboleslav-pardubice|CZ/MLADA BOLESLAV|CZ/PARDUBICE
+turnov-brno|CZ/TURNOV|CZ/BRNO
+jicin-zlin|CZ/JICIN|CZ/ZLIN
+chrudim-olomouc|CZ/CHRUDIM|CZ/OLOMOUC
+vmyto-praha|CZ/VYSOKE MYTO|CZ/PRAHA
+svitavy-plzen|CZ/SVITAVY|CZ/PLZEN
+litomysl-ostrava|CZ/LITOMYSL|CZ/OSTRAVA
+sumperk-praha|CZ/SUMPERK|CZ/PRAHA
+uhradiste-praha|CZ/UHERSKE HRADISTE|CZ/PRAHA
+fmistek-budejovice|CZ/FRYDEK-MISTEK|CZ/CESKE BUDEJOVICE
+njicin-liberec|CZ/NOVY JICIN|CZ/LIBEREC
+louny-zlin|CZ/LOUNY|CZ/ZLIN
+pardubice-liberec|CZ/PARDUBICE|CZ/LIBEREC
+olomouc-pardubice|CZ/OLOMOUC|CZ/PARDUBICE
+pard-zlin|CZ/PARDUBICE|CZ/ZLIN
+strakonice-chomutov|CZ/STRAKONICE|CZ/CHOMUTOV
+praha-strakonice|CZ/PRAHA|CZ/STRAKONICE
+praha-ostrava|CZ/PRAHA|CZ/OSTRAVA
+praha-kvary|CZ/PRAHA|CZ/KARLOVY VARY
+praha-trutnov|CZ/PRAHA|CZ/TRUTNOV
+brno-ostrava|CZ/BRNO|CZ/OSTRAVA
+praha-olomouc|CZ/PRAHA|CZ/OLOMOUC
+praha-liberec|CZ/PRAHA|CZ/LIBEREC
+praha-chomutov|CZ/PRAHA|CZ/CHOMUTOV
+praha-cheb|CZ/PRAHA|CZ/CHEB
+brno-zlin|CZ/BRNO|CZ/ZLIN
+plzen-ostrava|CZ/PLZEN|CZ/OSTRAVA
+praha-budejovice|CZ/PRAHA|CZ/CESKE BUDEJOVICE
+liberec-brno|CZ/LIBEREC|CZ/BRNO
+pl-suwalki-warszawa|54.1016, 22.9394|52.2356, 21.0103
+pl-warszawa-suwalki|52.2356, 21.0103|54.1016, 22.9394
+pl-elk-warszawa|53.8225, 22.3516|52.2356, 21.0103
+pl-bialystok-warszawa|53.1400, 23.1826|52.2356, 21.0103
+pl-warszawa-gdansk|52.2356, 21.0103|54.3531, 18.6512
+pl-warszawa-krakow|52.2356, 21.0103|50.0605, 19.9324
+pl-warszawa-poznan|52.2356, 21.0103|52.4064, 16.9252
+pl-warszawa-wroclaw|52.2356, 21.0103|51.1082, 17.0269
+pl-warszawa-lublin|52.2356, 21.0103|51.2479, 22.5659
+pl-warszawa-rzeszow|52.2356, 21.0103|50.0397, 22.0091
+pl-warszawa-szczecin|52.2356, 21.0103|53.4285, 14.5528
+pl-gdansk-lodz|54.3531, 18.6512|51.7592, 19.4560
+pl-katowice-gdansk|50.2564, 19.0309|54.3531, 18.6512
+pl-wroclaw-krakow|51.1082, 17.0269|50.0605, 19.9324
+pl-poznan-wroclaw|52.4064, 16.9252|51.1082, 17.0269
+pl-szczecin-wroclaw|53.4285, 14.5528|51.1082, 17.0269
+pl-lublin-rzeszow|51.2479, 22.5659|50.0397, 22.0091
+pl-suwalki-krakow|54.1016, 22.9394|50.0605, 19.9324
+pl-olsztyn-kielce|53.7784, 20.4801|50.8761, 20.6268
+pl-bydgoszcz-opole|53.1194, 18.0081|50.6751, 17.9213
+hu-budapest-debrecen|47.4997, 19.0551|47.5344, 21.6193
+hu-debrecen-budapest|47.5344, 21.6193|47.4997, 19.0551
+hu-budapest-szeged|47.4997, 19.0551|46.2545, 20.1486
+hu-budapest-pecs|47.4997, 19.0551|46.0731, 18.2287
+hu-budapest-gyor|47.4997, 19.0551|47.6838, 17.6357
+hu-budapest-miskolc|47.4997, 19.0551|48.1056, 20.7906
+hu-gyor-pecs|47.6838, 17.6357|46.0731, 18.2287
+hu-szeged-debrecen|46.2545, 20.1486|47.5344, 21.6193
+hu-szombathely-budapest|47.2287, 16.6167|47.4997, 19.0551
+hu-pecs-szeged|46.0731, 18.2287|46.2545, 20.1486
+hu-miskolc-szeged|48.1056, 20.7906|46.2545, 20.1486
+hu-nyiregyhaza-budapest|47.9593, 21.7184|47.4997, 19.0551
+sk-bratislava-kosice|48.1493, 17.1070|48.7167, 21.2534
+sk-kosice-bratislava|48.7167, 21.2534|48.1493, 17.1070
+sk-bratislava-zilina|48.1493, 17.1070|49.2238, 18.7477
+sk-zilina-kosice|49.2238, 18.7477|48.7167, 21.2534
+sk-bratislava-banskabystrica|48.1493, 17.1070|48.7373, 19.1420
+sk-nitra-poprad|48.3148, 18.0876|49.0556, 20.3055
+sk-trencin-presov|48.8948, 18.0387|48.9928, 21.2441
+sk-banskabystrica-kosice|48.7373, 19.1420|48.7167, 21.2534
+sk-trnava-martin|48.3820, 17.5857|49.0615, 18.9202
+sk-bratislava-poprad|48.1493, 17.1070|49.0556, 20.3055
+ch-zurich-geneve|47.3771, 8.5395|46.2083, 6.1428
+ch-geneve-zurich|46.2083, 6.1428|47.3771, 8.5395
+ch-basel-lugano|47.5488, 7.5879|46.0030, 8.9512
+ch-bern-zurich|46.9484, 7.4405|47.3771, 8.5395
+ch-zurich-chur|47.3771, 8.5395|46.8503, 9.5313
+ch-lausanne-sion|46.5196, 6.6321|46.2281, 7.3589
+ch-luzern-stgallen|47.0495, 8.3044|47.4264, 9.3737
+ch-bern-lugano|46.9484, 7.4405|46.0030, 8.9512
+ch-chur-vaduz|46.8503, 9.5313|47.1388, 9.5216
+dm-kobenhavn-aarhus|55.6761, 12.5683|56.1530, 10.2048
+dm-aarhus-kobenhavn|56.1530, 10.2048|55.6761, 12.5683
+dm-kobenhavn-aalborg|55.6761, 12.5683|57.0493, 9.9161
+dm-odense-esbjerg|55.3962, 10.3909|55.4653, 8.4569
+dm-esbjerg-frederikshavn|55.4653, 8.4569|57.4396, 10.5363
+dm-kolding-kobenhavn|55.4862, 9.4732|55.6761, 12.5683
+dm-sonderborg-aalborg|54.9138, 9.7922|57.0493, 9.9161
+nl-amsterdam-groningen|52.3732, 4.8933|53.2171, 6.5735
+nl-groningen-amsterdam|53.2171, 6.5735|52.3732, 4.8933
+nl-amsterdam-maastricht|52.3732, 4.8933|50.8498, 5.6883
+nl-rotterdam-enschede|51.9228, 4.4785|52.2236, 6.8955
+nl-vlissingen-utrecht|51.4426, 3.5729|52.0897, 5.1147
+nl-eindhoven-leeuwarden|51.4345, 5.4843|53.1973, 5.7926
+be-bruxelles-liege|50.8444, 4.3561|50.6455, 5.5725
+be-liege-bruxelles|50.6455, 5.5725|50.8444, 4.3561
+be-antwerpen-namur|51.2221, 4.3976|50.4657, 4.8616
+be-gent-liege|51.0556, 3.7285|50.6455, 5.5725
+be-brugge-arlon|51.2085, 3.2245|49.6824, 5.8128
+be-charleroi-antwerpen|50.4102, 4.4432|51.2221, 4.3976
+be-bruxelles-amsterdam|50.8444, 4.3561|52.3732, 4.8933
+au-wien-graz|48.2025, 16.3689|47.0686, 15.4433
+au-graz-wien|47.0686, 15.4433|48.2025, 16.3689
+au-wien-salzburg|48.2025, 16.3689|47.8007, 13.0433
+au-salzburg-innsbruck|47.8007, 13.0433|47.2680, 11.3913
+au-wien-innsbruck|48.2025, 16.3689|47.2680, 11.3913
+au-innsbruck-bregenz|47.2680, 11.3913|47.5038, 9.7437
+au-linz-graz|48.3042, 14.2882|47.0686, 15.4433
+au-graz-klagenfurt|47.0686, 15.4433|46.6205, 14.3102
+au-klagenfurt-salzburg|46.6205, 14.3102|47.8007, 13.0433
+au-wien-klagenfurt|48.2025, 16.3689|46.6205, 14.3102
+au-villach-lienz|46.6182, 13.8497|46.8282, 12.7688
+au-sanktpolten-wels|48.2073, 15.6200|48.1568, 14.0221
+ro-bucuresti-cluj-napoca|44.4343, 26.1029|46.7686, 23.5850
+ro-cluj-napoca-bucuresti|46.7686, 23.5850|44.4343, 26.1029
+ro-bucuresti-constanta|44.4343, 26.1029|44.1772, 28.6532
+ro-bucuresti-timisoara|44.4343, 26.1029|45.7534, 21.2233
+ro-timisoara-cluj-napoca|45.7534, 21.2233|46.7686, 23.5850
+ro-iasi-bucuresti|47.1594, 27.5873|44.4343, 26.1029
+ro-craiova-brasov|44.3203, 23.7990|45.6427, 25.5887
+ro-oradea-sibiu|47.0518, 21.9387|45.7917, 24.1476
+ro-pitesti-sibiu|44.8515, 24.8800|45.7917, 24.1476
+ro-bucuresti-iasi|44.4343, 26.1029|47.1594, 27.5873
+hr-zagreb-split|45.8072, 15.9676|43.5070, 16.4420
+hr-split-zagreb|43.5070, 16.4420|45.8072, 15.9676
+hr-zagreb-rijeka|45.8072, 15.9676|45.3267, 14.4471
+hr-zagreb-osijek|45.8072, 15.9676|45.5584, 18.6762
+hr-rijeka-zadar|45.3267, 14.4471|44.1168, 15.2272
+hr-split-dubrovnik|43.5070, 16.4420|42.6427, 18.1107
+hr-pula-zagreb|44.8658, 13.8494|45.8072, 15.9676
+hr-osijek-split|45.5584, 18.6762|43.5070, 16.4420
+hr-varazdin-zadar|46.3137, 16.3289|44.1168, 15.2272
+hr-zagreb-ljubljana|45.8072, 15.9676|46.0508, 14.5030
+gr-athina-thessaloniki|37.9762, 23.7366|40.6396, 22.9371
+gr-thessaloniki-athina|40.6396, 22.9371|37.9762, 23.7366
+gr-athina-patra|37.9762, 23.7366|38.2443, 21.7326
+gr-patra-ioannina|38.2443, 21.7326|39.6686, 20.8564
+gr-thessaloniki-alexandroupoli|40.6396, 22.9371|40.8453, 25.8753
+gr-athina-kalamata|37.9762, 23.7366|37.0428, 22.1117
+gr-larisa-ioannina|39.6385, 22.4212|39.6686, 20.8564
+gr-thessaloniki-kavala|40.6396, 22.9371|40.9363, 24.4143
+gr-volos-athina|39.3742, 22.9579|37.9762, 23.7366
+gr-iraklio-chania|35.3387, 25.1442|35.5119, 24.0124
+po-lisboa-porto|38.7256, -9.1501|41.1496, -8.6110
+po-porto-lisboa|41.1496, -8.6110|38.7256, -9.1501
+po-lisboa-faro|38.7256, -9.1501|37.0194, -7.9304
+po-porto-braganca|41.1496, -8.6110|41.8072, -6.7582
+po-coimbra-evora|40.2033, -8.4103|38.5692, -7.9144
+po-braga-faro|41.5454, -8.4265|37.0194, -7.9304
+po-guarda-lisboa|40.5373, -7.2676|38.7256, -9.1501
+si-ljubljana-maribor|46.0508, 14.5030|46.5588, 15.6510
+si-maribor-koper|46.5588, 15.6510|45.5397, 13.7333
+si-koper-ljubljana|45.5397, 13.7333|46.0508, 14.5030
+si-kranj-novomesto|46.2352, 14.3486|45.8022, 15.1705
+si-murskasobota-novagorica|46.6612, 16.1632|45.9597, 13.6505
+si-celje-koper|46.2309, 15.2604|45.5397, 13.7333
+bg-sofia-varna|42.6972, 23.3244|43.2063, 27.9254
+bg-varna-sofia|43.2063, 27.9254|42.6972, 23.3244
+bg-sofia-burgas|42.6972, 23.3244|42.4915, 27.4718
+bg-sofia-plovdiv|42.6972, 23.3244|42.1360, 24.7491
+bg-plovdiv-burgas|42.1360, 24.7491|42.4915, 27.4718
+bg-ruse-starazagora|43.8351, 25.9576|42.4228, 25.6356
+bg-vidin-sofia|43.9857, 22.8641|42.6972, 23.3244
+bg-blagoevgrad-pleven|42.0056, 23.0900|43.4075, 24.6211
+ltlv-lt-kaunas-riga|x|y
+ltlv-lt-riga-kaunas|x|y
+ltlv-lt-liepaja-riga|x|y
+ltlv-lt-riga-liepaja|x|y
+ltlv-lt-riga-daugavpils|x|y
+ltlv-lt-daugavpils-riga|x|y
+ltlv-lt-vilnius-klaipeda|x|y
+ltlv-lt-klaipeda-vilnius|x|y
+ltlv-lt-vilnius-siauliai-pick|x|y
+ltlv-lt-siauliai-vilnius-pick|x|y
+ee-tallinn-tartu|59.4364, 24.7527|58.3760, 26.7253
+ee-tartu-tallinn|58.3760, 26.7253|59.4364, 24.7527
+ee-tallinn-parnu|59.4364, 24.7527|58.3859, 24.4979
+ee-tallinn-narva|59.4364, 24.7527|59.3798, 28.1785
+ee-parnu-tartu|58.3859, 24.4979|58.3760, 26.7253
+ee-narva-voru|59.3798, 28.1785|57.8364, 27.0029
+ee-haapsalu-viljandi|58.9418, 23.5452|58.3634, 25.5808
+x-hamburg-munchen|53.5511, 9.9937|48.1372, 11.5755
+x-munchen-hamburg|48.1372, 11.5755|53.5511, 9.9937
+x-berlin-koln|52.5200, 13.4050|50.9375, 6.9603
+x-frankfurt-dresden|50.1109, 8.6821|51.0504, 13.7373
+x-stuttgart-hannover|48.7758, 9.1829|52.3759, 9.7320
+x-nurnberg-bremen|49.4521, 11.0767|53.0793, 8.8017
+x-leipzig-stuttgart|51.3397, 12.3731|48.7758, 9.1829
+x-koln-munchen|50.9375, 6.9603|48.1372, 11.5755
+x-paris-marseille|48.8566, 2.3522|43.2965, 5.3698
+x-marseille-paris|43.2965, 5.3698|48.8566, 2.3522
+x-lille-toulouse|50.6292, 3.0573|43.6047, 1.4442
+x-nantes-strasbourg|47.2184, -1.5536|48.5734, 7.7521
+x-bordeaux-lyon|44.8378, -0.5792|45.7640, 4.8357
+x-rennes-nice|48.1173, -1.6778|43.7102, 7.2620
+x-dijon-bordeaux|47.3220, 5.0415|44.8378, -0.5792
+x-paris-bordeaux|48.8566, 2.3522|44.8378, -0.5792
+x-milano-napoli|45.4642, 9.1900|40.8518, 14.2681
+x-napoli-milano|40.8518, 14.2681|45.4642, 9.1900
+x-torino-bari|45.0703, 7.6869|41.1171, 16.8719
+x-genova-bologna|44.4056, 8.9463|44.4949, 11.3426
+x-firenze-milano|43.7696, 11.2558|45.4642, 9.1900
+x-roma-torino|41.9028, 12.4964|45.0703, 7.6869
+x-madrid-barcelona|40.4168, -3.7038|41.3851, 2.1734
+x-barcelona-sevilla|41.3851, 2.1734|37.3891, -5.9845
+x-bilbao-valencia|43.2630, -2.9350|39.4699, -0.3763
+x-zaragoza-sevilla|41.6488, -0.8891|37.3891, -5.9845
+x-madrid-bilbao|40.4168, -3.7038|43.2630, -2.9350
+x-london-edinburgh|51.5074, -0.1278|55.9533, -3.1883
+x-glasgow-birmingham|55.8642, -4.2518|52.4862, -1.8904
+x-manchester-cardiff|53.4808, -2.2426|51.4816, -3.1791
+x-leeds-london|53.8008, -1.5491|51.5074, -0.1278
+x-stockholm-malmo|59.3293, 18.0686|55.6050, 13.0038
+x-goteborg-stockholm|57.7089, 11.9746|59.3293, 18.0686
+x-oslo-trondheim|59.9139, 10.7522|63.4305, 10.3951
+x-bergen-oslo|60.3913, 5.3221|59.9139, 10.7522
+x-kobenhavn-hamburg|55.6761, 12.5683|53.5511, 9.9937
+x-wien-amsterdam|48.2082, 16.3738|52.3676, 4.9041
+x-praha-paris|50.0755, 14.4378|48.8566, 2.3522
+x-berlin-roma|52.5200, 13.4050|41.9028, 12.4964
+x-madrid-paris|40.4168, -3.7038|48.8566, 2.3522
+x-warszawa-bruxelles|52.2297, 21.0122|50.8503, 4.3517
+x-budapest-zurich|47.4979, 19.0402|47.3769, 8.5417
+x-lisboa-barcelona|38.7223, -9.1393|41.3851, 2.1734
+x-amsterdam-milano|52.3676, 4.9041|45.4642, 9.1900
+x-hamburg-wien|53.5511, 9.9937|48.2082, 16.3738
+x-munchen-barcelona|48.1372, 11.5755|41.3851, 2.1734
+x-innsbruck-graz|47.2692, 11.4041|47.0707, 15.4395
+x-salzburg-wien|47.8095, 13.0550|48.2082, 16.3738
+x-graz-salzburg|47.0707, 15.4395|47.8095, 13.0550
+x-zurich-milano|47.3769, 8.5417|45.4642, 9.1900
+x-lyon-torino|45.7640, 4.8357|45.0703, 7.6869
+x-strasbourg-frankfurt|48.5734, 7.7521|50.1109, 8.6821
+x-bruxelles-koln|50.8503, 4.3517|50.9375, 6.9603
+x-dresden-praha|51.0504, 13.7373|50.0755, 14.4378
+x-wien-budapest|48.2082, 16.3738|47.4979, 19.0402
