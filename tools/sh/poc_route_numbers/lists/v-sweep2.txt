@@ -1,0 +1,9 @@
+# PARKED PROOF OF CONCEPT (31 Dec 2026). Not part of the disc build. Not to be developed further, and not to be
+# used on a real unit, without a new decision by the project owner. List for swbatch2.py. See docs/POC-ROUTE-NUMBERS.md.
+# what one changed byte of the packed program gives: the waiting count of stages 1-4 together (and one word of the distance table)
+lit10|thr2=10,thr3=10,thr4=10,thr5=10,x:0C3882C0=10
+lit12|thr2=12,thr3=12,thr4=12,thr5=12,x:0C3882C0=12
+lit16|thr2=16,thr3=16,thr4=16,thr5=16,x:0C3882C0=16
+lit24|thr2=24,thr3=24,thr4=24,thr5=24,x:0C3882C0=24
+lit32|thr2=32,thr3=32,thr4=32,thr5=32,x:0C3882C0=32
+lit100|thr2=100,thr3=100,thr4=100,thr5=100,x:0C3882C0=100

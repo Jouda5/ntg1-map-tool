@@ -276,8 +276,9 @@ CLI `python3 -m ntg1 gdb ISO [at LON LAT [LAYER] | geojson … | refs [SOURCE] |
   addresses of map consumers: member load/CRC, name lookup, vector readers,
   ETA arithmetic and route search.
 
-- Package roles, the boot path (the loader runs the application from the
-  disc), update hooks and the media-type check are in
+- Package roles, the boot path (the application starts from the unit's
+  flash; the loader takes it from the disc only when the flash copy is not
+  valid), update hooks and the media-type check are in
   [BRICK-RISK.md](BRICK-RISK.md).
 
 Notes: [SOFTWARE-DECOMPRESSION](archive/SOFTWARE-DECOMPRESSION.md),

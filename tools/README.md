@@ -163,6 +163,15 @@ the functions in a range with their calls and strings (labels from
 `names.json`). For anything authoritative prefer REA → Rizin (see
 docs/ROADMAP.md, "Working rules").
 
+## sh/poc_route_numbers/ (parked proof of concept)
+
+Scripts of an analysis that was parked on 31 Dec 2026: the route search's numbers
+inside the navigation program changed in the simulator, and the install of a changed
+program rehearsed there. Not part of the disc build. Not to be developed further, and
+not to be used on a real unit, without a new decision by the project owner. See its
+[README](sh/poc_route_numbers/README.md) and
+[docs/POC-ROUTE-NUMBERS.md](../docs/POC-ROUTE-NUMBERS.md).
+
 ## snap_check.py
 
 Read only: what the routing tiles of an image hold around one position (the

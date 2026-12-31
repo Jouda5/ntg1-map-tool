@@ -49,10 +49,11 @@ goes after every other file (`IsoTemplate.add_file`). The vendor manifest
 (`.md5`) does not list it, and is not changed; our reader no longer asks the
 manifest to cover `.txt` files (`core.UNLISTED_KINDS`).
 
-**Risk for the unit:** low. The loader scans the disc's root for `.db`
-archives and logs "skipping non-db file %s" for any other
-([BRICK-RISK.md](BRICK-RISK.md), boot path step 2), which it does for the
-manifest on every disc. What the application does with root files is not
+**Risk for the unit:** low. The loader, which runs only when the flash holds
+no valid application, scans the disc's root for `.db` archives and logs
+"skipping non-db file %s" for any other
+([BRICK-RISK.md](BRICK-RISK.md), boot path step 2), as it does for the
+manifest of every disc. What the application does with root files is not
 traced. The test disc `licence-file` (the unchanged V19 with the notice
 only) settles it on the unit
 ([HARDWARE-TESTS.md](HARDWARE-TESTS.md)).

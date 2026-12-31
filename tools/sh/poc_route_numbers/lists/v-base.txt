@@ -1,0 +1,3 @@
+# PARKED PROOF OF CONCEPT (31 Dec 2026). Not part of the disc build. Not to be developed further, and not to be
+# used on a real unit, without a new decision by the project owner. List for swbatch2.py. See docs/POC-ROUTE-NUMBERS.md.
+base|
