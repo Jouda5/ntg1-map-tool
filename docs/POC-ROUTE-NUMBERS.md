@@ -62,9 +62,9 @@ Conclusion when the work was parked: a changed program does not go into a car
 on simulator evidence alone. The results are good enough to keep the option.
 The rehearsal went well, but it also showed how little it takes to make a
 package that installs and then never starts. A spare unit for a bench test is
-the step to take before any real unit is touched. `docs/BRICK-RISK.md` still
-needs the corrections listed under "How a changed program would reach the
-unit".
+the step to take before any real unit is touched. What the rehearsal showed
+about the unit's flash holds for every disc, and
+[BRICK-RISK.md](BRICK-RISK.md) was corrected with it (third pass there).
 
 No disc image meant for a car was changed. The changed package and its disc
 images exist only in a simulator-only scratch folder on the build computer,
@@ -350,8 +350,8 @@ slower. With 20, three get slower. With 24, a good route breaks.
 
 The program runs from the unit's own flash memory, and the unit rewrites that
 memory from the disc by itself when the version number on the disc differs.
-Both points come from the simulator. They change the picture
-`docs/BRICK-RISK.md` gives.
+Both points come from the simulator. They changed the picture
+`docs/BRICK-RISK.md` gave, and that document now carries them.
 
 ### Where the program lives
 
@@ -363,8 +363,8 @@ discs carry exactly the same four files.
 The unit does not load the program from the disc at every start. The loader
 reads the disc only when the flash holds no valid navigation program. Its
 first message then is "The system is missing a valid HIGH application".
-`docs/BRICK-RISK.md` says the program runs from the disc. That reading came
-from the loader's messages alone and does not hold.
+`docs/BRICK-RISK.md` said the program runs from the disc. That reading came
+from the loader's messages alone and did not hold.
 
 ### When the unit rewrites its flash
 
@@ -388,7 +388,7 @@ and the disc was the unchanged V19 or V16 disc.
 So the rule is: the unit writes the disc's program into flash when its own
 copy is damaged, or when its version number is not the disc's. It does not
 matter whether the disc's number is higher or lower. No command from the head
-unit was needed. `docs/BRICK-RISK.md` says a flash write needs a head-unit
+unit was needed. `docs/BRICK-RISK.md` said a flash write needs a head-unit
 command. That is true for one path in the code, but the start-up check is a
 second path.
 
@@ -475,13 +475,14 @@ The work was parked on 31 December 2026 after the rehearsal. Nothing needs
 upkeep. If it is ever taken up again, by a new decision of the project owner,
 these are the steps that were left, in the order they would matter:
 
-1. **Correct `docs/BRICK-RISK.md`.** Three of its statements do not hold: the
-   program runs from flash and not from the disc, the start-up check writes
-   flash without a head-unit command when the version in the file name differs
-   from the flash copy's, and the installer makes the old program invalid
-   before it reads the new one. This is independent of any change to the
-   program, and it is the reason the rule "original software archive, byte for
-   byte" matters as much as it does.
+1. ~~Correct `docs/BRICK-RISK.md`.~~ Done on 31 December, in the same pull
+   request as this write-up. Three of its statements did not hold: the program
+   runs from flash and not from the disc, the start-up check writes flash
+   without a head-unit command when the version in the file name differs from
+   the flash copy's, and the installer makes the old program invalid before it
+   reads the new one. This is independent of any change to the program, and it
+   is the reason the rule "original software archive, byte for byte" matters
+   as much as it does. That document is not parked.
 2. **A spare unit on the bench.** This is the only real proof of the flash
    write and of the way back before a car's own unit is touched. The rehearsal
    gives the exact package and the cases to repeat on it.

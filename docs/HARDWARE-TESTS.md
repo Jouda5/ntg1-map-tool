@@ -58,7 +58,10 @@ sections below.
 - [ ] Read the unit's installed navigation software version (service menu).
       The V19 disc carries `UI_VERSION=3067` (label `E10-40_3067_EU`, title
       `BR211H V3067 Q3…`). If the unit runs something else, inserting V19
-      (original or copy) may start the original software-update logic.
+      (original or copy) rewrites the unit's flash without asking, by the
+      simulator runs of Dec 31 ([BRICK-RISK.md](BRICK-RISK.md), third pass).
+      Let such a unit take the software from the original pressed disc, not
+      from a burned one, and leave the ignition on until the map is up.
 - [ ] Note the hardware revision if shown (the loader distinguishes
       6364C2/D0–D4/6305; it decides between `*.XBD` and `*.XB1D`).
 - [ ] Make sure the vehicle voltage is stable (battery charger), in case an

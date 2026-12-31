@@ -62,14 +62,18 @@ the test.
   [LEGAL.md](LEGAL.md).
 - **Keep your original DVD** in the car during the test, so you can go back
   to it at any time.
+- **Run your original DVD in the car first**, until the map is up, if the car
+  has not used it yet. A unit whose navigation software is not that of the
+  DVD most likely takes it from the first disc it meets, and that should be
+  the original, not a burned one ([BRICK-RISK.md](BRICK-RISK.md)).
 - **Safety first.** Do the map and route checks while parked. While driving,
   let a passenger operate the unit and take notes.
 
 **Can a test disc damage the unit?** Not so far, and the design keeps the
 risk low: the navigation software and the GPS data on every new disc are
-copied **unchanged** from your original, so the unit finds nothing to update
-and writes nothing to its own memory. What test discs have caused is
-**resets**: the navigation box reloads the disc, or the whole head unit
+copied **unchanged** from your original, so a unit that has run your original
+finds nothing to update and writes nothing to its own memory. What test discs
+have caused is **resets**: the navigation box reloads the disc, or the whole head unit
 restarts (beeps, black screen, a boot as from the ignition key). Both
 recovered by themselves each time. If a reset repeats, eject the disc, insert
 your original and report it.

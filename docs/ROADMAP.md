@@ -287,22 +287,28 @@ flash. The realistic flash-write path is the **software update** carried on
 the same disc: `E10-40_3067_EU.DB` (nav software) and `GPS*.DB`.
 - [x] Use REA to locate the firmware's update and installation path
       ([BRICK-RISK.md](BRICK-RISK.md)): boot path, baskets, update hooks and
-      media type mapped; second pass (Dec 1): the flash update needs a
-      head-unit `acr_nav_updatestart` command and a different software
-      basket; disc identity comes from the software archive's dbinfo; asserts
+      media type mapped; second pass (Dec 1): the head unit can start a flash
+      update with `acr_nav_updatestart`; corrected Dec 31 from the simulator:
+      the application also rewrites its flash copy by itself at start, when
+      the software version on the disc differs from its own or its copy is
+      damaged; disc identity comes from the software archive's dbinfo; asserts
       only log; the disc-table CRC is RAM-cache bookkeeping and a separate
       watcher treats a changed tile set as a new database; destinations
       live in the head unit and are re-resolved; the book type only feeds
       read-error DTCs.
 - [x] Rule: **generated discs always carry the software/GPS archives
       byte-identical to an original disc whose software version matches the
-      unit**. They can't be omitted: the loader runs the navigation
-      application from the disc. Our tool never modifies, creates or
-      "upgrades" software packages.
+      unit**. They can't be omitted: the unit compares them with its flash at
+      every start, and they are the loader's only source when the flash copy
+      is not valid (corrected Dec 31; the application starts from flash, not
+      from the disc). Our tool never modifies, creates or "upgrades" software
+      packages.
 - [ ] Read the unit's current software version (service menu) and compare it
-      with `3067` on V19. Find out whether inserting V19 would trigger a
-      software update at all. The V16 disc carries identical software, so
-      whichever disc first loaded in that unit also tells us something.
+      with `3067` on V19. In the simulator a unit on another version takes
+      the disc's software without asking (BRICK-RISK, third pass); whether
+      the real unit does is not tested. The V16 disc carries identical
+      software, so whichever disc first loaded in that unit also tells us
+      something.
 - [x] Confirm from the firmware that malformed map data can only produce a
       runtime error or reboot (no persistent writes), or find where it can.
       Desk answer (Dec 1): asserts only log; the navigation box persists
