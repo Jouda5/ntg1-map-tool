@@ -3,7 +3,7 @@ from __future__ import annotations
 
 import unittest
 
-from struct import unpack_from
+from struct import pack, unpack_from
 from typing import Optional
 
 from tests import support
@@ -120,6 +120,41 @@ class RuleTests(unittest.TestCase):
                     self.assertEqual(new, _patch_block_reference(p, bmap, outside))
                     changed += new[36:] != p[36:]
                 self.assertGreater(changed, 100)
+
+    def test_a_kept_tiles_neighbours_are_kept_tiles(self):
+        """NACHBARN on a subset: tile 1 (kept) loses its neighbour 3 (left out), whose own row is empty; the
+        unit loads level 2 of every tile in the row of a trip's first tile, and a file that is not on the disc
+        ends the search ("file 'ED722_BG00_2.xac' not found on disc", Serres on a disc of Greece alone)."""
+        from ntg1.tile_split import neighbour_rows, neighbours_section
+        frame = b"NACHBARN".ljust(16) + pack(">I", 4) + bytes.fromhex("00010000")
+        section = neighbours_section(frame, {0: [], 1: [2, 3], 2: [1], 3: [1, 4], 4: [3]})
+        self.assertEqual(neighbour_rows(ss.patch_neighbours(section, {0, 1, 2})),
+                         {0: [], 1: [2], 2: [1], 3: [], 4: []})
+        self.assertIs(ss.patch_neighbours(section, {0, 1, 2, 3, 4}), section)      # nothing left out: the same bytes
+        table = ss.TileTable(["T%03d" % i for i in range(5)], {}, {0: 7, 1: 7, 2: 7})   # region 7 alone is there
+        self.assertEqual(ss.neighbours_left_out(section, table), 1)                # tile 1 names tile 3
+        self.assertEqual(ss.neighbours_left_out(ss.patch_neighbours(section, {0, 1, 2}), table), 0)
+        table.region.update({3: 8, 4: 8})
+        self.assertEqual((ss.neighbours_left_out(section, table), ss.neighbours_left_out(section, table, {7})), (0, 1))
+
+    def test_the_cells_of_left_out_tiles_are_no_tiles_cells(self):
+        """ED722.ras on a subset: the unit loads level 1 of every tile around a position, so a cell of a tile
+        that is not on the disc is a cell no tile owns ("file 'ED722_BG00_1.xac' not found on disc", and no
+        start or destination within a kilometre of Bulgaria on a disc of Greece alone)."""
+        cells = [1, 2, 3, ss.NO_TILE, 3, 1, 4, 2]
+        raw = b"DB RASTERINFOS".ljust(ss.RASTER_CELLS_AT, b"\0") + pack(">8H", *cells)
+        new = ss.patch_raster(raw, {1, 2})
+        self.assertEqual(new[:ss.RASTER_CELLS_AT], raw[:ss.RASTER_CELLS_AT])
+        self.assertEqual(list(unpack_from(">8H", new, ss.RASTER_CELLS_AT)),
+                         [1, 2, ss.NO_TILE, ss.NO_TILE, ss.NO_TILE, 1, ss.NO_TILE, 2])
+        self.assertIs(ss.patch_raster(raw, {1, 2, 3, 4}), raw)                     # nothing left out: the same bytes
+        table = ss.TileTable(["T%03d" % i for i in range(5)], {}, {1: 7, 2: 7})
+        self.assertEqual((ss.raster_cells_left_out(raw, table), ss.raster_cells_left_out(new, table)), (3, 0))
+        # a working view (``outside``) keeps the raster and the neighbour table: the build still knows the tiles beyond
+        rows = {(t, lv): (int(lv == 1), t) for t in range(5) for lv in (1, 2, 3, 4)}
+        table = ss.TileTable(["T%03d" % i for i in range(5)], rows, {0: 7, 1: 7, 2: 7, 3: 8, 4: 8})
+        self.assertIs(ss.Subset({7}, table, outside=ss.OUTSIDE).rewrite(ss.RASTER, raw), raw)
+        self.assertEqual(ss.Subset({7}, table).rewrite(ss.RASTER, raw), ss.patch_raster(raw, {0, 1, 2}))
 
     def test_renumbering_with_added_blocks(self):
         table = ss.TileTable(["AA00", "BB00"],
@@ -273,7 +308,8 @@ class DiscTests(unittest.TestCase):
 
     def test_everything_kept_changes_nothing(self):
         s = ss.Subset(set(range(16)), self.table)
-        for name in ("ED722_LU00_1.xac", "ED722_LU01_2.xac", "ED722_3_3.b", "ED722_4.b", "ED722_3.poi", "ED722.xah"):
+        for name in ("ED722_LU00_1.xac", "ED722_LU01_2.xac", "ED722_3_3.b", "ED722_4.b", "ED722_3.poi", "ED722.xah",
+                     "ED722.ras"):
             self.assertEqual(s.rewrite(name, self.raw(name)), self.raw(name), name)
 
     def test_a_global_poi_reference_widens_when_its_block_does_not_fit(self):
@@ -308,7 +344,7 @@ class DiscTests(unittest.TestCase):
         s = ss.Subset({3}, self.table)
         rewrite, remove = s.member_plan(self.disc)
         self.assertEqual(sorted(n for n in rewrite if not n.endswith(".xac")),
-                         ["ED722.xah", "ED722_3.poi", "ED722_3_3.b", "ED722_3_4.b", "ED722_4.b"])
+                         ["ED722.ras", "ED722.xah", "ED722_3.poi", "ED722_3_3.b", "ED722_3_4.b", "ED722_4.b"])
         self.assertIn("ED722_BE0W_1.xac", remove)
         self.assertIn("ED722_0_3.v", remove)
         empty = ss.empty_unit_names(self.raw("ED722_4.b"))
@@ -326,6 +362,27 @@ class DiscTests(unittest.TestCase):
         self.assertEqual(ss.check(view, [], table, regions={3})["l4_absent_region_lists"], 0)
         self.assertGreater(ss.check(self.disc, [], self.table, regions={3})["l4_absent_region_lists"], 0)
         self.assertEqual(ss.check(self.disc, [], self.table)["l4_absent_region_lists"], 0)
+        # NACHBARN: Luxembourg's tiles name each other and no tile of Belgium, France or Germany any more
+        from ntg1.tile_split import neighbour_rows
+        rows = {}
+        for which, raw in (("old", self.raw("ED722.xah")), ("new", new["ED722.xah"])):
+            rows[which] = neighbour_rows(next(raw[at:at + size] for n, at, size in ss._sections_of(raw) if n == "NACHBARN"))
+        lu = sorted(s.keep)
+        self.assertTrue(any(n not in s.keep for t in lu for n in rows["old"][t]))
+        self.assertEqual({t: rows["new"][t] for t in lu}, {t: [n for n in rows["old"][t] if n in s.keep] for t in lu})
+        self.assertTrue(any(rows["new"][t] for t in lu))
+        self.assertFalse(any(ns for t, ns in rows["new"].items() if t not in s.keep))
+        self.assertEqual(ss.check(view, [], table, regions={3})["neighbours_left_out"], 0)
+        # ED722.ras: the cells of Luxembourg's three tiles and no others
+        from ntg1 import tile_add
+        (x0, y0, cols, rows_, cell), _ = tile_add.db_raster(new["ED722.ras"])
+        self.assertEqual(len(new["ED722.ras"]), len(self.raw("ED722.ras")))
+        self.assertEqual(ss.check(view, [], table, regions={3}, raster=True)["raster_cells_left_out"], 0)
+        self.assertGreater(ss.check(self.disc, [], self.table, regions={3}, raster=True)["raster_cells_left_out"], 5000000)
+        owned = set(unpack_from(">%dH" % (cols * rows_), new["ED722.ras"], ss.RASTER_CELLS_AT))
+        self.assertEqual(owned, s.keep | {ss.NO_TILE})
+        self.assertGreater(ss.check(self.disc, [], self.table, regions={3})["neighbours_left_out"], 0)
+        self.assertEqual(ss.check(self.disc, [], self.table)["neighbours_left_out"], 0)
 
 
 if __name__ == "__main__":
