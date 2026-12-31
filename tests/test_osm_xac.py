@@ -564,6 +564,41 @@ class RuleTests(unittest.TestCase):
         self.assertEqual((report["levels"][0]["parts_left"], report["outside_places"]), (3, 2))
         self.assertEqual(ox.group_classes(views, [[("A", 1), ("B", 1)]]), {"B": {1: 0}})
 
+    def test_a_slip_road_has_the_class_of_the_lesser_road_it_joins(self):
+        """A motorway with an exit to a class-2 road and the entry from it: both slip roads were pieces of
+        class 0. Where the motorway ends and turns round over two slip roads at a class-2 road, they are
+        lowered as well and raised again, as the class-0 network cannot be driven without them."""
+        from types import SimpleNamespace as NS
+        from ntg1 import osm_xac as ox
+        from ntg1.xac_tile import TileLink
+        mw, slip, road = {"highway": "motorway", "oneway": "yes"}, {"highway": "motorway_link", "oneway": "yes"}, {"highway": "secondary"}
+        east, ramp, two_way = 0x08 | 0x20, 0x08 | 0x20 | 0x400, 0x20 | 2
+
+        def tile(nodes, links, border):
+            info = {i: dict(tags=tags, old=(8 * i, True), names=[]) for i, (_, _, _, tags) in links.items()}
+            return ox.NewTile(NS(nodes=nodes, links={i: TileLink(i, *l[:3]) for i, l in links.items()}),
+                              info, {n: 100 + n for n in border})
+        # a two-way road of class 0 from the border (20) to where the carriageways part (0)
+        nodes = {20: (-9000, 0), 0: (0, 0), 1: (5000, 0), 2: (6000, 0), 3: (15000, 0), 13: (15000, 20),
+                 7: (5500, -300), 8: (5500, -5000)}
+        links = {0: (0, 1, east, mw), 1: (1, 2, east, mw), 2: (2, 3, east, mw), 3: (13, 0, east, mw),
+                 4: (1, 7, ramp, slip), 5: (7, 2, ramp, slip), 6: (7, 8, two_way, road),
+                 10: (20, 0, 0x20, {"highway": "trunk"})}
+        through = tile(nodes, links, (20, 3, 13, 8))
+        view = ox.class_view(through)
+        self.assertEqual([i for i, p in view[0].items() if p[9]], [4, 5])
+        report = {}
+        self.assertEqual(ox.group_classes({"A": view}, report=report), {"A": {4: 2, 5: 2}})
+        self.assertEqual(report["slip_roads"], {"slip_roads": 2, "sunk_from_class_0": 2, "lowered": 2, "kept": 2})
+        # the motorway ends at a class-2 road, 9 km on: its two last slip roads are the way round
+        nodes = {**nodes, 9: (15300, -200), 14: (15300, -5000)}
+        links = {**links, 7: (3, 9, ramp, slip), 8: (9, 13, ramp, slip), 9: (9, 14, two_way, road)}
+        ends = tile(nodes, links, (20, 8, 14))
+        report = {}
+        self.assertEqual(ox.group_classes({"A": ox.class_view(ends)}, report=report), {"A": {4: 2, 5: 2, 7: 0, 8: 0}})
+        self.assertEqual((report["slip_roads"]["lowered"], report["slip_roads"]["kept"]), (4, 2))
+        self.assertEqual(report["levels"][0]["raised"], 2)
+
     def test_every_motorway_has_the_class_of_a_motorway(self):
         """The disc has no motorway in tile B, and a new one took the class of the main road beside it
         there (Poland's S61): it is of class 0 between the tiles A and C, also where another road of class 0

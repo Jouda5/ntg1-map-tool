@@ -1228,3 +1228,87 @@ expansion count and the stage at which that side first expands a
 level-3 link. On V19 every end reaches level 3 by stage 1. On `pr62-CZ`,
 5 of 28 do so only in stage 0: Hradec, Přerov, Ostrava, Brno and
 Frýdek-Místek.
+
+## Slip roads by what they join (Dec 30)
+
+From Hradec Králové the OSM disc went to Olomouc, Brno and Prostějov over
+Prague (385, 312 and 368 km, against 140, 141 and 156 km on V19). No road
+was missing.
+
+The unit searches a long route from both ends in stages, each with fewer
+classes than the one before. The stage of the classes 0 and 1 has a budget
+of steps. When it is spent, the stage ends as soon as **both ends have
+eight or more pieces of class 0 waiting** in their queues, and from then
+on only those pieces go on, over class 0 alone. Below eight at either end
+the stage runs on to a second, larger budget. This was read in the
+emulator: with the count of waiting pieces held under eight, the same
+disc gives the short routes.
+
+V19 keeps the count low. Its class 0 is a sparse network, and a slip road
+has the class that both roads it joins can use: of the branching places of
+its class-0 network in Czechia, 324 are left at level 1. An OSM build gave
+a slip road the class of the better road it touches. Every exit of a
+motorway was a piece of class 0 waiting at the route's end and a branch of
+the class-0 network (1,081 branching places), and near a town with a few
+motorway junctions both ends held more than eight pieces before the main
+roads had met.
+
+**The rule** (`slip_class.slip_classes`, in `osm_xac.group_classes`). A
+slip road takes the best class *c* at which it lies on a way, one-ways
+respected and over slip roads alone, from a road of class ≤ *c* to a
+different road of class ≤ *c*. A way back onto the road it left does not
+count, on either carriageway. The slip roads between two motorways keep
+class 0; the exit from a motorway to a class-2 road has class 2. A slip
+road is a link with attribute bit 10 or OSM's `*_link` type. No slip road
+rises, none sinks below class 5, and one that joins no two roads keeps
+its class. Counted over V19's slip road links in Czechia, 69 % have
+exactly the class the rule gives, 24 % a less important one and 6 % a
+more important one.
+
+**Before the networks are made drivable.** The rule runs before
+`connect_directed`, which raises again what a class network needs. The
+first two builds had it after that step (each with one more rule beside
+it), and it cut the networks apart: a motorway's end turns round over its
+slip roads, the largest part of class 0 that can be driven both ways fell
+from 2,899 km to 1,546 km, and 22 and 25 of 37 routes were longer than
+V19's (11 before). In the right order Czechia has 7,500
+slip road links lowered, about 6,300 of them still after the drivable
+step, class 0 in one piece of 3,758 km (3,848 km before: the difference
+is the lowered slip roads), and 629 branching places of class 0.
+
+**Measured** in the emulator on a Czech build with this rule, on top of
+the chain records across bridges (#63) and the faster short joins (#65),
+against the same build without it:
+
+| Route | V19 | Without | With |
+|---|---|---|---|
+| Hradec Králové → Olomouc | 140 | 385 | 149 |
+| Hradec Králové → Brno | 141 | 312 | 151 |
+| Hradec Králové → Prostějov | 156 | 368 | 162 |
+| Trutnov → Olomouc | 188 | 428 | 198 |
+| Hradec Králové → Přerov | 166 | 392 | 392 |
+| Jičín → Zlín | 254 | 392 | 392 |
+| Trutnov → Znojmo | 240 | 350 | 350 |
+| Frýdek-Místek → České Budějovice | 379 | 456 | 456 |
+| Ústí nad Labem → Zlín | 387 | 388 | 396 |
+| Teplice → Frýdek-Místek | 460 | 486 | 494 |
+
+Of 45 routes compared link by link with V19's, 6 are more than 10 km
+longer (12 without the rule), and no link is driven against its one-way
+direction. The 16 Czech routes of the usual list stay within 3 km of
+V19's, except Hradec Králové → Olomouc. No route of 37 is more than 8 km
+longer than without the rule, and the search takes 5 % fewer steps on the
+usual list (24,252 against 25,467; V19 20,990). Only Czechia was built.
+
+**What is left.** Hradec Králové → Přerov still ends its main-roads stage
+early: the Hradec end has nine waiting pieces of class 0 (four on the D35
+towards Ostrov, four where the D11 ends, one on the D11 westwards), the
+Přerov end fourteen. V19 has such motorways that end in the country one
+class lower (today's D10, the D35 between Mohelnice and Olomouc, the D55,
+D6, D4 and D7). The same on our disc gives Hradec Králové → Přerov in
+174 km, but Pardubice → Ostrava then takes 486 km (234) and Turnov → Brno
+331 km (292): our main-roads stage reaches about 35 km from each end in
+400 steps, V19's about 70 km, because our main roads have about twice as
+many branching places around a town (two one-way roads for a four-lane
+road, with their slip roads, islands and roundabouts). That stage has to
+get cheaper first.
