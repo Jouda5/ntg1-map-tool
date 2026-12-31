@@ -1247,6 +1247,49 @@ class BorderRemapTests(unittest.TestCase):
             _, _, nodes, _ = osm_xac.level2_tile(tile, [[(i, 0)] for i in range(3)], graph, tables, old, [0x80008000] + [0x18] * 2047)
         self.assertEqual({n: v.tail for n, v in nodes.items() if v.tail}, {0: tails[0], ("border2", 1239999, 6190000): tails[1]})
 
+    @staticmethod
+    def _chain(n):
+        """A level of ``n`` links in a row, from one old block: (tile, runs, graph, tables, old, dictionary)."""
+        import struct
+        from types import SimpleNamespace
+        from ntg1 import xac_tile
+        tile = xac_tile.TileInput({i: (1230000 + 37 * i, 6190000 + 11 * (i % 7)) for i in range(n + 1)}, {
+            i: xac_tile.TileLink(i, i, i + 1, 0x000010A2, (), ()) for i in range(n)}, {})
+        graph = xac_tile.routing_graph(tile)
+        tables = SimpleNamespace(primaryValues=[50] * 512, auxiliaryValues=[77] * 8)
+        old = SimpleNamespace(points=[], records=[]), struct.pack(">2H6i4H", 3, 30000, *[0] * 8, 1, 1) + bytes(20)
+        return tile, [[(i, 0)] for i in range(n)], graph, tables, old, [0x80008000] + [0x18] * 2047
+
+    def test_a_unit_over_the_estimate_is_tried_in_its_one_block(self):
+        """A level of one block that cannot take more (a tile's unit at levels 3 and 4) is laid out in
+        its block when the estimate is over: Luxembourg's LU00 stopped the build at "about 32,562 bytes"
+        of level 3 (Dec 29). The block is what it is when the estimate is under, and within 32 KB."""
+        from unittest import mock
+        from ntg1 import osm_xac
+        args = self._chain(400)
+        under = osm_xac.level2_tile(*args)
+        with mock.patch.object(osm_xac, "UNIT_BYTES", 1000), mock.patch.object(osm_xac.xac_tile, "BLOCK_BYTES", 1000):
+            over = osm_xac.level2_tile(*args)       # the estimate wants several blocks
+        self.assertEqual(len(over[0]), 1)
+        self.assertEqual(over[0], under[0])
+        self.assertLessEqual(len(over[0][0]) + 20, 32768)
+        # with spare numbers it takes another block, as before
+        with mock.patch.object(osm_xac, "UNIT_BYTES", 1000), mock.patch.object(osm_xac.xac_tile, "BLOCK_BYTES", 1000):
+            layout = {}
+            two = osm_xac.level2_tile(*args, spare=[901, 902, 903, 904, 905, 906, 907, 908, 909, 910, 911, 912, 913, 914, 915],
+                                      layout=layout)
+        self.assertGreater(len(two[0]), 1)
+        self.assertEqual(layout["added"][:1], [901])
+
+    def test_a_unit_over_32_kb_is_too_much_data_for_the_tile(self):
+        """Over the format's 32 KB the tile has too much data for its blocks (``TooMuchData``): the build
+        splits it, as a tile too large at level 1 (``TileTooLarge``), and goes on."""
+        from ntg1 import osm_xac, xac_tile
+        with self.assertRaises(xac_tile.TooMuchData) as e:
+            osm_xac.level2_tile(*self._chain(4000))
+        self.assertIn("Too much data for the level's 1 blocks", str(e.exception))
+        self.assertIn("tried in one", str(e.exception))
+
     def test_two_border_nodes_at_one_place_keep_their_own_neighbours(self):
         """The A4 at Wroclaw and the road of the bridge over it cross on the edge of a tile: a border
         node of each is at the place, at level 2 as well. The tail tells them apart, not the place."""

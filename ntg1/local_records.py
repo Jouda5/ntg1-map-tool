@@ -34,8 +34,12 @@ from .quantity_codec import decode_base4
 RATIO_TABLE = (2, 3, 4, 5, 6, 8, 10, 12, 16, 20, 24, 32, 40, 48, 56, 64)
 MIN_STRAIGHT_M = 5                      # the firmware uses at least 5 m as the straight distance
 MIN_CHAIN_LINKS = 5                     # shortest chain that gets a wide record
-# attribute bits that must agree along a chain (9 internal, 10 ramp, 11, 12 controlled access, 30 pair words)
-CHAIN_MASK = 0x40001E00
+# attribute bits that must agree along a chain (9 internal, 10 ramp, 11, 12 controlled access). Bit 30 (pair
+# words follow) need not: V19's records run on where a bridge or an unpaved piece has pair words and its
+# neighbours have none, and the pair words that do end a chain are PAIR_NO_CHAIN. With bit 30 in the mask the
+# rule found 30,912 of 31,796 records of seven Czech V19 tiles, without it 30,966, and the share of generated
+# chains that V19 stores stays 92.7 % (docs/LONG-ROUTES.md, "Search stages").
+CHAIN_MASK = 0x00001E00
 PAIR_ROUNDABOUT, PAIR_TUNNEL = 0x0100, 0x0800
 PAIR_NO_CHAIN = PAIR_ROUNDABOUT | PAIR_TUNNEL | 0x0004 | 0x0040   # pair word 0: these links are in no chain
 PAIR_INTERNAL = PAIR_ROUNDABOUT | 0x0040
