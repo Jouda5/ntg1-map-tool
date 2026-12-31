@@ -82,6 +82,22 @@ class FinderTests(unittest.TestCase):
             self.assertNotIn(n, names)
         self.assertIn("osm_xac", names)
 
+    def test_what_a_build_is_told(self):
+        with mock.patch.object(compiled, "_FINDER", None), mock.patch.dict(os.environ, {"NTG1_COMPILED": "1"}):
+            self.assertIn("none is compiled", compiled.told())
+            self.assertIn("build-modules", compiled.told())
+        f = self.finder({"m": {"file": "m" + SUFFIX, "source": compiled.source_hash(os.path.join(self.dir, "m.py"))},
+                         "n": {"file": "n" + SUFFIX, "source": "another"}})
+        for name in ("m", "n"):
+            open(os.path.join(self.out, name + SUFFIX), "w").close()
+        open(os.path.join(self.dir, "n.py"), "w").close()
+        with mock.patch.object(compiled, "_FINDER", f):
+            with mock.patch.dict(os.environ, {"NTG1_COMPILED": "1"}):
+                self.assertTrue(compiled.told().startswith("1 modules run compiled"), compiled.told())
+                self.assertIn("1 changed since and run as Python: n", compiled.told())
+            with mock.patch.dict(os.environ, {"NTG1_COMPILED": "0"}):
+                self.assertEqual(compiled.told(), "the modules run as Python (NTG1_COMPILED=0)")
+
     def test_the_source_of_a_module(self):
         import types
         from ntg1 import costs
