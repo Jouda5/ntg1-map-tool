@@ -826,25 +826,41 @@ def connect_directed(pieces: dict, anchors=(), levels=LEVELS, report: Optional[d
                 continue
             bound = {v: max(detour * d, d + detour_floor) for v, d in found.items()}
             limit, far = max(bound.values()), {u: 0.0}
-            heap = [(0.0, u)]
+            # Each search below stops once every place it is asked about is settled: their
+            # distances are final then, and no other distance is read (the same classes and
+            # report as a search to ``limit``; Greece took 26 minutes before, Dec 29).
+            heap, want = [(0.0, u)], set(found)
             while heap:                             # the network's own way from u, as far as it matters
                 d, x = heapq.heappop(heap)
                 if d > far[x]:
                     continue
+                if x in want:
+                    want.discard(x)
+                    if not want:
+                        break
                 for y, c in both[x]:
                     nd = d + c
                     if nd <= limit and nd < far.get(y, inf):
                         far[y] = nd
                         heapq.heappush(heap, (nd, y))
             gone, back = {}, {}
-            if directed:                            # one way only: as driven, there and back
+            asked = {v for v in found if far.get(v, inf) <= bound[v]}   # the only places ``gone`` is read at ...
+            if directed and asked:                  # one way only: as driven, there and back
                 for start, adj, out in ((u, fwd, gone), (u, bwd, back)):
+                    if out is back:                 # ... and ``back`` where the way there is long
+                        asked = {v for v in asked if gone.get(v, inf) > bound[v]}
+                        if not asked:
+                            break
                     out[start] = 0.0
-                    heap = [(0.0, start)]
+                    heap, want = [(0.0, start)], set(asked)
                     while heap:
                         d, x = heapq.heappop(heap)
                         if d > out[x]:
                             continue
+                        if x in want:
+                            want.discard(x)
+                            if not want:
+                                break
                         for y, p in adj[x]:
                             if cls[p] > k or not drivable[p]:
                                 continue
