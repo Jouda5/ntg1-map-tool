@@ -1355,6 +1355,60 @@ SHA-256 `40eb8f0d…2145e`).
   (`f991f1395028…edb6b6288`, 13 min 06 s), and so does the build with
   `NTG1_SIZES=both` as well on the final code (Dec 29; its networks 1.59
   to 3.63 % under their counts).
+- **The searches of levels 3 and 4 with runs of links joined** (Dec 31;
+  `route_search.c`, `native.search_joined`, `higher_levels.transit_marks`).
+  Since the old disc's junctions are search ends (PR 51, Dec 29) a region
+  is searched from ten to twenty times as many nodes: 158,252 searches
+  for level 3 of Belgium, the Netherlands, Luxembourg and Denmark, and
+  346,588 for Austria with region 6, where level 3 took about 9.5 of the
+  build's 20 hours (Mac Pro, 18 threads, Dec 31). The cost is the ends
+  times the size of the region, for each of its 14 to 16 parts.
+  86 to 93 % of the nodes of such a network are plain: two links of the
+  part meet, no search starts or ends there and no turn is forbidden.
+  A state entered at a plain node has one state before it, so its cost
+  follows from that one alone. The joined plan keeps the states entered
+  at the other nodes, each with its run to the next such node, and the
+  search walks a run with the same additions in the same order, with no
+  queue between: the costs are the old search's to the last bit, on a
+  sixth of the records.
+  What the costs do not settle is which state comes before one that two
+  states reach at exactly the same cost: there the order of the queue
+  decides, and the joined search does not keep it. It notes such states,
+  and a source with one on a route it would mark is given back and
+  searched on the plan as before (`higher_levels.JOINED`, and the line
+  "level 3 over the group" of the log, count them). So the marks are the
+  old search's, link for link. `NTG1_SEARCH=plan` is the search without
+  the runs, `NTG1_SEARCH=both` searches on the arrays as well and demands
+  the same marks.
+  Measured beside a running build, on 3 threads at the lowest priority
+  (so only the ratios count), on the networks of the west disc's level
+  3: Luxembourg 27.0 s on the plan, 3.7 s joined; Denmark 278 s and
+  44 s; no source of their 25,436 given back.
+  Checked on Dec 31 and Jan 1, on master `02c4a5a`:
+  the Luxembourg build from its clips alone (`osm-regions ISO 3`) writes
+  the same image on master and on this change with `NTG1_SEARCH=both`
+  (`b14866944f7d…b352a1eb`, 25 min 36 s and 25 min 57 s on two workers
+  beside another build). Levels 3 and 4 of the whole west disc (regions
+  1, 2, 3 and 7, 165 tiles), searched again with this change on a copy of
+  the cache of that day's build of master, are that build's, link for
+  link (the `group-….pkl` of both caches: 411,622 links of level 3 and
+  273,856 of level 4). There 1,446 of the 158,252 searches of level 3
+  were given back and none of the 53,036 of level 4; level 3 took 20 min
+  on 3 threads at the lowest priority, against 17 min on 18 threads in
+  the build itself. 773 unit tests pass (`tests/test_search_joined.py`:
+  roads cut into runs, one-way and closed links, dead ends, forbidden
+  turns, and lattices where many routes cost the same and most sources
+  are given back). Not measured: a region of the size of region 6 or
+  France, where more sources may be given back.
+- **A build says when no module runs compiled** (Dec 31;
+  `compiled.told`). The compiled modules of PR 54 take about 15 % off a
+  build, and a week after they were merged no clone that builds discs on
+  the Mac Pro had them (`ntg1/_compiled` empty): a build that runs as
+  Python looked like any other in its log. Now its second line says "the
+  modules run as Python: none is compiled here", or how many run
+  compiled. To have them: `~/.venvs/ntg1-cython/bin/python -m ntg1
+  build-modules` in the clone, between builds (a build that is running
+  must not have its modules changed under it).
 
 ## Next, by gain
 
@@ -1584,7 +1638,8 @@ input built to have ties (see `MatchTests` in
 country: `NTG1_LAYOUTS=both` lays the tiles out at the same time and one
 after another and compares every member, `NTG1_CLASSES=both` searches the
 class networks compiled and in Python, `NTG1_SEARCH=both` searches every
-part of a group on its plan and on the arrays.
+part of a group with its runs joined (on its plan where a source is
+given back) and on the arrays.
 
 **Profiling.** cProfile around `osm_xac.build_group` for one or two
 tiles, `workers=1`, `cache=None`, with the tiles' clips from a build
