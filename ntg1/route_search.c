@@ -548,12 +548,24 @@ done:
  *
  * What the costs do not settle is the state before a head that two states reach at the
  * same cost: there the order of the queue decides in ``through`` (the first to reach it
- * stays), and that order is not kept here. Such a head is noted (tie). The states before
- * all others are the same whatever the order, each being the one state that gives the
- * cost. So a source none of whose traced routes passes a tied head has the routes of
- * ``through``, link for link; a source with one is marked in ``redo`` and nothing of it
- * in ``used_links``: the caller searches it with ``ntg1_plan_search_1``. Of equal
- * arrivals at a target the first in the caller's order is taken, as there.
+ * stays), and a joined search pops in another order. But the order of that queue follows
+ * from the costs as well. A state is popped by its cost and, among equal costs, by the
+ * number of its push; it is pushed while the state before it is popped, a node's states
+ * in their order. So of two states of one cost the first popped is the one whose state
+ * before was popped first, or, with one state before both, the one that comes first at
+ * its node; and a source's states, pushed before all others, come first in their order.
+ * ``first`` goes back along both routes until the costs tell (each cost again with the
+ * search's own additions). Where two states reach a head at the same cost (tie), both
+ * are kept, and when a traced route passes the head, the one whose run's last state is
+ * popped first is the state before it (``settle``). That is the route of ``through``,
+ * link for link. Jan 1: without this a source with a tie on a route was given back to
+ * ``ntg1_plan_search_1``, which was 1 % of the west disc's searches and all but 64 of
+ * the 296,162 of the central disc's large network.
+ *
+ * A source is still given back (``redo``, nothing of it in ``used_links``) when the
+ * comparisons take more steps than ``TIE_WORK`` or go deeper than ``TIE_DEPTH``, which
+ * costs that no route could have (none or less than none) might do. Of equal arrivals
+ * at a target the first in the caller's order is taken, as there.
  * (tests/test_search_joined.py; NTG1_SEARCH=both checks every call of a build.) */
 
 typedef struct {
@@ -574,8 +586,13 @@ typedef struct {
 
 typedef struct {
     double dist, tail;              /* the cost at the head, and at its run's last state */
-    int32_t prev, seen, tie, pad;
+    int32_t prev, seen;
+    int32_t tie, pad;               /* tie: 1 + the first of its Tie records, 0: none, -1: being settled */
 } Far;
+
+typedef struct {
+    int32_t from, next;             /* another head whose run reaches it at its cost; 1 + the next record, 0: none */
+} Tie;
 
 typedef struct {
     int32_t n_nodes, n_heads, n_steps, n_edges;
@@ -837,10 +854,105 @@ EXPORT int64_t ntg1_joined_size_1(const void *plan, int32_t what) {
     return what == 0 ? p->n_heads : what == 1 ? p->n_steps : what == 2 ? p->n_edges : p->states;
 }
 
-/* ``ntg1_plan_search_1`` on a joined plan, for the sources whose routes the costs alone
- * settle: redo[k] is set to 1 for sources[k] where they do not, and nothing of that
- * source is marked (the caller searches it with ``ntg1_plan_search_1``). Returns 0, or
- * -1 when memory runs out. */
+#define TIE_WORK 4000000            /* the steps the comparisons of one source may take */
+#define TIE_DEPTH 64                /* how deep a tie may ask for another to be settled */
+
+typedef struct {
+    const Joined *p;
+    Far *reach;
+    Tie *ties;
+    int64_t work;
+    int fail;
+} Settling;
+
+/* The cost at state k of head h's run (0: the head itself), as the search adds it up. */
+static double cost_at(const Settling *t, int32_t h, int32_t k) {
+    const Step *st = &t->p->steps[t->p->heads[h].step];
+    double d = t->reach[h].dist;
+    for (int32_t j = 0; j < k; j++) {
+        d = d + st[j].cost;
+        d = d + st[j].bend;
+    }
+    return d;
+}
+
+static void settle(Settling *t, int32_t h, int depth);
+
+/* Whether ``ntg1_plan_search_1`` pops state kx of head hx's run before state ky of head
+ * hy's (two states the search has reached; see above). Sets t->fail where it cannot tell. */
+static int first(Settling *t, int32_t hx, int32_t kx, int32_t hy, int32_t ky, int depth) {
+    const Head *heads = t->p->heads;
+    for (;;) {
+        t->work -= (int64_t)kx + ky + 1;
+        if (t->fail || t->work < 0) {
+            t->fail = 1;
+            return 0;
+        }
+        double dx = cost_at(t, hx, kx), dy = cost_at(t, hy, ky);
+        if (dx != dy)
+            return dx < dy;
+        if (hx == hy) {
+            if (kx == ky)
+                t->fail = 1;            /* one state: not asked for */
+            return kx < ky;
+        }
+        /* one cost: the one pushed first, which is the one whose state before was popped first */
+        if (!kx)
+            settle(t, hx, depth + 1);
+        if (!ky)
+            settle(t, hy, depth + 1);
+        if (t->fail)
+            return 0;
+        int32_t px = kx ? hx : t->reach[hx].prev, py = ky ? hy : t->reach[hy].prev;
+        if (px < 0)                     /* a state of the source: pushed before all others, in their order */
+            return py < 0 ? hx < hy : 1;
+        if (py < 0)
+            return 0;
+        if (!kx && !ky && px == py)     /* one state before both: its node's states in their order */
+            return hx < hy;
+        if (kx) {
+            kx--;
+        } else {
+            hx = px;
+            kx = heads[px].steps;
+        }
+        if (ky) {
+            ky--;
+        } else {
+            hy = py;
+            ky = heads[py].steps;
+        }
+    }
+}
+
+/* The state before head h where several reach it at its cost: the one popped first. */
+static void settle(Settling *t, int32_t h, int depth) {
+    Far *r = &t->reach[h];
+    int32_t k = r->tie;
+    if (!k)
+        return;
+    if (k < 0 || depth > TIE_DEPTH) {   /* asked for while it is being settled: costs of nothing */
+        t->fail = 1;
+        return;
+    }
+    if (r->prev < 0) {                  /* a state of the source stays as it was pushed first */
+        r->tie = 0;
+        return;
+    }
+    r->tie = -1;
+    int32_t best = r->prev;
+    for (; k > 0 && !t->fail; k = t->ties[k - 1].next) {
+        int32_t c = t->ties[k - 1].from;
+        if (c != best && first(t, c, t->p->heads[c].steps, best, t->p->heads[best].steps, depth + 1))
+            best = c;
+    }
+    r->prev = best;
+    r->tie = 0;
+}
+
+/* ``ntg1_plan_search_1`` on a joined plan. redo[k] is set to 1 for a sources[k] whose
+ * routes it could not settle, and nothing of that source is marked (the caller searches
+ * it with ``ntg1_plan_search_1``). Returns 0, or -1 when memory runs out. */
 EXPORT int ntg1_joined_search_1(const void *plan,
                                 const int32_t *sources, int32_t n_sources,
                                 const int32_t *border, int32_t n_border,
@@ -852,13 +964,15 @@ EXPORT int ntg1_joined_search_1(const void *plan,
     Far *reach = (Far *)calloc(m, sizeof(Far));
     int32_t *traced = (int32_t *)calloc(m, sizeof(int32_t));
     int32_t *list = (int32_t *)malloc(m * sizeof(int32_t));
+    Tie *ties = NULL;
+    int32_t ties_cap = 0;
     Heap heap = {NULL, 0, 0};
     if (!reach || !traced || !list) {
         rc = -1;
         goto done;
     }
     for (int32_t q = 0; q < n_sources; q++) {
-        int32_t stamp = q + 1, source = sources[q], count = 0, tied = 0;
+        int32_t stamp = q + 1, source = sources[q], count = 0, n_ties = 0;
         int64_t n = 0;
         heap.size = 0;
         for (int32_t s = p->run[source]; s < p->run[source + 1]; s++) {
@@ -898,11 +1012,24 @@ EXPORT int ntg1_joined_search_1(const void *plan,
                         goto done;
                     }
                 } else if (nd == r->dist) {
-                    r->tie = stamp;
+                    if (n_ties == ties_cap) {
+                        int32_t cap = ties_cap ? 2 * ties_cap : 256;
+                        Tie *grown = cap > ties_cap ? (Tie *)realloc(ties, (size_t)cap * sizeof(Tie)) : NULL;
+                        if (!grown) {
+                            rc = -1;
+                            goto done;
+                        }
+                        ties = grown;
+                        ties_cap = cap;
+                    }
+                    ties[n_ties].from = it.s;
+                    ties[n_ties].next = r->tie;
+                    r->tie = ++n_ties;
                 }
             }
         }
-        for (int32_t b = 0; b < n_border; b++) {
+        Settling t = {p, reach, ties, TIE_WORK, 0};
+        for (int32_t b = 0; b < n_border && !t.fail; b++) {
             int32_t target = border[b];
             if (target == source)
                 continue;
@@ -912,15 +1039,14 @@ EXPORT int ntg1_joined_search_1(const void *plan,
                 if (reach[s].seen == stamp && !heads[s].dead && (best < 0 || reach[s].tail < reach[best].tail))
                     best = s;
             }
-            while (best >= 0 && traced[best] != stamp) {
+            while (best >= 0 && traced[best] != stamp && !t.fail) {
                 traced[best] = stamp;
                 list[count++] = best;
-                if (reach[best].tie == stamp)
-                    tied = 1;
+                settle(&t, best, 0);
                 best = reach[best].prev;
             }
         }
-        if (tied) {
+        if (t.fail) {
             redo[q] = 1;
             continue;
         }
@@ -936,6 +1062,7 @@ done:
     free(reach);
     free(traced);
     free(list);
+    free(ties);
     free(heap.items);
     return rc;
 }

@@ -1,6 +1,6 @@
 """The compiled search with runs of links joined (``route_search.c``,
 ``native.search_joined``) against the search on the arrays: the same marks, link for
-link, and the sources it leaves to the search on a plan."""
+link, with routes of the same cost as well."""
 from __future__ import annotations
 
 import ctypes
@@ -108,8 +108,10 @@ class SearchJoinedTests(unittest.TestCase):
 
     def test_routes_of_the_same_cost(self):
         """Every node on its place: many routes cost the same to the last bit, and the one
-        taken goes by the order of the queue, which only the search as it was keeps. The
-        sources with such a route are left to it."""
+        taken goes by the order of the queue of the search as it was. The joined search
+        works that order out from the costs (``first`` and ``settle``, route_search.c):
+        the same marks, and no source left to the plan. (Before Jan 1 such a source was
+        left to it: more than 50 of these.)"""
         needs_joined(self)
         hl.JOINED[:] = [0, 0]
         for seed in range(8):
@@ -123,8 +125,8 @@ class SearchJoinedTests(unittest.TestCase):
             want = marks_of(lambda: packed(g), t, hl.ALL_LEVELS, True, "arrays")
             for mode in ("", "both"):
                 self.assertEqual(marks_of(lambda: packed(g), t, hl.ALL_LEVELS, True, mode), want, (seed, mode))
-        self.assertGreater(hl.JOINED[1], 50)
-        self.assertLess(hl.JOINED[1], hl.JOINED[0])
+        self.assertGreater(hl.JOINED[0], 500)
+        self.assertEqual(hl.JOINED[1], 0)
 
     def test_turn_restrictions(self):
         needs_joined(self)
