@@ -613,7 +613,8 @@ def plan(progress, disc, codes, keep_regions=None, write: bool = True, verify: b
 
 def build_routing(disc, codes, report: dict, progress=None, workers: int = WORKERS, cache: Optional[str] = None,
                   extracts: str = EXTRACT_DIR, include=roads, simplify_m: Optional[float] = SIMPLIFY_M,
-                  splits=(), remember: Optional[str] = None, fresh: bool = False, keep_regions=None) -> tuple:
+                  splits=(), remember: Optional[str] = None, fresh: bool = False, keep_regions=None,
+                  early=None) -> tuple:
     """(replaced members, added members, extra block numbers) for ``subset.builder``: the
     routing tiles of the countries ``codes`` from OSM, built together. ``splits``:
     [(parent code, new code)] to split from the start; tiles that turn out too large are
@@ -632,7 +633,11 @@ def build_routing(disc, codes, report: dict, progress=None, workers: int = WORKE
     image is the same. Where a tile has become smaller since, it stays split: the same
     roads in two tiles. ``report["splits_remembered"]``: how many it started with. A
     remembered list the build cannot go on with (``InvalidError``) is left aside and
-    the build starts again without it."""
+    the build starts again without it.
+
+    ``early`` (``_Early``): told what the map and destination entry need of the tiles as
+    soon as a round has it, before its searches of levels 3 and 4 (``begin``), and that
+    a round is over without a result (``stop``)."""
     from . import osm_xac
     from . import progress as P
     from .subset import spare_blocks, tile_table
@@ -672,8 +677,17 @@ def build_routing(disc, codes, report: dict, progress=None, workers: int = WORKE
         if progress:
             progress("%s; the splits of the build before are left aside, built again without them" % error)
         return True
+    def countries_now() -> dict:
+        country_of = {t: c for c in codes for t in tiles[c]}
+        for p, n in splits:                         # in order: a piece's piece follows it
+            country_of["ED722_" + n] = country_of.get("ED722_" + p)
+        return {c: tiles[c] + ["ED722_" + n for _, n in splits if country_of["ED722_" + n] == c] for c in codes}
+    if early is not None:
+        options["before_levels"] = lambda known: early.begin(known, countries_now())
     while True:
         report.clear()
+        if early is not None:                       # what an earlier round began is of other tiles
+            early.stop()
         _plan_routing(progress, sizes, splits, workers)
         try:
             if splits:
@@ -722,11 +736,7 @@ def build_routing(disc, codes, report: dict, progress=None, workers: int = WORKE
     report["splits_remembered"] = len(known)
     if where and not write_splits(where, splits, codes, keep_regions) and progress:
         progress("the splits could not be kept for the next build (%s)" % where)
-    country_of = {t: c for c in codes for t in tiles[c]}
-    for p, n in splits:                             # in order: a piece's piece follows it
-        country_of["ED722_" + n] = country_of.get("ED722_" + p)
-    report["country_tiles"] = {c: tiles[c] + ["ED722_" + n for _, n in splits if country_of["ED722_" + n] == c]
-                               for c in codes}
+    report["country_tiles"] = countries_now()
     return replaced, added, extra
 
 
@@ -832,7 +842,6 @@ def stage_key(replaced: dict, added: dict, report: dict, extracts: str, *more) -
     countries and their extracts (size and time), the code of ``STAGE_MODULES`` and
     ``more``. Equal keys give equal results; any difference computes them again."""
     import hashlib
-    import importlib
     import pickle
     h = hashlib.sha256()
     for name in sorted(replaced):
@@ -848,6 +857,14 @@ def stage_key(replaced: dict, added: dict, report: dict, extracts: str, *more) -
         h.update(t.encode())
         roads = report[t]["roads"]
         h.update(roads.digest() if hasattr(roads, "digest") else pickle.dumps(roads, protocol=4))
+    _key_rest(h, tiles, extracts, more)
+    return h.hexdigest()[:20]
+
+
+def _key_rest(h, tiles: dict, extracts: str, more: tuple) -> None:
+    """The part of a stage key that is not the tiles: the countries' extracts (size and
+    time), the code of ``STAGE_MODULES`` and ``more``."""
+    import importlib
     for code in sorted(tiles):
         for path in country(code).extracts:
             f = extract_file(path, extracts)
@@ -856,7 +873,29 @@ def stage_key(replaced: dict, added: dict, report: dict, extracts: str, *more) -
     for name in STAGE_MODULES:
         h.update(_module_code(importlib.import_module("ntg1." + name)))
     h.update(repr(more).encode())
+
+
+def early_key(known: dict, country_tiles: dict, extracts: str, *more) -> str:
+    """``stage_key`` for destination entry and the map made from the tiles' inputs
+    (``osm_xac.build_group``, ``before_levels``): the name of each tile's input in the
+    build cache and what names its roads (``osm_xac.roads_print``), in place of the
+    routing result, which is hours away when the inputs are made. A tile's area follows
+    from its input. Never the key of a result made the other way."""
+    import hashlib
+    h = hashlib.sha256(b"from the inputs\0")
+    h.update(repr(sorted((c, list(t)) for c, t in country_tiles.items())).encode())
+    for t in sorted(known["names"]):
+        h.update(t.encode() + b"\0" + known["names"][t].encode() + b"\0" + known["prints"][t])
+    _key_rest(h, country_tiles, extracts, more)
     return h.hexdigest()[:20]
+
+
+def staged_report(known: dict, sides: dict, country_tiles: dict) -> dict:
+    """A report for ``map_and_entry`` with the roads of the tiles' inputs
+    (``osm_xac.InputRoads``): what ``early_key`` names."""
+    staged = {t: {"roads": roads} for t, roads in known["inputs"].items()}
+    staged.update(sides=sides, country_tiles=country_tiles)
+    return staged
 
 
 def _module_code(module) -> bytes:
@@ -1127,6 +1166,149 @@ def _entry(disc, report: dict, progress, taken, extracts: str, cut: Optional[str
     return blocks, entry, left
 
 
+# the map and destination entry begin beside the searches of levels 3 and 4 (``_Early``) on
+# a computer with this much memory or more: they take up to 11 GB for a large country, on
+# top of the searches and the layouts. ``NTG1_BESIDE``: 1 begins them whatever the memory,
+# 0 never (the stages one after another, as before).
+BESIDE_MIN_GB = 24
+
+
+def beside_wanted() -> bool:
+    """Whether a build begins destination entry and the map before levels 3 and 4."""
+    import multiprocessing
+    from . import memory
+    choice = os.environ.get("NTG1_BESIDE", "")
+    if choice == "0" or not memory.can_fork() or multiprocessing.current_process().daemon:
+        return False
+    return choice == "1" or (memory.total() or 0) >= BESIDE_MIN_GB << 30
+
+
+class _Early:
+    """Destination entry and the map of a build, begun in a process of their own as soon
+    as the tiles' inputs are made: hours before the routing result on a large disc
+    (levels 3 and 4 searched over each region, then every tile laid out), and all they
+    read of it is each tile's roads and area, which the inputs have (``early_key``).
+
+    ``begin`` starts them (``make(key, staged report, say)`` in the other process, which
+    leaves its results in the build cache under the key), ``ready`` waits for them at the
+    end of the build, ``stop`` ends them (a round of splits: the tiles are others now).
+    The other process is a process group of its own, so that ``stop`` ends all it has
+    started; it ends itself when this process is gone."""
+
+    def __init__(self, make, key_of, progress=None):
+        self.make, self.key_of, self.progress = make, key_of, progress
+        self.key = self.child = self.reader = None
+        self.result = None              # (True, None) or (False, why) once it has ended
+
+    def begin(self, known: dict, country_tiles: dict) -> None:
+        import gc
+        import multiprocessing
+        import threading
+        import traceback
+        from . import memory
+        self.stop()
+        key = self.key_of(known, country_tiles)
+        if key is None:                 # both are in the cache
+            return
+        staged = staged_report(known, known["sides"], country_tiles)
+        graphs = known["graphs"]
+        ctx = multiprocessing.get_context("fork")
+        r, w = ctx.Pipe(duplex=False)
+        parent = os.getpid()
+
+        def work():
+            r.close()
+            os.setpgrp()
+            _end_with(parent)
+            try:
+                self.make(key, staged, graphs, lambda line: w.send((None, str(line))))
+                w.send((True, None))
+            except BaseException as e:
+                w.send((False, "%s: %s\n%s" % (type(e).__name__, e, traceback.format_exc())))
+            w.close()
+        gc.collect()
+        gc.freeze()                     # as ``memory.apart``: the other's collector copies nothing of ours
+        try:
+            child = ctx.Process(target=work)
+            child.start()
+        except OSError as e:            # no process to be had: the stages after the layouts, as before
+            r.close()
+            w.close()
+            if self.progress:
+                self.progress("destination entry and the map could not begin beside the searches (%s)" % e)
+            return
+        finally:
+            if not memory._APART:
+                gc.unfreeze()
+        w.close()
+        self.key, self.child, self.result = key, child, None
+
+        def read():
+            try:
+                while True:
+                    ok, said = r.recv()
+                    if ok is not None:
+                        self.result = (ok, said)
+                        break
+                    if self.progress:
+                        self.progress("beside the searches: %s" % said)
+            except (EOFError, OSError):
+                self.result = (False, "the process ended without a result (out of memory, or stopped)")
+            finally:
+                r.close()
+        self.reader = threading.Thread(target=read, daemon=True)
+        self.reader.start()
+        if self.progress:
+            self.progress("destination entry and the map begin now, beside levels 3 and 4 and the layouts "
+                          "(NTG1_BESIDE=0 builds them after, as before)")
+
+    def stop(self) -> None:
+        """End what ``begin`` started, if it still runs."""
+        import signal
+        child, self.child, self.key = self.child, None, None
+        if child is None:
+            return
+        if child.is_alive():
+            try:
+                os.killpg(child.pid, signal.SIGKILL)        # all it started
+            except (ProcessLookupError, PermissionError):
+                pass
+            child.kill()
+        child.join()
+        self.reader.join()
+
+    def ready(self, key: str) -> bool:
+        """Wait for the stages begun under ``key``: whether they are in the cache now.
+        Anything begun under another key is stopped."""
+        if self.child is None or self.key != key:
+            self.stop()
+            return False
+        if self.child.is_alive() and self.progress:
+            self.progress("waiting for destination entry and the map, begun beside the searches")
+        self.reader.join()
+        self.child.join()
+        ok, why = self.result or (False, "no result")
+        self.child = self.key = None
+        if not ok and self.progress:
+            self.progress("destination entry and the map beside the searches ended early, made now: %s"
+                          % why.strip().splitlines()[0])
+        return ok
+
+
+def _end_with(parent: int) -> None:
+    """In a process that leads a process group: end the whole group once the process
+    ``parent`` is not its parent any more (that one was stopped, or has crashed)."""
+    import signal
+    import threading
+    import time
+
+    def watch():
+        while os.getppid() == parent:
+            time.sleep(2)
+        os.killpg(0, signal.SIGKILL)
+    threading.Thread(target=watch, daemon=True).start()
+
+
 def build(disc, codes, keep_regions=None, report: Optional[dict] = None, progress=None, workers: int = WORKERS,
           cache: Optional[str] = None, extracts: str = EXTRACT_DIR, splits=(), licence: bool = True,
           remember: Optional[str] = None, fresh_splits: bool = False):
@@ -1159,8 +1341,69 @@ def build(disc, codes, keep_regions=None, report: Optional[dict] = None, progres
             lambda phase, i, n, name: P.update(progress, "renumber", i, n)) if isinstance(progress, P.Tracker) else None)
         P.finish(progress, "renumber")
         view = overlay(disc, base)
+    more = (sorted(keep_regions or ()), getattr(disc, "path", None))
+    stage_cache = os.path.expanduser(cache or os.path.join(BUILD_DIR, "-".join(codes)))
+    early = None
+    if beside_wanted():
+        def key_of(known, country_tiles):
+            key = early_key(known, country_tiles, extracts, *more)
+            return None if all(os.path.exists(os.path.join(stage_cache, "%s-%s.pkl" % (stage, key)))
+                               for stage in ("entry", "map")) else key
+
+        def make(key, staged, graphs, say):
+            from . import osm_xac
+            for t, name in graphs.items():          # the areas that waited in the cache
+                staged["sides"][t] = osm_xac._load(name, stage_cache)[0]
+            # with half the workers: the searches and the layouts have the others
+            map_and_entry(view, staged, say, extracts=extracts, cache=stage_cache, key=key,
+                          cut=os.path.join(stage_cache, "clips"), workers=max(1, workers // 2))
+        early = _Early(make, key_of, progress)
+    try:
+        return _build(disc, view, base, codes, keep_regions, report, progress, workers, cache, extracts, splits, licence,
+                      remember, fresh_splits, early, more, started)
+    finally:
+        if early is not None:
+            early.stop()
+
+
+def _stages(view, report: dict, replaced: dict, added: dict, progress, extracts: str, cache: str, workers: int,
+            early, more: tuple) -> tuple:
+    """``map_and_entry`` for a build whose routing is done. With ``early`` (``_Early``)
+    and every tile's roads left by its layout as the tile's input has them
+    (``report["input_roads"]``), they are made from the inputs, under ``early_key``: in
+    the cache already where ``early`` had the time beside the searches and the layouts.
+    Otherwise from the tiles as laid out, under ``stage_key``, as before."""
+    known = report.get("input_roads") if early is not None else None
+    if known is not None and len(known["same"]) == len(known["names"]):
+        key = early_key(known, report["country_tiles"], extracts, *more)
+        early.ready(key)
+        staged = staged_report(known, report["sides"], report["country_tiles"])
+        tiles, blocks = map_and_entry(view, staged, progress, extracts=extracts, cache=cache, key=key,
+                                      cut=os.path.join(cache, "clips"), workers=workers)
+        report["sides"] = staged["sides"]
+        report["entry"], report["map"] = staged["entry"], staged.get("map")
+    else:
+        if early is not None:
+            early.stop()
+            if known is not None and progress:
+                changed = sorted(set(known["names"]) - set(known["same"]))
+                progress("the layout changed the roads of %d tiles (%s): destination entry and the map are made "
+                         "from the tiles as laid out" % (len(changed), ", ".join(changed[:8])))
+        key = stage_key(replaced, added, report, extracts, *more)
+        tiles, blocks = map_and_entry(view, report, progress, extracts=extracts, cache=cache, key=key,
+                                      cut=os.path.join(cache, "clips"), workers=workers)
+    report["stage_key"] = key
+    return tiles, blocks
+
+
+def _build(disc, view, base, codes, keep_regions, report, progress, workers, cache, extracts, splits, licence,
+           remember, fresh_splits, early, more, started):
+    """``build`` from the routing on."""
+    from . import progress as P
+    from . import subset
     replaced, added, extra = build_routing(view, codes, report, progress, workers, cache, extracts, splits=splits,
-                                           remember=remember, fresh=fresh_splits, keep_regions=keep_regions)
+                                           remember=remember, fresh=fresh_splits, keep_regions=keep_regions,
+                                           early=early)
     if keep_regions is not None:
         # members of left-out regions keep their old numbering on the view, and the build may
         # have touched them (global POI references): they leave the disc in any case
@@ -1169,10 +1412,7 @@ def build(disc, codes, keep_regions=None, report: Optional[dict] = None, progres
         replaced = {k: v for k, v in replaced.items() if k not in set(removed)}
         report["left_out_members_touched"] = dropped
     cache = os.path.expanduser(cache or os.path.join(BUILD_DIR, "-".join(codes)))
-    key = stage_key(replaced, added, report, extracts, sorted(keep_regions or ()), getattr(disc, "path", None))
-    report["stage_key"] = key
-    tiles, blocks = map_and_entry(view, report, progress, extracts=extracts, cache=cache, key=key,
-                                  cut=os.path.join(cache, "clips"), workers=workers)
+    tiles, blocks = _stages(view, report, replaced, added, progress, extracts, cache, workers, early, more)
     P.start(progress, "assemble", None, "assembling the disc")
     # the subset builder's phases: the routing members, the map, destination entry
     share = {"xac": (0.0, 0.5), "gdb": (0.5, 0.45), "lit": (0.95, 0.05)}

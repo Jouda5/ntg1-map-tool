@@ -2302,8 +2302,7 @@ def build(disc, tile: str, osm, sides, include=None, report: Optional[dict] = No
     # the roads as built, for the map and the destination entry of the same area
     # (``gdb_country``, ``lit_country``): ends, attribute word, pair words, OSM tags
     # (not the disc's ferries: the map keeps their lines, ``gdb_country.is_road``)
-    report["roads"] = [(nt.tile.nodes[l.a], nt.tile.nodes[l.b], l.word, tuple(l.pair), nt.link_info[lid]["tags"])
-                       for lid, l in nt.tile.links.items() if not nt.link_info[lid].get("ferry")]
+    report["roads"] = tile_roads(nt)
 
     old_secs = disc.inspect(m1).sections
     old_vo = [s.offset for s in old_secs if s.name == "VEKTORBLOCK"]
@@ -3451,6 +3450,48 @@ def _cached(name: str, make, directory: Optional[str] = None):
     return value
 
 
+def tile_roads(nt) -> list:
+    """The roads of a tile's input for the map and destination entry: [(end, end, attribute
+    word, pair words, OSM tags)], without the disc's ferries (``build``'s
+    ``report["roads"]``)."""
+    return [(nt.tile.nodes[l.a], nt.tile.nodes[l.b], l.word, tuple(l.pair), nt.link_info[lid]["tags"])
+            for lid, l in nt.tile.links.items() if not nt.link_info[lid].get("ferry")]
+
+
+def roads_print(roads) -> bytes:
+    """What names a tile's roads (``tile_roads``) in their order, apart from the bits of
+    the highest level a road is on (``TOP_LEVEL``), which the searches of levels 3 and 4
+    decide and neither the map nor destination entry reads: the same for a tile's input
+    (``InputRoads``) and for the tile as laid out where the layout left the roads as they
+    came."""
+    import hashlib
+    h = hashlib.sha256()
+    texts = {}                          # one text for each tags object: the roads of a way share theirs
+    for a, b, word, pair, tags in roads:
+        text = texts.get(id(tags))
+        if text is None:
+            text = texts[id(tags)] = repr(sorted(tags.items())).encode() if tags else b"-"
+        h.update(repr((a, b, word & ~TOP_LEVEL, pair)).encode())
+        h.update(text)
+    return h.digest()
+
+
+class InputRoads:
+    """A tile's roads as its input in the build cache has them (``tile_roads`` of the
+    input with the classes chosen over the group), read when they are iterated: what the
+    map and destination entry can be made from before the tile is laid out
+    (``build_group``, ``before_levels``)."""
+
+    def __init__(self, cache: str, name: str, classes: dict):
+        self.cache, self.name, self.classes = cache, name, classes
+
+    def touch(self) -> None:
+        used(os.path.join(self.cache, self.name + ".pkl"))
+
+    def __iter__(self):
+        return iter(tile_roads(apply_classes(_load(self.name, self.cache), self.classes)))
+
+
 class KeptRoads:
     """A tile's built roads (``build``'s ``report["roads"]``) in a file of the build
     cache, read when they are iterated: a country's roads (GBs as objects) are in memory
@@ -4006,8 +4047,9 @@ def _input_job(t):
     in its input: unless it is a half of a split tile, its level-2 links. With a cache
     these are kept there, and the result is (the tile's ``_GroupTile`` for the level-2
     links, the level-2 links, the first link at each new border node, the old border nodes
-    whose road has changed, the ferries' levels and ends: ``ferry_levels``); without one,
-    (the level-2 links, the ferries' levels and ends)."""
+    whose road has changed, the ferries' levels and ends: ``ferry_levels``, and
+    ``roads_print`` of the input's roads); without one, (the level-2 links, the ferries'
+    levels and ends)."""
     cuts = _JOB["graphs"][t]
     if _JOB["cache"] is None:
         nt = _JOB["inputs"][t]                          # build_group has put the classes in
@@ -4027,7 +4069,7 @@ def _input_job(t):
         return make(), (ferries, ends)
     level2 = _cached(_input_name(t, cuts.new_border, cuts.moved), make)
     return (_GroupTile(nt.tile, level2 if level2 is not None else set(nt.tile.links)), level2, _link_at(nt),
-            _changed_at(nt), (ferries, ends))
+            _changed_at(nt), (ferries, ends), roads_print(tile_roads(nt)))
 
 
 def _quay_job(t):
@@ -4241,7 +4283,7 @@ def _level_groups(disc, tiles: list, whole: dict) -> list:
 def build_group(disc, tiles: list, osm, include=None, simplify_m: Optional[float] = None,
                 report: Optional[dict] = None, spare: Optional[list] = None, progress=None,
                 halves: Optional[dict] = None, workers: int = 1, clips: Optional[dict] = None,
-                cache: Optional[str] = None, max_links: Optional[int] = None) -> dict:
+                cache: Optional[str] = None, max_links: Optional[int] = None, before_levels=None) -> dict:
     """New member bytes for several tiles from OSM, a country for example (``tiles``:
     names like ``ED722_LU00``). The tiles are built one after the other, each against the
     result so far, so they point at each other's new border nodes.
@@ -4279,7 +4321,16 @@ def build_group(disc, tiles: list, osm, include=None, simplify_m: Optional[float
     spent on a build that cannot fit). A tile that passes and still needs more blocks
     than it may have stops the build with ``TileTooLarge`` before the layout, together
     with every other such tile (``too_large``). Tiles OSM has no road for stop it with
-    ``TilesWithoutRoads``: they are for the caller to leave out."""
+    ``TilesWithoutRoads``: they are for the caller to leave out.
+
+    ``before_levels`` (with a ``cache``): called once the tiles' inputs are made and their
+    sizes checked, before the searches of levels 3 and 4, with {"names": {tile: the name of
+    its input in the cache}, "inputs": {tile: ``InputRoads``}, "prints": {tile:
+    ``roads_print`` of them}, "sides": {tile: its area, or None}, "graphs": {tile: the cache
+    name its area is read from, ``_load(name)[0]``}}: all that the map and destination
+    entry need of the tiles, hours before they are laid out. ``report["input_roads"]`` is
+    then {"names", "inputs", "prints"} again and "same": the tiles whose
+    layout left the roads as the input has them (``roads_print``)."""
     from . import higher_levels as hl
     from .costs import CostTables
     from .xac_relayout import overlay
@@ -4383,7 +4434,7 @@ def build_group(disc, tiles: list, osm, include=None, simplify_m: Optional[float
         _JOB.update(sides=sides, graphs=graphs)
         # each tile's input (kept in the cache when there is one: what the search over the
         # group needs of it is its _GroupTile), its level-2 links, its new border nodes' links
-        inputs, group, level2, link_at, changed, ferries = {}, {}, {}, {}, {}, {}
+        inputs, group, level2, link_at, changed, ferries, prints = {}, {}, {}, {}, {}, {}, {}
 
         def input_done(t, result):
             l2 = result if cache is None else result[1]
@@ -4472,7 +4523,7 @@ def build_group(disc, tiles: list, osm, include=None, simplify_m: Optional[float
                 level2[t], ferries[t] = result
                 group[t], link_at[t], changed[t] = inputs[t].tile, _link_at(inputs[t]), _changed_at(inputs[t])
             else:
-                group[t], level2[t], link_at[t], changed[t], ferries[t] = result
+                group[t], level2[t], link_at[t], changed[t], ferries[t], prints[t] = result
         # a ferry that ends at a border node whose roads are the next tile's (a quay): that
         # tile has the landing's loop of road on the ferry's levels (``ferry_levels``)
         ends = {t: ferries[t][1] for t in tiles}
@@ -4549,6 +4600,15 @@ def build_group(disc, tiles: list, osm, include=None, simplify_m: Optional[float
                             marks.append((t, n, level))
                         elif not _placeholder(group[t].border[n], level):
                             tails.add((t, n, level))
+        known = None
+
+        def early_roads() -> dict:
+            """What ``before_levels`` is given, and ``report["input_roads"]`` at the end."""
+            names = {t: _input_name(t, new_border[t], moved[t]) for t in tiles}
+            bases = {t: _base_name(t, new_border[t], moved[t]) for t in tiles}
+            graph_names = {t: _graph_name(t) for t in tiles if sides[t] is None}
+            return {"names": names, "inputs": {t: InputRoads(cache, bases[t], classes.get(t, {})) for t in tiles},
+                    "prints": dict(prints), "sides": dict(sides), "graphs": graph_names}
         chosen, early = {t: ({0: frozenset(quays[t].items())} if t in quays else {}) for t in tiles}, None
         saved, hl.WORKERS = hl.WORKERS, max(workers, 1)     # the searches over the group
         saved_threads, hl.THREADS = hl.THREADS, hl.search_threads()     # the compiled ones: by the cores
@@ -4612,6 +4672,10 @@ def build_group(disc, tiles: list, osm, include=None, simplify_m: Optional[float
                                        "levels 3 and 4 take: %s" % "; ".join("%s about %d bytes, up to %d blocks" % (t, b, k)
                                                                              for t, (b, k) in over))
 
+            if cache is not None:
+                known = early_roads()
+                if before_levels is not None:
+                    before_levels(dict(known))
             # the disc chooses levels 3 and 4 per region (L3 GRUPPEN in ED722.xah are the 16
             # regions): tiles of different regions are searched apart, so a crossing between
             # two regions stays an outer border node of both (a split half: its parent's)
@@ -4801,7 +4865,7 @@ def build_group(disc, tiles: list, osm, include=None, simplify_m: Optional[float
 
             def kept():
                 own, state, rep = make()
-                return own, state, dict(rep, roads=roads.keep(rep["roads"]))
+                return own, state, dict(rep, roads_print=roads_print(rep["roads"]), roads=roads.keep(rep["roads"]))
             return numbers_in(_cached(name, kept, cache)[2])
         except xac_tile.TooMuchData as e:
             return str(e)
@@ -4924,7 +4988,7 @@ def build_group(disc, tiles: list, osm, include=None, simplify_m: Optional[float
 
                 def kept_apart(roads=roads):
                     new, rep = lay_out()
-                    rep = dict(rep, roads=roads.keep(rep["roads"]))
+                    rep = dict(rep, roads_print=roads_print(rep["roads"]), roads=roads.keep(rep["roads"]))
                     return new, rep
                 if not os.path.exists(roads.path) and os.path.exists(os.path.join(cache, name + ".pkl")):
                     os.remove(os.path.join(cache, name + ".pkl"))       # the roads' file went without it
@@ -4991,6 +5055,9 @@ def build_group(disc, tiles: list, osm, include=None, simplify_m: Optional[float
                 sides[t] = _load(_graph_name(t))[0]
         _JOB.clear()
     report["sides"] = sides
+    if known is not None:               # for the map and destination entry made from the inputs
+        report["input_roads"] = {"names": known["names"], "inputs": known["inputs"], "prints": known["prints"],
+                                 "same": sorted(t for t in tiles if report[t].get("roads_print") == prints.get(t, b""))}
     report["new_border_levels"] = dict(collections.Counter(max(lv for lv in (1, 2, 3, 4)
                                                                if all(lv in report[t]["new_border"][key_of[(t, n)]] for t, n in v))
                                                            for v in pairs))
