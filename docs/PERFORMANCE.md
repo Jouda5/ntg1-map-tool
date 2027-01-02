@@ -1355,6 +1355,194 @@ SHA-256 `40eb8f0d…2145e`).
   (`f991f1395028…edb6b6288`, 13 min 06 s), and so does the build with
   `NTG1_SIZES=both` as well on the final code (Dec 29; its networks 1.59
   to 3.63 % under their counts).
+- **The searches of levels 3 and 4 with runs of links joined** (Dec 31;
+  `route_search.c`, `native.search_joined`, `higher_levels.transit_marks`).
+  Since the old disc's junctions are search ends (PR 51, Dec 29) a region
+  is searched from ten to twenty times as many nodes: 158,252 searches
+  for level 3 of Belgium, the Netherlands, Luxembourg and Denmark, and
+  346,588 for Austria with region 6, where level 3 took about 9.5 of the
+  build's 20 hours (Mac Pro, 18 threads, Dec 31). The cost is the ends
+  times the size of the region, for each of its 14 to 16 parts.
+  86 to 93 % of the nodes of such a network are plain: two links of the
+  part meet, no search starts or ends there and no turn is forbidden.
+  A state entered at a plain node has one state before it, so its cost
+  follows from that one alone. The joined plan keeps the states entered
+  at the other nodes, each with its run to the next such node, and the
+  search walks a run with the same additions in the same order, with no
+  queue between: the costs are the old search's to the last bit, on a
+  sixth of the records.
+  What the costs do not settle is which state comes before one that two
+  states reach at exactly the same cost: there the order of the old
+  queue decides. That order follows from the costs too (Jan 1). The queue
+  gives out states by cost and, at one cost, in the order they were put
+  in; a state is put in while the state before it is taken out, the
+  states of one node in their order, and a source's own states first of
+  all. So of two states that reach a third at one cost, the old search
+  kept the one taken out first, and which that is shows when both routes
+  are walked back until their costs differ (`first` and `settle` in
+  `route_search.c`). The joined search keeps every such tie of a source
+  and settles those on the routes it marks, while it traces them. A
+  source is given back to the plan search only when that takes more than
+  4,000,000 steps or goes 64 ties deep (`higher_levels.JOINED`, and the
+  line "level 3 over the group" of the log, count both). So the marks
+  are the old search's, link for link. `NTG1_SEARCH=plan` is the search
+  without the runs, `NTG1_SEARCH=both` searches on the arrays as well and
+  demands the same marks.
+  The first version (Dec 31) gave back every source with a tie on a
+  route it marks. On the west disc that was 1,446 of 158,252 searches; in
+  the large network of the central disc (region 6, 296,162 searches) it
+  was all but 64, so that disc gained nothing (Jan 1: 94,731 of 346,590
+  searches after 2 h 23 min, master's pace, and the run was stopped).
+  Measured on Jan 1 with the ties settled, beside a running build (6
+  threads at priority 10, so only the ratios count), on the four
+  networks of the west disc's level 3, joined against the plan:
+  Luxembourg 2.0 to 2.7 s against 12.0 s, Denmark 20 to 24 s against
+  111 s, the Netherlands 233 to 237 s against 1,175 s (69,771 searches,
+  150,986 links), Belgium 221 to 237 s against 1,155 s (63,045 searches,
+  163,036 links). The marks are the plan's on all four and no source is
+  given back.
+  The central disc (regions 4 and 6, 698 tiles after ED722_PL23 was
+  split), its second round of levels 3 and 4 searched again on a copy of
+  the cache of the build of master `02c4a5a`: level 3 in 1 h 43 min and
+  level 4 in 4 min, on 8 threads at the lowest priority beside another
+  build with 14 workers, against 8 h 05 min and 17 min in the build of
+  master with the computer to itself. None of the 346,590 and 47,910
+  searches was given back. 696 of the 698 tiles have master's links,
+  link for link (those tiles are the same in both of master's rounds).
+  The split tile and its new half ED722_ZZ4I were compared by count
+  only, because master's last `group-….pkl` was deleted with its cache
+  before the run ended: 3,814 and 2,840 links of level 3, 787 and 126 of
+  level 4, and 9,502 and 1,678 links of PL23 other than in round 1, as
+  in master's. Totals 2,111,349 and 696,065 links.
+  Checked on Dec 31 and Jan 1 with the first version, on master
+  `02c4a5a`: the Luxembourg build from its clips alone
+  (`osm-regions ISO 3`) writes the same image on master and on this
+  change with `NTG1_SEARCH=both` (`b14866944f7d…b352a1eb`, 25 min 36 s
+  and 25 min 57 s on two workers beside another build). Levels 3 and 4 of
+  the whole west disc (regions 1, 2, 3 and 7, 165 tiles), searched again
+  on a copy of the cache of that day's build of master, are that
+  build's, link for link (the `group-….pkl` of both caches: 411,622
+  links of level 3 and 273,856 of level 4).
+  773 unit tests pass (`tests/test_search_joined.py`: roads cut into
+  runs, one-way and closed links, dead ends, forbidden turns, and
+  lattices where many routes cost the same and no source is given
+  back). A script outside the repository searched 300 random lattices
+  of that kind, 4 to 11 across, a third with every link of one class
+  and a third with forbidden turns, joined and on the arrays: the same
+  marks on all, 39,322 searches, none given back. Not measured: a whole build of a large disc with the
+  computer to itself, and France.
+- **A build says when no module runs compiled** (Dec 31;
+  `compiled.told`). The compiled modules of PR 54 take about 15 % off a
+  build, and a week after they were merged no clone that builds discs on
+  the Mac Pro had them (`ntg1/_compiled` empty): a build that runs as
+  Python looked like any other in its log. Now its second line says "the
+  modules run as Python: none is compiled here", or how many run
+  compiled. To have them: `~/.venvs/ntg1-cython/bin/python -m ntg1
+  build-modules` in the clone, between builds (a build that is running
+  must not have its modules changed under it).
+- **A build starts with the splits of the build before** (Jan 2;
+  `osm_country.build_routing`, `splits_file`, `read_splits`,
+  `write_splits`). A tile that turns out too large is split and the
+  group is built again from its road graphs on, in up to three kinds of
+  rounds: more links than a tile can hold (known once the roads are
+  read), too much data for a tile's blocks (known after level 2), and a
+  level's unit over its block (known only after the searches of levels 3
+  and 4, which then run again). The central disc made 163 splits that
+  way on Dec 31 and Jan 1: the second round took 35 min, and the late
+  split of `ED722_PL23` cost the searches a second time (8 h 22 min on
+  master, 1 h 47 min with the joined search) with 48 min of layouts and
+  20 min of the stages between. Germany with Switzerland made 171, with
+  55 min for its second round.
+  A build now writes the splits it made, in their order, into a small
+  text file outside the build cache (`~/.cache/ntg1/splits`,
+  `NTG1_SPLITS_DIR`; 1.6 KB for the central disc, 0.5 KB for the west
+  disc), named by the disc's tile table, the countries and the regions
+  kept, and the next build of the same selection starts with them
+  (`--splits` given to a build comes first; `--fresh-splits` builds
+  without the file). The file is written after every round, so a build
+  that is stopped leaves what it found. Nothing else has to stay: the
+  build cache can go as before.
+  With the same extracts and code the build that starts with the splits
+  is the build that found them, from its last round on: the same image.
+  Where a tile has become smaller since (newer extracts, a change to
+  what is kept of OSM), it stays split, which is the same roads in two
+  tiles where one would do; a tile that has grown is split as before.
+  A list the build cannot go on with (any `InvalidError` before the
+  routing is done) is left aside and the build starts again without it.
+  The app's builds keep theirs too (`ntg1app/osm.py`, `splits_dir`: the
+  folder `splits` beside the build caches); it has no switch to build
+  without the file, so there the file is deleted by hand.
+  Checked on Luxembourg (`osm-regions ISO 3`, two builds from empty
+  caches with an empty splits folder at first, four workers at the
+  lowest priority beside another build): the first
+  finds `LU00` too large after 2 min 16 s and builds again with it
+  split, the second starts with that split and has one round; both
+  write the image of master and of the joined search
+  (`b14866944f7d…b352a1eb`), in 19 and 18 min. Not measured yet: a
+  rebuild of a large disc with its splits (the saving is read from the
+  logs above). 968 unit tests pass with the source ISO
+  (`tests/test_osm_country.py`: the file, and a build's rounds with and
+  without it).
+- **Destination entry and the map begin beside levels 3 and 4** (Jan 2;
+  `osm_country._Early`, `early_key`, `_stages`, `beside_wanted`;
+  `osm_xac.InputRoads`, `roads_print`, `build_group`'s `before_levels`;
+  item 2 of the list below). The two stages waited for the routing
+  result, and all they read of it is each tile's roads (ends, attribute
+  word, pair words, OSM tags) and area. Both are known once the tiles'
+  inputs are made and their sizes checked: before the searches of levels
+  3 and 4 and before any layout. On the central disc (Dec 31, master)
+  destination entry took 103 min and the map 36, after 8 h 50 min of
+  searches and 76 min of layouts in which most of the 24 threads were
+  idle or busy with one thing.
+  Now `build_group` tells what it knows at that point (`before_levels`:
+  each tile's input in the cache, what names its roads, its area), and
+  the build starts `map_and_entry` on it in a forked process of its own,
+  with half the workers. Their results go into the build cache under a
+  key made of the inputs (`early_key`), and the build finds them there
+  when the routing is done; if the other process is still at work, the
+  build waits for it, and if it failed, the build makes the stages
+  itself.
+  What keeps the image the same:
+  - The roads a layout reports are the roads of its input, except for
+    bits 25-24 of the attribute word (the highest level the road is on),
+    which the searches decide. Neither stage reads those bits
+    (`gdb_country.category` and `segments`: the class, the direction,
+    ramp, tunnel, bridge, roundabout; `lit_update.Roads` and
+    `osm_streets`: no bit of the word). A test holds both to it.
+  - Every layout names its roads without those bits (`roads_print`) and
+    so does every input; the stages made from the inputs are used only
+    where all the tiles agree (`report["input_roads"]["same"]`).
+    Otherwise the build says so and makes them from the tiles as laid
+    out, under `stage_key`, as before.
+  - A round of splits stops what the round before began (the tiles are
+    others), and the key of the new round is another.
+  Where it is off: without `fork` (Windows), in a daemon process, below
+  `BESIDE_MIN_GB` (24 GB) of memory, since the two stages take up to
+  11 GB for a large country on top of the searches and the layouts, and
+  with `NTG1_BESIDE=0`; `NTG1_BESIDE=1` turns it on whatever the memory.
+  Off, a build is as it was (the stages from the tiles as laid out).
+  The other process leads a process group of its own, which `stop` ends
+  as a whole, and it ends itself within two seconds once the build is
+  gone (a build stopped from the app). The time left that a build shows
+  does not know of it: it counts both stages until they are found in
+  the cache.
+  Checked on Luxembourg (`osm-regions ISO 3`, four workers at the lowest
+  priority beside another build): the image is master's
+  (`b14866944f7d…b352a1eb`) from an empty cache, with both stages done
+  beside the searches and the layouts (begun 5 min 03 s into the build,
+  done at 6 min 41 s; the layouts ended at 7 min 39 s), again from that
+  cache, and with `NTG1_BESIDE=0`. The build took 8 min 24 s with the
+  stages beside and 9 min 46 s with them after (one run each).
+  The roads of the inputs against the roads of the layouts, in the
+  cache of a disc built by master's order (Italy and Greece, Jan 2, 503
+  tiles with ferries and 100 splits): the same in every tile, apart from
+  those two bits.
+  986 unit tests pass with the source ISO (`tests/test_stages_beside.py`:
+  18 of them).
+  Not measured: a large disc. The saving there is the time of the two
+  stages (139 min on the central disc, 95 on Germany's) where the
+  searches and layouts last longer than they do, less what the search
+  threads lose to them.
 
 ## Next, by gain
 
@@ -1406,6 +1594,9 @@ named links for each new name 9 s (quadratic), name folding 9 s.
 **1b. Tiles laid out at the same time** (done Dec 17, see "Done").
 
 ### 2. Map and destination entry beside levels 3/4 and layout (about 70 min)
+
+Done on Jan 2 (above: "Destination entry and the map begin beside levels 3
+and 4"). What was planned:
 
 Where: `osm_country.build` → `map_and_entry` after `build_routing`.
 
@@ -1584,7 +1775,8 @@ input built to have ties (see `MatchTests` in
 country: `NTG1_LAYOUTS=both` lays the tiles out at the same time and one
 after another and compares every member, `NTG1_CLASSES=both` searches the
 class networks compiled and in Python, `NTG1_SEARCH=both` searches every
-part of a group on its plan and on the arrays.
+part of a group with its runs joined (on its plan where a source is
+given back, which is rare) and on the arrays.
 
 **Profiling.** cProfile around `osm_xac.build_group` for one or two
 tiles, `workers=1`, `cache=None`, with the tiles' clips from a build

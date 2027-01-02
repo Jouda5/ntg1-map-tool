@@ -168,6 +168,9 @@ PARALLEL_FROM = 64      # ... used only when a search has at least this many bor
 # (``osm_xac.build_group`` sets it): France's level 3 ran on 6 threads of 24 for 2 h 27
 # min a round, and a build without fork (Windows: one worker) on one.
 THREADS = None
+# the searches ``transit_marks`` gave to the search with runs joined, and those of them
+# it left to the search on a plan (two routes of one cost on the way): for the log
+JOINED = [0, 0]
 
 
 def search_threads() -> int:
@@ -552,10 +555,17 @@ def transit_marks(net: PackedGraph, tables: CostTables, levels=(7,), avoid_tunne
 
     A part is searched on a plan of it where the library has that (``native.search_plan``,
     ``route_search.c``: the same search, the part laid out for it once, 1.5 times as
-    fast). ``NTG1_SEARCH=arrays`` searches on the arrays as before; ``NTG1_SEARCH=both``
-    does both for every call and demands the same marks. With turn restrictions the plan
-    holds them too (``native.search_plan_turns``); a library older than that searches on
-    the arrays (``native.through_turns``)."""
+    fast). With turn restrictions the plan holds them too (``native.search_plan_turns``);
+    a library older than that searches on the arrays (``native.through_turns``).
+
+    Before that a part is searched with its runs of links joined, where the library has
+    it (``native.search_joined``: 5 to 8 times as fast again, Dec 31). That search gives
+    back the sources where the order of the queue, which it does not keep, could decide
+    a route (``JOINED``); only those are searched on the plan.
+
+    ``NTG1_SEARCH=plan`` searches on the plan alone, ``NTG1_SEARCH=arrays`` on the arrays
+    as before; ``NTG1_SEARCH=both`` searches on the arrays as well for every call and
+    demands the same marks."""
     import ctypes
     from array import array
     from . import native
@@ -570,6 +580,7 @@ def transit_marks(net: PackedGraph, tables: CostTables, levels=(7,), avoid_tunne
     plan_turns = native.search_plan_turns()
     if turns is not None and plan_turns is None:
         planned = None                  # a library older than a plan with turns: on the arrays
+    joined = native.search_joined() if planned is not None and mode != "plan" else None
     n_links, n_nodes = len(net), len(net.x)
     a, b, word, x, y = net.a, net.b, net.word, net.x, net.y
     primary, bend = tables.primaryValues, tables.auxiliaryValues
@@ -649,31 +660,96 @@ def transit_marks(net: PackedGraph, tables: CostTables, levels=(7,), avoid_tunne
                            ctypes.POINTER(kind))
     fixed = (n_nodes, len(st_link), ptr(st_link, i32), ptr(st_exit, i32), ptr(st_head, dbl), ptr(st_rate, dbl),
              ptr(en_ptr, i32), ptr(en_state, i32), ptr(en_cost, dbl), ptr(ar_ptr, i32), ptr(ar_state, i32))
+    turn_ptrs = tuple(ptr(t, i32) for t in turns) if turns is not None else (None, None, None)
     used = 0
+
+    def spread(names, search, each: int) -> None:
+        """``search`` (names -> (marks, names done)) over ``names`` in pieces, on as many
+        threads as the memory holds at ``each`` bytes a thread; the marks into ``used``."""
+        nonlocal used
+        parts_per_worker = 4 if PROGRESS is None else 32
+        threads = _threads(each + n_links)
+        if threads <= 1 or len(names) < 2 * threads:
+            n = 1 if PROGRESS is None or len(names) < 64 else parts_per_worker
+            for c in (names[k::n] for k in range(n)):
+                if c or n == 1:
+                    marks, done = search(c)
+                    used |= int.from_bytes(marks, "little")
+                    _count(done)
+            return
+        from concurrent.futures import ThreadPoolExecutor, as_completed
+        n = threads * parts_per_worker
+        with ThreadPoolExecutor(threads) as pool:
+            # a piece's result is let go as soon as it is counted in
+            futures = {pool.submit(search, c) for c in (names[k::n] for k in range(n)) if c}
+            for f in as_completed(futures):
+                marks, done = f.result()
+                used |= int.from_bytes(marks, "little")
+                _count(done)
+                futures.discard(f)
+                del f, marks
     for table, border in zip(parts, borders):
         kept = bytearray(kind.translate(table))
         kept_ptr = ptr(kept, u8)
         targets = array("i", [net.border[name] for name in border])
+
+        def arrays(srcs, marks, kept_ptr=kept_ptr, targets=targets) -> int:
+            if turns is None:
+                return through(*fixed, ptr(srcs, i32), len(srcs), ptr(targets, i32), len(targets), kept_ptr, marks)
+            return native.through_turns()(*fixed, ptr(srcs, i32), len(srcs), ptr(targets, i32), len(targets),
+                                          kept_ptr, *turn_ptrs, marks)
+
+        def the_same(srcs, marks, what: str, arrays=arrays) -> None:
+            """NTG1_SEARCH=both: the marks of the search on the arrays from these nodes."""
+            same = (u8 * max(1, n_links))()
+            demand(arrays(srcs, same) == 0, "The route search ran out of memory")
+            demand(bytes(same) == bytes(marks), "The search %s and the search on the arrays differ "
+                   "(NTG1_SEARCH=both): %d and %d links from %d border nodes"
+                   % (what, sum(bytes(marks)), sum(bytes(same)), len(srcs)))
+        # first on a joined plan: the sources whose routes the costs alone settle
+        # (``route_search.c``); the others are left to the search as it was
+        left = border
+        if joined is not None:
+            runs = ctypes.c_void_p()
+            rc = joined[0](*fixed, kept_ptr, *turn_ptrs, ptr(targets, i32), len(targets), ctypes.byref(runs))
+            demand(rc != -1, "The route search ran out of memory")
+            if rc == 0:
+                back = []
+
+                def first(sources, targets=targets, runs=runs, back=back, the_same=the_same) -> tuple:
+                    srcs = array("i", [net.border[name] for name in sources])
+                    marks, redo = (u8 * max(1, n_links))(), (u8 * max(1, len(srcs)))()
+                    rc = joined[1](runs, ptr(srcs, i32), len(srcs), ptr(targets, i32), len(targets), marks, redo)
+                    demand(rc == 0, "The route search ran out of memory")
+                    again = [name for name, r in zip(sources, redo) if r]
+                    if mode == "both":
+                        the_same(array("i", [n for n, r in zip(srcs, redo) if not r]), marks, "with runs joined")
+                    back.extend(again)
+                    return bytes(marks), len(sources) - len(again)
+                try:
+                    spread(border, first, joined[3](runs))
+                finally:
+                    joined[2](runs)
+                JOINED[0] += len(border)
+                JOINED[1] += len(back)
+                back = set(back)
+                left = [name for name in border if name in back]
+        if not left:
+            continue
         plan, each = None, 20 * len(st_link)
         if planned is not None:
             plan = ctypes.c_void_p()
             if turns is None:
                 rc = planned[0](*fixed, kept_ptr, ctypes.byref(plan))
             else:
-                rc = plan_turns(*fixed, kept_ptr, *(ptr(t, i32) for t in turns), ctypes.byref(plan))
+                rc = plan_turns(*fixed, kept_ptr, *turn_ptrs, ctypes.byref(plan))
             demand(rc != -1, "The route search ran out of memory")
             if rc:                              # not a network a plan can hold: on the arrays
                 plan = None
             else:
                 each = planned[3](plan)
 
-        def arrays(srcs, marks, kept_ptr=kept_ptr, targets=targets) -> int:
-            if turns is None:
-                return through(*fixed, ptr(srcs, i32), len(srcs), ptr(targets, i32), len(targets), kept_ptr, marks)
-            return native.through_turns()(*fixed, ptr(srcs, i32), len(srcs), ptr(targets, i32), len(targets),
-                                          kept_ptr, *(ptr(t, i32) for t in turns), marks)
-
-        def search(sources, kept_ptr=kept_ptr, targets=targets, plan=plan) -> bytes:
+        def search(sources, targets=targets, plan=plan, arrays=arrays, the_same=the_same) -> tuple:
             srcs = array("i", [net.border[name] for name in sources])
             marks = (u8 * max(1, n_links))()
             if plan is None:
@@ -682,32 +758,10 @@ def transit_marks(net: PackedGraph, tables: CostTables, levels=(7,), avoid_tunne
                 rc = planned[1](plan, ptr(srcs, i32), len(srcs), ptr(targets, i32), len(targets), marks)
             demand(rc == 0, "The route search ran out of memory")
             if plan is not None and mode == "both":
-                same = (u8 * max(1, n_links))()
-                rc = arrays(srcs, same)
-                demand(rc == 0, "The route search ran out of memory")
-                demand(bytes(same) == bytes(marks), "The search on a plan and the search on the arrays "
-                       "differ (NTG1_SEARCH=both): %d and %d links from %d border nodes"
-                       % (sum(bytes(marks)), sum(bytes(same)), len(srcs)))
-            return bytes(marks)
+                the_same(srcs, marks, "on a plan")
+            return bytes(marks), len(sources)
         try:
-            parts_per_worker = 4 if PROGRESS is None else 32
-            threads = _threads(each + n_links)
-            if threads <= 1 or len(border) < 2 * threads:
-                n = 1 if PROGRESS is None or len(border) < 64 else parts_per_worker
-                for c in (border[k::n] for k in range(n)):
-                    if c or n == 1:
-                        used |= int.from_bytes(search(c), "little")
-                        _count(len(c))
-                continue
-            from concurrent.futures import ThreadPoolExecutor, as_completed
-            n = threads * parts_per_worker
-            with ThreadPoolExecutor(threads) as pool:
-                # a part's result is let go as soon as it is counted in
-                futures = {pool.submit(search, c): len(c) for c in (border[k::n] for k in range(n)) if c}
-                for f in as_completed(futures):
-                    used |= int.from_bytes(f.result(), "little")
-                    _count(futures.pop(f))
-                    del f
+            spread(left, search, each)
         finally:
             if plan is not None:
                 planned[2](plan)

@@ -99,6 +99,16 @@ def _sources() -> list:
     return [SOURCE] + [p for p in MORE_SOURCES if os.path.exists(p)]
 
 
+def search_joined():
+    """(new, search, free, bytes, size) of the library: the search of ``search_plan`` with
+    runs of links joined (``ntg1_joined_new_1`` and the rest, ``route_search.c``), or None
+    when the library is not built, is turned off or was built before it. ``new`` takes the
+    forbidden turns (None three times: none) and the nodes the searches start from and
+    end at; ``search`` marks the sources it leaves to ``search_plan`` in a byte each."""
+    lib = library()
+    return getattr(lib, "_ntg1_search_joined", None) if lib is not None else None
+
+
 def checksum():
     """``ntg1_fldb_crc_1(value, data, words) -> value`` of the library (``fldb_crc.c``),
     or None when the library is not built, is turned off or was built without it."""
@@ -233,6 +243,22 @@ def library():
         plan_turns.argtypes = lib.ntg1_through.argtypes[:11] + [ctypes.POINTER(ctypes.c_uint8), i32, i32, i32,
                                                                 ctypes.POINTER(ctypes.c_void_p)]
     lib._ntg1_plan_turns = plan_turns
+    try:
+        joined_new, joined_search, joined_free, joined_bytes, joined_size = (
+            lib.ntg1_joined_new_1, lib.ntg1_joined_search_1, lib.ntg1_joined_free_1,
+            lib.ntg1_joined_search_bytes_1, lib.ntg1_joined_size_1)
+    except AttributeError:                                      # built before Jan 1
+        lib._ntg1_search_joined = None
+    else:
+        joined_new.restype = joined_search.restype = ctypes.c_int
+        joined_new.argtypes = lib.ntg1_through.argtypes[:11] + [ctypes.POINTER(ctypes.c_uint8), i32, i32, i32,
+                                                                i32, ctypes.c_int32, ctypes.POINTER(ctypes.c_void_p)]
+        joined_search.argtypes = [ctypes.c_void_p, i32, ctypes.c_int32, i32, ctypes.c_int32,
+                                  ctypes.POINTER(ctypes.c_uint8), ctypes.POINTER(ctypes.c_uint8)]
+        joined_free.restype, joined_free.argtypes = None, [ctypes.c_void_p]
+        joined_bytes.restype, joined_bytes.argtypes = ctypes.c_int64, [ctypes.c_void_p]
+        joined_size.restype, joined_size.argtypes = ctypes.c_int64, [ctypes.c_void_p, ctypes.c_int32]
+        lib._ntg1_search_joined = (joined_new, joined_search, joined_free, joined_bytes, joined_size)
     try:
         crc = lib.ntg1_fldb_crc_1
     except AttributeError:                                      # built before the checksum was there

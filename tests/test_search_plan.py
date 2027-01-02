@@ -34,8 +34,9 @@ class SearchPlanTests(unittest.TestCase):
             for levels, avoid in ((hl.ALL_LEVELS, True), ((7,), False), ((7, 2), True)):
                 with mock.patch.dict(os.environ, {"NTG1_SEARCH": "arrays"}):
                     want = hl.transit_marks(packed(g), t, levels, avoid)
-                with mock.patch.dict(os.environ, {"NTG1_SEARCH": ""}):
-                    self.assertEqual(hl.transit_marks(packed(g), t, levels, avoid), want, (seed, levels, avoid))
+                for mode in ("plan", ""):
+                    with mock.patch.dict(os.environ, {"NTG1_SEARCH": mode}):
+                        self.assertEqual(hl.transit_marks(packed(g), t, levels, avoid), want, (seed, levels, avoid))
                 with mock.patch.dict(os.environ, {"NTG1_SEARCH": "both"}):
                     self.assertEqual(hl.transit_marks(packed(g), t, levels, avoid), want, (seed, levels, avoid))
                 marked += sum(want)
@@ -52,8 +53,9 @@ class SearchPlanTests(unittest.TestCase):
                 g.xy[n] = (500.0 * n[0], 500.0 * n[1])
             with mock.patch.dict(os.environ, {"NTG1_SEARCH": "arrays"}):
                 want = hl.transit_marks(packed(g), t, hl.ALL_LEVELS, True)
-            with mock.patch.dict(os.environ, {"NTG1_SEARCH": ""}):
-                self.assertEqual(hl.transit_marks(packed(g), t, hl.ALL_LEVELS, True), want, seed)
+            for mode in ("plan", ""):
+                with mock.patch.dict(os.environ, {"NTG1_SEARCH": mode}):
+                    self.assertEqual(hl.transit_marks(packed(g), t, hl.ALL_LEVELS, True), want, seed)
 
     def test_the_plan_is_used(self):
         needs_plan(self)
@@ -66,7 +68,7 @@ class SearchPlanTests(unittest.TestCase):
             calls.append(args[2])
             return search(*args)
         with mock.patch.object(native, "search_plan", lambda: (new, counted, free, size)), \
-                mock.patch.dict(os.environ, {"NTG1_SEARCH": ""}):
+                mock.patch.dict(os.environ, {"NTG1_SEARCH": "plan"}):      # without: with runs joined first
             hl.transit_marks(packed(g), t, hl.ALL_LEVELS, True)
         self.assertGreater(sum(calls), 100)
         calls.clear()
@@ -146,7 +148,7 @@ class SearchPlanTests(unittest.TestCase):
                     want = hl.transit_marks(net(), t, levels, avoid)
                 self.assertNotEqual(want, hl.transit_marks(packed(g), t, levels, avoid), (seed, levels))
                 with mock.patch.object(native, "search_plan_turns", lambda: counted):
-                    for mode in ("", "both"):
+                    for mode in ("plan", "", "both"):
                         with mock.patch.dict(os.environ, {"NTG1_SEARCH": mode}):
                             self.assertEqual(hl.transit_marks(net(), t, levels, avoid), want, (seed, levels, mode))
                 with mock.patch.object(native, "search_plan_turns", lambda: None):

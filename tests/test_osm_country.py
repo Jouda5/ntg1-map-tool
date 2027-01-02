@@ -290,3 +290,152 @@ class EntryTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class SplitsFileTests(unittest.TestCase):
+    """The splits of a build in a small file for the next build of the same selection."""
+
+    class Table:
+        codes = ["LU00", "LU01", "LU02"]
+
+    tiles = ["ED722_LU00", "ED722_LU01", "ED722_LU02"]
+
+    def test_the_splits_come_back_in_their_order(self):
+        with tempfile.TemporaryDirectory() as d:
+            path = oc.splits_file(d, self.Table, ["LU"], {3})
+            self.assertEqual(oc.read_splits(path, self.Table, self.tiles), [])         # no file yet
+            pairs = [("LU00", "ZZ00"), ("LU02", "ZZ01"), ("ZZ00", "ZZ02"), ("LU00", "ZZ03")]
+            self.assertTrue(oc.write_splits(path, pairs, ["LU"], {3}))
+            self.assertEqual(oc.read_splits(path, self.Table, self.tiles), pairs)
+            self.assertLess(os.path.getsize(path), 1000)
+            self.assertEqual(os.listdir(d), [os.path.basename(path)])                   # no file beside it
+            self.assertTrue(oc.write_splits(path, [], ["LU"], {3}))                     # a build that split nothing
+            self.assertEqual(oc.read_splits(path, self.Table, self.tiles), [])
+
+    def test_each_selection_has_its_own_file(self):
+        class Other:
+            codes = ["LU00", "LU01"]
+        names = {oc.splits_file("/x", self.Table, ["LU"], {3}), oc.splits_file("/x", self.Table, ["LU"], None),
+                 oc.splits_file("/x", self.Table, ["LU", "BE"], {3}), oc.splits_file("/x", self.Table, ["LU"], {3, 4}),
+                 oc.splits_file("/x", Other, ["LU"], {3})}
+        self.assertEqual(len(names), 5)
+        self.assertEqual(oc.splits_file("/x", self.Table, ["LU", "LU"], [3]), oc.splits_file("/x", self.Table, ["LU"], {3}))
+
+    def test_a_list_that_does_not_fit_the_build_is_not_taken(self):
+        with tempfile.TemporaryDirectory() as d:
+            path = os.path.join(d, "s.txt")
+            for pairs in ([("BE00", "ZZ00")],                       # not a tile of this build
+                          [("LU00", "LU01")],                       # a code the disc has
+                          [("LU00", "ZZ00"), ("LU01", "ZZ00")],     # a new code twice
+                          [("ZZ01", "ZZ00")],                       # a piece before it is made
+                          [("LU00", "ZZ00"), ("LU01", "ZZ")]):      # not a code
+                oc.write_splits(path, pairs, ["LU"])
+                self.assertEqual(oc.read_splits(path, self.Table, self.tiles), [], pairs)
+            with open(path, "wb") as f:
+                f.write(b"\xff\xfe not text")
+            self.assertEqual(oc.read_splits(path, self.Table, self.tiles), [])
+
+    def test_a_folder_that_cannot_be_written_stops_nothing(self):
+        with tempfile.TemporaryDirectory() as d:
+            blocked = os.path.join(d, "file")
+            open(blocked, "wb").close()
+            self.assertFalse(oc.write_splits(os.path.join(blocked, "s.txt"), [("LU00", "ZZ00")], ["LU"]))
+
+
+class RememberedSplitsTests(unittest.TestCase):
+    """A build starts with the splits of the build before and cuts its tiles once."""
+
+    def setUp(self):
+        from unittest import mock
+        from ntg1 import osm_xac, tile_split
+        self.disc = support.disc()
+        self.whole, self.split, self.fail = [], [], []
+        self.tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.tmp.cleanup)
+        part = os.path.join(self.tmp.name, "part")
+        open(part, "wb").close()
+        files = {t: part for t in oc.country_tiles(self.disc, "LU")}
+
+        def build_group(disc, tiles, osm, report=None, **options):
+            self.whole.append(list(tiles))
+            raise osm_xac.TileTooLarge(["ED722_LU00", "ED722_LU02"], "too large")
+
+        def split_tiles(disc, pairs, osm, with_tiles=(), report=None, **options):
+            self.split.append(list(pairs))
+            if self.fail:
+                raise self.fail.pop()
+            if len(pairs) == 2:                         # a piece is too large as well
+                raise osm_xac.TileTooLarge(["ED722_ZZ00"], "still too large")
+            return {"ED722.xah": b""}, {}, {}
+        for target, name, value in ((osm_xac, "build_group", build_group), (tile_split, "split_tiles", split_tiles),
+                                    (oc, "clips", lambda *a: files), (oc, "missing_extracts", lambda *a: [])):
+            patch = mock.patch.object(target, name, value)
+            patch.start()
+            self.addCleanup(patch.stop)
+        self.folder = os.path.join(self.tmp.name, "splits")
+        self.three = [("LU00", "ZZ00"), ("LU02", "ZZ01"), ("ZZ00", "ZZ02")]
+
+    def build(self, **options):
+        report, said = {}, []
+        oc.build_routing(self.disc, ["LU"], report, progress=said.append, cache=os.path.join(self.tmp.name, "cache"),
+                         **options)
+        return report, said
+
+    def test_the_next_build_starts_with_them(self):
+        report, _ = self.build(remember=self.folder, keep_regions={3})
+        self.assertEqual(report["split_pairs"], self.three)
+        self.assertEqual(report["splits_remembered"], 0)
+        self.assertEqual((len(self.whole), self.split), (1, [self.three[:2], self.three]))     # three rounds
+        file, = os.listdir(self.folder)
+        with open(os.path.join(self.folder, file)) as f:
+            self.assertEqual([l.strip() for l in f if not l.startswith("#")], ["LU00:ZZ00", "LU02:ZZ01", "ZZ00:ZZ02"])
+        del self.whole[:], self.split[:]
+        report, said = self.build(remember=self.folder, keep_regions={3})
+        self.assertEqual(report["split_pairs"], self.three)                 # the same splits, the same codes
+        self.assertEqual(report["splits_remembered"], 3)
+        self.assertEqual((self.whole, self.split), ([], [self.three]))      # one round
+        self.assertTrue(any("3 splits of the build before" in s for s in said))
+        self.assertEqual(report["country_tiles"]["LU"][-3:], ["ED722_ZZ00", "ED722_ZZ01", "ED722_ZZ02"])
+
+    def test_not_without_the_folder_not_when_told_and_not_for_another_selection(self):
+        self.build(remember=self.folder, keep_regions={3})
+        for options in ({}, dict(remember=self.folder, keep_regions={3}, fresh=True),
+                        dict(remember=self.folder, keep_regions=None)):
+            del self.whole[:], self.split[:]
+            report, _ = self.build(**options)
+            self.assertEqual((len(self.whole), len(self.split), report["splits_remembered"]), (1, 2, 0), options)
+        self.assertEqual(len(os.listdir(self.folder)), 2)                   # the other selection's own file
+
+    def test_splits_given_to_the_build_come_first(self):
+        from ntg1.subset import tile_table
+        table = tile_table(self.disc)
+        file = oc.splits_file(self.folder, table, ["LU"], {3})
+        oc.write_splits(file, self.three, ["LU"], {3})
+        report, _ = self.build(remember=self.folder, keep_regions={3}, splits=[("LU01", "ZZ00")])
+        self.assertEqual(self.split, [[("LU01", "ZZ00")]])
+        self.assertEqual((report["split_pairs"], report["splits_remembered"]), ([("LU01", "ZZ00")], 0))
+        self.assertEqual(oc.read_splits(file, table, oc.country_tiles(self.disc, "LU")), [("LU01", "ZZ00")])
+
+    def test_a_build_that_is_stopped_leaves_what_it_found(self):
+        self.fail.append(KeyboardInterrupt())
+        with self.assertRaises(KeyboardInterrupt):
+            self.build(remember=self.folder, keep_regions={3})
+        del self.whole[:], self.split[:]
+        report, _ = self.build(remember=self.folder, keep_regions={3})
+        self.assertEqual((self.whole, self.split, report["splits_remembered"]), ([], [self.three[:2], self.three], 2))
+
+    def test_a_list_the_build_cannot_go_on_with_is_left_aside(self):
+        from ntg1.core import InvalidError
+        self.build(remember=self.folder, keep_regions={3})
+        del self.whole[:], self.split[:]
+        self.fail.append(InvalidError("no such split line"))
+        report, said = self.build(remember=self.folder, keep_regions={3})
+        self.assertEqual((len(self.whole), self.split), (1, [self.three, self.three[:2], self.three]))
+        self.assertEqual((report["split_pairs"], report["splits_remembered"]), (self.three, 0))
+        self.assertTrue(any("left aside" in s for s in said))
+
+    def test_the_build_s_own_error_stays_an_error(self):
+        from ntg1.core import InvalidError
+        self.fail.append(InvalidError("no block numbers"))
+        with self.assertRaises(InvalidError):
+            self.build(remember=self.folder, keep_regions={3})

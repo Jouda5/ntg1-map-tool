@@ -114,6 +114,14 @@ def build_cache(codes) -> str:
     return os.path.join(paths.cache_dir(), "build", "-".join(codes))
 
 
+def splits_dir() -> str:
+    """Where a build keeps the tile splits it made, for the next build of the same
+    selection (``ntg1.osm_country.splits_file``: a text file of a few KB a selection).
+    Outside the build caches, which the user may delete."""
+    from . import paths
+    return os.path.join(paths.cache_dir(), "splits")
+
+
 def phases(opts: dict) -> list:
     keys = ["prepare", "roads", "mapentry", "write"] + (["verify"] if opts["verify"] else [])
     return [(k, WEIGHTS[k]) for k in keys]
@@ -317,10 +325,11 @@ def _child(conn, source: str, regions: list, path: str, keep_trailing: bool, cac
         tracker = AppTracker(sink=lambda s: send(("line", str(s))), decorate=False,
                              status_file=os.path.join(cache, "progress.json"), on_status=status)
         if countries is None:
-            builder = oc.build_regions(disc, set(regions), report, progress=tracker, cache=cache, extracts=extracts)
+            builder = oc.build_regions(disc, set(regions), report, progress=tracker, cache=cache, extracts=extracts,
+                                       remember=splits_dir())
         else:                               # some countries keep the disc's own data
             builder = oc.build(disc, list(countries), None if regions is None else set(regions), report,
-                               progress=tracker, cache=cache, extracts=extracts)
+                               progress=tracker, cache=cache, extracts=extracts, remember=splits_dir())
         tracker("splits %s, %s new border pairs, %d extra blocks" % (
             report.get("split_pairs"), report.get("new_border_pairs"),
             sum(len(v) for v in report.get("extra_blocks", {}).values())))

@@ -329,7 +329,8 @@ def split(disc, parent: str, code: str, osm, include=None, simplify_m: Optional[
 
 def split_tiles(disc, pairs: list, osm, include=None, simplify_m: Optional[float] = None, with_tiles=(),
                 lines: Optional[dict] = None, report: Optional[dict] = None, progress=None, workers: int = 1,
-                cache: Optional[str] = None, clips: Optional[dict] = None, max_links: Optional[int] = None) -> tuple:
+                cache: Optional[str] = None, clips: Optional[dict] = None, max_links: Optional[int] = None,
+                before_levels=None) -> tuple:
     """``split`` for several tiles at once: ``pairs`` is [(parent code, new code)]; all
     pieces and ``with_tiles`` are built together. Each pair halves the tile ``parent`` as
     it is at that point of the list: a parent may be a tile split before in the list (the
@@ -451,7 +452,7 @@ def split_tiles(disc, pairs: list, osm, include=None, simplify_m: Optional[float
         clips = dict(clips, **{"ED722_" + code: clips["ED722_" + root[code]] for _, code in pairs})
     built = osm_xac.build_group(view, order + list(with_tiles), osm, include=include, simplify_m=simplify_m,
                                 report=report, spare=spare, progress=progress, halves=halves, workers=workers,
-                                cache=cache, clips=clips, max_links=max_links)
+                                cache=cache, clips=clips, max_links=max_links, before_levels=before_levels)
     for name, data in built.items():
         put(name, data)
     # the neighbour table: the tiles each tile's border nodes lead to now

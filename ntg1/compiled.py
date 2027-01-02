@@ -131,9 +131,15 @@ def install() -> Optional[_Finder]:
 
 def told() -> Optional[str]:
     """A line for the start of a build: how many modules run compiled, and which were
-    compiled from another source and run as Python. None when nothing is compiled."""
-    if _FINDER is None or not _FINDER.entries or not enabled():
-        return None
+    compiled from another source and run as Python; or that none does, and why. A build
+    that runs as Python on a computer set up for compiled modules looks like any other
+    in its log otherwise (every build clone of Dec 31 did, a week after the step was
+    there)."""
+    if not enabled():
+        return "the modules run as Python (NTG1_COMPILED=0)"
+    if _FINDER is None or not _FINDER.entries:
+        return ("the modules run as Python: none is compiled here (optional: python3 -m ntg1 build-modules, "
+                "a build then takes about 15 % less time)")
     for module in _FINDER.entries:      # those not yet imported are looked at too
         if module not in _FINDER.used:
             _FINDER.path_of(module)
