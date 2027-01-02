@@ -207,6 +207,66 @@ def new_codes(table, taken=()):
                 yield code
 
 
+SPLITS_DIR = "~/.cache/ntg1/splits"     # the splits of earlier builds, one small file a selection (``splits_file``)
+
+
+def splits_file(folder: str, table, codes, keep_regions=None) -> str:
+    """The file in ``folder`` that keeps the splits of the builds of these countries on
+    this disc (its tile table ``table``), with the regions kept: a build of the same
+    selection finds it again, any other has its own."""
+    import hashlib
+    codes = list(dict.fromkeys(codes))
+    regions = sorted(keep_regions) if keep_regions is not None else None
+    h = hashlib.sha1(repr((list(table.codes), codes, regions)).encode()).hexdigest()[:10]
+    what = "regions-" + "-".join(str(r) for r in regions) if regions else "-".join(codes)
+    return os.path.join(os.path.expanduser(folder), "splits-%s-%s.txt" % (what[:60], h))
+
+
+def read_splits(path: str, table, tiles) -> list:
+    """[(parent code, new code)] as ``write_splits`` left them in ``path``, in their
+    order; [] without the file, or when a line of it does not fit this build: a parent
+    that is neither one of ``tiles`` (names like ``ED722_LU00``) nor a new code before
+    it, or a new code the disc has or that comes twice."""
+    try:
+        with open(path, encoding="utf-8") as f:
+            lines = [l.strip() for l in f]
+    except (OSError, UnicodeError):
+        return []
+    own, taken, out = {t[6:] for t in tiles}, set(table.codes), []
+    for line in lines:
+        if not line or line.startswith("#"):
+            continue
+        parent, _, code = line.partition(":")
+        if parent not in own or len(code) != 4 or code in taken or code in own:
+            return []
+        own.add(code)
+        out.append((parent, code))
+    return out
+
+
+def write_splits(path: str, splits, codes, keep_regions=None) -> bool:
+    """``splits`` [(parent code, new code)] in ``path`` for the next build of the same
+    selection (``read_splits``), a line each; False where the file cannot be written
+    (the build goes on: the file only saves time)."""
+    import time
+    head = ["# ntg1: the tiles an OSM build of these countries found too large, and the new tile each was",
+            "# split into, in the order they were split. The next build of the same selection starts with",
+            "# them and so cuts its tiles once (--fresh-splits builds without them). Safe to delete.",
+            "# countries: %s%s" % (" ".join(dict.fromkeys(codes)),
+                                  "; regions kept: %s" % ",".join(str(r) for r in sorted(keep_regions))
+                                  if keep_regions is not None else ""),
+            "# written: %s" % time.strftime("%Y-%m-%d %H:%M")]
+    try:
+        os.makedirs(os.path.dirname(path), exist_ok=True)
+        tmp = "%s.%d.tmp" % (path, os.getpid())
+        with open(tmp, "w", encoding="utf-8") as f:
+            f.write("\n".join(head + ["%s:%s" % pair for pair in splits]) + "\n")
+        os.replace(tmp, path)
+        return True
+    except OSError:
+        return False
+
+
 def region_codes(disc, regions, table=None) -> list:
     """The countries with roads in these regions (whole regions of the disc: what a disc
     built entirely from OSM holds; ``build_regions``)."""
@@ -553,13 +613,26 @@ def plan(progress, disc, codes, keep_regions=None, write: bool = True, verify: b
 
 def build_routing(disc, codes, report: dict, progress=None, workers: int = WORKERS, cache: Optional[str] = None,
                   extracts: str = EXTRACT_DIR, include=roads, simplify_m: Optional[float] = SIMPLIFY_M,
-                  splits=()) -> tuple:
+                  splits=(), remember: Optional[str] = None, fresh: bool = False, keep_regions=None) -> tuple:
     """(replaced members, added members, extra block numbers) for ``subset.builder``: the
     routing tiles of the countries ``codes`` from OSM, built together. ``splits``:
     [(parent code, new code)] to split from the start; tiles that turn out too large are
     split as well (module notes), tiles OSM has no road for stay as the disc has them.
     ``report["split_pairs"]`` gives the splits made and
-    ``report["country_tiles"]`` {code: tiles, the new halves included}."""
+    ``report["country_tiles"]`` {code: tiles, the new halves included}.
+
+    ``remember``: a folder (``SPLITS_DIR``) where the splits made are kept for the next
+    build of the same selection (``splits_file``; ``keep_regions`` is part of its name),
+    and from where a build without ``splits`` takes those of the build before, unless
+    ``fresh``. Every tile found too large builds the group again from its road graphs
+    on, and one found so by its layout searches levels 3 and 4 again as well (the
+    central disc, Jan 1: 163 splits in three rounds, the last after the searches); a
+    build that starts with the splits cuts its tiles once. With the same extracts and
+    code it is the build that found them, round for round from the last one on, so the
+    image is the same. Where a tile has become smaller since, it stays split: the same
+    roads in two tiles. ``report["splits_remembered"]``: how many it started with. A
+    remembered list the build cannot go on with (``InvalidError``) is left aside and
+    the build starts again without it."""
     from . import osm_xac
     from . import progress as P
     from .subset import spare_blocks, tile_table
@@ -576,9 +649,29 @@ def build_routing(disc, codes, report: dict, progress=None, workers: int = WORKE
     every = [t for c in codes for t in tiles[c]]
     from .osm_pbf import part_size
     sizes = {t: part_size(files[t]) / 1e6 for t in every}              # the parts as cut
-    splits, codes_left = list(splits), new_codes(table, [n for _, n in splits])
+    splits = list(splits)
+    where = splits_file(remember, table, codes, keep_regions) if remember else None
+    known = read_splits(where, table, every) if where and not splits and not fresh else []
+    if known:
+        splits = list(known)
+        if progress:
+            progress("starting with the %d splits of the build before (%s; --fresh-splits builds without them)"
+                     % (len(known), where))
+    codes_left = new_codes(table, [n for _, n in splits])
     options = dict(include=include, simplify_m=simplify_m, progress=progress, workers=workers, cache=cache,
                    clips=files, max_links=MAX_LINKS)
+
+    def aside(error) -> bool:
+        """The remembered splits left aside after ``error``, for a build without them:
+        False when the build did not start with any (the error is the build's own)."""
+        nonlocal splits, known, codes_left
+        if not known:
+            return False
+        splits, known, codes_left = [], [], new_codes(table, [])
+        P.reset(progress, ROUTING_STAGES)
+        if progress:
+            progress("%s; the splits of the build before are left aside, built again without them" % error)
+        return True
     while True:
         report.clear()
         _plan_routing(progress, sizes, splits, workers)
@@ -605,15 +698,30 @@ def build_routing(disc, codes, report: dict, progress=None, workers: int = WORKE
             root = {}
             for p, n in splits:
                 root[n] = root.get(p, p)
+            more = []
             for t in e.tiles:                       # a piece of a split tile is split again
                 whole = root.get(t[6:], t[6:])
                 if 1 + sum(1 for x in root.values() if x == whole) >= MAX_PIECES:
-                    raise InvalidError("%s is still too large in %d pieces: %s" % (whole, MAX_PIECES, e)) from e
-                splits.append((t[6:], next(codes_left)))
+                    more = InvalidError("%s is still too large in %d pieces: %s" % (whole, MAX_PIECES, e))
+                    break
+                more.append((t[6:], next(codes_left)))
+            if isinstance(more, InvalidError):
+                if aside(more):
+                    continue
+                raise more from e
+            splits += more
+            if where:                               # a build that is stopped leaves what it found
+                write_splits(where, splits, codes, keep_regions)
             P.reset(progress, ROUTING_STAGES)
             if progress:
                 progress("%s; built again with %s split" % (e, ", ".join(t[6:] for t in e.tiles)))
+        except InvalidError as e:                   # not this build's own, if the splits it began with are not
+            if not aside(e):
+                raise
     report["split_pairs"] = list(splits)
+    report["splits_remembered"] = len(known)
+    if where and not write_splits(where, splits, codes, keep_regions) and progress:
+        progress("the splits could not be kept for the next build (%s)" % where)
     country_of = {t: c for c in codes for t in tiles[c]}
     for p, n in splits:                             # in order: a piece's piece follows it
         country_of["ED722_" + n] = country_of.get("ED722_" + p)
@@ -1020,14 +1128,17 @@ def _entry(disc, report: dict, progress, taken, extracts: str, cut: Optional[str
 
 
 def build(disc, codes, keep_regions=None, report: Optional[dict] = None, progress=None, workers: int = WORKERS,
-          cache: Optional[str] = None, extracts: str = EXTRACT_DIR, splits=(), licence: bool = True):
+          cache: Optional[str] = None, extracts: str = EXTRACT_DIR, splits=(), licence: bool = True,
+          remember: Optional[str] = None, fresh_splits: bool = False):
     """A ``DiscBuilder`` with the countries ``codes`` rebuilt from OSM in all three
     databases (module notes). ``keep_regions``: a region subset (``subset.builder``)
     that holds the countries; the countries are then built on the subset's numbering
     (``subset.kept_members``), so every block number of the left-out regions is free
     for their tiles. ``splits``: as for ``build_routing``. ``report["subset"]``: the
     subset's report. ``licence``: the OSM licence notice in the disc's root
-    (``odbl.notice``, ``report["licence_file"]``)."""
+    (``odbl.notice``, ``report["licence_file"]``). ``remember``, ``fresh_splits``: the
+    folder where the splits are kept from one build to the next, and a build that does
+    not take them from there (``build_routing``)."""
     import time
     from . import progress as P
     from . import subset
@@ -1048,7 +1159,8 @@ def build(disc, codes, keep_regions=None, report: Optional[dict] = None, progres
             lambda phase, i, n, name: P.update(progress, "renumber", i, n)) if isinstance(progress, P.Tracker) else None)
         P.finish(progress, "renumber")
         view = overlay(disc, base)
-    replaced, added, extra = build_routing(view, codes, report, progress, workers, cache, extracts, splits=splits)
+    replaced, added, extra = build_routing(view, codes, report, progress, workers, cache, extracts, splits=splits,
+                                           remember=remember, fresh=fresh_splits, keep_regions=keep_regions)
     if keep_regions is not None:
         # members of left-out regions keep their old numbering on the view, and the build may
         # have touched them (global POI references): they leave the disc in any case

@@ -32,7 +32,10 @@
                                  runs without them
   osm-regions ISO REGION,... OUT [--workers N] [--cache DIR] [--extracts DIR] [--no-licence-file]
                                  a disc of whole regions (see ``regions``), every country in them
-                                 from OpenStreetMap, the other regions left out
+                                 from OpenStreetMap, the other regions left out. A build keeps
+                                 the tile splits it made (a small file in ~/.cache/ntg1/splits)
+                                 and the next build of the same regions starts with them;
+                                 --fresh-splits builds without them
   progress [STATUS.json]         the state of a running (or the last) OSM build: percent, time
                                  left, memory, each stage (default: the newest build cache's
                                  progress.json under ~/.cache/ntg1/build); --watch to repeat
@@ -327,8 +330,8 @@ def main(argv: list[str]) -> int:
         check.verify_full_integrity(use_cache=False)
         print(f"re-opened: {check.verifiedMD5Count} manifest MD5s OK, {len(check.members)} members")
     elif command in ("osm-countries", "osm-regions"):
-        from .osm_country import EXTRACT_DIR, WORKERS, build, region_codes
-        flags = ("--no-trailing", "--no-licence-file")
+        from .osm_country import EXTRACT_DIR, SPLITS_DIR, WORKERS, build, region_codes
+        flags = ("--no-trailing", "--no-licence-file", "--fresh-splits")
         paired = [x for x in rest if x not in flags]
         out, opts = paired[1], dict(zip(paired[2::2], paired[3::2]))
         report = {}
@@ -352,7 +355,9 @@ def main(argv: list[str]) -> int:
             builder = build(disc, codes, regions, report, progress=tracker,
                             workers=int(opts.get("--workers", WORKERS)), cache=cache,
                             extracts=opts.get("--extracts", EXTRACT_DIR), splits=splits,
-                            licence="--no-licence-file" not in rest)
+                            licence="--no-licence-file" not in rest,
+                            remember=os.environ.get("NTG1_SPLITS_DIR") or SPLITS_DIR,
+                            fresh_splits="--fresh-splits" in rest)
             tracker(f"splits {report['split_pairs']}, {report['new_border_pairs']} new border pairs, "
                     f"{sum(len(v) for v in report['extra_blocks'].values())} extra blocks")
             if report.get("left_out_members_touched"):
