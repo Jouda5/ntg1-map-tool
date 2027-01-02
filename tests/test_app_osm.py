@@ -180,8 +180,9 @@ class _FakeBuilder:
         return "cd" * 32
 
 
-def _fake_build_regions(disc, regions, report, progress=None, cache=None, extracts=None):
+def _fake_build_regions(disc, regions, report, progress=None, cache=None, extracts=None, remember=None):
     """The backend's progress calls (ntg1.osm_country.plan and the stages), no build."""
+    assert remember == osm.splits_dir(), remember   # the app's builds keep their splits for the next
     from ntg1 import progress as P
     for key in ("roads", "layout"):
         P.plan(progress, key, 2)

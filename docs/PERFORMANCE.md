@@ -1469,7 +1469,9 @@ SHA-256 `40eb8f0d…2145e`).
   tiles where one would do; a tile that has grown is split as before.
   A list the build cannot go on with (any `InvalidError` before the
   routing is done) is left aside and the build starts again without it.
-  The app does not use the file yet (`ntg1app/osm.py` gives no folder).
+  The app's builds keep theirs too (`ntg1app/osm.py`, `splits_dir`: the
+  folder `splits` beside the build caches); it has no switch to build
+  without the file, so there the file is deleted by hand.
   Checked on Luxembourg (`osm-regions ISO 3`, two builds from empty
   caches with an empty splits folder at first, four workers at the
   lowest priority beside another build): the first
