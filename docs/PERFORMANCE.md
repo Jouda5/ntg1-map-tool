@@ -1483,6 +1483,66 @@ SHA-256 `40eb8f0d…2145e`).
   logs above). 968 unit tests pass with the source ISO
   (`tests/test_osm_country.py`: the file, and a build's rounds with and
   without it).
+- **Destination entry and the map begin beside levels 3 and 4** (Jan 2;
+  `osm_country._Early`, `early_key`, `_stages`, `beside_wanted`;
+  `osm_xac.InputRoads`, `roads_print`, `build_group`'s `before_levels`;
+  item 2 of the list below). The two stages waited for the routing
+  result, and all they read of it is each tile's roads (ends, attribute
+  word, pair words, OSM tags) and area. Both are known once the tiles'
+  inputs are made and their sizes checked: before the searches of levels
+  3 and 4 and before any layout. On the central disc (Dec 31, master)
+  destination entry took 103 min and the map 36, after 8 h 50 min of
+  searches and 76 min of layouts in which most of the 24 threads were
+  idle or busy with one thing.
+  Now `build_group` tells what it knows at that point (`before_levels`:
+  each tile's input in the cache, what names its roads, its area), and
+  the build starts `map_and_entry` on it in a forked process of its own,
+  with half the workers. Their results go into the build cache under a
+  key made of the inputs (`early_key`), and the build finds them there
+  when the routing is done; if the other process is still at work, the
+  build waits for it, and if it failed, the build makes the stages
+  itself.
+  What keeps the image the same:
+  - The roads a layout reports are the roads of its input, except for
+    bits 25-24 of the attribute word (the highest level the road is on),
+    which the searches decide. Neither stage reads those bits
+    (`gdb_country.category` and `segments`: the class, the direction,
+    ramp, tunnel, bridge, roundabout; `lit_update.Roads` and
+    `osm_streets`: no bit of the word). A test holds both to it.
+  - Every layout names its roads without those bits (`roads_print`) and
+    so does every input; the stages made from the inputs are used only
+    where all the tiles agree (`report["input_roads"]["same"]`).
+    Otherwise the build says so and makes them from the tiles as laid
+    out, under `stage_key`, as before.
+  - A round of splits stops what the round before began (the tiles are
+    others), and the key of the new round is another.
+  Where it is off: without `fork` (Windows), in a daemon process, below
+  `BESIDE_MIN_GB` (24 GB) of memory, since the two stages take up to
+  11 GB for a large country on top of the searches and the layouts, and
+  with `NTG1_BESIDE=0`; `NTG1_BESIDE=1` turns it on whatever the memory.
+  Off, a build is as it was (the stages from the tiles as laid out).
+  The other process leads a process group of its own, which `stop` ends
+  as a whole, and it ends itself within two seconds once the build is
+  gone (a build stopped from the app). The time left that a build shows
+  does not know of it: it counts both stages until they are found in
+  the cache.
+  Checked on Luxembourg (`osm-regions ISO 3`, four workers at the lowest
+  priority beside another build): the image is master's
+  (`b14866944f7d…b352a1eb`) from an empty cache, with both stages done
+  beside the searches and the layouts (begun 5 min 03 s into the build,
+  done at 6 min 41 s; the layouts ended at 7 min 39 s), again from that
+  cache, and with `NTG1_BESIDE=0`. The build took 8 min 24 s with the
+  stages beside and 9 min 46 s with them after (one run each).
+  The roads of the inputs against the roads of the layouts, in the
+  cache of a disc built by master's order (Italy and Greece, Jan 2, 503
+  tiles with ferries and 100 splits): the same in every tile, apart from
+  those two bits.
+  986 unit tests pass with the source ISO (`tests/test_stages_beside.py`:
+  18 of them).
+  Not measured: a large disc. The saving there is the time of the two
+  stages (139 min on the central disc, 95 on Germany's) where the
+  searches and layouts last longer than they do, less what the search
+  threads lose to them.
 
 ## Next, by gain
 
@@ -1534,6 +1594,9 @@ named links for each new name 9 s (quadratic), name folding 9 s.
 **1b. Tiles laid out at the same time** (done Dec 17, see "Done").
 
 ### 2. Map and destination entry beside levels 3/4 and layout (about 70 min)
+
+Done on Jan 2 (above: "Destination entry and the map begin beside levels 3
+and 4"). What was planned:
 
 Where: `osm_country.build` → `map_and_entry` after `build_routing`.
 
