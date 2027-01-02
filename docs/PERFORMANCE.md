@@ -1440,6 +1440,47 @@ SHA-256 `40eb8f0d…2145e`).
   compiled. To have them: `~/.venvs/ntg1-cython/bin/python -m ntg1
   build-modules` in the clone, between builds (a build that is running
   must not have its modules changed under it).
+- **A build starts with the splits of the build before** (Jan 2;
+  `osm_country.build_routing`, `splits_file`, `read_splits`,
+  `write_splits`). A tile that turns out too large is split and the
+  group is built again from its road graphs on, in up to three kinds of
+  rounds: more links than a tile can hold (known once the roads are
+  read), too much data for a tile's blocks (known after level 2), and a
+  level's unit over its block (known only after the searches of levels 3
+  and 4, which then run again). The central disc made 163 splits that
+  way on Dec 31 and Jan 1: the second round took 35 min, and the late
+  split of `ED722_PL23` cost the searches a second time (8 h 22 min on
+  master, 1 h 47 min with the joined search) with 48 min of layouts and
+  20 min of the stages between. Germany with Switzerland made 171, with
+  55 min for its second round.
+  A build now writes the splits it made, in their order, into a small
+  text file outside the build cache (`~/.cache/ntg1/splits`,
+  `NTG1_SPLITS_DIR`; 1.6 KB for the central disc, 0.5 KB for the west
+  disc), named by the disc's tile table, the countries and the regions
+  kept, and the next build of the same selection starts with them
+  (`--splits` given to a build comes first; `--fresh-splits` builds
+  without the file). The file is written after every round, so a build
+  that is stopped leaves what it found. Nothing else has to stay: the
+  build cache can go as before.
+  With the same extracts and code the build that starts with the splits
+  is the build that found them, from its last round on: the same image.
+  Where a tile has become smaller since (newer extracts, a change to
+  what is kept of OSM), it stays split, which is the same roads in two
+  tiles where one would do; a tile that has grown is split as before.
+  A list the build cannot go on with (any `InvalidError` before the
+  routing is done) is left aside and the build starts again without it.
+  The app does not use the file yet (`ntg1app/osm.py` gives no folder).
+  Checked on Luxembourg (`osm-regions ISO 3`, two builds from empty
+  caches with an empty splits folder at first, four workers at the
+  lowest priority beside another build): the first
+  finds `LU00` too large after 2 min 16 s and builds again with it
+  split, the second starts with that split and has one round; both
+  write the image of master and of the joined search
+  (`b14866944f7d…b352a1eb`), in 19 and 18 min. Not measured yet: a
+  rebuild of a large disc with its splits (the saving is read from the
+  logs above). 968 unit tests pass with the source ISO
+  (`tests/test_osm_country.py`: the file, and a build's rounds with and
+  without it).
 
 ## Next, by gain
 
